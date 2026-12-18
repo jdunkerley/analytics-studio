@@ -88,7 +88,7 @@ for (const model of ["source", "structure"] as const) {
 			await click("fold");
 			await expect(page.locator("#filter")).toContainText("at_least=limit");
 			await page.locator("#code").click();
-			await page.keyboard.press("Control+z");
+			await page.keyboard.press("ControlOrMeta+z");
 			await expect.poll(read).toBe(renamed);
 			await expect.poll(markers).toEqual([]);
 			await click("select");
@@ -111,7 +111,7 @@ for (const model of ["source", "structure"] as const) {
 				...lines.slice(4),
 			].join("\n");
 			await click("select");
-			await page.keyboard.press("Control+a");
+			await page.keyboard.press("ControlOrMeta+a");
 			await page.keyboard.insertText(moved);
 			await expect.poll(read).toBe(moved);
 			await click("apply");

@@ -41,7 +41,9 @@ history, keymaps, diagnostics and completion extensions.
   Neither editor’s native code folding is tested.
 - Selecting the number and deleting its declaration leaves the last applied
   filter intact. Both editors report the unresolved consumer on line 6.
-  Local Ctrl+Z restores the exact text. In an exploratory replacement with
+  Local undo (Ctrl+Z or Command+Z on macOS) restores the exact text.
+  The driver also uses the platform shortcut for Select All (Ctrl+A or
+  Command+A). In an exploratory replacement with
   `limit =`, Monaco split typing undo into multiple steps. CodeMirror used
   one. Apply always makes one document edit. Changing 160 to 300 yields
   384, Undo restores 757 and Redo restores 384.
