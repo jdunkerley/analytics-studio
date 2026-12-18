@@ -8,18 +8,42 @@
 	},
 	"packageManager": "pnpm@12.29.0",
 	"scripts": {
-		"dev": "pnpm --dir frontend dev",
-		"build": "pnpm --dir frontend build",
-		"check": "biome check .",
+		"dev": "vite",
+		"build": "vite build",
+		"preview": "vite preview",
+		"lint": "biome ci --error-on-warnings .",
+		"check": "biome check --error-on-warnings .",
 		"format": "biome check --write .",
-		"typecheck": "pnpm -r typecheck",
-		"test": "pnpm -r test",
-		"e2e": "pnpm --dir frontend e2e",
-		"verify": "pnpm check && pnpm typecheck && pnpm test && pnpm build"
+		"typecheck": "pnpm --dir sdk typecheck && tsc --noEmit",
+		"test": "pnpm --dir sdk test && vitest run",
+		"e2e": "playwright test",
+		"verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm build"
+	},
+	"dependencies": {
+		"@analytics-studio/sdk": "workspace:*",
+		"@base-ui/react": "1.9.0",
+		"@tanstack/react-query": "5.108.7",
+		"@tanstack/react-router": "1.171.0",
+		"lucide-react": "1.91.0",
+		"react": "19.3.1",
+		"react-dom": "19.3.1"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.11",
+		"@playwright/test": "1.66.0",
+		"@tailwindcss/vite": "4.3.5",
+		"@tanstack/router-plugin": "1.170.1",
+		"@testing-library/dom": "10.4.1",
+		"@testing-library/react": "16.3.3",
+		"@testing-library/user-event": "14.6.1",
+		"@types/node": "24.19.5",
+		"@types/react": "19.3.3",
+		"@types/react-dom": "19.3.0",
+		"@vitejs/plugin-react": "6.3.1",
+		"jsdom": "31.0.1",
+		"tailwindcss": "4.3.5",
 		"typescript": "7.0.2",
+		"vite": "8.4.2",
 		"vitest": "5.1.2"
 	}
 }

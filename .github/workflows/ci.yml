@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Biome
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - &checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+      - &pnpm
+        run: npm install --global pnpm@12.29.0
+      - &install
+        run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+
+  verify:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *node
+      - *pnpm
+      - *install
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      # Playwright builds the production bundle before serving it.
+      - run: pnpm e2e
+      - name: Check that generated routes are current
+        run: git diff --exit-code -- src/routeTree.gen.ts
+
+  secret-scan:
+    name: TruffleHog
+    env:
+      SCANNER_VERSION: 3.100.2@sha256:95a65156437eb1a8c5504806f2cea2052a2d0ca08d105a44eae22017fe979332
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan incoming commits for secrets
+        uses: trufflesecurity/trufflehog@1b6c76a75e7c73c7b84fab503cc15fe4d3b1a821 # v3.100.2
+        with:
+          version: ${{ env.SCANNER_VERSION }}
+          extra_args: >-
+            --no-verification
+            --results=verified,unknown,unverified
+            --fail-on-scan-errors
+      - name: Scan the resulting files, including merge resolutions
+        run: |
+          git checkout-index --all --prefix="$RUNNER_TEMP/tree/"
+          docker run --rm --network none -v "$RUNNER_TEMP/tree:/repo:ro" -w /repo \
+            "ghcr.io/trufflesecurity/trufflehog:$SCANNER_VERSION" \
+            filesystem . --no-update --github-actions --no-verification \
+            --results=verified,unknown,unverified --fail --fail-on-scan-errors

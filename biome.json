@@ -17,7 +17,7 @@
 	},
 	"overrides": [
 		{
-			"includes": ["frontend/src/ui/**"],
+			"includes": ["src/ui/**"],
 			"linter": {
 				"rules": {
 					"style": {
@@ -50,7 +50,7 @@
 			}
 		},
 		{
-			"includes": ["frontend/src/components/**"],
+			"includes": ["src/components/**"],
 			"linter": {
 				"rules": {
 					"style": {
@@ -81,7 +81,7 @@
 			}
 		},
 		{
-			"includes": ["frontend/src/features/**"],
+			"includes": ["src/features/**"],
 			"linter": {
 				"rules": {
 					"style": {
@@ -105,7 +105,7 @@
 			}
 		},
 		{
-			"includes": ["frontend-sdk/src/**"],
+			"includes": ["sdk/src/**"],
 			"linter": {
 				"rules": {
 					"style": {
@@ -116,8 +116,8 @@
 									{
 										"group": [
 											"@/**",
-											"@analytics-studio/frontend",
-											"@analytics-studio/frontend/**",
+											"analytics-studio",
+											"analytics-studio/**",
 											"../**",
 											"react",
 											"react/**",
@@ -133,11 +133,7 @@
 			}
 		},
 		{
-			"includes": [
-				"frontend/src/features/**",
-				"!**/*.test.ts",
-				"!**/*.test.tsx"
-			],
+			"includes": ["src/features/**", "!**/*.test.ts", "!**/*.test.tsx"],
 			"linter": {
 				"rules": {
 					"style": {
@@ -165,7 +161,7 @@
 			}
 		},
 		{
-			"includes": ["frontend/src/routes/**", "!**/*.test.ts", "!**/*.test.tsx"],
+			"includes": ["src/routes/**", "!**/*.test.ts", "!**/*.test.tsx"],
 			"linter": {
 				"rules": {
 					"style": {
