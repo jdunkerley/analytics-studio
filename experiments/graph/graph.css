@@ -1,0 +1,88 @@
+* {
+	box-sizing: border-box;
+}
+body {
+	margin: 0;
+	font: 16px / 1.45 system-ui;
+	color: #142d45;
+	background: #f3f6f9;
+}
+header {
+	display: flex;
+	align-items: center;
+	gap: 2rem;
+	padding: 1rem 25px;
+}
+h1 {
+	font-size: 1.4rem;
+	margin: 0;
+}
+main {
+	position: relative;
+	height: 760px;
+}
+article {
+	pointer-events: auto;
+	position: relative;
+	padding: 14px;
+	border-radius: 12px;
+	background: white;
+	box-shadow: 0 1px 5px #0b34522e;
+	overflow-wrap: anywhere;
+	font-size: 16px;
+}
+button {
+	font: inherit;
+	font-size: 14px;
+	color: #193d63;
+	background: #edf4fc;
+	border: 1px solid #b7cbe1;
+	border-radius: 5px;
+	padding: 6px;
+	margin: 4px;
+}
+button:focus-visible,
+article:focus {
+	outline: 3px solid #1c59ac;
+	outline-offset: 2px;
+}
+.inputs {
+	display: flex;
+	justify-content: space-around;
+}
+.inputs button {
+	flex: 1;
+}
+code {
+	display: block;
+	margin-top: 8px;
+	background: #f5f7fa;
+	padding: 8px;
+	font-size: 15px;
+}
+p {
+	margin: 6px 0;
+}
+article .port {
+	position: absolute;
+	width: 8px;
+	height: 8px;
+	background: #142d45;
+	border: none;
+	border-radius: 50%;
+	pointer-events: none;
+}
+article .port.target {
+	top: 0;
+	transform: translate(-50%, -50%);
+}
+article .port.source {
+	bottom: 0;
+	transform: translate(-50%, 50%);
+}
+main path[data-wire],
+main .react-flow__edge-path {
+	stroke: #345572;
+	stroke-width: 2px;
+	fill: none;
+}
