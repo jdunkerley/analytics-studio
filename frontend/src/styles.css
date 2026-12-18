@@ -1,0 +1,80 @@
+@import "tailwindcss";
+
+@theme {
+	--color-line: #dce3e8;
+	--color-brand: #087c71;
+	--color-muted: #516271;
+}
+@theme inline {
+	--color-accent: var(--step-accent);
+}
+
+body {
+	color: #162837;
+	font-family: "Segoe UI", system-ui, sans-serif;
+}
+.canvas {
+	background:
+		radial-gradient(#d5dde2 0.8px, transparent 1px) 0 0 / 18px 18px #f7f9fb;
+}
+.step {
+	--step-accent: var(--color-brand);
+	position: relative;
+	padding: 14px 20px 20px;
+	border-radius: 14px;
+	background: color-mix(in srgb, var(--step-accent) 9%, white);
+}
+.step[data-kind="scalar"] {
+	--step-accent: #6451ba;
+}
+.step + .step {
+	margin-top: 32px;
+}
+.step + .step::before {
+	content: "";
+	position: absolute;
+	height: 32px;
+	width: 2px;
+	left: 28px;
+	bottom: 100%;
+	background: #94a9af;
+}
+.disclosure {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 8px;
+	border-radius: 6px;
+	color: var(--color-muted);
+	font-size: 13px;
+	font-weight: 500;
+	cursor: pointer;
+}
+.disclosure[aria-expanded="true"] {
+	background: #ffffffc9;
+	color: var(--step-accent, var(--color-brand));
+}
+.disclosure:hover {
+	background: #dae3ec;
+}
+.disclosure:focus-visible {
+	outline: 2px solid var(--color-brand);
+	outline-offset: 2px;
+}
+th,
+td {
+	padding: 8px 16px;
+	text-align: start;
+}
+th {
+	color: var(--color-muted);
+	font-size: 12px;
+	font-weight: 600;
+}
+td {
+	border-top: 1px solid var(--color-line);
+}
+th:last-child,
+td:last-child {
+	text-align: end;
+}

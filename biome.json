@@ -1,0 +1,188 @@
+{
+	"files": {
+		"includes": [
+			"**",
+			"!!**/dist",
+			"!!**/coverage",
+			"!!**/playwright-report",
+			"!!**/test-results",
+			"!!**/.tanstack",
+			"!!**/routeTree.gen.ts"
+		]
+	},
+	"css": {
+		"parser": {
+			"tailwindDirectives": true
+		}
+	},
+	"overrides": [
+		{
+			"includes": ["frontend/src/ui/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": [
+											"@/features/**",
+											"@/components/**",
+											"@/routes/**",
+											"@/lib/**",
+											"@analytics-studio/**",
+											"@tanstack/**",
+											"@/router",
+											"@/routeTree.gen"
+										],
+										"message": "Keep ui independent of higher layers. Pass data in as props."
+									},
+									{
+										"group": ["../**"],
+										"message": "Use @/ imports across directories so layer checks apply."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["frontend/src/components/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": [
+											"@/features/**",
+											"@/routes/**",
+											"@analytics-studio/**",
+											"@tanstack/**",
+											"@/router",
+											"@/routeTree.gen"
+										],
+										"message": "Keep components independent of higher layers. Pass data in as props."
+									},
+									{
+										"group": ["../**"],
+										"message": "Use @/ imports across directories so layer checks apply."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["frontend/src/features/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@/routes/**", "@/router", "@/routeTree.gen"],
+										"message": "Keep features independent of higher layers. Pass data in as props."
+									},
+									{
+										"group": ["../**"],
+										"message": "Use @/ imports across directories so layer checks apply."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["frontend-sdk/src/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": [
+											"@/**",
+											"@analytics-studio/frontend",
+											"@analytics-studio/frontend/**",
+											"../**",
+											"react",
+											"react/**",
+											"@tanstack/**"
+										],
+										"message": "Keep the SDK independent of the application and rendering stack."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"frontend/src/features/**",
+				"!**/*.test.ts",
+				"!**/*.test.tsx"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@/routes/**", "@/router", "@/routeTree.gen"],
+										"message": "Keep features independent of higher layers. Pass data in as props."
+									},
+									{
+										"group": ["../**"],
+										"message": "Use @/ imports across directories so layer checks apply."
+									},
+									{
+										"group": ["@analytics-studio/sdk/example"],
+										"message": "Inject the client in main.tsx."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["frontend/src/routes/**", "!**/*.test.ts", "!**/*.test.tsx"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@analytics-studio/sdk/example"],
+										"message": "Inject the client in main.tsx."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		}
+	]
+}

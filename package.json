@@ -1,0 +1,25 @@
+{
+	"name": "analytics-studio",
+	"private": true,
+	"license": "MIT",
+	"type": "module",
+	"engines": {
+		"node": "^24.15.0"
+	},
+	"packageManager": "pnpm@12.29.0",
+	"scripts": {
+		"dev": "pnpm --dir frontend dev",
+		"build": "pnpm --dir frontend build",
+		"check": "biome check .",
+		"format": "biome check --write .",
+		"typecheck": "pnpm -r typecheck",
+		"test": "pnpm -r test",
+		"e2e": "pnpm --dir frontend e2e",
+		"verify": "pnpm check && pnpm typecheck && pnpm test && pnpm build"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.6.11",
+		"typescript": "7.0.2",
+		"vitest": "5.1.2"
+	}
+}
