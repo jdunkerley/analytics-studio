@@ -47,6 +47,8 @@ export default function SourceEditor({
 	const extensions = useRef<Extension>([]);
 	const editor = useRef<EditorView | null>(null);
 	const external = useRef(false);
+	// Track raw text because CodeMirror normalizes CRLF to LF.
+	const editorSource = useRef(state.source);
 	const pendingSelection = useRef(false);
 	useLayoutEffect(() => {
 		if (!parent.current) return;
@@ -69,7 +71,8 @@ export default function SourceEditor({
 				if (update.docChanged) {
 					external.current = false;
 					// A caret move can precede several edits before matching ranges arrive.
-					void session.edit(update.state.doc.toString());
+					editorSource.current = update.state.doc.toString();
+					void session.edit(editorSource.current);
 				} else if (update.selectionSet) {
 					const state = session.read();
 					pendingSelection.current = state.source !== state.snapshot.source;
@@ -94,7 +97,8 @@ export default function SourceEditor({
 		const view = editor.current;
 		if (!view) return;
 		const { source, snapshot } = state;
-		if (view.state.doc.toString() !== source.replace(/\r\n?/g, "\n")) {
+		if (editorSource.current !== source) {
+			editorSource.current = source;
 			external.current = true;
 			pendingSelection.current = false;
 			// History from a different document revision must not leak into local undo.

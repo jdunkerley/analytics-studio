@@ -1,4 +1,5 @@
 import { WorkflowSession, type WorkflowSnapshot } from "@analytics-studio/sdk";
+import { isolateHistory, undoDepth } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -54,6 +55,32 @@ it("selects and edits through an adapter using arrow syntax", async () => {
 	await waitFor(() => expect(view?.state.doc.toString()).toBe("n <-  300"));
 	await user.click(screen.getByRole("button", { name: "Undo" }));
 	expect(view?.state.doc.toString()).toBe("n <-  160");
+});
+
+it("clears local undo on Discard even when only line endings differ", async () => {
+	const initial = snapshot("n <-  160\r\n");
+	const session = new WorkflowSession(initial, {
+		evaluate: async (source) => snapshot(source),
+		close: () => {},
+	});
+	render(<Live session={session} />);
+	const view = EditorView.findFromDOM(await screen.findByRole("textbox"));
+	if (!view) throw new Error("Missing editor");
+	for (const insert of ["300", "160"]) {
+		await act(async () => {
+			view.dispatch({
+				changes: { from: 6, to: 9, insert },
+				annotations: isolateHistory.of("full"),
+			});
+		});
+	}
+	expect(undoDepth(view.state)).toBe(2);
+	expect(session.read().source).toBe("n <-  160\n");
+	await userEvent
+		.setup()
+		.click(screen.getByRole("button", { name: "Discard" }));
+	expect(session.read().source).toBe(initial.source);
+	expect(undoDepth(view.state)).toBe(0);
 });
 
 it.each(["move only", "old first", "new first"])(

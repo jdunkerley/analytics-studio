@@ -47,15 +47,19 @@ export class WorkflowSession {
 		return !!this.adapter.patch;
 	}
 	get ambiguousRenames() {
-		const changes = this.state.snapshot.steps.flatMap((step) => {
-			const old = this.applied.steps.find((item) => item.id === step.id);
-			return old && old.name !== step.name
-				? [{ from: old.name, to: step.name }]
-				: [];
-		});
-		return changes.some((change) =>
-			changes.some((other) => other.from === change.to),
-		)
+		const before = new Map(
+			this.applied.steps.map((step) => [step.id, step.name]),
+		);
+		const after = new Map(
+			this.state.snapshot.steps.map((step) => [step.id, step.name]),
+		);
+		const ids = new Set([...before.keys(), ...after.keys()]);
+		const changes = Array.from(ids, (id) => ({
+			from: before.get(id),
+			to: after.get(id),
+		})).filter(({ from, to }) => from !== to);
+		const released = new Set(changes.map((change) => change.from));
+		return changes.some(({ to }) => to !== undefined && released.has(to))
 			? changes
 			: [];
 	}

@@ -132,7 +132,7 @@ export function Workflow({
 									if (
 										!mapping.length ||
 										window.confirm(
-											`Keep step identities with these renames?\n${mapping.map((pair) => `${pair.from} → ${pair.to}`).join("\n")}`,
+											`Apply these changes and reuse step names?\n${mapping.map((pair) => `${pair.from ?? "(new)"} → ${pair.to ?? "(removed)"}`).join("\n")}`,
 										)
 									)
 										editing.session.apply(true);

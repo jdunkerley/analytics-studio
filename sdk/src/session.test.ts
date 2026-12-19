@@ -17,6 +17,30 @@ function setup(patch?: (source: string) => string) {
 	});
 	return { session, initial, pending, close };
 }
+it.each([
+	["removed to existing", { minimum: "stations" }, true],
+	["existing to new", { minimum: "limit", fresh: "minimum" }, true],
+	["replacement", { fresh: "minimum" }, true],
+	["unrelated addition and removal", { fresh: "limit" }, false],
+] as const)("checks name reuse across IDs: %s", async (_, names, ambiguous) => {
+	const { session, initial, pending } = setup();
+	const job = session.edit("changed");
+	pending[0]?.resolve({
+		...initial,
+		steps: Object.entries(names).map(([id, name]) => ({
+			id,
+			name,
+			expression: "1",
+			result: { kind: "scalar" as const, value: 1 },
+		})),
+	});
+	await job;
+	expect(session.ambiguousRenames.length > 0).toBe(ambiguous);
+	session.apply();
+	expect(session.read().status).toBe(ambiguous ? "draft" : "applied");
+	if (ambiguous) session.apply(true);
+	expect(session.read().status).toBe("applied");
+});
 it("validates ranges against submitted text even if the adapter trims it", async () => {
 	const { session, pending, initial } = setup();
 	for (const offset of [0, 2]) {

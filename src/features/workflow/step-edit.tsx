@@ -34,6 +34,7 @@ export function StepEdit({
 						name: String(data.get("name")),
 						value: step.editableValue ? String(data.get("value")) : undefined,
 					});
+					setError("");
 					setOpen(false);
 				} catch (reason) {
 					setError(

@@ -35,6 +35,10 @@ test("links graph edits, Code and document history by stable identity", async ({
 	await page.getByLabel("Name", { exact: true }).fill("busy");
 	await button("Update").click();
 	await expect(page.getByRole("alert")).toContainText("Duplicate");
+	await page.getByLabel("Name", { exact: true }).fill("minimum");
+	await button("Update").click();
+	await button("Edit minimum").click();
+	await expect(page.getByRole("alert")).toHaveCount(0);
 	await page.getByLabel("Name", { exact: true }).fill("limit");
 	await page.getByLabel("Value", { exact: true }).fill("300");
 	await button("Update").click();
