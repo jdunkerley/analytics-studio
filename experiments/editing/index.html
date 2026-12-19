@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Bike trips editing experiment</title>
+<style>
+body { font: 16px system-ui; max-width: 920px; margin: 3rem auto; color: #16243c }
+button, input { padding: .45rem; margin: .2rem }
+#code { height: 320px; border: 1px solid #899bae; margin: 1rem 0 }
+.cm-editor { height: 100% }
+output { display: block; padding: .75rem; background: #edf3fb }
+</style>
+<h1>Bike trips</h1>
+<p id="mode"></p>
+<label>Minimum <input id="minimum" type="number"></label>
+<label>Name <input id="name"></label>
+<button type="button" id="edit">Update node</button>
+<button type="button" id="fold">Fold filter</button>
+<div id="filter"></div>
+<div id="code"></div>
+<button type="button" id="apply">Apply</button>
+<button type="button" id="discard">Discard</button>
+<button type="button" id="undo">Undo</button>
+<button type="button" id="redo">Redo</button>
+<button type="button" id="reload">Save and reopen</button>
+<button type="button" id="select">Select minimum</button>
+<output></output>
+<script type="module" src="./main.ts"></script>
+</html>
