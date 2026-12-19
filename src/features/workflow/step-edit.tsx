@@ -1,6 +1,7 @@
 import type { Step, WorkflowSession } from "@analytics-studio/sdk";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { CardForm } from "./card-form";
+import { reference, tokens, tone } from "./syntax";
 
 export function StepEdit({
 	step,
@@ -132,41 +133,46 @@ export function StepEdit({
 		</form>
 	);
 }
-export function Expression({ step }: { step: Step }) {
+export function Expression({
+	step,
+	steps = [],
+}: {
+	step: Step;
+	steps?: readonly Step[];
+}) {
 	const text = step.member?.call ?? step.expression;
 	const start = step.expression.length - text.length;
 	return (
 		<code>
-			{Array.from(text.matchAll(/"[^"]*"|[\w]+|[^\w"]/g), (match) => {
-				const token = match[0];
+			{tokens(text).map(({ token, from, style }) => {
 				const parameter = step.bindings?.find(
 					(b) =>
-						b.offset === match.index + start &&
+						b.offset === from + start &&
 						b.stepId &&
 						b.argument !== step.member?.argument,
 				);
 				if (parameter)
 					return (
 						<span
-							key={match.index}
+							key={from}
 							className="parameter"
 							data-anchor={parameter.argument}
 						>
 							{token}
 						</span>
 					);
-				const next = text[match.index + token.length];
-				const style = token.startsWith('"')
-					? "string"
-					: next === "("
-						? "function"
-						: next === "="
-							? "argument"
-							: /^\d/.test(token)
-								? "number"
-								: undefined;
+
+				const producer = reference(step, steps, {
+					token,
+					from: from + start,
+					style,
+				});
 				return (
-					<span key={match.index} className={style}>
+					<span
+						key={from}
+						className={producer ? "syntax reference" : style}
+						data-tone={producer ? tone(producer) : undefined}
+					>
 						{token}
 					</span>
 				);

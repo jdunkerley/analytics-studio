@@ -71,6 +71,13 @@ export function ProjectBar({
 	const [error, setError] = useState("");
 	const dialog = useRef<HTMLDialogElement>(null);
 	const operation = useRef(0);
+	const unsavedWrite = useRef<symbol | null>(null);
+	useLayoutEffect(
+		() => () => {
+			unsavedWrite.current = null;
+		},
+		[],
+	);
 	useLayoutEffect(() => {
 		if (
 			state.status !== "applied" ||
@@ -78,20 +85,29 @@ export function ProjectBar({
 			recovery !== undefined
 		)
 			return;
-		try {
-			const text = files.serialize(state.source, false);
-			if (localStorage.getItem("studio.current") !== stored.current) {
-				setStorageError(
-					"Project changed in another tab. Export your copy before reloading.",
-				);
-				return;
-			}
-			localStorage.setItem("studio.current", text);
-			stored.current = text;
-			setStorageError("");
-		} catch {
-			setStorageError("Local storage unavailable. Export a copy.");
+		const write = Symbol();
+		unsavedWrite.current = write;
+		// Serialize cooperating tabs. Never fall back to an unlocked overwrite.
+		async function persist() {
+			await navigator.locks.request("studio.current", () => {
+				if (write !== unsavedWrite.current) return;
+				const text = files.serialize(state.source, false);
+				if (localStorage.getItem("studio.current") !== stored.current) {
+					setStorageError(
+						"Project changed in another tab. Export your copy before reloading.",
+					);
+					return;
+				}
+				localStorage.setItem("studio.current", text);
+				stored.current = text;
+				unsavedWrite.current = null;
+				setStorageError("");
+			});
 		}
+		void persist().catch(() => {
+			if (write === unsavedWrite.current)
+				setStorageError("Local storage unavailable. Export a copy.");
+		});
 	}, [state, files, replaced, stored, recovery]);
 	const blocked = state.status !== "applied";
 	const [editingCard, setEditingCard] = useState(false);
@@ -110,9 +126,9 @@ export function ProjectBar({
 		},
 		[],
 	);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		function warn(event: BeforeUnloadEvent) {
-			if ((storageError && state.revision > 0) || blocked || formOpen()) {
+			if (storageError || unsavedWrite.current || blocked || formOpen()) {
 				event.preventDefault();
 				event.returnValue = true;
 			}
@@ -121,7 +137,7 @@ export function ProjectBar({
 		return () => {
 			window.removeEventListener("beforeunload", warn);
 		};
-	}, [storageError, blocked, state.revision]);
+	}, [storageError, blocked]);
 
 	function show(action: "save" | "open" | "new") {
 		setPickerKey((n) => n + 1);

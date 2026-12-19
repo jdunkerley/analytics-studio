@@ -4,7 +4,9 @@ import { EditorView } from "@codemirror/view";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { Expression } from "./step-edit";
+import { Workflow } from "./workflow";
 import { Live } from "./workspace";
 
 function snapshot(source: string): WorkflowSnapshot {
@@ -286,4 +288,61 @@ it("retains the producer dialog and attempted name after a delayed append failur
 	);
 	expect(field.value).toBe("copy2");
 	expect(field.disabled).toBe(false);
+});
+it.each(['sample("a\\"b")', 'unfinished("text'])(
+	"preserves expression text %s",
+	(expression) => {
+		const { container } = render(
+			<Expression
+				step={{
+					id: "x",
+					name: "x",
+					expression,
+					result: { kind: "scalar", value: 1 },
+				}}
+			/>,
+		);
+		expect(container.textContent).toBe(expression);
+	},
+);
+it("keeps the heading anchor only for the argument missing an offset", () => {
+	vi.stubGlobal(
+		"ResizeObserver",
+		class {
+			observe() {}
+			disconnect() {}
+		},
+	);
+	try {
+		const scalar = (name: string) => ({
+			name,
+			id: name,
+			expression: "1",
+			result: { kind: "scalar" as const, value: 1 },
+		});
+		const { container } = render(
+			<Workflow
+				snapshot={{
+					source: "",
+					logs: [],
+					steps: [
+						scalar("a"),
+						scalar("b"),
+						{
+							...scalar("c"),
+							expression: "combine(a, b)",
+							bindings: [
+								{ kind: "scalar", argument: "first", stepId: "a", offset: 8 },
+								{ kind: "scalar", argument: "second", stepId: "b" },
+							],
+						},
+					],
+				}}
+			/>,
+		);
+		const anchors = container.querySelectorAll<HTMLElement>(".heading-anchor");
+		expect(Array.from(anchors, (a) => a.style.display)).toEqual(["none", ""]);
+	} finally {
+		vi.unstubAllGlobals();
+	}
 });

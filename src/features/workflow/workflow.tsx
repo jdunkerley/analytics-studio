@@ -22,7 +22,32 @@ import { CodeXml, Terminal } from "@/ui/icons";
 import { AddStep } from "./add-step";
 import { CardForm } from "./card-form";
 import { Graph, streamLayout } from "./graph";
+import { highlights } from "./syntax";
 
+function ReadOnlyCode({ snapshot }: { snapshot: WorkflowSnapshot }) {
+	const parts = [];
+	let cursor = 0;
+	for (const mark of highlights(snapshot)) {
+		if (mark.from < cursor) continue;
+		parts.push(
+			snapshot.source.slice(cursor, mark.from),
+			<span
+				key={mark.from}
+				data-tone={mark.tone}
+				className={"syntax " + mark.style}
+			>
+				{snapshot.source.slice(mark.from, mark.to)}
+			</span>,
+		);
+		cursor = mark.to;
+	}
+	return (
+		<pre>
+			{parts}
+			{snapshot.source.slice(cursor)}
+		</pre>
+	);
+}
 const SourceEditor = lazy(() => import("./source-editor"));
 
 class EditorBoundary extends Component<{ children: ReactNode }> {
@@ -278,7 +303,7 @@ export function Workflow({
 					{panel === "Logs" ? (
 						<pre>{(editing?.state.logs ?? snapshot.logs).join("\n")}</pre>
 					) : (
-						!editing && <pre>{snapshot.source}</pre>
+						!editing && <ReadOnlyCode snapshot={snapshot} />
 					)}
 				</div>
 			</div>

@@ -3,7 +3,8 @@
 The theme control in the header follows the operating system by default.
 Choose Light or Dark to override it in this browser, or System to follow
 OS changes again. Trace a parameter by selecting its connected name.
-Member calls connect at the dot on the left rail.
+Member calls connect at the dot on the left rail. Code uses the same
+colors as the cards for names, references, functions, arguments and literals.
 
 An early frontend for exploring analytics workflows. The app opens a
 read-only example of 855 bike trips across four fictional stations. Try

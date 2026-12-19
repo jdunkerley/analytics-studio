@@ -15,14 +15,30 @@ import {
 	EditorState,
 	type Extension,
 	StateEffect,
+	StateField,
 } from "@codemirror/state";
 import {
+	Decoration,
+	type DecorationSet,
 	drawSelection,
 	EditorView,
 	keymap,
 	lineNumbers,
 } from "@codemirror/view";
 import { useLayoutEffect, useRef, useState } from "react";
+
+import { highlights } from "./syntax";
+
+const colorize = StateEffect.define<DecorationSet>();
+const colors = StateField.define<DecorationSet>({
+	create: () => Decoration.none,
+	update(value, tr) {
+		for (const effect of tr.effects)
+			if (effect.is(colorize)) return effect.value;
+		return tr.docChanged ? Decoration.none : value;
+	},
+	provide: (field) => EditorView.decorations.from(field),
+});
 
 // CodeMirror history stores normalized text. Restore separators alongside
 // it, including when undoing a deletion of the entire document.
@@ -99,6 +115,7 @@ export default function SourceEditor({
 			return open;
 		}
 		extensions.current = [
+			colors,
 			invertedEffects.of((tr) =>
 				tr.docChanged
 					? [restoreBreaks.of(editorSource.current.match(/\r\n?|\n/g) ?? [])]
@@ -283,6 +300,28 @@ export default function SourceEditor({
 			if (selection) view.dispatch({ selection, scrollIntoView: true });
 		}
 	}, [state, selected, onSelect]);
+	useLayoutEffect(() => {
+		const view = editor.current;
+		if (!view || state.snapshot.source !== state.source) return;
+		const marks = highlights(state.snapshot).flatMap(
+			({ from, to, style, tone }) => {
+				const range = coordinates(state.source, { from, to });
+				if (
+					!range ||
+					range.head <= range.anchor ||
+					range.head > view.state.doc.length
+				)
+					return [];
+				return [
+					Decoration.mark({
+						class: "syntax " + style,
+						attributes: { "data-tone": tone ?? "source" },
+					}).range(range.anchor, range.head),
+				];
+			},
+		);
+		view.dispatch({ effects: colorize.of(Decoration.set(marks, true)) });
+	}, [state.snapshot, state.source]);
 	useLayoutEffect(() => {
 		const view = editor.current;
 		if (!request) return;

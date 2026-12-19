@@ -66,7 +66,10 @@ export function Shell({ children }: { children: ReactNode }) {
 	return (
 		<div className="studio flex h-dvh flex-col">
 			<header className="studio-heading">
-				<h1 className="flex items-center gap-2 text-base font-semibold tracking-tight">
+				<h1
+					aria-label="Analytics Studio"
+					className="flex items-center gap-2 text-base font-semibold tracking-tight"
+				>
 					<span className="rounded-lg bg-teal-700 p-1.5 text-white">
 						<ChartNoAxesCombined size={18} aria-hidden />
 					</span>

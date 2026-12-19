@@ -237,13 +237,13 @@ body {
 	border-radius: 12px;
 	background: color-mix(in srgb, var(--step-accent) 4%, var(--card));
 }
-.step[data-tone="table"] {
+[data-tone="table"] {
 	--step-accent: var(--teal);
 }
-.step[data-tone="number"] {
+[data-tone="number"] {
 	--step-accent: var(--orange);
 }
-.step[data-tone="sum"] {
+[data-tone="sum"] {
 	--step-accent: var(--purple);
 }
 .step::before {
@@ -315,13 +315,27 @@ body {
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
+.syntax[data-tone="source"] {
+	--step-accent: var(--blue);
+}
+.syntax.identifier {
+	font-style: italic;
+}
+.syntax.identifier,
+.syntax.reference,
+.syntax.function,
 .expression .function {
 	color: var(--step-accent);
 	font-weight: 600;
 }
+.syntax.string,
+.syntax.number,
 .expression .string,
 .expression .number {
 	color: var(--green);
+}
+.syntax.argument {
+	color: var(--subtle);
 }
 .expression .argument {
 	color: var(--subtle);
@@ -398,9 +412,7 @@ body {
 .heading-anchor {
 	margin-right: 34px;
 }
-.step:has(.expression:not([hidden]) [data-anchor]) .heading-anchor {
-	display: none;
-}
+
 .port.parameter {
 	color: var(--wire);
 	background: color-mix(in srgb, var(--wire) 10%, transparent);

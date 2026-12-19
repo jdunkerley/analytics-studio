@@ -205,3 +205,46 @@ test("uses the system or stored theme before the application bundle loads", asyn
 		"rgb(250, 251, 253)",
 	);
 });
+test("Code shares card and input colors in both themes", async ({ page }) => {
+	await page.goto("/");
+	await page.getByRole("button", { name: "Code", exact: true }).click();
+	for (const theme of ["light", "dark"]) {
+		await page.getByLabel("Theme", { exact: true }).selectOption(theme);
+		const expected = await page
+			.locator('[data-node="stations"] .text-accent')
+			.first()
+			.evaluate((el) => getComputedStyle(el).color);
+		await expect(page.locator(".read-only .expression .reference")).toHaveCSS(
+			"color",
+			expected,
+		);
+		await expect(page.locator("pre .reference")).toHaveCSS("color", expected);
+	}
+	await page.getByLabel("Example", { exact: true }).selectOption("filter");
+	const code = page.locator(".cm-content");
+	const color = async (selector: string) =>
+		page
+			.locator(".stream-graph " + selector)
+			.first()
+			.evaluate((el) => getComputedStyle(el).color);
+	for (const theme of ["light", "dark"]) {
+		await page.getByLabel("Theme", { exact: true }).selectOption(theme);
+		await expect(code.locator(".identifier").first()).toHaveCSS(
+			"color",
+			await color('[data-node="stations"] .text-accent'),
+		);
+		await expect(code.locator(".function", { hasText: "filter" })).toHaveCSS(
+			"color",
+			await color('[data-node="busy"] .function'),
+		);
+		await expect(code.locator(".reference", { hasText: "minimum" })).toHaveCSS(
+			"color",
+			await color('[data-node="minimum"] .text-accent'),
+		);
+		for (const kind of ["argument", "string", "number"])
+			await expect(code.locator("." + kind).first()).toHaveCSS(
+				"color",
+				await color(".expression ." + kind),
+			);
+	}
+});

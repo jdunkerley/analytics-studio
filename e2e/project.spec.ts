@@ -192,3 +192,58 @@ test("live card expressions, recovery and reload", async ({ page: p }) => {
 		p.getByRole("complementary", { name: "Inspector" }),
 	).toContainText("stations");
 });
+test("a competing tab cannot overwrite a project during replacement", async ({
+	page: p,
+}) => {
+	await start(p);
+	await p.setViewportSize({ width: 750, height: 800 });
+	await expect(
+		p.getByRole("heading", { name: "Analytics Studio" }),
+	).toBeVisible();
+	const other = await p.context().newPage();
+	await other.goto("/");
+	await other.evaluate(
+		() =>
+			new Promise<void>((ready) => {
+				void navigator.locks.request(
+					"studio.current",
+					() =>
+						new Promise<void>((release) => {
+							window.addEventListener(
+								"release",
+								() => {
+									localStorage.setItem("studio.current", "other project");
+									release();
+								},
+								{ once: true },
+							);
+							ready();
+						}),
+				);
+			}),
+	);
+	await p.getByLabel("Project menu").click();
+	await button(p, "New Project").click();
+	await button(p, "Start empty").click();
+	await expect(button(p, "Add source")).toBeVisible();
+	await expect
+		.poll(() =>
+			p.evaluate(async () =>
+				(await navigator.locks.query()).pending?.some(
+					(lock) => lock.name === "studio.current",
+				),
+			),
+		)
+		.toBe(true);
+	await other.evaluate(() => window.dispatchEvent(new Event("release")));
+	await expect(p.getByRole("alert")).toContainText("changed in another tab");
+	expect(await p.evaluate(() => localStorage.getItem("studio.current"))).toBe(
+		"other project",
+	);
+	expect(
+		await p.evaluate(() =>
+			window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+		),
+	).toBe(false);
+	await other.close();
+});

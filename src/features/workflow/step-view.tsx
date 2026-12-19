@@ -7,6 +7,7 @@ import { AddStep } from "./add-step";
 import { Ports } from "./graph";
 import { Expression, StepEdit } from "./step-edit";
 import { StreamAction } from "./stream-action";
+import { tone } from "./syntax";
 
 export function StepView({
 	appendSession,
@@ -55,15 +56,7 @@ export function StepView({
 			className="step"
 			data-selected={selected}
 			data-kind={step.result.kind}
-			data-tone={
-				step.result.kind === "table"
-					? step.bindings?.length
-						? "table"
-						: "source"
-					: step.editableValue
-						? "number"
-						: "sum"
-			}
+			data-tone={tone(step)}
 		>
 			{steps && !!step.bindings?.length && (
 				<Ports step={step} steps={steps} session={session} />
@@ -176,7 +169,7 @@ export function StepView({
 				{canEdit && (step.editableExpression || step.editableValue) ? (
 					<StepEdit field="expression" step={step} session={session} />
 				) : (
-					<Expression step={step} />
+					<Expression step={step} steps={steps} />
 				)}
 			</div>
 			<div id={`${id}-result`} hidden={!result} className="step-result">

@@ -261,6 +261,21 @@ export function Graph({
 		);
 		function draw() {
 			for (const node of cards) {
+				const inline = new Set(
+					Array.from(
+						node.querySelectorAll<HTMLElement>(
+							".expression:not([hidden]) [data-anchor]",
+						),
+						(el) => el.dataset.anchor,
+					),
+				);
+				for (const fallback of node.querySelectorAll<HTMLElement>(
+					".heading-anchor",
+				)) {
+					fallback.style.display = inline.has(fallback.dataset.anchor)
+						? "none"
+						: "";
+				}
 				const anchor =
 					node.querySelector<HTMLElement>(".expression:not([hidden])") ??
 					node.querySelector<HTMLElement>(".step-heading");
