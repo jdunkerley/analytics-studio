@@ -17,8 +17,8 @@ import {
 import { declarations, parseBikeSource, patchBikeSource } from "./bike-source";
 import { parseTable } from "./import-table";
 
-function paste(text: string, source?: string) {
-	const table = parseTable(text);
+function importTable(text: string, format: "csv" | "tsv", source?: string) {
+	const table = parseTable(text, format);
 	const numeric = table.columns.some(
 		(c) => c.label === "Trips" && c.type === "Number",
 	);
@@ -43,7 +43,7 @@ export async function openBikeSession(
 	const table: Table = input ?? bikeInput();
 	const trips = table.columns.findIndex((c) => c.label === "Trips");
 	const numeric =
-		table.tsv === undefined ||
+		(table.tsv === undefined && table.csv === undefined) ||
 		(trips >= 0 && table.rows.some((r) => typeof r.cells[trips] === "number"));
 	const stations = tablePreview(table.columns, table.rows);
 	const db = new AsyncDuckDB(new VoidLogger(), new Worker(worker));
@@ -207,7 +207,8 @@ export async function openBikeSession(
 				bikeOperations(snapshot).filter((op) => numeric || !op.producer),
 			reconnect: true,
 			files: {
-				paste,
+				paste: (text) => importTable(text, "tsv"),
+				csv: (text) => importTable(text, "csv"),
 				create: () => openBikeSession(undefined, ""),
 				inputLabel: `${external ? "Stations" : "Bike trips"} · ${table.rows.length} rows`,
 				serialize: (source, include) =>
@@ -217,7 +218,10 @@ export async function openBikeSession(
 					return {
 						missingInput: project.missingInput,
 						paste: project.missingInput
-							? (text) => paste(text, project.source)
+							? (text) => importTable(text, "tsv", project.source)
+							: undefined,
+						csv: project.missingInput
+							? (text) => importTable(text, "csv", project.source)
 							: undefined,
 						open: (input) =>
 							openBikeSession(

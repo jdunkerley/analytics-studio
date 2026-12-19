@@ -123,9 +123,20 @@ adapter accepts up to 5,000 pairs of station text and a finite trip count
 within the safe integer range or null. Files are limited to 2 MB each.
 These limits apply to legacy JSON inputs and project versions 1–3.
 
-## Paste a table
+## Import a table
 
-Choose **New Project** and expand **Paste table**. Paste tab-separated
+In **New Project** or when reconnecting Stations in **Open Project**, choose
+**Import CSV** and select a local UTF-8 comma-separated file. The first row
+contains the headers. Double-quote cells containing commas or line breaks
+and double any quotes inside them. Review the preview and choose **Use table**.
+The browser reads the file only when selected. Cancel keeps the current workflow.
+The same limits, types and operations apply to CSV and paste.
+
+**Include data** embeds the original CSV text in a version 5 download.
+Workflow-only exports and local recovery require explicit reconnection.
+Neither mode needs a file path. Earlier project versions still open.
+
+Choose **New Project** and select **Paste table**. Paste tab-separated
 cells with unique column names in the first row. Use double quotes around
 tabs and line breaks, and double a quote inside a quoted cell. The limits
 are 10,000 data rows, 50 columns and 5 MiB of UTF-8 text. Blank cells

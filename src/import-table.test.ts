@@ -4,8 +4,54 @@ import {
 	inputLimit,
 	parseTable,
 	projectLimit,
+	readCsv,
 	workflowLimit,
 } from "./import-table";
+
+it("matches paste for CSV with quoted commas, escaped quotes, multiline fields and blanks", () => {
+	const csv =
+		'\uFEFFStation,Trips\r\n"North, East",1\r\n"A ""B""",\r\n"West\r\nEnd",1\r\nSouth,4\r\n';
+	const table = parseTable(csv, "csv");
+	const paste = parseTable(
+		'Station\tTrips\nNorth, East\t1\n"A ""B"""\t\n"West\r\nEnd"\t1\nSouth\t4',
+	);
+	expect(table.rows).toEqual(paste.rows);
+	expect(table.columns).toEqual(paste.columns);
+	const saved = serializeBike(
+		'stations = input("Stations")',
+		{ table, external: true },
+		true,
+	);
+	expect(readBikeProject(saved).resolve()).toEqual(table);
+	expect(() =>
+		readBikeProject(saved.replace('"version":5', '"version":4')),
+	).toThrow();
+	expect(() =>
+		readBikeProject(JSON.stringify({ ...JSON.parse(saved), csv: "x,y\n1" })),
+	).toThrow(/Row 2/);
+});
+it.each(['bad"cell,1', '"open,1', '"closed"x,1', "x,1,2", "x"])(
+	"reports a malformed CSV record %s",
+	(record) => {
+		expect(() =>
+			parseTable('Station,Trips\r\n"multi\r\nline",0\r\n' + record, "csv"),
+		).toThrow(/Row 3/);
+	},
+);
+it("rejects oversized files before reading and rejects invalid UTF-8", async () => {
+	let reads = 0;
+	const file = {
+		size: inputLimit + 1,
+		arrayBuffer: async () => {
+			reads++;
+			return new Uint8Array([255]).buffer;
+		},
+	};
+	await expect(readCsv(file as File)).rejects.toThrow(/5 MiB/);
+	expect(reads).toBe(0);
+	file.size = 1;
+	await expect(readCsv(file as File)).rejects.toThrow(/UTF-8/);
+});
 
 it("keeps long numeric-looking identifiers as text and accepts decimal forms", () => {
 	const id = "1".repeat(40000) + "x";

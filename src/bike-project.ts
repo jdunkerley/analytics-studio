@@ -3,7 +3,10 @@ import { bikeInput } from "@analytics-studio/sdk/example";
 import { parseBikeSource } from "./bike-source";
 
 import { parseTable, projectLimit, workflowLimit } from "./import-table";
-export type Table = ReturnType<typeof bikeInput> & { tsv?: string };
+export type Table = ReturnType<typeof bikeInput> & {
+	tsv?: string;
+	csv?: string;
+};
 export const maxBytes = workflowLimit;
 // Only the filter threshold takes a scalar reference in this four-role grammar.
 export function bindings(
@@ -103,13 +106,22 @@ export function serializeBike(
 	includeData: boolean,
 ) {
 	const doc = metadata(source, external);
-	if (external && table.tsv !== undefined && includeData) {
+	if (
+		external &&
+		(table.tsv !== undefined || table.csv !== undefined) &&
+		includeData
+	) {
 		const base = JSON.stringify(doc);
 		if (new TextEncoder().encode(base).length > maxBytes)
 			throw new Error(
 				"Workflow exceeds 2 MB. Shorten the source before exporting.",
 			);
-		const text = JSON.stringify({ ...doc, version: 4, tsv: table.tsv });
+		const text = JSON.stringify({
+			...doc,
+			...(table.csv !== undefined
+				? { version: 5, csv: table.csv }
+				: { version: 4, tsv: table.tsv }),
+		});
 		if (new TextEncoder().encode(text).length > projectLimit)
 			throw new Error("Project too large. Export the workflow without data.");
 		return text;
@@ -140,24 +152,23 @@ export function readBikeProject(text: string) {
 			(doc.version === 1 ||
 				doc.version === 2 ||
 				doc.version === 3 ||
-				doc.version === 4) &&
+				doc.version === 4 ||
+				doc.version === 5) &&
 			"source" in doc &&
 			typeof doc.source === "string",
 	);
 	const { source } = doc;
 	check(source.length <= maxBytes);
 	const expected = metadata(source);
-	if (doc.version === 4) {
-		check(
-			expected.input === "external" &&
-				"tsv" in doc &&
-				typeof doc.tsv === "string",
-		);
-		check(matches(doc, { ...expected, version: 4, tsv: doc.tsv }));
+	if (doc.version === 4 || doc.version === 5) {
+		const format = doc.version === 4 ? "tsv" : "csv";
+		const raw: unknown = Reflect.get(doc, format);
+		check(expected.input === "external" && typeof raw === "string");
+		check(matches(doc, { ...expected, version: doc.version, [format]: raw }));
 		check(
 			new TextEncoder().encode(JSON.stringify(expected)).length <= maxBytes,
 		);
-		const table = parseTable(doc.tsv);
+		const table = parseTable(raw, format);
 		return {
 			source,
 			external: true,

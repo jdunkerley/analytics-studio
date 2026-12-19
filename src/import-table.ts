@@ -26,18 +26,45 @@ function outsideRange(value: string) {
 }
 
 // Only a quote at the start of a field opens a quoted cell.
-function recordsText(text: string) {
+function recordsText(text: string, delimiter: string) {
 	let quoted = false;
+	let row = 1;
+	let width = 1;
 	let start = 0;
 	const parts: string[] = [];
 	for (let i = 0; i < text.length; i++) {
 		if (text[i] === '"') {
 			if (quoted && text[i + 1] === '"') i++;
-			else if (quoted || i === 0 || /[\t\r\n]/.test(text.charAt(i - 1)))
-				quoted = !quoted;
+			else if (quoted) {
+				quoted = false;
+				if (
+					delimiter === "," &&
+					i + 1 < text.length &&
+					!/[,\r\n]/.test(text.charAt(i + 1))
+				)
+					throw new Error(
+						"Row " + row + " — unexpected character after closing quote.",
+					);
+			} else if (
+				i === 0 ||
+				text[i - 1] === delimiter ||
+				/[\r\n]/.test(text.charAt(i - 1))
+			)
+				quoted = true;
+			else if (delimiter === ",")
+				throw new Error(
+					"Row " + row + " — unexpected quote in unquoted field.",
+				);
 			continue;
 		}
-		if (quoted || text[i] !== "\r") continue;
+		if (quoted) continue;
+		if (text[i] === delimiter && ++width > 50)
+			throw new Error("Row " + row + " exceeds 50 columns.");
+		if (text[i] === "\r" || text[i] === "\n") {
+			row++;
+			width = 1;
+		}
+		if (text[i] !== "\r") continue;
 		parts.push(text.slice(start, i), "\n");
 		if (text[i + 1] === "\n") i++;
 		start = i + 1;
@@ -46,17 +73,30 @@ function recordsText(text: string) {
 	return (parts.join("") + text.slice(start)).replace(/\n$/, "");
 }
 
-export function parseTable(text: string) {
+export async function readCsv(file: File) {
+	if (file.size > inputLimit) throw new Error("Choose a CSV file up to 5 MiB.");
+	const bytes = await file.arrayBuffer();
+	try {
+		return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+			bytes,
+		);
+	} catch {
+		throw new Error("Choose a UTF-8 CSV file.");
+	}
+}
+
+export function parseTable(text: string, format: "tsv" | "csv" = "tsv") {
 	if (
 		text.length > inputLimit ||
 		new TextEncoder().encode(text).length > inputLimit
 	)
 		throw new Error("Use at most 5 MiB of UTF-8 data.");
 	const records: string[][] = [];
-	const data = recordsText(text.replace(/^\uFEFF/, ""));
-	if (!data) throw new Error("Paste a header and at least one data row.");
+	const delimiter = format === "csv" ? "," : "\t";
+	const data = recordsText(text.replace(/^\uFEFF/, ""), delimiter);
+	if (!data) throw new Error("Include a header and at least one data row.");
 	Papa.parse<string[]>(data, {
-		delimiter: "\t",
+		delimiter,
 		newline: "\n",
 		fastMode: false,
 		step({ data: cells, errors }) {
@@ -116,5 +156,9 @@ export function parseTable(text: string) {
 			!cell.trim() ? null : columns[j]?.type === "Number" ? Number(cell) : cell,
 		),
 	}));
-	return { columns, rows, tsv: text };
+	return {
+		columns,
+		rows,
+		...(format === "csv" ? { csv: text } : { tsv: text }),
+	};
 }
