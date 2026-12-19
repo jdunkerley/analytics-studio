@@ -1,9 +1,10 @@
 import Papa from "papaparse";
 
 export const inputLimit = 5 * 1024 * 1024;
-// JSON escaping can turn each ASCII control character into six bytes.
-export const projectLimit = 6 * inputLimit + 2_000_000;
-const decimal = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+export const workflowLimit = 2_000_000;
+// Allow six bytes per escaped control character plus the JSON field itself.
+export const projectLimit = workflowLimit + 6 * inputLimit + ',"tsv":""'.length;
+const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 // Compare significant digits at the boundary where double rounding can
 // hide a fractional excess. The rounded magnitude already fixes the scale.

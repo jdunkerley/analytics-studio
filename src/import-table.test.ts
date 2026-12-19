@@ -1,6 +1,34 @@
 import { expect, it } from "vitest";
 import { readBikeProject, serializeBike } from "./bike-project";
-import { inputLimit, parseTable } from "./import-table";
+import {
+	inputLimit,
+	parseTable,
+	projectLimit,
+	workflowLimit,
+} from "./import-table";
+
+it("keeps long numeric-looking identifiers as text and accepts decimal forms", () => {
+	const id = "1".repeat(40000) + "x";
+	const table = parseTable("ID\tTrips\n" + id + "\t+.5\nB\t1.\nC\t-2.5e+1");
+	expect(table.rows[0]?.cells[0]).toBe(id);
+	expect(table.rows.map((r) => r.cells[1])).toEqual([0.5, 1, -25]);
+});
+
+it("reopens maximally escaped TSV with a full workflow budget", () => {
+	const tsv = "\u0001\n" + "\u0001".repeat(inputLimit - 2);
+	const input = { table: parseTable(tsv), external: true };
+	const base = 'stations = input("Stations") #';
+	const metadata = JSON.stringify(
+		JSON.parse(serializeBike(base, input, false)),
+	);
+	const source = base + "x".repeat(workflowLimit - metadata.length);
+	const file = serializeBike(source, input, true);
+	expect(file.length).toBeGreaterThan(workflowLimit + 6 * inputLimit);
+	expect(file.length).toBeLessThanOrEqual(projectLimit);
+	const reopened = readBikeProject(file);
+	expect(reopened.source).toBe(source);
+	expect(reopened.resolve().rows[0]?.cells[0]).toBe(tsv.slice(2));
+});
 
 it("infers over whole columns and preserves quoted text and formulas", () => {
 	const data = parseTable(

@@ -2,9 +2,9 @@ import type { InputBinding } from "@analytics-studio/sdk";
 import { bikeInput } from "@analytics-studio/sdk/example";
 import { parseBikeSource } from "./bike-source";
 
-import { parseTable, projectLimit } from "./import-table";
+import { parseTable, projectLimit, workflowLimit } from "./import-table";
 export type Table = ReturnType<typeof bikeInput> & { tsv?: string };
-export const maxBytes = 2_000_000;
+export const maxBytes = workflowLimit;
 // Only the filter threshold takes a scalar reference in this four-role grammar.
 export function bindings(
 	refs: readonly { id: string }[],
@@ -109,7 +109,10 @@ export function serializeBike(
 			throw new Error(
 				"Workflow exceeds 2 MB. Shorten the source before exporting.",
 			);
-		return JSON.stringify({ ...doc, version: 4, tsv: table.tsv });
+		const text = JSON.stringify({ ...doc, version: 4, tsv: table.tsv });
+		if (new TextEncoder().encode(text).length > projectLimit)
+			throw new Error("Project too large. Export the workflow without data.");
+		return text;
 	}
 	const rows = includeData ? table.rows.map((r) => r.cells) : undefined;
 	if (rows) {
