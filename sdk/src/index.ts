@@ -92,6 +92,7 @@ export interface TableImport {
 	open(): Promise<WorkflowSession>;
 }
 export interface ProjectFiles {
+	csv?(text: string): TableImport;
 	paste?(text: string): TableImport;
 	create?(): Promise<WorkflowSession>;
 	readonly inputLabel: string;
@@ -99,6 +100,7 @@ export interface ProjectFiles {
 	/** Validate before replacing anything. Only explicitly selected input text is supplied. */
 	prepare(text: string): {
 		readonly missingInput?: string;
+		csv?(text: string): TableImport;
 		paste?(text: string): TableImport;
 		open(input?: string): Promise<WorkflowSession>;
 	};

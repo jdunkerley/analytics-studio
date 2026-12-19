@@ -118,6 +118,7 @@ export function ProjectBar({
 	const blocked = state.status !== "applied";
 	const [editingCard, setEditingCard] = useState(false);
 	const [pickerKey, setPickerKey] = useState(recovery ? 1 : 0);
+	const [inputKey, setInputKey] = useState(0);
 	const visible = useContext(EditableExample);
 	const shown = useRef(0);
 	useLayoutEffect(() => {
@@ -209,8 +210,8 @@ export function ProjectBar({
 			);
 		}
 	}
-	const paste =
-		mode === "new" ? files.paste : mode === "open" ? project?.paste : undefined;
+	const imports =
+		mode === "new" ? files : mode === "open" ? project : undefined;
 	const primary =
 		"rounded-md bg-brand px-4 py-2 font-medium text-white cursor-pointer disabled:opacity-50";
 	return (
@@ -258,7 +259,10 @@ export function ProjectBar({
 							? "Export project"
 							: "Open Project"
 				}
-				onCancel={cancel}
+				onCancel={(event) => {
+					// A cancelled file picker must leave the project dialog open.
+					if (event.target === event.currentTarget) cancel();
+				}}
 				className="m-auto w-[28rem] max-w-full rounded-2xl bg-white p-6 text-inherit shadow-xl backdrop:bg-slate-900/35"
 			>
 				<h2 className="mb-4 text-lg font-semibold">
@@ -281,6 +285,7 @@ export function ProjectBar({
 								<Picker
 									label="Workflow file"
 									onPick={(file) => {
+										setInputKey((n) => n + 1);
 										setProject(undefined);
 										setInput(undefined);
 										void run(async (id) => {
@@ -376,10 +381,11 @@ export function ProjectBar({
 								</button>
 							</>
 						)}
-						{paste && (
+						{(imports?.paste || imports?.csv) && (
 							<ImportTable
-								key={`import-${pickerKey}`}
-								paste={paste}
+								key={`import-${pickerKey}-${inputKey}`}
+								paste={imports.paste}
+								csv={imports.csv}
 								busy={busy}
 								accept={(preview) =>
 									void run(async (id) => {

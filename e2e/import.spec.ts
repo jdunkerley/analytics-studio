@@ -1,7 +1,16 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
 
 const data = "Station\tTrips\nNorth\t1\nEast\t\nWest\t1\nSouth\t4";
+const csv =
+	'Station,Trips\r\n"North, East",1\r\n"A ""B""",\r\n"West\r\nEnd",1\r\nSouth,4\r\n';
+async function chooseCsv(p: Page, contents = csv) {
+	await p.getByLabel("CSV file", { exact: true }).setInputFiles({
+		name: "stations.csv",
+		mimeType: "text/csv",
+		buffer: Buffer.from(contents),
+	});
+}
 const button = (p: Page, name: string) =>
 	p.getByRole("button", { name, exact: true });
 const total = (p: Page) =>
@@ -27,6 +36,101 @@ async function save(p: Page, include: boolean) {
 	await button(p, "Download project").click();
 	return readFile(await (await pending).path(), "utf8");
 }
+test("CSV matches paste, stays local and reopens with or without data", async ({
+	page: p,
+	browser,
+}) => {
+	test.setTimeout(60000);
+	await p.setViewportSize({ width: 1280, height: 960 });
+	await start(p);
+	await menu(p, "New Project");
+	await button(p, "Import CSV").click();
+	await p.evaluate(() => {
+		const read = File.prototype.arrayBuffer;
+		File.prototype.arrayBuffer = function () {
+			const root = document.documentElement;
+			root.dataset.reads = String(Number(root.dataset.reads ?? 0) + 1);
+			return read.call(this);
+		};
+	});
+	await chooseCsv(p);
+	const table = p.getByRole("table", { name: "Import preview" });
+	await expect(table).toContainText("North, East");
+	await expect(table).toContainText('A "B"');
+	await expect(table).toContainText("Missing");
+	await button(p, "Use table").focus();
+	await p.evaluate(() => window.dispatchEvent(new Event("focus")));
+	await expect(p.locator("html")).toHaveAttribute("data-reads", "1");
+	if (process.env.CAPTURE_WORKFLOW)
+		await p.screenshot({ path: ".playwright/csv15.png" });
+	await button(p, "Use table").click();
+	await expect(total(p)).toHaveText("6");
+	await button(p, "Profile for stations").click();
+	await expect(
+		p.getByRole("row", { name: /Trips/ }).getByRole("cell"),
+	).toHaveText(["1", "2", "1", "4", "2"]);
+	await expect(p.locator("html")).toHaveAttribute("data-reads", "1");
+	const plain = await save(p, false);
+	const embedded = await save(p, true);
+	expect(JSON.parse(embedded).csv).toBe(csv);
+	expect(embedded).not.toContain("stations.csv");
+	expect(plain).not.toContain("North");
+	expect(
+		await p.evaluate(() => localStorage.getItem("studio.current")),
+	).not.toContain("North");
+	for (const text of [plain, embedded]) {
+		const fresh = await browser.newPage({
+			viewport: { width: 1280, height: 1080 },
+		});
+		try {
+			await start(fresh);
+			await menu(fresh, "Open Project");
+			await fresh.getByLabel("Workflow file").setInputFiles({
+				name: "project.json",
+				mimeType: "application/json",
+				buffer: Buffer.from(text),
+			});
+			if (text === plain) {
+				await button(fresh, "Import CSV").click();
+				await chooseCsv(fresh);
+				await expect(button(fresh, "Use table")).toBeVisible();
+				if (process.env.CAPTURE_WORKFLOW)
+					await fresh.screenshot({ path: ".playwright/reconnect15.png" });
+				await button(fresh, "Use table").click();
+			} else await button(fresh, "Open workflow").click();
+			await expect(total(fresh)).toHaveText("6");
+			await expect(
+				fresh.getByRole("article", { name: "stations" }),
+			).toContainText("North, East");
+		} finally {
+			await fresh.close();
+		}
+	}
+});
+test("replacing a CSV clears stale previews and cancel preserves the document", async ({
+	page: p,
+}, info) => {
+	await start(p);
+	await menu(p, "New Project");
+	await button(p, "Import CSV").click();
+	await chooseCsv(p);
+	await expect(button(p, "Use table")).toBeVisible();
+	const picker = p.getByLabel("CSV file", { exact: true });
+	const file = info.outputPath("retry.csv");
+	await writeFile(file, "Station,Trips\nBad");
+	await picker.setInputFiles(file);
+	await expect(p.getByRole("alert")).toContainText("Row 2");
+	await expect(button(p, "Use table")).toHaveCount(0);
+	await expect(picker).toHaveValue("");
+	await writeFile(file, "Station,Trips\nSouth,4");
+	await picker.setInputFiles(file);
+	await expect(p.getByText("1 row · 2 columns")).toBeVisible();
+	await expect(button(p, "Use table")).toBeVisible();
+	await picker.dispatchEvent("cancel", { bubbles: true });
+	await expect(button(p, "Use table")).toBeVisible();
+	await button(p, "Cancel").click();
+	await expect(total(p)).toHaveText("596");
+});
 test("paste, profile, filter, reopen and reconnect", async ({
 	page: p,
 	browser,
