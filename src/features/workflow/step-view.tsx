@@ -1,21 +1,57 @@
-import type { Step } from "@analytics-studio/sdk";
+import type { Step, WorkflowSession } from "@analytics-studio/sdk";
 import { useId, useState } from "react";
 import { DataTable } from "@/components/data-table";
 import { DisclosureButton } from "@/ui/disclosure-button";
 import { CodeXml, PanelBottom, Sigma, Table2 } from "@/ui/icons";
+import { StepEdit } from "./step-edit";
 
-export function StepView({ step, stale }: { step: Step; stale?: boolean }) {
+export function StepView({
+	step,
+	stale,
+	session,
+	selected,
+	select,
+}: {
+	step: Step;
+	stale?: boolean;
+	session?: WorkflowSession;
+	selected?: boolean;
+	select?: () => void;
+}) {
 	const id = useId();
 	const [code, setCode] = useState(true);
 	const [result, setResult] = useState(true);
 	const Icon = step.result.kind === "table" ? Table2 : Sigma;
 	return (
-		<article aria-labelledby={id} className="step" data-kind={step.result.kind}>
-			<div className="flex items-center gap-2">
+		<article
+			aria-labelledby={id}
+			className="step"
+			data-selected={selected}
+			data-kind={step.result.kind}
+		>
+			<div className="flex flex-wrap items-center gap-2">
 				<Icon className="text-accent" size={17} aria-hidden />
 				<h2 id={id} className="mr-auto text-sm font-medium italic">
-					{step.name}
+					{select ? (
+						<button
+							type="button"
+							className="cursor-pointer underline decoration-dotted underline-offset-4"
+							title="Select expression in Code"
+							onClick={select}
+						>
+							{step.name}
+						</button>
+					) : (
+						step.name
+					)}
 				</h2>
+				{session && (
+					<StepEdit
+						key={JSON.stringify([step.name, step.expression])}
+						step={step}
+						session={session}
+					/>
+				)}
 				<DisclosureButton
 					label={`Expression for ${step.name}`}
 					controls={`${id}-code`}
