@@ -1,31 +1,67 @@
 import type { Step, WorkflowSession } from "@analytics-studio/sdk";
-import { useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
+import { CardForm } from "./card-form";
 
 export function StepEdit({
 	step,
+	field,
 	session,
 }: {
 	step: Step;
+	field: "name" | "expression";
 	session: WorkflowSession;
 }) {
 	const [error, setError] = useState("");
+	const card = useContext(CardForm);
 	const [open, setOpen] = useState(false);
 	const pending = session.read().status === "pending";
-	if (!session.canPatch) return null;
+	const cancelling = useRef(false);
+	const input = useRef<HTMLInputElement>(null);
+	const trigger = useRef<HTMLButtonElement>(null);
+	const rename = field === "name";
+	const label = rename ? "Name" : step.editableValue ? "Value" : "Expression";
+	function close() {
+		setError("");
+		setOpen(false);
+		requestAnimationFrame(() => {
+			if (document.activeElement === document.body) trigger.current?.focus();
+		});
+	}
+	useLayoutEffect(() => {
+		if (open) {
+			input.current?.focus();
+			input.current?.select();
+		}
+	}, [open]);
 	if (!open)
 		return (
 			<button
-				className="disclosure"
 				type="button"
-				aria-label={`Edit ${step.name}`}
-				onClick={() => setOpen(true)}
+				ref={trigger}
+				className="cursor-text max-w-full text-left whitespace-pre-wrap [overflow-wrap:anywhere] hover:bg-white/5 rounded"
+				aria-label={
+					rename ? "Rename " + step.name : "Change expression for " + step.name
+				}
+				disabled={card.open}
+				onClick={() => {
+					cancelling.current = false;
+					setOpen(true);
+				}}
 			>
-				Edit
+				{rename ? step.name : <Expression step={step} />}
 			</button>
 		);
 	return (
 		<form
-			className="order-last flex w-full flex-wrap items-end gap-2 py-2 text-sm"
+			ref={card.register}
+			className="flex flex-wrap items-center gap-2 text-sm not-italic"
+			onKeyDown={(event) => {
+				if (event.key === "Escape" && !pending) {
+					event.preventDefault();
+					cancelling.current = true;
+					close();
+				}
+			}}
 			onSubmit={async (event) => {
 				event.preventDefault();
 				if (pending) return;
@@ -34,8 +70,16 @@ export function StepEdit({
 				setError("");
 				const submission = session.change({
 					id: step.id,
-					name: String(data.get("name")),
-					value: step.editableValue ? String(data.get("value")) : undefined,
+					name: rename ? String(data.get("entry")) : step.name,
+					value: step.editableValue
+						? rename
+							? step.expression
+							: String(data.get("entry"))
+						: undefined,
+					expression:
+						!rename && !step.editableValue
+							? String(data.get("entry"))
+							: undefined,
 				});
 				// change publishes the pending revision before yielding. Discard
 				// invalidates it even when the same form stays open for a retry.
@@ -45,7 +89,7 @@ export function StepEdit({
 				try {
 					await submission;
 					if (!current()) return;
-					setOpen(false);
+					close();
 				} catch (reason) {
 					if (!current()) return;
 					setError(
@@ -57,59 +101,76 @@ export function StepEdit({
 						document.activeElement === document.body ||
 						form.contains(document.activeElement)
 					) {
-						const field = form.elements.namedItem(
-							step.editableValue ? "value" : "name",
-						);
-						if (field instanceof HTMLInputElement) field.focus();
+						input.current?.focus();
 					}
 				}
 			}}
 		>
-			<label>
-				Name
-				<input
-					className="block w-36 rounded border border-line bg-white px-2 py-1.5"
-					name="name"
-					disabled={pending}
-					required
-					defaultValue={step.name}
-				/>
-			</label>
-			{step.editableValue && (
-				<label>
-					Value
-					<input
-						className="block w-24 rounded border border-line bg-white px-2 py-1.5"
-						name="value"
-						disabled={pending}
-						required
-						defaultValue={step.expression}
-					/>
-				</label>
-			)}
-			<button
-				disabled={pending}
-				className="rounded bg-brand px-3 py-1.5 text-white"
-				type="submit"
-			>
-				Update
-			</button>
-			<button
-				disabled={pending}
-				className="disclosure"
-				type="button"
-				onClick={() => {
-					setOpen(false);
-					setError("");
+			<input
+				ref={input}
+				onBlur={(event) => {
+					if (
+						!cancelling.current &&
+						!pending &&
+						!event.currentTarget.disabled &&
+						!event.currentTarget.form?.contains(event.relatedTarget)
+					)
+						event.currentTarget.form?.requestSubmit();
 				}}
-			>
-				Cancel
-			</button>
+				aria-label={label}
+				className="min-w-0 grow rounded border border-brand bg-white px-2 py-1 font-mono"
+				name="entry"
+				required
+				disabled={pending}
+				defaultValue={step[field]}
+			/>
 			{error && (
 				<p className="w-full text-red-800" role="alert">
 					{error}
 				</p>
 			)}
 		</form>
+	);
+}
+export function Expression({ step }: { step: Step }) {
+	const text = step.member?.call ?? step.expression;
+	const start = step.expression.length - text.length;
+	return (
+		<code>
+			{Array.from(text.matchAll(/"[^"]*"|[\w]+|[^\w"]/g), (match) => {
+				const token = match[0];
+				const parameter = step.bindings?.find(
+					(b) =>
+						b.offset === match.index + start &&
+						b.stepId &&
+						b.argument !== step.member?.argument,
+				);
+				if (parameter)
+					return (
+						<span
+							key={match.index}
+							className="parameter"
+							data-anchor={parameter.argument}
+						>
+							{token}
+						</span>
+					);
+				const next = text[match.index + token.length];
+				const style = token.startsWith('"')
+					? "string"
+					: next === "("
+						? "function"
+						: next === "="
+							? "argument"
+							: /^\d/.test(token)
+								? "number"
+								: undefined;
+				return (
+					<span key={match.index} className={style}>
+						{token}
+					</span>
+				);
+			})}
+		</code>
 	);
 }

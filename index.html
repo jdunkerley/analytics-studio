@@ -2,7 +2,23 @@
 <html lang="en-GB">
   <head>
     <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script>
+      // Set the palette before the stylesheet and application bundle load.
+      {
+        let theme;
+        try {
+          theme = localStorage.getItem("studio.theme");
+        } catch {
+          // System preference still works without browser storage.
+        }
+        document.documentElement.dataset.theme =
+          theme === "light" || theme === "dark"
+            ? theme
+            : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      }
+    </script>
     <title>Analytics Studio</title>
   </head>
   <body>

@@ -131,3 +131,19 @@ it.each([
 		readBikeProject(JSON.stringify({ ...JSON.parse(saved), version: 1 })),
 	).toThrow();
 });
+it("reopens the branch bindings and rejects a swapped or downlevel branch", () => {
+	const fork = source + '\r\nallTrips = sum(stations, column="Trips")';
+	const text = serializeBike(
+		fork,
+		{ table: bikeInput(), external: false },
+		false,
+	);
+	const doc = JSON.parse(text);
+	expect(doc.version).toBe(3);
+	expect(readBikeProject(text).source).toBe(fork);
+	expect(() =>
+		readBikeProject(JSON.stringify({ ...doc, version: 1 })),
+	).toThrow();
+	doc.steps.at(-1).bindings[0].stepId = "busy";
+	expect(() => readBikeProject(JSON.stringify(doc))).toThrow();
+});

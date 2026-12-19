@@ -312,3 +312,59 @@ it("keeps reconnect opt-in and commits only current adapter operations", async (
 	client.undo();
 	expect(client.read().source).toBe("");
 });
+it("rejects unadvertised stream actions before calling patch", async () => {
+	const patch = vi.fn((s: string) => s);
+	const { session } = setup(patch);
+	await expect(
+		session.change({
+			id: "busy",
+			name: "busy",
+			stream: { kind: "remove", replacement: "stations" },
+		}),
+	).rejects.toThrow("Stream edit unavailable");
+	await expect(
+		session.change({
+			id: "total",
+			name: "total",
+			stream: { kind: "insert", argument: "table", value: "200" },
+		}),
+	).rejects.toThrow("Stream edit unavailable");
+	expect(patch).not.toHaveBeenCalled();
+});
+it.each(["edit", "discard", "close"] as const)(
+	"rejects a stream change superseded by %s",
+	async (action) => {
+		const initial = evaluateBikeTrips(200);
+		let finish!: (snapshot: WorkflowSnapshot) => void;
+		const session = new WorkflowSession(
+			{
+				...initial,
+				steps: initial.steps.map((step) =>
+					step.id === "busy" ? { ...step, replacements: ["stations"] } : step,
+				),
+			},
+			{
+				patch: () => "removed",
+				evaluate: (source) =>
+					source === "removed"
+						? new Promise((resolve) => {
+								finish = resolve;
+							})
+						: Promise.resolve(initial),
+				close: () => {},
+			},
+		);
+		const pending = session.change({
+			id: "busy",
+			name: "busy",
+			stream: { kind: "remove", replacement: "stations" },
+		});
+		if (action === "edit") await session.edit("new draft");
+		else session[action]();
+		const latest = session.read();
+		finish({ ...initial, source: "removed" });
+		await expect(pending).rejects.toThrow(/superseded/);
+		expect(session.read()).toBe(latest);
+		expect(session.canUndo).toBe(false);
+	},
+);

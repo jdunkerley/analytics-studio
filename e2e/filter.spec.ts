@@ -19,29 +19,25 @@ test("edits a filtered draft in DuckDB independently of the original", async ({
 		await page.keyboard.press("ControlOrMeta+a");
 		await page.keyboard.insertText(text);
 	};
-	const apply = page.getByRole("button", { name: "Apply" });
-	const discard = page.getByRole("button", { name: "Discard" });
+	const undo = page.getByRole("button", { name: "Undo", exact: true });
 	const rows = page.getByRole("table", { name: "busy" }).getByRole("row");
 	const source = evaluateBikeTrips(160).source;
 	await replace(source);
 	await expect(total).toContainText("757");
 	await expect(rows).toHaveCount(4);
 	await expect(rows.last()).toContainText("South Park");
-	await expect(page.getByText("Draft", { exact: true })).toBeVisible();
-	await discard.click();
+	await undo.click();
 	await expect(total).toContainText("596");
 	await page.getByRole("button", { name: "Logs" }).click();
-	await expect(page.getByText(/DuckDB-Wasm · minimum 160/)).toContainText(
-		"total 757",
-	);
+	await expect(page.getByText(/Restored from document history/)).toBeVisible();
 	await page.getByRole("button", { name: "Code" }).click();
 	await replace(source);
 	await expect(total).toContainText("757");
-	await apply.click();
+
 	await replace(source.replace("160", ""));
 	await expect(page.getByRole("alert")).toContainText("Line 2");
 	await expect(page.getByText(/Stale results/)).toBeVisible();
-	await expect(apply).toBeDisabled();
+	await expect(undo).toBeDisabled();
 	await page.getByRole("button", { name: "Logs" }).click();
 	await expect(page.getByText(/Revision .* failed/)).toContainText("Line 2");
 	await page.getByRole("button", { name: "Code" }).click();
@@ -50,21 +46,21 @@ test("edits a filtered draft in DuckDB independently of the original", async ({
 	await expect(page.getByText("855", { exact: true })).toBeVisible();
 	await examples.selectOption("filter");
 	await expect(page.getByRole("alert")).toBeVisible();
-	await discard.click();
+	await editor.press("Escape");
 	await expect(editor).toContainText("minimum = 160");
 	await replace(`${source}\n# retain this`);
-	await expect(apply).toBeEnabled();
+	await expect(undo).toBeEnabled();
 	await page.getByRole("button", { name: "Logs" }).click();
 	await expect(
 		page.getByText(/Reused the filter and sum results/),
 	).toContainText("DuckDB-Wasm · minimum 160 · 3 rows · total 757");
 	await page.getByRole("button", { name: "Code" }).click();
 	await expect(editor).toContainText("# retain this");
-	await apply.click();
+
 	await editor.press("ControlOrMeta+z");
 	await expect(editor).not.toContainText("# retain this");
 	await expect(editor).toContainText("minimum = 160");
-	await discard.click();
+	await undo.click();
 	await expect(editor).toContainText("# retain this");
 	for (const [minimum, value, count] of [
 		[212, 596, 2],
@@ -75,7 +71,7 @@ test("edits a filtered draft in DuckDB independently of the original", async ({
 		await expect(total.getByText(String(value), { exact: true })).toBeVisible();
 		await expect(rows).toHaveCount(count + 1);
 	}
-	await discard.click();
+	for (let i = 0; i < 3; i++) await undo.click();
 	await expect(total).toContainText("757");
 	await expect(editor).toContainText("# retain this");
 	expect(workers.filter((url) => url.includes("duckdb"))).toHaveLength(1);

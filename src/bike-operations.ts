@@ -36,7 +36,8 @@ export function bikeOperations({
 				return "Choose a listed value or enter a non-negative safe integer.";
 		}
 		ops.push({
-			id: base,
+			id: producer ? base + "-" + producer : base,
+			defaults: args.map((a) => a.choices[0] ?? "200"),
 			validate,
 			label,
 			name,
@@ -47,7 +48,9 @@ export function bikeOperations({
 				if (error) throw new Error(error);
 				const result =
 					source +
-					(source && !/[\r\n]$/.test(source) ? "\n" : "") +
+					(source && !/[\r\n]$/.test(source)
+						? (source.match(/\r\n?|\n/)?.[0] ?? "\n")
+						: "") +
 					next +
 					" = " +
 					expression(values);
@@ -81,13 +84,17 @@ export function bikeOperations({
 				table.name + '.filter(column="' + v[0] + '", at_least=' + v[1] + ")",
 			table.id,
 		);
-	if (filter && !steps.some((s) => s.id === "total"))
-		offer(
-			"Sum",
-			"total",
-			[column],
-			(v) => "sum(" + filter.name + ', column="' + v[0] + '")',
-			filter.id,
-		);
+	if (!steps.some((s) => s.id === "secondTotal")) {
+		for (const parent of [filter, table]) {
+			if (!parent) continue;
+			offer(
+				"Sum",
+				steps.some((s) => s.id === "total") ? "otherTotal" : "total",
+				[column],
+				(v) => "sum(" + parent.name + ', column="' + v[0] + '")',
+				parent.id,
+			);
+		}
+	}
 	return ops;
 }

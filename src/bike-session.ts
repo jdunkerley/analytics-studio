@@ -43,30 +43,25 @@ export async function openBikeSession(
 					total: number;
 			  }
 			| undefined;
+		let fullTotal: number | undefined;
 		let count = 0;
 		async function run(source: string): Promise<WorkflowSnapshot> {
 			const { steps, minimum, threshold } = parseBikeSource(source, external);
 
-			if (!threshold || minimum === undefined)
-				return {
-					source,
-					logs: [steps.length ? "Inputs ready." : "Choose a source to begin."],
-					steps: steps.map(({ id, name, expression, range }) => ({
-						id,
-						name,
-						expression,
-						range,
-						bindings: [],
-						editableValue: id !== "stations",
-						result:
-							id === "stations"
-								? stations
-								: { kind: "scalar" as const, value: Number(expression) },
-					})),
-				};
+			const direct = steps.some(
+				(s) =>
+					(s.id === "total" || s.id === "secondTotal") &&
+					s.references[0]?.id === "stations",
+			);
+			if (direct && fullTotal === undefined) {
+				const all = await connection.query(
+					"SELECT COALESCE(SUM(trips),0) AS total FROM stations",
+				);
+				fullTotal = all.get(0)?.total ?? 0;
+			}
 			const reused = cache?.minimum === minimum;
-			const hasSum = steps.some((step) => step.id === "total");
-			if (!cache || !reused) {
+			const hasSum = steps.some((s) => s.references[0]?.id === "busy");
+			if (minimum !== undefined && (!cache || !reused)) {
 				// Only the bound number reaches SQL, never source text or step names.
 				const result = await filter.query(minimum);
 				const rows = result.toArray().map((record) => {
@@ -80,33 +75,47 @@ export async function openBikeSession(
 					total: result.get(0)?.total ?? 0,
 				};
 			}
-			const { preview, total } = cache;
+			const preview = threshold ? cache?.preview : undefined;
+			const total = cache?.total;
 			return {
 				source,
 				logs: [
-					`Evaluation ${++count} · DuckDB-Wasm · ${threshold.stepId ? threshold.token : "literal"} ${minimum} · ${preview.rowCount} ${preview.rowCount === 1 ? "row" : "rows"}${hasSum ? ` · total ${total}` : ""}`,
-					!hasSum
-						? reused
-							? "Reused the filter result."
-							: "Recalculated the threshold and filter. Retained the input table."
-						: reused
-							? "Reused the filter and sum results."
-							: "Recalculated the threshold, filter and sum. Retained the input table.",
+					...(threshold && preview
+						? [
+								`Evaluation ${++count} · DuckDB-Wasm · ${threshold.stepId ? threshold.token : "literal"} ${minimum} · ${preview.rowCount} ${preview.rowCount === 1 ? "row" : "rows"}${hasSum ? ` · total ${total}` : ""}`,
+								!hasSum
+									? reused
+										? "Reused the filter result."
+										: "Recalculated the threshold and filter. Retained the input table."
+									: reused
+										? "Reused the filter and sum results."
+										: "Recalculated the threshold, filter and sum. Retained the input table.",
+							]
+						: [steps.length ? "Inputs ready." : "Choose a source to begin."]),
+					...(direct ? ["All stations · total " + fullTotal] : []),
 				],
 				steps: steps.map(({ id, name, expression, range, references }) => {
 					const step = {
+						editableExpression: true,
 						id,
 						name,
 						expression,
 						range,
 						bindings: bindings(
 							references,
-							id === "busy" && !threshold.stepId ? threshold.token : undefined,
-						),
+							id === "busy" && threshold && !threshold.stepId
+								? threshold.token
+								: undefined,
+						).map((binding, i) => {
+							const ref = references[i];
+							return ref
+								? { ...binding, offset: ref.from - range.from }
+								: binding;
+						}),
 					};
 					switch (id) {
 						case "stations":
-							return { ...step, result: stations };
+							return { ...step, replacements: [], result: stations };
 						case "minimum":
 						case "alternate":
 							return {
@@ -115,12 +124,39 @@ export async function openBikeSession(
 								result: { kind: "scalar", value: Number(expression) },
 							};
 						case "busy":
-							return { ...step, result: preview };
-						default:
+							if (!preview) throw new Error("Missing filter result.");
 							return {
 								...step,
-								result: { kind: "scalar", value: total },
+								member: {
+									argument: "table",
+									call: expression.slice(expression.indexOf(".") + 1),
+								},
+								replacements: ["stations"],
+								result: preview,
 							};
+						default: {
+							const raw = references[0]?.id === "stations";
+							const value = raw ? fullTotal : total;
+							if (value === undefined) throw new Error("Missing total.");
+							return {
+								insert:
+									raw &&
+									!threshold &&
+									!steps.some(
+										(s) =>
+											(s.id === "minimum" || s.id === "alternate") &&
+											s.range.from > range.from,
+									)
+										? {
+												argument: "table",
+												label: "Insert filter",
+												defaultValue: "200",
+											}
+										: undefined,
+								...step,
+								result: { kind: "scalar", value },
+							};
+						}
 					}
 				}),
 			};

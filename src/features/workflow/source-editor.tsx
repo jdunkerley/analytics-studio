@@ -3,15 +3,55 @@ import type {
 	Step,
 	WorkflowSession,
 } from "@analytics-studio/sdk";
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import { EditorState, type Extension } from "@codemirror/state";
+import { autocompletion } from "@codemirror/autocomplete";
+import {
+	defaultKeymap,
+	history,
+	historyKeymap,
+	invertedEffects,
+} from "@codemirror/commands";
+import {
+	type ChangeSet,
+	EditorState,
+	type Extension,
+	StateEffect,
+} from "@codemirror/state";
 import {
 	drawSelection,
 	EditorView,
 	keymap,
 	lineNumbers,
 } from "@codemirror/view";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+
+// CodeMirror history stores normalized text. Restore separators alongside
+// it, including when undoing a deletion of the entire document.
+const restoreBreaks = StateEffect.define<readonly string[]>();
+
+// Map CodeMirror offsets back to the original text, preserving untouched
+// separators even in mixed-ending projects. New lines follow the first one.
+function updateSource(source: string, changes: ChangeSet) {
+	const newline = source.match(/\r\n?|\n/)?.[0] ?? "\n";
+	const pairs = source.matchAll(/\r\n/g);
+	let pair = pairs.next();
+	let extra = 0;
+	function raw(offset: number) {
+		while (!pair.done && pair.value.index < offset + extra) {
+			extra++;
+			pair = pairs.next();
+		}
+		return offset + extra;
+	}
+	let result = "",
+		last = 0;
+	changes.iterChanges((from, to, _a, _b, inserted) => {
+		result +=
+			source.slice(last, raw(from)) +
+			inserted.sliceString(0, inserted.length, newline);
+		last = raw(to);
+	});
+	return result + source.slice(last);
+}
 
 // CodeMirror counts each line break as one character.
 function coordinates(source: string, range: Step["range"]) {
@@ -43,6 +83,7 @@ export default function SourceEditor({
 	request?: { id: string };
 	onSelect: (id: string) => void;
 }) {
+	const [blocked, setBlocked] = useState(false);
 	const parent = useRef<HTMLDivElement>(null);
 	const extensions = useRef<Extension>([]);
 	const editor = useRef<EditorView | null>(null);
@@ -52,17 +93,99 @@ export default function SourceEditor({
 	const pendingSelection = useRef(false);
 	useLayoutEffect(() => {
 		if (!parent.current) return;
+		function cardOpen() {
+			const open = !!document.querySelector(".step form");
+			setBlocked(open);
+			return open;
+		}
 		extensions.current = [
+			invertedEffects.of((tr) =>
+				tr.docChanged
+					? [restoreBreaks.of(editorSource.current.match(/\r\n?|\n/g) ?? [])]
+					: [],
+			),
 			lineNumbers(),
+			autocompletion({
+				activateOnTyping: false,
+				interactionDelay: 0,
+				override: [
+					(context) => {
+						const current = session.read();
+						if (
+							!context.explicit ||
+							cardOpen() ||
+							current.status !== "applied" ||
+							current.source.replaceAll(/\r\n?/g, "\n") !==
+								context.state.doc.toString()
+						)
+							return null;
+						const parent = stepAt(current, context.state.selection.main);
+						const options = (session.operations ?? [])
+							.filter(
+								(op) => op.defaults && (!parent || op.producer === parent.id),
+							)
+							.map((op) => {
+								const producer = current.snapshot.steps.find(
+									(s) => s.id === op.producer,
+								);
+								return {
+									label:
+										op.label + (producer ? " · from " + producer.name : ""),
+									apply(view: EditorView) {
+										if (
+											cardOpen() ||
+											session.read() !== current ||
+											!op.defaults
+										)
+											return;
+										const next = op.append(op.name, op.defaults);
+										if (!next.startsWith(current.source)) return;
+										const insert = next
+											.slice(current.source.length)
+											.replaceAll(/\r\n?/g, "\n");
+										const from = view.state.doc.length;
+										view.dispatch({
+											changes: { from, insert },
+											selection: { anchor: from + insert.length },
+											scrollIntoView: true,
+										});
+									},
+								};
+							});
+						return options.length
+							? { from: context.pos, options, filter: false }
+							: null;
+					},
+				],
+			}),
 			drawSelection(),
 			// Restore CodeMirror's selection when focus returns from the toolbar.
 			EditorView.domEventHandlers({
+				blur: () => {
+					setBlocked(false);
+				},
 				focus: (_event, view) => {
 					view.focus();
 				},
 			}),
 			history(),
-			keymap.of([...defaultKeymap, ...historyKeymap]),
+			keymap.of([
+				{
+					key: "Escape",
+					run: () => {
+						const current = session.read();
+						if (
+							current.status === "applied" ||
+							current.pendingStepId !== undefined
+						)
+							return false;
+						session.discard();
+						return true;
+					},
+				},
+				...defaultKeymap,
+				...historyKeymap,
+			]),
 			EditorView.contentAttributes.of({
 				"aria-label": "Workflow source",
 				"aria-multiline": "true",
@@ -71,8 +194,42 @@ export default function SourceEditor({
 				if (update.docChanged) {
 					external.current = false;
 					// A caret move can precede several edits before matching ranges arrive.
-					editorSource.current = update.state.doc.toString();
-					void session.edit(editorSource.current);
+					const breaks = update.transactions
+						.flatMap((tr) => tr.effects)
+						.filter((effect) => effect.is(restoreBreaks))
+						.at(-1)?.value;
+					let index = 0;
+					editorSource.current = breaks
+						? update.state.doc
+								.toString()
+								.replaceAll("\n", () => breaks[index++] ?? "\n")
+						: editorSource.current.includes("\r")
+							? updateSource(editorSource.current, update.changes)
+							: update.state.doc.toString();
+					const source = editorSource.current;
+					void session.edit(source).then(() => {
+						const latest = session.read();
+						if (latest.status !== "draft" || latest.source !== source) return;
+						const mapping = session.ambiguousRenames;
+						if (
+							mapping.length &&
+							!window.confirm(
+								"Reuse step names?\n" +
+									mapping
+										.map(
+											(pair) =>
+												(pair.from ?? "(new)") +
+												" → " +
+												(pair.to ?? "(removed)"),
+										)
+										.join("\n"),
+							)
+						) {
+							session.discard();
+							return;
+						}
+						session.apply(true);
+					});
 				} else if (update.selectionSet) {
 					const state = session.read();
 					pendingSelection.current = state.source !== state.snapshot.source;
@@ -84,6 +241,11 @@ export default function SourceEditor({
 		];
 		const view = new EditorView({
 			parent: parent.current,
+			// History transactions bypass transaction filters. Guard the whole batch.
+			dispatchTransactions(transactions, view) {
+				if (transactions.some((tr) => tr.docChanged) && cardOpen()) return;
+				view.update(transactions);
+			},
 			doc: session.read().source,
 			extensions: extensions.current,
 		});
@@ -137,5 +299,14 @@ export default function SourceEditor({
 			view.focus();
 		}
 	}, [request, session, consume]);
-	return <div ref={parent} className="text-sm leading-6" />;
+	return (
+		<>
+			{blocked && (
+				<p role="status" className="text-sm text-muted">
+					Press Enter or Escape in the open field before changing Code.
+				</p>
+			)}
+			<div ref={parent} className="text-sm leading-6" />
+		</>
+	);
 }
