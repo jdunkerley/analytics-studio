@@ -62,7 +62,8 @@ unavailable. Switching views leaves the workflow and results unchanged.
 
 From the project menu beside the title choose **New Project** and
 **Start empty**. Choose **Add source**, search for **Bike trips** and
-choose **Add**. Use **+ Source** or a table's **+** for compatible steps.
+choose **Add**. Use **+ Source** in the next canvas column or a table's
+**+** for compatible steps.
 
 1. Choose **Number**, keep the name `minimum` and enter 200.
 2. Search for **Filter** from stations. Keep Trips and select minimum
@@ -120,7 +121,29 @@ For a project using `input("Stations")`, reconnect omitted rows with a
 UTF-8 JSON file such as `[["First", 12], ["Second", null]]`. This initial
 adapter accepts up to 5,000 pairs of station text and a finite trip count
 within the safe integer range or null. Files are limited to 2 MB each.
-Pasting tables and importing CSV are separate upcoming features.
+These limits apply to legacy JSON inputs and project versions 1–3.
+
+## Paste a table
+
+Choose **New Project** and expand **Paste table**. Paste tab-separated
+cells with unique column names in the first row. Use double quotes around
+tabs and line breaks, and double a quote inside a quoted cell. The limits
+are 10,000 data rows, 50 columns and 5 MiB of UTF-8 text. Blank cells
+count as missing. A column needs at least one value and all its nonblank
+values must be finite decimal numbers to infer Number. Otherwise it stays
+Text. Review the types and first five rows before choosing **Use table**.
+Numbers use double precision. Trips values above 9,007,199,254,740,991
+in magnitude or too small to distinguish from zero produce a row error.
+Other columns with out-of-range numbers stay as text.
+
+The bike adapter profiles every column. A numeric `Trips` column enables
+Filter and Sum and starts with a total across all rows. Insert a filter
+before the total to narrow the result. Values never become workflow code.
+
+**Include data** stores the original pasted text in version 4, allowing
+extra space for JSON escaping. Otherwise the existing workflow format
+is preserved. In **Open Project**, paste a replacement table to reconnect
+Stations. The current workflow stays in place until the new one opens.
 
 ## Run locally
 
