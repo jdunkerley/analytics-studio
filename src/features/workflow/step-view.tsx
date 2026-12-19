@@ -4,7 +4,7 @@ import { DataTable } from "@/components/data-table";
 import { DisclosureButton } from "@/ui/disclosure-button";
 import { CodeXml, PanelBottom, Sigma, Table2 } from "@/ui/icons";
 
-export function StepView({ step }: { step: Step }) {
+export function StepView({ step, stale }: { step: Step; stale?: boolean }) {
 	const id = useId();
 	const [code, setCode] = useState(true);
 	const [result, setResult] = useState(true);
@@ -42,7 +42,7 @@ export function StepView({ step }: { step: Step }) {
 				className="mt-4 rounded-lg bg-white"
 			>
 				{step.result.kind === "table" ? (
-					<DataTable label={step.name} {...step.result} />
+					<DataTable stale={stale} label={step.name} {...step.result} />
 				) : (
 					<p className="px-4 py-3 text-2xl font-semibold tracking-tight tabular-nums">
 						{step.result.value}

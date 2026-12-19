@@ -1,15 +1,19 @@
-import { WorkflowSession, type WorkflowSnapshot } from "@analytics-studio/sdk";
-import { exampleClient } from "@analytics-studio/sdk/example";
+import {
+	tablePreview,
+	WorkflowSession,
+	type WorkflowSnapshot,
+} from "@analytics-studio/sdk";
+import { bikeInput, stationDefinition } from "@analytics-studio/sdk/example";
 import { AsyncDuckDB, VoidLogger } from "@duckdb/duckdb-wasm";
 import worker from "@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url";
 import wasm from "@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url";
 
 import { declarations, parseBikeSource } from "./bike-source";
-export async function openBikeSession() {
-	const [sample] = (await exampleClient.readWorkflow()).steps;
-	if (sample?.result.kind !== "table") throw new Error("Missing stations");
-	const stations = sample;
-	const table = sample.result;
+export async function openBikeSession(table = bikeInput()) {
+	const stations = {
+		...stationDefinition,
+		result: tablePreview(table.columns, table.rows),
+	};
 	const db = new AsyncDuckDB(new VoidLogger(), new Worker(worker));
 	const close = () => {
 		void db
@@ -30,7 +34,11 @@ export async function openBikeSession() {
 			"SELECT idx, SUM(trips) OVER () AS total FROM stations WHERE trips >= ? ORDER BY idx",
 		);
 		let cache:
-			| { minimum: number; rows: typeof table.rows; total: number }
+			| {
+					minimum: number;
+					preview: ReturnType<typeof tablePreview>;
+					total: number;
+			  }
 			| undefined;
 		let count = 0;
 		async function run(source: string): Promise<WorkflowSnapshot> {
@@ -44,12 +52,16 @@ export async function openBikeSession() {
 					if (!row) throw new Error("Invalid station index");
 					return row;
 				});
-				cache = { minimum, rows, total: result.get(0)?.total ?? 0 };
+				cache = {
+					minimum,
+					preview: tablePreview(table.columns, rows),
+					total: result.get(0)?.total ?? 0,
+				};
 			}
 			return {
 				source,
 				logs: [
-					`Evaluation ${++count} · DuckDB-Wasm · minimum ${minimum} · ${cache.rows.length} rows · total ${cache.total}`,
+					`Evaluation ${++count} · DuckDB-Wasm · minimum ${minimum} · ${cache.preview.rowCount} rows · total ${cache.total}`,
 					reused
 						? "Reused all results."
 						: "Recalculated minimum, busy and total. Retained stations.",
@@ -66,7 +78,7 @@ export async function openBikeSession() {
 						id: "busy",
 						name: "busy",
 						expression: 'stations.filter(column="Trips", at_least=minimum)',
-						result: { ...table, rows: cache.rows },
+						result: cache.preview,
 					},
 					{
 						id: "total",
