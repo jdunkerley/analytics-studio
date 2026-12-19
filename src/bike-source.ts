@@ -17,7 +17,7 @@ interface Definition {
 }
 
 // Each operation occurs exactly once. Roles survive renames and input moves.
-export function parseBikeSource(source: string) {
+export function parseBikeSource(source: string, expectedExternal?: boolean) {
 	const steps: Definition[] = [];
 	const names = new Set<string>();
 	let offset = 0;
@@ -45,7 +45,11 @@ export function parseBikeSource(source: string) {
 			return step.name;
 		}
 		let id: Role;
-		if (expression === 'sample("Bike trips")') id = "stations";
+		if (
+			expression === 'sample("Bike trips")' ||
+			expression === 'input("Stations")'
+		)
+			id = "stations";
 		else if (expression.includes(".filter(")) {
 			id = "busy";
 			const receiver = input("stations", 0);
@@ -78,7 +82,11 @@ export function parseBikeSource(source: string) {
 	const number = steps.find((step) => step.id === "minimum");
 	if (!number || steps.length !== 4)
 		throw new Error("Missing a bike trips declaration.");
-	return { steps, minimum: Number(number.expression) };
+	const external =
+		steps.find((s) => s.id === "stations")?.expression === 'input("Stations")';
+	if (expectedExternal !== undefined && external !== expectedExternal)
+		throw new Error("Keep the connected input declaration.");
+	return { steps, minimum: Number(number.expression), external };
 }
 
 export function patchBikeSource(source: string, edit: StepEdit) {

@@ -27,6 +27,7 @@ export interface StepEdit {
 	readonly value?: string;
 }
 export interface Step {
+	readonly bindings?: readonly InputBinding[];
 	/** Half-open UTF-16 offsets of expression in the submitted text, before normalization. */
 	readonly range?: { readonly from: number; readonly to: number };
 	/** The expression itself is a literal the graph can edit. */
@@ -35,6 +36,21 @@ export interface Step {
 	readonly name: string;
 	readonly expression: string;
 	readonly result: Preview;
+}
+export interface InputBinding {
+	readonly argument: string;
+	readonly kind: "table" | "scalar";
+	readonly stepId: string;
+}
+
+export interface ProjectFiles {
+	readonly inputLabel: string;
+	serialize(source: string, includeData: boolean): string;
+	/** Validate before replacing anything. Only explicitly selected input text is supplied. */
+	prepare(text: string): {
+		readonly missingInput?: string;
+		open(input?: string): Promise<WorkflowSession>;
+	};
 }
 
 export interface WorkflowSnapshot {

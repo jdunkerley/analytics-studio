@@ -3,7 +3,8 @@ import type {
 	WorkflowSession,
 	WorkflowSnapshot,
 } from "@analytics-studio/sdk";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ProjectBar } from "./project-bar";
 import { Workflow } from "./workflow";
 
 export function Live({ session }: { session: WorkflowSession }) {
@@ -21,6 +22,14 @@ export function Workspace({
 	client: WorkflowClient;
 }) {
 	const [session, setSession] = useState<WorkflowSession>();
+	const active = useRef<WorkflowSession | undefined>(undefined);
+	const [generation, setGeneration] = useState(0);
+	function replace(next: WorkflowSession) {
+		active.current?.close();
+		active.current = next;
+		setSession(next);
+		setGeneration((n) => n + 1);
+	}
 	const [failed, setFailed] = useState(false);
 	const [attempt, setAttempt] = useState(0);
 	useEffect(() => {
@@ -29,13 +38,15 @@ export function Workspace({
 	useEffect(() => {
 		if (!attempt) return;
 		let disposed = false;
-		let active: WorkflowSession | undefined;
 		async function load() {
 			try {
 				if (!client.openSession) throw new Error("Editing unavailable");
-				active = await client.openSession();
-				if (disposed) active.close();
-				else setSession(active);
+				const first = await client.openSession();
+				if (disposed) first.close();
+				else {
+					active.current = first;
+					setSession(first);
+				}
 			} catch {
 				if (!disposed) setFailed(true);
 			}
@@ -44,7 +55,8 @@ export function Workspace({
 		void load();
 		return () => {
 			disposed = true;
-			active?.close();
+			active.current?.close();
+			active.current = undefined;
 		};
 	}, [client, attempt]);
 	return (
@@ -54,7 +66,16 @@ export function Workspace({
 			</div>
 			<div className={editable ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
 				{session ? (
-					<Live session={session} />
+					<div key={generation} className="flex min-h-0 flex-1 flex-col">
+						{session.files && (
+							<ProjectBar
+								session={session}
+								files={session.files}
+								replace={replace}
+							/>
+						)}
+						<Live session={session} />
+					</div>
 				) : failed ? (
 					<div role="alert" className="p-5">
 						Could not start DuckDB.{" "}

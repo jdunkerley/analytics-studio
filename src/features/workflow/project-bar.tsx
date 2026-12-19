@@ -1,0 +1,300 @@
+import type { ProjectFiles, WorkflowSession } from "@analytics-studio/sdk";
+import {
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
+
+async function read(file: File) {
+	if (file.size > 2_000_000) throw new Error("Choose a file up to 2 MB.");
+	return new TextDecoder("utf-8", { fatal: true }).decode(
+		await file.arrayBuffer(),
+	);
+}
+function Picker({
+	label,
+	onPick,
+}: {
+	label: string;
+	onPick: (file: File) => void;
+}) {
+	return (
+		<label className="block font-medium">
+			{label}
+			<input
+				type="file"
+				accept=".json,application/json"
+				className="mt-2 block w-full rounded-lg border border-line p-3 file:mr-3 file:cursor-pointer file:font-semibold file:text-brand"
+				onChange={(event) => {
+					const file = event.currentTarget.files?.[0];
+					if (file) onPick(file);
+				}}
+			/>
+		</label>
+	);
+}
+
+function formOpen() {
+	return !!document.querySelector(".step form");
+}
+export function ProjectBar({
+	session,
+	files,
+	replace,
+}: {
+	session: WorkflowSession;
+	files: ProjectFiles;
+	replace: (next: WorkflowSession) => void;
+}) {
+	const state = useSyncExternalStore(session.subscribe, session.read);
+	const [saved, setSaved] = useState(state.source);
+	const [mode, setMode] = useState<"save" | "open">("open");
+	const [project, setProject] = useState<ReturnType<ProjectFiles["prepare"]>>();
+	const [input, setInput] = useState<string>();
+	const [include, setInclude] = useState(false);
+	const [downloaded, setDownloaded] = useState(false);
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState("");
+	const dialog = useRef<HTMLDialogElement>(null);
+	const operation = useRef(0);
+	const dirty = state.source !== saved;
+	const blocked = state.status !== "applied";
+	const [editingCard, setEditingCard] = useState(false);
+	const [pickerKey, setPickerKey] = useState(0);
+	useLayoutEffect(() => {
+		if (pickerKey) dialog.current?.showModal();
+	}, [pickerKey]);
+	useEffect(
+		() => () => {
+			operation.current++;
+		},
+		[],
+	);
+	useEffect(() => {
+		function warn(event: BeforeUnloadEvent) {
+			if (dirty || blocked || formOpen()) {
+				event.preventDefault();
+				event.returnValue = true;
+			}
+		}
+		window.addEventListener("beforeunload", warn);
+		return () => {
+			window.removeEventListener("beforeunload", warn);
+		};
+	}, [dirty, blocked]);
+
+	function show(action: "save" | "open") {
+		setPickerKey((n) => n + 1);
+		setEditingCard(formOpen());
+		setMode(action);
+		setProject(undefined);
+		setInput(undefined);
+		setInclude(false);
+		setDownloaded(false);
+		setError("");
+		setBusy(false);
+	}
+	function cancel() {
+		operation.current++;
+		dialog.current?.close();
+	}
+	async function run(action: (id: number) => Promise<void>) {
+		const id = ++operation.current;
+		setError("");
+		setBusy(true);
+		try {
+			await action(id);
+		} catch (reason) {
+			if (operation.current === id)
+				setError(
+					reason instanceof Error && reason.message
+						? reason.message
+						: "Could not open project.",
+				);
+		} finally {
+			if (operation.current === id) setBusy(false);
+		}
+	}
+	function save() {
+		try {
+			const text = files.serialize(state.source, include);
+			const link = document.createElement("a");
+			const url = URL.createObjectURL(
+				new Blob([text], { type: "application/json" }),
+			);
+			link.href = url;
+			link.download = "workflow.json";
+			try {
+				link.click();
+			} finally {
+				window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+			}
+			setError("");
+			if (dirty) setDownloaded(true);
+			else cancel();
+		} catch (reason) {
+			setError(
+				reason instanceof Error ? reason.message : "Could not export project.",
+			);
+		}
+	}
+	const primary =
+		"rounded-md bg-brand px-4 py-2 font-medium text-white cursor-pointer disabled:opacity-50";
+	return (
+		<div className="flex items-center gap-2 border-b border-line bg-white px-5 py-1 text-sm">
+			<strong>Workflow</strong>
+			<span className="text-muted">
+				{blocked
+					? "Resolve the draft to save or open"
+					: dirty
+						? "Unsaved changes"
+						: files.inputLabel}
+			</span>
+			<button
+				type="button"
+				disabled={blocked}
+				className="disclosure ml-auto disabled:opacity-50"
+				onClick={() => show("open")}
+			>
+				Open project
+			</button>
+			<button
+				type="button"
+				disabled={blocked}
+				className="disclosure disabled:opacity-50"
+				onClick={() => show("save")}
+			>
+				Save project
+			</button>
+			<dialog
+				ref={dialog}
+				aria-label={mode === "save" ? "Save project" : "Open project"}
+				onCancel={cancel}
+				className="m-auto w-[28rem] max-w-full rounded-2xl bg-white p-6 text-inherit shadow-xl backdrop:bg-slate-900/35"
+			>
+				<h2 className="mb-4 text-lg font-semibold">
+					{mode === "save" ? "Save project" : "Open project"}
+				</h2>
+				{editingCard ? (
+					<p>Update or cancel the open card edit first.</p>
+				) : (
+					<>
+						{mode === "open" && (
+							<fieldset key={pickerKey} disabled={busy} className="space-y-4">
+								<Picker
+									label="Workflow file"
+									onPick={(file) => {
+										setProject(undefined);
+										setInput(undefined);
+										void run(async (id) => {
+											const parsed = files.prepare(await read(file));
+											if (operation.current === id) setProject(parsed);
+										});
+									}}
+								/>
+								{project?.missingInput && (
+									<>
+										<p>Missing input · {project.missingInput}</p>
+										<Picker
+											label={`Reconnect ${project.missingInput} with JSON`}
+											onPick={(file) => {
+												setInput(undefined);
+												void run(async (id) => {
+													const text = await read(file);
+													if (operation.current === id) setInput(text);
+												});
+											}}
+										/>
+									</>
+								)}
+							</fieldset>
+						)}
+						{downloaded ? (
+							<div className="my-4 space-y-3">
+								<p>
+									Check that the download finished before marking the workflow
+									as saved.
+								</p>
+								<button
+									type="button"
+									className={primary}
+									disabled={busy}
+									onClick={() => {
+										setSaved(state.source);
+										setDownloaded(false);
+										if (mode === "save") cancel();
+									}}
+								>
+									Mark as saved
+								</button>
+							</div>
+						) : (
+							(mode === "save" || dirty) && (
+								<div className="my-4 space-y-3">
+									{mode === "open" && (
+										<strong>
+											Save your changes before replacing this workflow?
+										</strong>
+									)}
+									<p className="text-muted">
+										Workflow only keeps code, including literals and comments.
+										External rows must be reconnected.
+									</p>
+									<label className="flex gap-2 rounded-lg border border-line p-3">
+										<input
+											type="checkbox"
+											checked={include}
+											disabled={busy}
+											onChange={(e) => setInclude(e.currentTarget.checked)}
+										/>
+										Include data · {files.inputLabel}
+									</label>
+									<button
+										type="button"
+										disabled={busy}
+										className={primary}
+										onClick={save}
+									>
+										Download project
+									</button>
+								</div>
+							)
+						)}
+						{mode === "open" && project && !downloaded && (
+							<button
+								className={`${primary} mt-4`}
+								disabled={
+									busy || (!!project.missingInput && input === undefined)
+								}
+								type="button"
+								onClick={() =>
+									void run(async (id) => {
+										const next = await project.open(input);
+										if (operation.current !== id || session.read() !== state) {
+											next.close();
+											return;
+										}
+										replace(next);
+									})
+								}
+							>
+								{dirty ? "Discard changes and open" : "Open workflow"}
+							</button>
+						)}
+					</>
+				)}
+				{busy && <p role="status">Opening…</p>}
+				{error && (
+					<p role="alert" className="mt-3 text-red-800">
+						{error}
+					</p>
+				)}
+				<button type="button" className="disclosure mt-3" onClick={cancel}>
+					Cancel
+				</button>
+			</dialog>
+		</div>
+	);
+}

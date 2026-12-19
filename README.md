@@ -44,6 +44,27 @@ columns. Missing cells are excluded from distinct counts and numeric
 statistics. Zero counts as a value. A dash means the statistic is
 unavailable. Switching views leaves the workflow and results unchanged.
 
+## Save and reopen
+
+In the editable example, apply or discard the Code draft and finish any
+card edits first. Choose **Save project** and **Download project**. For
+unsaved changes, check the browser completed the download before clicking
+**Mark as saved**. To replace a workflow, choose **Open project**, select
+the JSON file, then save your changes, discard them or cancel.
+
+The version 1 bike-trips format stores source, IDs, names and bindings.
+Code literals and comments are visible in both modes. Keep sensitive text
+out of the source. Workflow-only files omit input rows. The built-in
+sample resolves by ID. **Include data** embeds all input rows in plain
+text. Neither mode exports results, paths from file pickers, logs or undo
+history. Opening validates the document and recalculates in a fresh session.
+
+For a project using `input("Stations")`, reconnect omitted rows with a
+UTF-8 JSON file such as `[["First", 12], ["Second", null]]`. This initial
+adapter accepts up to 5,000 pairs of station text and a finite trip count
+within the safe integer range or null. Files are limited to 2 MB each.
+Pasting tables and importing CSV are separate upcoming features.
+
 ## Run locally
 
 Use Node 24.15 or later in the 24.x line. The version in
