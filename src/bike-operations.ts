@@ -1,0 +1,93 @@
+import type { Operation, WorkflowSnapshot } from "@analytics-studio/sdk";
+import { parseBikeSource } from "./bike-source";
+
+export function bikeOperations({
+	source,
+	steps,
+}: WorkflowSnapshot): Operation[] {
+	const ops: Operation[] = [];
+	const table = steps.find((s) => s.id === "stations");
+	const filter = steps.find((s) => s.id === "busy");
+	const numbers = steps.filter((s) => s.editableValue);
+	function offer(
+		label: string,
+		base: string,
+		args: Operation["arguments"],
+		expression: (values: readonly string[]) => string,
+		producer?: string,
+	) {
+		let name = base;
+		for (let i = 2; steps.some((s) => s.name === name); i++) name = base + i;
+		function validate(next: string, values: readonly string[]) {
+			if (steps.some((s) => s.name === next))
+				return "Choose a unique step name.";
+			if (!/^[A-Za-z_]\w*$/.test(next))
+				return "Start the name with a letter or underscore and use only letters, digits and underscores.";
+			if (
+				values.length !== args.length ||
+				!args.every(
+					(arg, i) =>
+						arg.choices.includes(values[i] ?? "") ||
+						(arg.literal &&
+							/^\d+$/.test(values[i] ?? "") &&
+							Number.isSafeInteger(Number(values[i]))),
+				)
+			)
+				return "Choose a listed value or enter a non-negative safe integer.";
+		}
+		ops.push({
+			id: base,
+			validate,
+			label,
+			name,
+			producer,
+			arguments: args,
+			append(next, values) {
+				const error = validate(next, values);
+				if (error) throw new Error(error);
+				const result =
+					source +
+					(source && !/[\r\n]$/.test(source) ? "\n" : "") +
+					next +
+					" = " +
+					expression(values);
+				parseBikeSource(result);
+				return result;
+			},
+		});
+	}
+	if (!table) offer("Bike trips", "stations", [], () => 'sample("Bike trips")');
+	if (!filter && numbers.length < 2)
+		offer(
+			"Number",
+			numbers.length ? "higher" : "minimum",
+			[{ label: "Value", choices: [], literal: true }],
+			(v) => String(v[0]),
+		);
+	const column = { label: "Column", choices: ["Trips"] };
+	if (table && !filter)
+		offer(
+			"Filter",
+			"busy",
+			[
+				column,
+				{
+					label: "at_least",
+					choices: numbers.map((s) => s.name),
+					literal: true,
+				},
+			],
+			(v) =>
+				table.name + '.filter(column="' + v[0] + '", at_least=' + v[1] + ")",
+			table.id,
+		);
+	if (filter && !steps.some((s) => s.id === "total"))
+		offer(
+			"Sum",
+			"total",
+			[column],
+			(v) => "sum(" + filter.name + ', column="' + v[0] + '")',
+			filter.id,
+		);
+	return ops;
+}

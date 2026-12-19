@@ -1,0 +1,54 @@
+import { evaluateBikeTrips } from "@analytics-studio/sdk/example";
+import { expect, it } from "vitest";
+import { bikeOperations } from "./bike-operations";
+import { parseBikeSource } from "./bike-source";
+
+it("checks names, arity and safe literals before adding a number", () => {
+	const number = bikeOperations({ source: "", steps: [], logs: [] }).find(
+		(op) => op.id === "minimum",
+	);
+	if (!number) throw new Error("Missing number");
+	for (const values of [[], ["1", "2"], ["9007199254740992"], ["-1"], [""]])
+		expect(() => number.append("n", values)).toThrow();
+	expect(() => number.append("invalid name", ["200"])).toThrow();
+	expect(number.append("n", ["0200"])).toBe("n = 0200");
+});
+it("limits number slots and offers only compatible continuations", () => {
+	const sample = evaluateBikeTrips(200);
+	const first = {
+		id: "minimum",
+		name: "minimum",
+		editableValue: true,
+		expression: "200",
+		result: { kind: "scalar" as const, value: 200 },
+	};
+	const stations = sample.steps[0];
+	if (!stations) throw new Error("Missing table");
+	const options = bikeOperations({
+		...sample,
+		source: sample.source.split("\n").slice(0, 2).join("\n") + "\nhigher = 300",
+		steps: [
+			stations,
+			first,
+			{
+				...first,
+				id: "alternate",
+				name: "higher",
+				expression: "300",
+				result: { kind: "scalar", value: 300 },
+			},
+		],
+	});
+	expect(options.map((op) => op.id)).toEqual(["busy"]);
+	const filter = options[0];
+	if (!filter) throw new Error("Missing filter");
+	expect(() => filter.append("minimum", ["Trips", "higher"])).toThrow();
+	expect(() => filter.append("busy", ["Trips", "stations"])).toThrow();
+	expect(
+		parseBikeSource(filter.append("busy", ["Trips", "higher"])).minimum,
+	).toBe(300);
+	expect(bikeOperations(sample)).toEqual([]);
+});
+it("cannot remove a connected input and substitute a sample", () => {
+	expect(() => parseBikeSource("", true)).toThrow(/connected input/);
+});

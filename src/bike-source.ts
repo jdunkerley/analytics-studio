@@ -100,14 +100,11 @@ export function parseBikeSource(source: string, expectedExternal?: boolean) {
 			references,
 		});
 	}
-	const number = steps.find((step) => step.id === "minimum");
-	if (!number || !threshold || !steps.some((s) => s.id === "total"))
-		throw new Error("Missing a bike trips declaration.");
 	const external =
 		steps.find((s) => s.id === "stations")?.expression === 'input("Stations")';
 	if (expectedExternal !== undefined && external !== expectedExternal)
 		throw new Error("Keep the connected input declaration.");
-	return { steps, minimum: threshold.value, threshold, external };
+	return { steps, minimum: threshold?.value, threshold, external };
 }
 
 export function patchBikeSource(source: string, edit: StepEdit) {
@@ -118,6 +115,7 @@ export function patchBikeSource(source: string, edit: StepEdit) {
 	if (edit.reconnect) {
 		const wire = edit.reconnect;
 		if (
+			!threshold ||
 			step.id !== "busy" ||
 			wire.argument !== "at_least" ||
 			name !== step.name ||

@@ -50,7 +50,7 @@ export function ProjectBar({
 }) {
 	const state = useSyncExternalStore(session.subscribe, session.read);
 	const [saved, setSaved] = useState(state.source);
-	const [mode, setMode] = useState<"save" | "open">("open");
+	const [mode, setMode] = useState<"save" | "open" | "new">("open");
 	const [project, setProject] = useState<ReturnType<ProjectFiles["prepare"]>>();
 	const [input, setInput] = useState<string>();
 	const [include, setInclude] = useState(false);
@@ -85,7 +85,7 @@ export function ProjectBar({
 		};
 	}, [dirty, blocked]);
 
-	function show(action: "save" | "open") {
+	function show(action: "save" | "open" | "new") {
 		setPickerKey((n) => n + 1);
 		setEditingCard(formOpen());
 		setMode(action);
@@ -150,12 +150,25 @@ export function ProjectBar({
 					? "Resolve the draft to save or open"
 					: dirty
 						? "Unsaved changes"
-						: files.inputLabel}
+						: !state.snapshot.steps.length
+							? "Empty workflow"
+							: files.inputLabel}
 			</span>
+			<div className="ml-auto" />
+			{files.create && (
+				<button
+					type="button"
+					className="disclosure disabled:opacity-50"
+					disabled={blocked}
+					onClick={() => show("new")}
+				>
+					New
+				</button>
+			)}
 			<button
 				type="button"
 				disabled={blocked}
-				className="disclosure ml-auto disabled:opacity-50"
+				className="disclosure disabled:opacity-50"
 				onClick={() => show("open")}
 			>
 				Open project
@@ -170,12 +183,22 @@ export function ProjectBar({
 			</button>
 			<dialog
 				ref={dialog}
-				aria-label={mode === "save" ? "Save project" : "Open project"}
+				aria-label={
+					mode === "new"
+						? "New workflow"
+						: mode === "save"
+							? "Save project"
+							: "Open project"
+				}
 				onCancel={cancel}
 				className="m-auto w-[28rem] max-w-full rounded-2xl bg-white p-6 text-inherit shadow-xl backdrop:bg-slate-900/35"
 			>
 				<h2 className="mb-4 text-lg font-semibold">
-					{mode === "save" ? "Save project" : "Open project"}
+					{mode === "new"
+						? "New workflow"
+						: mode === "save"
+							? "Save project"
+							: "Open project"}
 				</h2>
 				{editingCard ? (
 					<p>Update or cancel the open card edit first.</p>
@@ -233,7 +256,7 @@ export function ProjectBar({
 						) : (
 							(mode === "save" || dirty) && (
 								<div className="my-4 space-y-3">
-									{mode === "open" && (
+									{mode !== "save" && (
 										<strong>
 											Save your changes before replacing this workflow?
 										</strong>
@@ -261,6 +284,34 @@ export function ProjectBar({
 									</button>
 								</div>
 							)
+						)}
+						{mode === "new" && !downloaded && (
+							<>
+								<p className="my-4 text-muted">
+									Start with an empty canvas and choose a source.
+								</p>
+								<button
+									className={primary}
+									type="button"
+									disabled={busy}
+									onClick={() =>
+										void run(async (id) => {
+											if (!files.create) return;
+											const next = await files.create();
+											if (
+												operation.current !== id ||
+												session.read() !== state
+											) {
+												next.close();
+												return;
+											}
+											replace(next);
+										})
+									}
+								>
+									{dirty ? "Discard changes and start new" : "Start empty"}
+								</button>
+							</>
 						)}
 						{mode === "open" && project && !downloaded && (
 							<button

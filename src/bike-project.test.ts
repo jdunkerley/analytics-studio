@@ -70,6 +70,7 @@ it("rejects unsupported versions, forged metadata, extra fields and swapped samp
 	const doc = JSON.parse(file);
 	for (const bad of [
 		{ version: 2 },
+		{ version: 3 },
 		{ adapter: "unknown" },
 		{ source: "broken" },
 		{ input: "external" },
@@ -109,4 +110,24 @@ it("validates every reconnected row before opening", () => {
 		["a", 0],
 		["b", null],
 	]);
+});
+it.each([
+	"",
+	declarations.slice(0, 1).join(""),
+	declarations.slice(0, 2).join("\n"),
+	source
+		.replace("cutoff = 0160 # note", "")
+		.replace("at_least=cutoff", "at_least=200"),
+])("round trips partial and literal workflows %s", (text) => {
+	const saved = serializeBike(
+		text,
+		{ external: false, table: bikeInput() },
+		false,
+	);
+	expect(JSON.parse(saved).version).toBe(2);
+	expect(JSON.parse(file).version).toBe(1);
+	expect(readBikeProject(saved).source).toBe(text);
+	expect(() =>
+		readBikeProject(JSON.stringify({ ...JSON.parse(saved), version: 1 })),
+	).toThrow();
 });

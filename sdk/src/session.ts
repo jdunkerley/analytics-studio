@@ -1,6 +1,14 @@
-import type { ProjectFiles, StepEdit, WorkflowSnapshot } from "./index";
+import type {
+	Operation,
+	ProjectFiles,
+	StepEdit,
+	WorkflowSnapshot,
+} from "./index";
 
 export interface EvaluationAdapter {
+	operations?(snapshot: WorkflowSnapshot): readonly Operation[];
+	/** Set true only when patch supports reconnect edits. Defaults to disabled. */
+	readonly reconnect?: boolean;
 	readonly files?: ProjectFiles;
 	/** Patch only bound tokens. Throw on invalid input or a name collision. */
 	patch?(source: string, edit: StepEdit): string;
@@ -48,6 +56,29 @@ export class WorkflowSession {
 	}
 	get canRedo() {
 		return this.state.status === "applied" && this.future.length > 0;
+	}
+	get canReconnect() {
+		return this.canPatch && this.adapter.reconnect === true;
+	}
+	get operations() {
+		return this.adapter.operations?.(this.applied);
+	}
+	/** Reject if a newer revision or closing the session prevents the commit. */
+	async append(operation: Operation, name: string, values: readonly string[]) {
+		if (!this.adapter.operations) throw new Error("Operations unavailable.");
+		if (this.closed || this.state.status !== "applied")
+			throw new Error("Resolve the draft first.");
+		const matches = this.operations?.filter(
+			(item) =>
+				item.id === operation.id && item.producer === operation.producer,
+		);
+		const current = matches?.length === 1 ? matches[0] : undefined;
+		if (!current) throw new Error("Operation unavailable.");
+		const committed = await this.commitCandidate(
+			current.append(name, values),
+			"@append",
+		);
+		if (!committed) throw new Error("Append superseded or not committed.");
 	}
 	get canPatch() {
 		return !!this.adapter.patch;
@@ -158,12 +189,26 @@ export class WorkflowSession {
 	async change(edit: StepEdit) {
 		if (this.closed || this.state.status !== "applied" || !this.adapter.patch)
 			throw new Error("Resolve the Code draft before editing a step.");
+		if (edit.reconnect && !this.canReconnect)
+			throw new Error("Reconnect unavailable.");
 		const source = this.adapter.patch(this.applied.source, edit);
-		if (source === this.applied.source) return;
-		const revision = this.state.revision + 1;
-		await this.evaluate(source, edit.id);
-		if (this.closed || this.state.revision !== revision) return;
-		this.apply();
+		await this.commitCandidate(source, edit.id);
+	}
+	private candidate?: { revision: number; committed: boolean };
+	private async commitCandidate(source: string, id: string) {
+		if (source === this.applied.source) return false;
+		// Keep the outcome local even if a subscriber applies, undoes or starts
+		// another operation before the evaluation promise resumes.
+		const candidate = { revision: this.state.revision + 1, committed: false };
+		this.candidate = candidate;
+		try {
+			await this.evaluate(source, id);
+			if (this.state.revision === candidate.revision && !candidate.committed)
+				this.apply();
+			return candidate.committed;
+		} finally {
+			if (this.candidate === candidate) this.candidate = undefined;
+		}
 	}
 	undo() {
 		if (!this.closed && this.canUndo) this.restore(this.past, this.future);
@@ -190,6 +235,8 @@ export class WorkflowSession {
 		this.past.push(this.applied);
 		this.future = [];
 		this.applied = this.state.snapshot;
+		if (this.candidate?.revision === this.state.revision)
+			this.candidate.committed = true;
 		this.publish({ ...this.state, status: "applied" });
 	}
 	discard() {

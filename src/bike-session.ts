@@ -7,6 +7,7 @@ import { bikeInput } from "@analytics-studio/sdk/example";
 import { AsyncDuckDB, VoidLogger } from "@duckdb/duckdb-wasm";
 import worker from "@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url";
 import wasm from "@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url";
+import { bikeOperations } from "./bike-operations";
 import { bindings, readBikeProject, serializeBike } from "./bike-project";
 import { declarations, parseBikeSource, patchBikeSource } from "./bike-source";
 export async function openBikeSession(
@@ -46,7 +47,25 @@ export async function openBikeSession(
 		async function run(source: string): Promise<WorkflowSnapshot> {
 			const { steps, minimum, threshold } = parseBikeSource(source, external);
 
+			if (!threshold || minimum === undefined)
+				return {
+					source,
+					logs: [steps.length ? "Inputs ready." : "Choose a source to begin."],
+					steps: steps.map(({ id, name, expression, range }) => ({
+						id,
+						name,
+						expression,
+						range,
+						bindings: [],
+						editableValue: id !== "stations",
+						result:
+							id === "stations"
+								? stations
+								: { kind: "scalar" as const, value: Number(expression) },
+					})),
+				};
 			const reused = cache?.minimum === minimum;
+			const hasSum = steps.some((step) => step.id === "total");
 			if (!cache || !reused) {
 				// Only the bound number reaches SQL, never source text or step names.
 				const result = await filter.query(minimum);
@@ -65,10 +84,14 @@ export async function openBikeSession(
 			return {
 				source,
 				logs: [
-					`Evaluation ${++count} · DuckDB-Wasm · ${threshold.stepId ? threshold.token : "literal"} ${minimum} · ${preview.rowCount} ${preview.rowCount === 1 ? "row" : "rows"} · total ${total}`,
-					reused
-						? "Reused the filter and sum results."
-						: "Recalculated the threshold, filter and sum. Retained the input table.",
+					`Evaluation ${++count} · DuckDB-Wasm · ${threshold.stepId ? threshold.token : "literal"} ${minimum} · ${preview.rowCount} ${preview.rowCount === 1 ? "row" : "rows"}${hasSum ? ` · total ${total}` : ""}`,
+					!hasSum
+						? reused
+							? "Reused the filter result."
+							: "Recalculated the threshold and filter. Retained the input table."
+						: reused
+							? "Reused the filter and sum results."
+							: "Recalculated the threshold, filter and sum. Retained the input table.",
 				],
 				steps: steps.map(({ id, name, expression, range, references }) => {
 					const step = {
@@ -113,7 +136,10 @@ export async function openBikeSession(
 		// Serialize access to the prepared statement. The SDK rejects superseded replies.
 		let tail = Promise.resolve();
 		return new WorkflowSession(initial, {
+			operations: bikeOperations,
+			reconnect: true,
 			files: {
+				create: () => openBikeSession(undefined, ""),
 				inputLabel: `${external ? "Stations" : "Bike trips"} · ${table.rows.length} rows`,
 				serialize: (source, include) =>
 					serializeBike(source, { table, external }, include),
