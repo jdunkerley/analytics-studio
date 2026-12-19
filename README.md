@@ -38,6 +38,12 @@ Correct the value and retry, or cancel to leave the applied document unchanged.
 
 While a draft is incomplete or pending, the last valid results are marked stale.
 
+Each table shows up to 100 rows. Choose **Profile** to see missing and
+distinct counts for all rows, plus minimum, maximum and mean for numeric
+columns. Missing cells are excluded from distinct counts and numeric
+statistics. Zero counts as a value. A dash means the statistic is
+unavailable. Switching views leaves the workflow and results unchanged.
+
 ## Run locally
 
 Use Node 24.15 or later in the 24.x line. The version in

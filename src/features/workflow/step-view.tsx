@@ -7,11 +7,13 @@ import { StepEdit } from "./step-edit";
 
 export function StepView({
 	step,
+	stale,
 	session,
 	selected,
 	select,
 }: {
 	step: Step;
+	stale?: boolean;
 	session?: WorkflowSession;
 	selected?: boolean;
 	select?: () => void;
@@ -76,7 +78,7 @@ export function StepView({
 				className="mt-4 rounded-lg bg-white"
 			>
 				{step.result.kind === "table" ? (
-					<DataTable label={step.name} {...step.result} />
+					<DataTable stale={stale} label={step.name} {...step.result} />
 				) : (
 					<p className="px-4 py-3 text-2xl font-semibold tracking-tight tabular-nums">
 						{step.result.value}

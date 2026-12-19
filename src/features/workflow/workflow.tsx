@@ -55,6 +55,7 @@ export function Workflow({
 				<div className="mx-auto max-w-xl px-5 py-10">
 					{snapshot.steps.map((step) => (
 						<StepView
+							stale={status === "invalid" || status === "pending"}
 							step={step}
 							key={step.id}
 							selected={selected === step.id}
