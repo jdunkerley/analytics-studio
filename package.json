@@ -9,6 +9,7 @@
 	"packageManager": "pnpm@12.29.0",
 	"scripts": {
 		"dev": "vite",
+		"compare:editing": "playwright test -c experiments/editing/playwright.config.ts",
 		"compare:runtime": "playwright test -c experiments/runtime/playwright.config.js",
 		"build": "vite build",
 		"preview": "vite preview",
@@ -31,6 +32,11 @@
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.11",
+		"@codemirror/autocomplete": "6.20.4",
+		"@codemirror/commands": "6.11.2",
+		"@codemirror/lint": "6.9.8",
+		"@codemirror/state": "6.7.6",
+		"@codemirror/view": "6.44.3",
 		"@duckdb/duckdb-wasm": "1.33.1-dev57.0",
 		"@playwright/test": "1.66.0",
 		"@tailwindcss/vite": "4.3.5",
@@ -43,6 +49,7 @@
 		"@types/react-dom": "19.3.0",
 		"@vitejs/plugin-react": "6.3.1",
 		"jsdom": "31.0.1",
+		"monaco-editor": "0.58.0",
 		"tailwindcss": "4.3.5",
 		"typescript": "7.0.2",
 		"vite": "8.4.2",
