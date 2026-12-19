@@ -1,6 +1,8 @@
-import type { WorkflowSnapshot } from "./index";
+import type { StepEdit, WorkflowSnapshot } from "./index";
 
 export interface EvaluationAdapter {
+	/** Patch only bound tokens. Throw on invalid input or a name collision. */
+	patch?(source: string, edit: StepEdit): string;
 	/** Adapters may normalize source. The session preserves the submitted text. */
 	evaluate(source: string): Promise<WorkflowSnapshot>;
 	close(): void;
@@ -9,15 +11,54 @@ export interface SessionState {
 	readonly revision: number;
 	readonly source: string;
 	readonly snapshot: WorkflowSnapshot;
-	/** Latest completed evaluation, independent of the restored preview. */
+	/** Latest evaluation or history restoration. Discard preserves the log. */
 	readonly logs: readonly string[];
 	readonly status: "applied" | "pending" | "draft" | "invalid";
 	readonly diagnostic?: string;
 }
 
+function validateRanges(snapshot: WorkflowSnapshot, source: string) {
+	for (const { range, expression } of snapshot.steps) {
+		if (
+			range &&
+			(!Number.isInteger(range.from) ||
+				!Number.isInteger(range.to) ||
+				range.from < 0 ||
+				range.to < range.from ||
+				range.to > source.length ||
+				source.slice(range.from, range.to) !== expression)
+		)
+			throw new Error("Expression range does not match submitted source.");
+	}
+}
+
 /** Each input supersedes every outstanding reply, including errors. */
 export class WorkflowSession {
 	private applied: WorkflowSnapshot;
+	private past: WorkflowSnapshot[] = [];
+	private future: WorkflowSnapshot[] = [];
+	get canUndo() {
+		return this.state.status === "applied" && this.past.length > 0;
+	}
+	get canRedo() {
+		return this.state.status === "applied" && this.future.length > 0;
+	}
+	get canPatch() {
+		return !!this.adapter.patch;
+	}
+	get ambiguousRenames() {
+		const changes = this.state.snapshot.steps.flatMap((step) => {
+			const old = this.applied.steps.find((item) => item.id === step.id);
+			return old && old.name !== step.name
+				? [{ from: old.name, to: step.name }]
+				: [];
+		});
+		return changes.some((change) =>
+			changes.some((other) => other.from === change.to),
+		)
+			? changes
+			: [];
+	}
 	private state: SessionState;
 	private listeners = new Set<() => void>();
 	private closed = false;
@@ -25,6 +66,7 @@ export class WorkflowSession {
 		initial: WorkflowSnapshot,
 		private readonly adapter: EvaluationAdapter,
 	) {
+		validateRanges(initial, initial.source);
 		this.applied = initial;
 		this.state = {
 			revision: 0,
@@ -61,6 +103,7 @@ export class WorkflowSession {
 		});
 		try {
 			const snapshot = await this.adapter.evaluate(source);
+			validateRanges(snapshot, source);
 			if (!this.closed && revision === this.state.revision)
 				this.publish({
 					revision,
@@ -83,8 +126,40 @@ export class WorkflowSession {
 				});
 		}
 	}
-	apply() {
+	async change(edit: StepEdit) {
+		if (this.closed || this.state.status !== "applied" || !this.adapter.patch)
+			throw new Error("Resolve the Code draft before editing a step.");
+		const source = this.adapter.patch(this.applied.source, edit);
+		if (source === this.applied.source) return;
+		const revision = this.state.revision + 1;
+		await this.edit(source);
+		if (this.closed || this.state.revision !== revision) return;
+		this.apply();
+	}
+	undo() {
+		if (!this.closed && this.canUndo) this.restore(this.past, this.future);
+	}
+	redo() {
+		if (!this.closed && this.canRedo) this.restore(this.future, this.past);
+	}
+	private restore(from: WorkflowSnapshot[], to: WorkflowSnapshot[]) {
+		const snapshot = from.pop();
+		if (!snapshot) return;
+		to.push(this.applied);
+		this.applied = snapshot;
+		this.publish({
+			revision: this.state.revision + 1,
+			status: "applied",
+			source: snapshot.source,
+			snapshot,
+			logs: [...snapshot.logs, "Restored from document history."],
+		});
+	}
+	apply(confirmed = false) {
 		if (this.closed || this.state.status !== "draft") return;
+		if (!confirmed && this.ambiguousRenames.length) return;
+		this.past.push(this.applied);
+		this.future = [];
 		this.applied = this.state.snapshot;
 		this.publish({ ...this.state, status: "applied" });
 	}

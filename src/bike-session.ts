@@ -4,11 +4,11 @@ import { AsyncDuckDB, VoidLogger } from "@duckdb/duckdb-wasm";
 import worker from "@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url";
 import wasm from "@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url";
 
-import { declarations, parseBikeSource } from "./bike-source";
+import { declarations, parseBikeSource, patchBikeSource } from "./bike-source";
 export async function openBikeSession() {
 	const [sample] = (await exampleClient.readWorkflow()).steps;
 	if (sample?.result.kind !== "table") throw new Error("Missing stations");
-	const stations = sample;
+
 	const table = sample.result;
 	const db = new AsyncDuckDB(new VoidLogger(), new Worker(worker));
 	const close = () => {
@@ -34,10 +34,11 @@ export async function openBikeSession() {
 			| undefined;
 		let count = 0;
 		async function run(source: string): Promise<WorkflowSnapshot> {
-			const literal = parseBikeSource(source);
-			const minimum = Number(literal);
+			const { steps, minimum } = parseBikeSource(source);
+
 			const reused = cache?.minimum === minimum;
 			if (!cache || !reused) {
+				// Only the bound number reaches SQL, never source text or step names.
 				const result = await filter.query(minimum);
 				const rows = result.toArray().map((record) => {
 					const row = table.rows[record.idx];
@@ -46,41 +47,42 @@ export async function openBikeSession() {
 				});
 				cache = { minimum, rows, total: result.get(0)?.total ?? 0 };
 			}
+			const { rows, total } = cache;
 			return {
 				source,
 				logs: [
-					`Evaluation ${++count} · DuckDB-Wasm · minimum ${minimum} · ${cache.rows.length} rows · total ${cache.total}`,
+					`Evaluation ${++count} · DuckDB-Wasm · ${steps.find((step) => step.id === "minimum")?.name} ${minimum} · ${cache.rows.length} rows · total ${cache.total}`,
 					reused
 						? "Reused all results."
-						: "Recalculated minimum, busy and total. Retained stations.",
+						: "Recalculated the threshold, filter and sum. Retained the input table.",
 				],
-				steps: [
-					stations,
-					{
-						id: "minimum",
-						name: "minimum",
-						expression: literal,
-						result: { kind: "scalar", value: minimum },
-					},
-					{
-						id: "busy",
-						name: "busy",
-						expression: 'stations.filter(column="Trips", at_least=minimum)',
-						result: { ...table, rows: cache.rows },
-					},
-					{
-						id: "total",
-						name: "total",
-						expression: 'sum(busy, column="Trips")',
-						result: { kind: "scalar", value: cache.total },
-					},
-				],
+				steps: steps.map(({ id, name, expression, range }) => {
+					const step = { id, name, expression, range };
+					switch (id) {
+						case "stations":
+							return { ...step, result: table };
+						case "minimum":
+							return {
+								...step,
+								editableValue: true,
+								result: { kind: "scalar", value: minimum },
+							};
+						case "busy":
+							return { ...step, result: { ...table, rows } };
+						default:
+							return {
+								...step,
+								result: { kind: "scalar", value: total },
+							};
+					}
+				}),
 			};
 		}
 		const initial = await run(declarations.join("\n"));
 		// Serialize access to the prepared statement. The SDK rejects superseded replies.
 		let tail = Promise.resolve();
 		return new WorkflowSession(initial, {
+			patch: patchBikeSource,
 			close,
 			evaluate(source) {
 				const next = tail.then(() => run(source));

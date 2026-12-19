@@ -38,7 +38,8 @@ export function Workflow({
 	editing?: { session: WorkflowSession; state: SessionState };
 }) {
 	const drawer = useId();
-	const [generation, reset] = useState(0);
+	const [selected, setSelected] = useState<string>();
+	const [request, setRequest] = useState<{ id: string }>();
 	const [panel, setPanel] = useState<"Code" | "Logs" | null>(
 		editing ? "Code" : null,
 	);
@@ -53,7 +54,21 @@ export function Workflow({
 			>
 				<div className="mx-auto max-w-xl px-5 py-10">
 					{snapshot.steps.map((step) => (
-						<StepView step={step} key={step.id} />
+						<StepView
+							step={step}
+							key={step.id}
+							selected={selected === step.id}
+							session={status === "applied" ? editing?.session : undefined}
+							select={
+								step.range && (status === "applied" || status === "draft")
+									? () => {
+											setSelected(step.id);
+											setRequest({ id: step.id });
+											setPanel("Code");
+										}
+									: undefined
+							}
+						/>
 					))}
 				</div>
 			</section>
@@ -73,6 +88,22 @@ export function Workflow({
 					))}
 					{editing && (
 						<div className="ml-auto flex items-center gap-3 text-sm">
+							<button
+								className="disclosure disabled:opacity-50"
+								type="button"
+								disabled={!editing.session.canUndo}
+								onClick={() => editing.session.undo()}
+							>
+								Undo
+							</button>
+							<button
+								className="disclosure disabled:opacity-50"
+								type="button"
+								disabled={!editing.session.canRedo}
+								onClick={() => editing.session.redo()}
+							>
+								Redo
+							</button>
 							<span role="status" className="text-muted">
 								{status === "pending"
 									? "Evaluating · Stale results"
@@ -88,7 +119,6 @@ export function Workflow({
 								disabled={status === "applied"}
 								onClick={() => {
 									editing.session.discard();
-									reset(generation + 1);
 								}}
 							>
 								Discard
@@ -98,7 +128,14 @@ export function Workflow({
 								className="cursor-pointer rounded-md bg-brand px-4 py-1.5 font-medium text-white disabled:opacity-50"
 								disabled={status !== "draft"}
 								onClick={() => {
-									editing.session.apply();
+									const mapping = editing.session.ambiguousRenames;
+									if (
+										!mapping.length ||
+										window.confirm(
+											`Keep step identities with these renames?\n${mapping.map((pair) => `${pair.from} → ${pair.to}`).join("\n")}`,
+										)
+									)
+										editing.session.apply(true);
 								}}
 							>
 								Apply
@@ -123,7 +160,14 @@ export function Workflow({
 						<div hidden={panel !== "Code"}>
 							<EditorBoundary>
 								<Suspense fallback="Opening editor…">
-									<SourceEditor key={generation} session={editing.session} />
+									<SourceEditor
+										selected={selected}
+										consume={setRequest}
+										session={editing.session}
+										request={request}
+										onSelect={setSelected}
+										state={editing.state}
+									/>
 								</Suspense>
 							</EditorBoundary>
 						</div>

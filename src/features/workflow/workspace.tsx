@@ -6,7 +6,7 @@ import type {
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Workflow } from "./workflow";
 
-function Live({ session }: { session: WorkflowSession }) {
+export function Live({ session }: { session: WorkflowSession }) {
 	const state = useSyncExternalStore(session.subscribe, session.read);
 	return <Workflow snapshot={state.snapshot} editing={{ session, state }} />;
 }

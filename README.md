@@ -10,9 +10,21 @@ Select **Filtered bike trips · Editable** to open the CodeMirror draft.
 Change `minimum = 200` to `minimum = 160` to preview three rows and a
 total of 757 instead of 596. Apply commits the draft in memory. Discard
 returns to the last applied source and results. Switching examples keeps
-the draft. Reloading the page resets it. The four declarations are fixed
-for this step. Only the non-negative safe integer, blank lines, comments
-and limited spacing can change.
+the draft. Reloading the page resets it.
+
+Select a step name to highlight its expression in Code. Place the cursor
+in an expression to select the corresponding card. After applying or
+discarding a draft, use **Edit** on a card to rename it or change the
+threshold. **Update** changes the declaration and its bound references
+together. **Undo** and **Redo** travel through applied documents. CodeMirror
+keeps local typing history until a document replacement or Discard.
+
+The sample supports one declaration per operation and a non-negative safe
+integer threshold. The table and number can appear in either order before
+the filter. In Code, update references when renaming. Step IDs follow
+operations across renames. Reusing another step's old name requires
+confirmation before Apply. Comments and formatting outside edited ranges
+are preserved.
 
 The editable example loads DuckDB-Wasm on demand in a dedicated worker
 (about 36 MB of Wasm before compression, requires Wasm exception handling).

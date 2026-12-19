@@ -20,7 +20,17 @@ export type Preview =
 	  }
 	| { readonly kind: "scalar"; readonly value: string | number };
 
+export interface StepEdit {
+	readonly id: string;
+	readonly name: string;
+	/** Replacement literal in the adapter's syntax. */
+	readonly value?: string;
+}
 export interface Step {
+	/** Half-open UTF-16 offsets of expression in the submitted text, before normalization. */
+	readonly range?: { readonly from: number; readonly to: number };
+	/** The expression itself is a literal the graph can edit. */
+	readonly editableValue?: boolean;
 	readonly id: string;
 	readonly name: string;
 	readonly expression: string;
