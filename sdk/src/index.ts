@@ -1,3 +1,14 @@
+import type { TablePreview } from "./table";
+
+export {
+	type Cell,
+	type Column,
+	type ColumnProfile,
+	type Row,
+	type TablePreview,
+	tablePreview,
+} from "./table";
+
 import type { WorkflowSession } from "./session";
 
 export {
@@ -7,18 +18,7 @@ export {
 } from "./session";
 
 export type Preview =
-	| {
-			readonly kind: "table";
-			readonly columns: readonly {
-				readonly id: string;
-				readonly label: string;
-			}[];
-			readonly rows: readonly {
-				readonly id: string;
-				readonly cells: readonly (string | number)[];
-			}[];
-	  }
-	| { readonly kind: "scalar"; readonly value: string | number };
+	TablePreview | { readonly kind: "scalar"; readonly value: string | number };
 
 export interface Step {
 	readonly id: string;
