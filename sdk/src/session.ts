@@ -15,6 +15,8 @@ export interface SessionState {
 	readonly logs: readonly string[];
 	readonly status: "applied" | "pending" | "draft" | "invalid";
 	readonly diagnostic?: string;
+	/** The card awaiting evaluation, if this revision came from a card. */
+	readonly pendingStepId?: string;
 }
 
 function validateRanges(snapshot: WorkflowSnapshot, source: string) {
@@ -91,7 +93,10 @@ export class WorkflowSession {
 		this.state = state;
 		for (const listener of this.listeners) listener();
 	}
-	async edit(source: string) {
+	edit(source: string) {
+		return this.evaluate(source);
+	}
+	private async evaluate(source: string, pendingStepId?: string) {
 		if (this.closed || source === this.state.source) return;
 		if (source === this.applied.source) {
 			this.discard();
@@ -100,8 +105,10 @@ export class WorkflowSession {
 		const revision = this.state.revision + 1;
 		this.publish({
 			revision,
-			source,
+			// Keep local Code history intact until the card candidate succeeds.
+			source: pendingStepId === undefined ? source : this.applied.source,
 			status: "pending",
+			pendingStepId,
 			logs: this.state.logs,
 			snapshot: this.state.snapshot,
 		});
@@ -118,16 +125,30 @@ export class WorkflowSession {
 				});
 		} catch (error) {
 			const diagnostic =
-				error instanceof Error ? error.message : "Evaluation failed";
-			if (!this.closed && revision === this.state.revision)
+				error instanceof Error && error.message.trim()
+					? error.message
+					: "Evaluation failed";
+			if (this.closed || revision !== this.state.revision) return;
+			const logs = [`Revision ${revision} failed · ${diagnostic}`];
+			if (pendingStepId !== undefined) {
+				// A failed card submission stays in the form, not in the Code draft.
 				this.publish({
 					revision,
-					source,
-					status: "invalid",
-					snapshot: this.state.snapshot,
-					diagnostic,
-					logs: [`Revision ${revision} failed · ${diagnostic}`],
+					source: this.applied.source,
+					snapshot: this.applied,
+					status: "applied",
+					logs,
 				});
+				throw new Error(diagnostic, { cause: error });
+			}
+			this.publish({
+				revision,
+				source,
+				status: "invalid",
+				snapshot: this.state.snapshot,
+				diagnostic,
+				logs,
+			});
 		}
 	}
 	async change(edit: StepEdit) {
@@ -136,7 +157,7 @@ export class WorkflowSession {
 		const source = this.adapter.patch(this.applied.source, edit);
 		if (source === this.applied.source) return;
 		const revision = this.state.revision + 1;
-		await this.edit(source);
+		await this.evaluate(source, edit.id);
 		if (this.closed || this.state.revision !== revision) return;
 		this.apply();
 	}

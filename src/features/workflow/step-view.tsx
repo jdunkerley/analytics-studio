@@ -45,7 +45,7 @@ export function StepView({
 				</h2>
 				{session && (
 					<StepEdit
-						key={session.read().revision}
+						key={JSON.stringify([step.name, step.expression])}
 						step={step}
 						session={session}
 					/>

@@ -83,6 +83,101 @@ it("clears local undo on Discard even when only line endings differ", async () =
 	expect(undoDepth(view.state)).toBe(0);
 });
 
+it.each([
+	["Query failed", "Query failed"],
+	["", "Evaluation failed"],
+])(
+	"retains Code history and card input after rejection: %s",
+	async (message, diagnostic) => {
+		let fail!: (reason: Error) => void;
+		const session = new WorkflowSession(snapshot("n <-  200"), {
+			patch: (_, edit) => `n <-  ${edit.value}`,
+			evaluate: async (source) => {
+				if (source.endsWith("300"))
+					return new Promise<WorkflowSnapshot>((_, reject) => {
+						fail = reject;
+					});
+				return snapshot(source);
+			},
+			close: () => {},
+		});
+		const user = userEvent.setup();
+		render(<Live session={session} />);
+		const editor = await screen.findByRole("textbox");
+		const view = EditorView.findFromDOM(editor);
+		if (!view) throw new Error("Missing editor");
+		await act(async () => {
+			view.dispatch({ changes: { from: 6, to: 9, insert: "160" } });
+		});
+		await user.click(screen.getByRole("button", { name: "Apply" }));
+		expect(undoDepth(view.state)).toBe(1);
+		await user.click(screen.getByRole("button", { name: "Edit n" }));
+		const value = screen.getByLabelText("Value");
+		await user.clear(value);
+		await user.type(value, "300");
+		await user.click(screen.getByRole("button", { name: "Update" }));
+		expect(session.read().status).toBe("pending");
+		expect(view.state.doc.toString()).toBe("n <-  160");
+		await act(async () => fail(new Error(message)));
+		expect(
+			(await screen.findByRole("alert")).closest("form")?.textContent,
+		).toContain(diagnostic);
+		expect(undoDepth(view.state)).toBe(1);
+		expect(document.activeElement).toBe(value);
+		expect(screen.getByDisplayValue("300")).toBe(value);
+		expect(EditorView.findFromDOM(editor)?.state.doc.toString()).toBe(
+			"n <-  160",
+		);
+		await user.clear(value);
+		await user.type(value, "212");
+		await user.click(screen.getByRole("button", { name: "Update" }));
+		await waitFor(() => expect(session.read().source).toBe("n <-  212"));
+		expect(screen.queryByRole("alert")).toBeNull();
+		expect(screen.queryByLabelText("Value")).toBeNull();
+	},
+);
+
+it.each(["success", "failure"])(
+	"ignores a discarded card's late %s during retry",
+	async (outcome) => {
+		const replies: Array<{
+			resolve: () => void;
+			reject: (error: Error) => void;
+		}> = [];
+		const session = new WorkflowSession(snapshot("n <-  160"), {
+			patch: (_, edit) => `n <-  ${edit.value}`,
+			evaluate: (source) =>
+				new Promise((resolve, reject) => {
+					replies.push({ resolve: () => resolve(snapshot(source)), reject });
+				}),
+			close: () => {},
+		});
+		const user = userEvent.setup();
+		render(<Live session={session} />);
+		await screen.findByRole("textbox");
+		const click = (name: string) =>
+			user.click(screen.getByRole("button", { name }));
+		await click("Edit n");
+		const value = screen.getByLabelText("Value");
+		for (const input of ["300", "212"]) {
+			await user.clear(value);
+			await user.type(value, input);
+			await click("Update");
+			if (input === "300") await click("Discard");
+		}
+		expect(replies).toHaveLength(2);
+		await act(async () => {
+			if (outcome === "success") replies[0]?.resolve();
+			else replies[0]?.reject(new Error("Discarded"));
+		});
+		expect(screen.getByDisplayValue("212")).toBe(value);
+		await act(async () => replies[1]?.reject(new Error("Retry failed")));
+		expect((await screen.findByRole("alert")).textContent).toBe("Retry failed");
+		expect(screen.getByDisplayValue("212")).toBe(value);
+		expect(session.read().source).toBe("n <-  160");
+	},
+);
+
 it.each(["move only", "old first", "new first"])(
 	"reconciles a pending caret move: %s",
 	async (order) => {

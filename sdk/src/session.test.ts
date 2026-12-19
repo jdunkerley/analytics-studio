@@ -90,6 +90,25 @@ it("blocks history during drafts and clears redo on a new commit", async () => {
 	await invalid;
 	expect(session.canUndo).toBe(false);
 });
+it("rejects a failed card update without committing it or losing redo", async () => {
+	const { session, initial, pending } = setup(() => "graph");
+	const draft = session.edit("next");
+	pending[0]?.resolve(evaluateBikeTrips(160));
+	await draft;
+	session.apply();
+	session.undo();
+	const job = session.change({ id: "minimum", name: "n" });
+	pending[1]?.reject(new Error("Query failed"));
+	await expect(job).rejects.toThrow("Query failed");
+	expect(session.read()).toMatchObject({
+		status: "applied",
+		source: initial.source,
+		snapshot: initial,
+		logs: [expect.stringContaining("Query failed")],
+	});
+	expect(session.canUndo).toBe(false);
+	expect(session.canRedo).toBe(true);
+});
 it("requires confirmation for a swap and ignores a superseded graph edit", async () => {
 	const { session, pending, initial } = setup(() => "graph");
 	const graph = session.change({ id: "minimum", name: "n" });

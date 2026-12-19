@@ -33,6 +33,9 @@ and its downstream filter and sum. A formatting-only edit can reuse the
 last calculation. Only a bound number reaches the prepared query.
 The source text stays in the browser. Logs retain the latest evaluation
 or diagnostic, even when Discard restores an earlier preview.
+If a card update fails, the form keeps your input and displays the error.
+Correct the value and retry, or cancel to leave the applied document unchanged.
+
 While a draft is incomplete or pending, the last valid results are marked stale.
 
 ## Run locally

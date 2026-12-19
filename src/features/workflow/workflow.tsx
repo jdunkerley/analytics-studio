@@ -58,7 +58,11 @@ export function Workflow({
 							step={step}
 							key={step.id}
 							selected={selected === step.id}
-							session={status === "applied" ? editing?.session : undefined}
+							session={
+								status === "applied" || editing?.state.pendingStepId === step.id
+									? editing?.session
+									: undefined
+							}
 							select={
 								step.range && (status === "applied" || status === "draft")
 									? () => {
