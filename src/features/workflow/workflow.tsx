@@ -8,15 +8,19 @@ import {
 	lazy,
 	type ReactNode,
 	Suspense,
+	useContext,
 	useId,
 	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
+import { createPortal } from "react-dom";
+import { StatusSlot } from "@/features/shell/shell";
 import { StepView } from "@/features/workflow/step-view";
 import { DisclosureButton } from "@/ui/disclosure-button";
 import { CodeXml, Terminal } from "@/ui/icons";
 import { AddStep } from "./add-step";
+import { CardForm } from "./card-form";
 import { Graph, streamLayout } from "./graph";
 
 const SourceEditor = lazy(() => import("./source-editor"));
@@ -42,7 +46,15 @@ export function Workflow({
 	editing?: { session: WorkflowSession; state: SessionState };
 }) {
 	const drawer = useId();
+	const [inspect, setInspect] = useState(false);
+	const [inspected, setInspected] = useState<string>();
 	const [selected, setSelected] = useState<string>();
+	const slot = useContext(StatusSlot);
+	const current =
+		snapshot.steps.find((s) => s.id === (inspected ?? selected)) ??
+		snapshot.steps[0];
+	const [cardForm, register] = useState<HTMLFormElement | null>(null);
+
 	const [request, setRequest] = useState<{ id: string }>();
 	const [panel, setPanel] = useState<"Code" | "Logs" | null>(
 		editing ? "Code" : null,
@@ -76,55 +88,135 @@ export function Workflow({
 	const positions = streamLayout(snapshot.steps);
 	return (
 		<>
-			<section
-				ref={canvas}
-				aria-label="Workflow"
-				aria-busy={status === "pending"}
-				data-stale={status === "invalid" || status === "pending"}
-				className={`canvas min-h-0 flex-1 overflow-auto ${editing ? "" : "read-only"}`}
-			>
-				{editing && !snapshot.steps.length && (
-					<div className="mx-auto mt-16 max-w-md rounded-xl border border-line bg-white p-8 text-center shadow-sm">
-						<h2 className="text-lg font-semibold">Start a workflow</h2>
-						<p className="my-3 text-sm text-muted">
-							Choose a table or number, then add steps to work with it.
-						</p>
+			{editing && (
+				<div className="history-tools">
+					{!!snapshot.steps.length && (
 						<AddStep
 							trigger={addTrigger}
 							focusAdded={focusAdded}
 							session={editing.session}
 							disabled={status !== "applied"}
 						/>
-					</div>
+					)}
+					<button
+						className="disclosure disabled:opacity-50"
+						type="button"
+						disabled={!!cardForm || !editing.session.canUndo}
+						onClick={() => editing.session.undo()}
+					>
+						Undo
+					</button>
+					<button
+						className="disclosure disabled:opacity-50"
+						type="button"
+						disabled={!!cardForm || !editing.session.canRedo}
+						onClick={() => editing.session.redo()}
+					>
+						Redo
+					</button>
+					<button
+						type="button"
+						aria-pressed={inspect}
+						onClick={() => setInspect(!inspect)}
+					>
+						Inspector
+					</button>
+				</div>
+			)}
+			<div className="flex min-h-0 flex-1 gap-3">
+				<section
+					onFocusCapture={(e) => {
+						const node = e.target.closest<HTMLElement>("[data-node]");
+						if (node) setInspected(node.dataset.node);
+					}}
+					ref={canvas}
+					aria-label="Workflow"
+					aria-busy={status === "pending"}
+					data-stale={status === "invalid" || status === "pending"}
+					className={`canvas min-h-0 flex-1 overflow-auto ${editing ? "" : "read-only"}`}
+				>
+					{editing && !snapshot.steps.length && (
+						<div className="mx-auto mt-16 max-w-md rounded-xl border border-line bg-white p-8 text-center shadow-sm">
+							<h2 className="text-lg font-semibold">Start a workflow</h2>
+							<p className="my-3 text-sm text-muted">
+								Choose a table or number, then add steps to work with it.
+							</p>
+							<AddStep
+								trigger={addTrigger}
+								focusAdded={focusAdded}
+								session={editing.session}
+								disabled={status !== "applied"}
+							/>
+						</div>
+					)}
+					<CardForm.Provider value={{ open: !!cardForm, register }}>
+						<Graph steps={snapshot.steps}>
+							{snapshot.steps.map((step) => (
+								<StepView
+									appendSession={editing?.session}
+									focusAdded={focusAdded}
+									position={positions.get(step.id)}
+									steps={snapshot.steps}
+									stale={status === "invalid" || status === "pending"}
+									step={step}
+									key={step.id}
+									selected={selected === step.id}
+									session={
+										status === "applied" ||
+										editing?.state.pendingStepId === step.id
+											? editing?.session
+											: undefined
+									}
+									select={
+										step.range && (status === "applied" || status === "draft")
+											? () => {
+													setSelected(step.id);
+													setRequest({ id: step.id });
+													setPanel("Code");
+												}
+											: undefined
+									}
+								/>
+							))}
+						</Graph>
+					</CardForm.Provider>
+				</section>
+				{inspect && current && (
+					<aside aria-label="Inspector" className="inspector">
+						<h2>{current.name}</h2>
+						<code>{current.expression}</code>
+						{current.result.kind === "scalar" ? (
+							<p>{current.result.value}</p>
+						) : (
+							<>
+								<p>{current.result.rowCount} rows</p>
+								{current.result.columns.map((column, i) => {
+									const p =
+										current.result.kind === "table"
+											? current.result.profiles[i]
+											: undefined;
+									return (
+										p && (
+											<div key={column.id}>
+												<strong>{column.label}</strong>
+												<p>
+													{p.distinct} distinct · {p.missing} missing
+												</p>
+												{p.mean !== null && (
+													<p>
+														Mean {p.mean} · Min {p.minimum} · Max {p.maximum}
+													</p>
+												)}
+											</div>
+										)
+									);
+								})}
+							</>
+						)}
+					</aside>
 				)}
-				<Graph steps={snapshot.steps}>
-					{snapshot.steps.map((step) => (
-						<StepView
-							position={positions.get(step.id)}
-							steps={snapshot.steps}
-							stale={status === "invalid" || status === "pending"}
-							step={step}
-							key={step.id}
-							selected={selected === step.id}
-							session={
-								status === "applied" || editing?.state.pendingStepId === step.id
-									? editing?.session
-									: undefined
-							}
-							select={
-								step.range && (status === "applied" || status === "draft")
-									? () => {
-											setSelected(step.id);
-											setRequest({ id: step.id });
-											setPanel("Code");
-										}
-									: undefined
-							}
-						/>
-					))}
-				</Graph>
-			</section>
-			<div className="border-t border-line">
+			</div>
+			<div className="work-drawer">
 				<div className="flex gap-1 px-3 py-1">
 					{(["Code", "Logs"] as const).map((name) => (
 						<DisclosureButton
@@ -138,70 +230,21 @@ export function Workflow({
 							{name}
 						</DisclosureButton>
 					))}
-					{editing && (
-						<div className="ml-auto flex items-center gap-3 text-sm">
-							{!!snapshot.steps.length && (
-								<AddStep
-									trigger={addTrigger}
-									focusAdded={focusAdded}
-									session={editing.session}
-									disabled={status !== "applied"}
-								/>
-							)}
-							<button
-								className="disclosure disabled:opacity-50"
-								type="button"
-								disabled={!editing.session.canUndo}
-								onClick={() => editing.session.undo()}
-							>
-								Undo
-							</button>
-							<button
-								className="disclosure disabled:opacity-50"
-								type="button"
-								disabled={!editing.session.canRedo}
-								onClick={() => editing.session.redo()}
-							>
-								Redo
-							</button>
-							<span role="status" className="text-muted">
-								{status === "pending"
-									? "Evaluating · Stale results"
-									: status === "invalid"
-										? "Invalid draft · Stale results"
-										: status === "draft"
-											? "Draft"
-											: "Applied"}
-							</span>
-							<button
-								type="button"
-								className="disclosure disabled:opacity-50"
-								disabled={status === "applied"}
-								onClick={() => {
-									editing.session.discard();
-								}}
-							>
-								Discard
-							</button>
-							<button
-								type="button"
-								className="cursor-pointer rounded-md bg-brand px-4 py-1.5 font-medium text-white disabled:opacity-50"
-								disabled={status !== "draft"}
-								onClick={() => {
-									const mapping = editing.session.ambiguousRenames;
-									if (
-										!mapping.length ||
-										window.confirm(
-											`Apply these changes and reuse step names?\n${mapping.map((pair) => `${pair.from ?? "(new)"} → ${pair.to ?? "(removed)"}`).join("\n")}`,
-										)
-									)
-										editing.session.apply(true);
-								}}
-							>
-								Apply
-							</button>
-						</div>
-					)}
+					{editing &&
+						slot &&
+						createPortal(
+							status === "applied" ? (
+								<>
+									<span className="live-dot" />
+									Live
+								</>
+							) : status === "invalid" ? (
+								"Stale results · Esc to restore"
+							) : (
+								"Evaluating"
+							),
+							slot,
+						)}
 				</div>
 				{editing?.state.diagnostic && (
 					<p

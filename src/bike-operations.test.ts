@@ -39,7 +39,10 @@ it("limits number slots and offers only compatible continuations", () => {
 			},
 		],
 	});
-	expect(options.map((op) => op.id)).toEqual(["busy"]);
+	expect(options.map((op) => op.id)).toEqual([
+		"busy-stations",
+		"total-stations",
+	]);
 	const filter = options[0];
 	if (!filter) throw new Error("Missing filter");
 	expect(() => filter.append("minimum", ["Trips", "higher"])).toThrow();
@@ -47,7 +50,10 @@ it("limits number slots and offers only compatible continuations", () => {
 	expect(
 		parseBikeSource(filter.append("busy", ["Trips", "higher"])).minimum,
 	).toBe(300);
-	expect(bikeOperations(sample)).toEqual([]);
+	expect(bikeOperations(sample).map((o) => o.producer)).toEqual([
+		"busy",
+		"stations",
+	]);
 });
 it("cannot remove a connected input and substitute a sample", () => {
 	expect(() => parseBikeSource("", true)).toThrow(/connected input/);

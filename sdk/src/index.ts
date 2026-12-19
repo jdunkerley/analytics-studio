@@ -20,7 +20,17 @@ export {
 export type Preview =
 	TablePreview | { readonly kind: "scalar"; readonly value: string | number };
 
+export type StreamEdit =
+	| {
+			readonly kind: "insert";
+			readonly argument: string;
+			readonly value: string;
+	  }
+	| { readonly kind: "remove"; readonly replacement: string };
 export interface StepEdit {
+	/** A replacement for a single expression, when explicitly supported. */
+	readonly expression?: string;
+	readonly stream?: StreamEdit;
 	readonly reconnect?: { readonly argument: string } & InputSource;
 	readonly id: string;
 	readonly name: string;
@@ -28,11 +38,21 @@ export interface StepEdit {
 	readonly value?: string;
 }
 export interface Step {
+	readonly insert?: {
+		readonly argument: string;
+		readonly label: string;
+		readonly defaultValue: string;
+	};
+	/** Empty when no safe replacement exists. */
+	readonly replacements?: readonly string[];
 	readonly bindings?: readonly InputBinding[];
 	/** Half-open UTF-16 offsets of expression in the submitted text, before normalization. */
 	readonly range?: { readonly from: number; readonly to: number };
 	/** The expression itself is a literal the graph can edit. */
 	readonly editableValue?: boolean;
+	readonly editableExpression?: boolean;
+	/** The incoming wire replaces the receiver prefix on a collapsed member call. */
+	readonly member?: { readonly argument: string; readonly call: string };
 	readonly id: string;
 	readonly name: string;
 	readonly expression: string;
@@ -42,6 +62,8 @@ export type InputSource =
 	| { readonly stepId: string; readonly literal?: never }
 	| { readonly literal: string; readonly stepId?: never };
 export type InputBinding = InputSource & {
+	/** UTF-16 offset of the producer name in the full expression, when available. */
+	readonly offset?: number;
 	readonly argument: string;
 	readonly kind: "table" | "scalar";
 };
@@ -52,6 +74,8 @@ export interface Operation {
 	readonly label: string;
 	readonly name: string;
 	readonly producer?: string;
+	/** Adapter defaults used to append a declaration in Code. */
+	readonly defaults?: readonly string[];
 	readonly arguments: readonly {
 		readonly label: string;
 		readonly choices: readonly string[];

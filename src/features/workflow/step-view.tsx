@@ -1,13 +1,17 @@
 import type { Step, WorkflowSession } from "@analytics-studio/sdk";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { DataTable } from "@/components/data-table";
 import { DisclosureButton } from "@/ui/disclosure-button";
-import { CodeXml, PanelBottom, Sigma, Table2 } from "@/ui/icons";
+import { ChartColumn, CodeXml, FileText, Sigma, Table2 } from "@/ui/icons";
+import { AddStep } from "./add-step";
 import { Ports } from "./graph";
-import { StepEdit } from "./step-edit";
+import { Expression, StepEdit } from "./step-edit";
+import { StreamAction } from "./stream-action";
 
 export function StepView({
+	appendSession,
 	position,
+	focusAdded,
 	steps,
 	step,
 	stale,
@@ -15,6 +19,8 @@ export function StepView({
 	selected,
 	select,
 }: {
+	focusAdded?: (id: string) => void;
+	appendSession?: WorkflowSession;
 	position?: { gridRow: number; gridColumn: number };
 	step: Step;
 	steps?: readonly Step[];
@@ -24,50 +30,132 @@ export function StepView({
 	select?: () => void;
 }) {
 	const id = useId();
+	const [actions, showActions] = useState(false);
+	const addTrigger = useRef<HTMLButtonElement>(null);
+	const trigger = useRef<HTMLButtonElement>(null);
+	const canEdit = session?.canPatch;
+	const icon =
+		step.result.kind === "table" && !step.bindings?.length ? (
+			<FileText size={17} />
+		) : step.result.kind === "table" ? (
+			<Table2 size={17} />
+		) : (
+			<Sigma size={17} />
+		);
 	const [code, setCode] = useState(true);
 	const [result, setResult] = useState(true);
-	const Icon = step.result.kind === "table" ? Table2 : Sigma;
+
 	return (
 		<article
 			data-node={step.id}
+			data-member={step.member ? true : undefined}
 			style={position}
 			tabIndex={-1}
-			aria-labelledby={id}
+			aria-label={step.name}
 			className="step"
 			data-selected={selected}
 			data-kind={step.result.kind}
+			data-tone={
+				step.result.kind === "table"
+					? step.bindings?.length
+						? "table"
+						: "source"
+					: step.editableValue
+						? "number"
+						: "sum"
+			}
 		>
 			{steps && !!step.bindings?.length && (
 				<Ports step={step} steps={steps} session={session} />
 			)}
-			<div className="flex flex-wrap items-center gap-2">
-				<Icon className="text-accent" size={17} aria-hidden />
-				<h2 id={id} className="mr-auto text-sm font-medium italic">
-					{select ? (
+			<div className="step-heading flex flex-wrap items-center gap-2">
+				{select || canEdit ? (
+					<fieldset
+						aria-label="Step controls"
+						className="relative"
+						onBlur={(e) => {
+							if (!e.currentTarget.contains(e.relatedTarget))
+								showActions(false);
+						}}
+						onKeyDown={(e) => {
+							if (e.key === "Escape") {
+								showActions(false);
+								trigger.current?.focus();
+							}
+						}}
+					>
 						<button
 							type="button"
-							className="cursor-pointer underline decoration-dotted underline-offset-4"
-							title="Select expression in Code"
-							onClick={select}
+							ref={trigger}
+							className="disclosure text-accent"
+							aria-expanded={actions}
+							aria-label={"Actions for " + step.name}
+							title="Step actions"
+							onClick={() => showActions(!actions)}
 						>
-							{step.name}
+							{icon}
 						</button>
+						<div
+							hidden={!actions}
+							className="step-actions absolute left-0 top-full z-20 w-48 rounded-lg border border-line bg-white p-2 text-sm shadow-lg"
+						>
+							{select && (
+								<button
+									type="button"
+									className="disclosure"
+									onClick={() => {
+										showActions(false);
+										select();
+									}}
+								>
+									Show in Code
+								</button>
+							)}
+							{session && steps && (
+								<StreamAction
+									trigger={trigger}
+									step={step}
+									steps={steps}
+									session={session}
+								/>
+							)}
+						</div>
+					</fieldset>
+				) : (
+					icon
+				)}
+				<div className="mr-auto min-w-0 text-sm font-medium italic text-accent font-mono">
+					{canEdit ? (
+						<StepEdit field="name" step={step} session={session} />
 					) : (
 						step.name
 					)}
-				</h2>
-				{session && (
-					<StepEdit
-						key={JSON.stringify([step.name, step.expression])}
-						step={step}
-						session={session}
-					/>
+				</div>
+				{step.bindings?.map(
+					(b) =>
+						b.stepId &&
+						b.argument !== step.member?.argument && (
+							<span
+								key={b.argument}
+								className="parameter heading-anchor"
+								data-anchor={b.argument}
+								aria-hidden
+							>
+								{steps?.find((item) => item.id === b.stepId)?.name}
+							</span>
+						),
 				)}
 				<DisclosureButton
 					label={`Expression for ${step.name}`}
 					controls={`${id}-code`}
 					expanded={code}
-					onToggle={() => setCode(!code)}
+					onToggle={() => {
+						const field = document
+							.getElementById(id + "-code")
+							?.querySelector("input");
+						if (field) field.focus();
+						else setCode(!code);
+					}}
 				>
 					<CodeXml size={16} />
 				</DisclosureButton>
@@ -77,25 +165,38 @@ export function StepView({
 					expanded={result}
 					onToggle={() => setResult(!result)}
 				>
-					<PanelBottom size={16} />
+					<ChartColumn size={16} />
 				</DisclosureButton>
 			</div>
-			<pre id={`${id}-code`} hidden={!code} className="mt-2 overflow-auto">
-				<code>{step.expression}</code>
-			</pre>
 			<div
-				id={`${id}-result`}
-				hidden={!result}
-				className="mt-4 rounded-lg bg-white"
+				id={id + "-code"}
+				hidden={!code}
+				className="expression font-mono overflow-auto"
 			>
+				{canEdit && (step.editableExpression || step.editableValue) ? (
+					<StepEdit field="expression" step={step} session={session} />
+				) : (
+					<Expression step={step} />
+				)}
+			</div>
+			<div id={`${id}-result`} hidden={!result} className="step-result">
 				{step.result.kind === "table" ? (
 					<DataTable stale={stale} label={step.name} {...step.result} />
 				) : (
-					<p className="px-4 py-3 text-2xl font-semibold tracking-tight tabular-nums">
+					<p className="text-base font-semibold tracking-tight tabular-nums">
 						{step.result.value}
 					</p>
 				)}
 			</div>
+			{appendSession && focusAdded && (
+				<AddStep
+					trigger={addTrigger}
+					producer={step.id}
+					focusAdded={focusAdded}
+					session={appendSession}
+					disabled={appendSession.read().status !== "applied"}
+				/>
+			)}
 		</article>
 	);
 }

@@ -51,8 +51,8 @@ test("DuckDB filters and totals the full input including rows beyond the preview
 			}
 		});
 		expect(results.filter?.bindings).toEqual([
-			{ argument: "table", kind: "table", stepId: "stations" },
-			{ argument: "at_least", kind: "scalar", stepId: "minimum" },
+			{ argument: "table", kind: "table", stepId: "stations", offset: 0 },
+			{ argument: "at_least", kind: "scalar", stepId: "minimum", offset: 41 },
 		]);
 		expect(results.source).toContain("at_least=cutoff");
 		const [large, sparse] = await page.evaluate(async () => {

@@ -5,7 +5,7 @@ test("profiles follow the full filtered result through stale drafts and discard"
 	page,
 }) => {
 	await page.goto("/");
-	await page.getByRole("combobox").selectOption("filter");
+	await page.getByRole("combobox", { name: "Example" }).selectOption("filter");
 	const profile = page.getByRole("button", { name: "Profile for busy" });
 	await profile.click();
 	const card = page.getByRole("article", { name: "busy" });
@@ -33,12 +33,16 @@ test("profiles follow the full filtered result through stale drafts and discard"
 			.getByRole("article", { name: "total" })
 			.getByText("0", { exact: true }),
 	).toBeVisible();
-	await page.getByRole("button", { name: "Discard" }).click();
+	await page.getByRole("button", { name: "Undo" }).click();
 	await expect(trips.getByText("298")).toBeVisible();
-	await page.getByRole("button", { name: "Edit minimum" }).click();
+	await page.getByRole("button", { name: "Rename minimum" }).click();
 	await page.getByLabel("Name", { exact: true }).fill("cutoff");
+	await page.getByLabel("Name", { exact: true }).press("Enter");
+	await page
+		.getByRole("button", { name: "Change expression for cutoff" })
+		.click();
 	await page.getByLabel("Value", { exact: true }).fill("300");
-	await page.getByRole("button", { name: "Update" }).click();
+	await page.keyboard.press("Enter");
 	await expect(card).toContainText("All 1 row · Current");
 	await expect(trips.getByRole("cell")).toHaveText([
 		"0",
@@ -52,5 +56,7 @@ test("profiles follow the full filtered result through stale drafts and discard"
 	await expect(trips.getByText("298")).toBeVisible();
 	await profile.click();
 	await expect(card.getByText("Market Street")).toBeVisible();
+	await expect(editor).toContainText("cutoff = 200");
+	await page.getByRole("button", { name: "Undo", exact: true }).click();
 	await expect(editor).toContainText("minimum = 200");
 });

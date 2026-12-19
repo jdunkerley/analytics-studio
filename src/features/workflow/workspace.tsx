@@ -3,7 +3,15 @@ import type {
 	WorkflowSession,
 	WorkflowSnapshot,
 } from "@analytics-studio/sdk";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+	useContext,
+	useEffect,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
+import { createPortal } from "react-dom";
+import { ProjectSlot } from "@/features/shell/shell";
 import { ProjectBar } from "./project-bar";
 import { Workflow } from "./workflow";
 
@@ -21,10 +29,14 @@ export function Workspace({
 	original: WorkflowSnapshot;
 	client: WorkflowClient;
 }) {
+	const menu = useContext(ProjectSlot);
 	const [session, setSession] = useState<WorkflowSession>();
+	const [recovery, setRecovery] = useState<string>();
+	const stored = useRef<string | null>(null);
 	const active = useRef<WorkflowSession | undefined>(undefined);
 	const [generation, setGeneration] = useState(0);
 	function replace(next: WorkflowSession) {
+		setRecovery(undefined);
 		active.current?.close();
 		active.current = next;
 		setSession(next);
@@ -41,7 +53,25 @@ export function Workspace({
 		async function load() {
 			try {
 				if (!client.openSession) throw new Error("Editing unavailable");
-				const first = await client.openSession();
+				let first = await client.openSession();
+				try {
+					const saved = localStorage.getItem("studio.current");
+					stored.current = saved;
+					if (saved && first.files) {
+						const project = first.files.prepare(saved);
+						if (project.missingInput) {
+							if (!disposed) setRecovery(saved);
+						} else if (
+							first.files.serialize(first.read().source, false) !== saved
+						) {
+							const restored = await project.open();
+							first.close();
+							first = restored;
+						}
+					}
+				} catch {
+					if (!disposed && stored.current !== null) setRecovery("");
+				}
 				if (disposed) first.close();
 				else {
 					active.current = first;
@@ -67,14 +97,28 @@ export function Workspace({
 			<div className={editable ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
 				{session ? (
 					<div key={generation} className="flex min-h-0 flex-1 flex-col">
-						{session.files && (
-							<ProjectBar
-								session={session}
-								files={session.files}
-								replace={replace}
-							/>
+						{session.files &&
+							menu &&
+							createPortal(
+								<ProjectBar
+									session={session}
+									files={session.files}
+									recovery={recovery}
+									stored={stored}
+									replaced={generation > 0}
+									replace={replace}
+								/>,
+								menu,
+							)}
+						{recovery === undefined ? (
+							<Live session={session} />
+						) : (
+							<p className="p-6 text-muted">
+								{recovery
+									? "Use Open Project to reconnect Stations, or start a new project."
+									: "Could not restore the local project. Open another project or start a new one."}
+							</p>
 						)}
-						<Live session={session} />
 					</div>
 				) : failed ? (
 					<div role="alert" className="p-5">
