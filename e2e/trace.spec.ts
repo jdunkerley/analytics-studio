@@ -15,10 +15,7 @@ test("trace inputs and rewire only the threshold", async ({ page: p }) => {
 						// Only the SVG connects steps. No rail extends through the result.
 						if (getComputedStyle(node, "::before").content !== "none")
 							return false;
-						if (
-							node.hasAttribute("data-member") &&
-							getComputedStyle(node, "::after").content !== "none"
-						)
+						if (getComputedStyle(node, "::after").content !== "none")
 							return false;
 						const anchor =
 							node.querySelector(".expression:not([hidden])") ??
@@ -28,11 +25,8 @@ test("trace inputs and rewire only the threshold", async ({ page: p }) => {
 						const dot = node
 							.querySelector("[data-receiver]")
 							?.getBoundingClientRect();
-						const center = dot
-							? dot.top + dot.height / 2
-							: node.getBoundingClientRect().top +
-								Number.parseFloat(getComputedStyle(node, "::after").top) +
-								5;
+						if (!dot) return true;
+						const center = dot.top + dot.height / 2;
 						return (
 							Math.abs(center - rect.top - Math.min(14, rect.height / 2)) < 2
 						);

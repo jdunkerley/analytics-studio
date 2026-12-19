@@ -1,6 +1,81 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 
+test("add a branch from the next dot and insert on its wire only", async ({
+	page,
+}) => {
+	await page.goto("/");
+	await page.getByRole("combobox", { name: "Example" }).selectOption("filter");
+	const button = (name: string) =>
+		page.getByRole("button", { name, exact: true });
+	const card = (name: string) =>
+		page.getByRole("article", { name, exact: true });
+	await expect(card("total")).toContainText("596", { timeout: 15000 });
+	await button("Actions for busy").click();
+	await button("Remove busy").click();
+	await button("Remove step").click();
+	await expect(card("total")).toContainText("855");
+	const dots = card("stations").locator(".output-dot");
+	await expect(dots).toHaveCount(1);
+	const add = button("Add step from stations");
+	const center = (el: Element) => {
+		const r = el.getBoundingClientRect();
+		return r.left + r.width / 2;
+	};
+	const next = await add.evaluate(center);
+	await add.click();
+	await button("Sum · from stations").click();
+	await button("Add").click();
+	await expect(card("otherTotal")).toContainText("855");
+	await expect(dots).toHaveCount(2);
+	expect(await dots.nth(1).evaluate(center)).toBeCloseTo(next, 0);
+	await expect(card("otherTotal")).toHaveCSS("grid-column-start", "2");
+	await expect(page.locator(".source-slot")).toHaveCSS("grid-row-start", "1");
+	const insert = button("Insert filter between stations and otherTotal");
+	await expect(insert).toBeVisible();
+	await expect
+		.poll(() =>
+			page.locator(".stream-graph").evaluate((g) => {
+				const paths = g.querySelectorAll<SVGPathElement>(
+					"path[data-producer='stations']",
+				);
+				const dots = g.querySelectorAll(".output-dot");
+				const buttons = g.querySelectorAll(".wire-insert");
+				const bounds = g.getBoundingClientRect();
+				return (
+					paths.length === 2 &&
+					Array.from(paths).every((path, i) => {
+						const dot = dots[i]?.getBoundingClientRect(),
+							button = buttons[i]?.getBoundingClientRect();
+						if (!dot || !button) return false;
+						const start = path.getPointAtLength(0);
+						return (
+							Math.abs(start.x + bounds.left - dot.left - dot.width / 2) < 1 &&
+							path.isPointInStroke(
+								new DOMPoint(
+									button.left + button.width / 2 - bounds.left,
+									button.top + button.height / 2 - bounds.top,
+								),
+							)
+						);
+					})
+				);
+			}),
+		)
+		.toBe(true);
+	await insert.press("Enter");
+	await button("Cancel").click();
+	await expect(insert).toBeFocused();
+	await insert.click();
+	await button("Insert").click();
+	await expect(card("otherTotal")).toContainText("596");
+	await expect(card("total")).toContainText("855");
+	await expect(button("Trace otherTotal table to busy")).toBeVisible();
+	await button("Undo").click();
+	await expect(card("otherTotal")).toContainText("855");
+	await expect(insert).toBeVisible();
+});
+
 test("split one sum input and safely restore the shared table", async ({
 	page: p,
 }) => {

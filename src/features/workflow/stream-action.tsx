@@ -9,11 +9,13 @@ import {
 import { createPortal } from "react-dom";
 
 export function StreamAction({
+	onWire = false,
 	step,
 	trigger,
 	steps,
 	session,
 }: {
+	onWire?: boolean;
 	step: Step;
 	trigger: RefObject<HTMLButtonElement | null>;
 	steps: readonly Step[];
@@ -39,14 +41,25 @@ export function StreamAction({
 	const consumers = steps.filter((s) =>
 		s.bindings?.some((b) => b.stepId === step.id),
 	);
+	const source = steps.find((s) =>
+		step.bindings?.some(
+			(b) => b.argument === insert?.argument && b.stepId === s.id,
+		),
+	);
+	const wireLabel = `${insert?.label} between ${source?.name} and ${step.name}`;
 	return (
 		<>
 			<button
-				className="disclosure mt-2 aria-disabled:opacity-50"
+				ref={onWire ? trigger : undefined}
+				className={
+					onWire ? "wire-insert" : "disclosure mt-2 aria-disabled:opacity-50"
+				}
+				title={onWire ? wireLabel : undefined}
+				data-insert={onWire ? insert?.argument : undefined}
 				type="button"
 				aria-disabled={blocked}
 				aria-describedby={blocked ? reason : undefined}
-				aria-label={label}
+				aria-label={onWire ? wireLabel : label}
 				onClick={() => {
 					if (blocked) return;
 					trigger.current?.focus();
@@ -55,7 +68,7 @@ export function StreamAction({
 					setOpen(true);
 				}}
 			>
-				{insert?.label ?? "Remove"}
+				{onWire ? "+" : (insert?.label ?? "Remove")}
 			</button>
 			{blocked ? (
 				<span id={reason} className="text-xs text-muted">

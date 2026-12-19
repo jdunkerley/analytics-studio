@@ -288,6 +288,8 @@ export function Graph({
 			}
 			if (!graph || !svg) return;
 			const bounds = graph.getBoundingClientRect();
+			// Output slots and input ports both follow step and argument order.
+			const used = new Map<HTMLElement, number>();
 			const wires = ports.map((port) => {
 				const producer = cards.find(
 					(c) => c.dataset.node === port.dataset.source,
@@ -295,6 +297,12 @@ export function Graph({
 				const from = producer?.getBoundingClientRect();
 
 				if (!from || !producer) return null;
+				const slot = used.get(producer) ?? 0;
+				used.set(producer, slot + 1);
+				const dot = producer
+					.querySelectorAll(".output-dot")
+					[slot]?.getBoundingClientRect();
+				if (!dot) return null;
 				const color =
 					getComputedStyle(producer).getPropertyValue("--step-accent");
 				port.style.setProperty("--wire", color);
@@ -314,8 +322,7 @@ export function Graph({
 					port.style.top = rect.top - card.top + "px";
 				}
 				const to = (port.querySelector("span") ?? port).getBoundingClientRect();
-				// The output and table receiver share a fixed inset.
-				const x = from.left + 14 - bounds.left;
+				const x = dot.left + dot.width / 2 - bounds.left;
 				const y = from.bottom - bounds.top;
 				const end = to.left + to.width / 2 - bounds.left;
 				const bottom =
@@ -323,7 +330,10 @@ export function Graph({
 						? to.top + to.height / 2
 						: port.getBoundingClientRect().top) - bounds.top;
 				const turn =
-					(node?.getBoundingClientRect().top ?? to.top) - bounds.top - 26;
+					(node?.getBoundingClientRect().top ?? to.top) -
+					bounds.top -
+					42 -
+					slot * 12;
 				// Enter beside the heading, then turn above the referenced name.
 				const title = node
 					?.querySelector(".step-heading .mr-auto")
@@ -332,6 +342,11 @@ export function Graph({
 					!port.dataset.receiver && title && title.bottom - bounds.top < bottom
 						? Math.max(end, title.right - bounds.left + 12)
 						: end;
+				const insert = node?.querySelector<HTMLElement>("[data-insert]");
+				if (node && insert && insert.dataset.insert === port.dataset.argument) {
+					insert.style.left =
+						entry + bounds.left - node.getBoundingClientRect().left + "px";
+				}
 				const bend =
 					Math.sign(entry - x) * Math.min(10, Math.abs(entry - x) / 2);
 				const drop =

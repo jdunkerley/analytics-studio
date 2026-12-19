@@ -246,17 +246,6 @@ body {
 [data-tone="sum"] {
 	--step-accent: var(--purple);
 }
-.step:not([data-member])::after {
-	content: "";
-	position: absolute;
-	left: 9px;
-	top: calc(var(--start-y, 22px) - 5px);
-	width: 10px;
-	height: 10px;
-	border: 1.5px solid var(--step-accent);
-	background: var(--card);
-	border-radius: 50%;
-}
 
 .ports .port[data-receiver] {
 	top: calc(var(--start-y, 22px) - 5px);
@@ -343,7 +332,7 @@ body {
 	align-items: start;
 	margin: auto;
 	min-width: min-content;
-	gap: 54px clamp(22px, 3vw, 40px);
+	gap: 84px clamp(22px, 3vw, 40px);
 	padding: 16px 16px 36px;
 }
 .source-slot > button {
@@ -434,10 +423,30 @@ body {
 	right: 72px;
 	top: 6px;
 }
-.rail-add {
+.outputs {
 	position: absolute;
 	bottom: -14px;
 	left: 0;
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	height: 28px;
+	z-index: 2;
+}
+.output-dot {
+	width: 10px;
+	height: 10px;
+	margin-inline: 9px;
+	border-radius: 50%;
+	background: var(--step-accent);
+}
+.wire-insert {
+	position: absolute;
+	top: -20px;
+	transform: translate(-50%, -50%);
+}
+.output-add,
+.wire-insert {
 	width: 28px;
 	height: 28px;
 	border: 1px solid var(--border);
@@ -448,7 +457,8 @@ body {
 	cursor: pointer;
 	z-index: 1;
 }
-.rail-add:hover {
+.output-add:hover,
+.wire-insert:hover {
 	background: var(--step-accent);
 	color: var(--canvas);
 }

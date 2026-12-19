@@ -69,7 +69,7 @@ export function AddStep({
 				}
 				className={
 					producer
-						? "rail-add"
+						? "output-add"
 						: steps.length
 							? "disclosure disabled:opacity-50"
 							: "rounded-lg bg-brand px-5 py-2 text-sm font-semibold text-white cursor-pointer disabled:opacity-50"
@@ -93,6 +93,7 @@ export function AddStep({
 			<dialog
 				ref={dialog}
 				aria-label="Add step"
+				onClose={() => choose(undefined)}
 				aria-describedby={editingCard ? hint : undefined}
 				onCancel={(e) => {
 					if (pending) e.preventDefault();
