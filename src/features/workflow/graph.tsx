@@ -273,6 +273,7 @@ export function Graph({
 		const ports = Array.from(
 			graph.querySelectorAll<HTMLElement>("[data-source]"),
 		);
+		const producers = new Map(cards.map((card) => [card.dataset.node, card]));
 		function draw() {
 			const unplaced = new Set(
 				graph?.querySelectorAll<HTMLElement>("[data-insert]"),
@@ -303,14 +304,35 @@ export function Graph({
 					);
 			}
 			if (!graph || !svg) return;
+			// Reserve one lane per long connection in each column's left gutter.
+			// Outer lanes leave first so later wires can turn inside them.
+			const lanes = new Map<HTMLElement, number>();
+			const counts = new Map<string, number>();
+			for (const port of ports) {
+				const producer = producers.get(port.dataset.source);
+				const node = port.closest<HTMLElement>("[data-node]");
+				if (
+					!producer ||
+					!node ||
+					Number(node.style.gridRowStart) <=
+						Number(producer.style.gridRowStart) + 1
+				)
+					continue;
+				const column = producer.style.gridColumnStart;
+				const lane = counts.get(column) ?? 0;
+				lanes.set(port, lane);
+				counts.set(column, lane + 1);
+			}
+			const spacing = 5;
+			const extraSpace =
+				Math.max(0, Math.max(0, ...counts.values()) - 2) * spacing;
+			graph.style.setProperty("--lane-space", extraSpace + "px");
 			const bounds = graph.getBoundingClientRect();
 			const rowGap = Number.parseFloat(getComputedStyle(graph).rowGap);
 			// Output slots and input ports both follow step and argument order.
 			const used = new Map<HTMLElement, number>();
 			const wires = ports.map((port) => {
-				const producer = cards.find(
-					(c) => c.dataset.node === port.dataset.source,
-				);
+				const producer = producers.get(port.dataset.source);
 				const from = producer?.getBoundingClientRect();
 
 				if (!from || !producer) return null;
@@ -348,15 +370,16 @@ export function Graph({
 				const top = (node?.getBoundingClientRect().top ?? to.top) - bounds.top;
 				// For a non-adjacent consumer, leave the producer's column before
 				// the next row and descend in the gutter beside all intervening cards.
-				const skipsRow =
-					Number(node?.style.gridRowStart) >
-					Number(producer.style.gridRowStart) + 1;
-				const routeX = skipsRow ? from.left - bounds.left - 11 : x;
-				const start = skipsRow
-					? `M ${x} ${y} v 16 q 0 8 -8 8 H ${routeX + 8} q -8 0 -8 8`
-					: `M ${x} ${y}`;
+				const lane = lanes.get(port);
+				let routeX = x;
+				let start = `M ${x} ${y}`;
+				if (lane !== undefined) {
+					const count = counts.get(producer.style.gridColumnStart) ?? 1;
+					routeX = from.left - bounds.left - 8 - (count - lane - 1) * spacing;
+					start += ` v ${16 + lane * spacing} q 0 8 -8 8 H ${routeX + 8} q -8 0 -8 8`;
+				}
 				const turn = wireTurn(
-					skipsRow ? top - rowGap : y,
+					lane !== undefined ? top - rowGap : y,
 					top,
 					slot,
 					dots.length,

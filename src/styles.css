@@ -332,8 +332,10 @@ body {
 	align-items: start;
 	margin: auto;
 	min-width: min-content;
-	gap: 84px clamp(22px, 3vw, 40px);
-	padding: 16px 16px 36px;
+	--lane-space: 0px;
+	row-gap: calc(84px + var(--lane-space));
+	column-gap: calc(clamp(22px, 3vw, 40px) + var(--lane-space));
+	padding: 16px 16px 36px calc(16px + var(--lane-space));
 }
 .source-slot > button {
 	width: 100%;

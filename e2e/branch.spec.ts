@@ -51,38 +51,57 @@ test("wide output rows and skipped connections stay clear of adjacent cards", as
 	await button("Sum · from stations").click();
 	await button("Add").click();
 	await expect(card("otherTotal")).toContainText("855");
-	// Model a second consumer that depends on a later row as well.
-	await card("otherTotal").evaluate((node) => {
-		node.style.gridRow = "3";
+	// Model two consumers that also depend on a step in the middle row.
+	await card("minimum").evaluate((node) => {
+		node.style.gridRow = "2";
 		node.style.gridColumn = "1";
 	});
-	await button("Result for total").click();
-	await button("Result for total").click();
+	for (const name of ["total", "otherTotal"]) {
+		await card(name).evaluate((node) => {
+			node.style.gridRow = "3";
+		});
+	}
+	await button("Result for minimum").click();
+	await button("Result for minimum").click();
 	await expect
 		.poll(() =>
 			page.locator(".stream-graph").evaluate((graph) => {
-				const path = graph.querySelectorAll<SVGPathElement>(
+				const paths = graph.querySelectorAll<SVGPathElement>(
 					"path[data-producer='stations']",
-				)[1];
+				);
 				const card = graph
-					.querySelector('[data-node="total"]')
+					.querySelector('[data-node="minimum"]')
 					?.getBoundingClientRect();
-				if (!path || !card) return false;
+				if (paths.length !== 2 || !card) return false;
 				const box = graph.getBoundingClientRect();
-				const length = path.getTotalLength();
-				if (path.getPointAtLength(length).y + box.top <= card.bottom)
-					return false;
-				for (let i = 0; i < length; i += 2) {
-					const pt = path.getPointAtLength(i);
-					if (
-						pt.y + box.top >= card.top &&
-						pt.y + box.top <= card.bottom &&
-						pt.x + box.left >= card.left &&
-						pt.x + box.left <= card.right
-					)
+				const exits: number[] = [];
+				const lanes: number[] = [];
+				for (const path of paths) {
+					let exit: number | undefined;
+					let lane: number | undefined;
+					const length = path.getTotalLength();
+					if (path.getPointAtLength(length).y + box.top <= card.bottom)
 						return false;
+					for (let i = 0; i < length; i++) {
+						const pt = path.getPointAtLength(i);
+						if (pt.y + box.top < card.top && pt.x + box.left <= card.left)
+							exit ??= pt.y;
+						if (pt.y + box.top >= card.top + card.height / 2) lane ??= pt.x;
+						if (
+							pt.y + box.top >= card.top &&
+							pt.y + box.top <= card.bottom &&
+							pt.x + box.left >= card.left &&
+							pt.x + box.left <= card.right
+						)
+							return false;
+					}
+					if (exit === undefined || lane === undefined) return false;
+					exits.push(exit);
+					lanes.push(lane);
 				}
-				return true;
+				return [exits, lanes].every(
+					(values) => Math.max(...values) - Math.min(...values) >= 3,
+				);
 			}),
 		)
 		.toBe(true);
