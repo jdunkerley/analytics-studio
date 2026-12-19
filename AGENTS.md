@@ -37,6 +37,10 @@ must check Council completion separately.
 1. Push the feature branch and open a pull request against `main`. Use
    a descriptive title and explain the change, tests and Council results
    in the body. GitHub uses the PR title and body for the squash commit.
+   For every PR that changes the frontend, include screenshots of the
+   affected screens in the PR description. Capture the running app with
+   sample data, label the states shown and refresh the screenshots if
+   the UI changes during review.
 2. Address review feedback and keep the branch up to date with `main`.
    After any push, verify the [required checks](.github/workflows/ci.yml)
    on the latest commit. **Biome**, **Build and test** and **TruffleHog**
