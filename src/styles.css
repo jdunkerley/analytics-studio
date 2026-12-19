@@ -30,6 +30,9 @@ body {
 .step + .step {
 	margin-top: 32px;
 }
+.step[data-selected="true"] {
+	box-shadow: 0 0 0 2px var(--step-accent);
+}
 .canvas[data-stale="true"] .step {
 	outline: 1px dashed var(--color-muted);
 }

@@ -1,6 +1,8 @@
-import type { WorkflowSnapshot } from "./index";
+import type { StepEdit, WorkflowSnapshot } from "./index";
 
 export interface EvaluationAdapter {
+	/** Patch only bound tokens. Throw on invalid input or a name collision. */
+	patch?(source: string, edit: StepEdit): string;
 	/** Adapters may normalize source. The session preserves the submitted text. */
 	evaluate(source: string): Promise<WorkflowSnapshot>;
 	close(): void;
@@ -9,15 +11,60 @@ export interface SessionState {
 	readonly revision: number;
 	readonly source: string;
 	readonly snapshot: WorkflowSnapshot;
-	/** Latest completed evaluation, independent of the restored preview. */
+	/** Latest evaluation or history restoration. Discard preserves the log. */
 	readonly logs: readonly string[];
 	readonly status: "applied" | "pending" | "draft" | "invalid";
 	readonly diagnostic?: string;
+	/** The card awaiting evaluation, if this revision came from a card. */
+	readonly pendingStepId?: string;
+}
+
+function validateRanges(snapshot: WorkflowSnapshot, source: string) {
+	for (const { range, expression } of snapshot.steps) {
+		if (
+			range &&
+			(!Number.isInteger(range.from) ||
+				!Number.isInteger(range.to) ||
+				range.from < 0 ||
+				range.to < range.from ||
+				range.to > source.length ||
+				source.slice(range.from, range.to) !== expression)
+		)
+			throw new Error("Expression range does not match submitted source.");
+	}
 }
 
 /** Each input supersedes every outstanding reply, including errors. */
 export class WorkflowSession {
 	private applied: WorkflowSnapshot;
+	private past: WorkflowSnapshot[] = [];
+	private future: WorkflowSnapshot[] = [];
+	get canUndo() {
+		return this.state.status === "applied" && this.past.length > 0;
+	}
+	get canRedo() {
+		return this.state.status === "applied" && this.future.length > 0;
+	}
+	get canPatch() {
+		return !!this.adapter.patch;
+	}
+	get ambiguousRenames() {
+		const before = new Map(
+			this.applied.steps.map((step) => [step.id, step.name]),
+		);
+		const after = new Map(
+			this.state.snapshot.steps.map((step) => [step.id, step.name]),
+		);
+		const ids = new Set([...before.keys(), ...after.keys()]);
+		const changes = Array.from(ids, (id) => ({
+			from: before.get(id),
+			to: after.get(id),
+		})).filter(({ from, to }) => from !== to);
+		const released = new Set(changes.map((change) => change.from));
+		return changes.some(({ to }) => to !== undefined && released.has(to))
+			? changes
+			: [];
+	}
 	private state: SessionState;
 	private listeners = new Set<() => void>();
 	private closed = false;
@@ -25,6 +72,7 @@ export class WorkflowSession {
 		initial: WorkflowSnapshot,
 		private readonly adapter: EvaluationAdapter,
 	) {
+		validateRanges(initial, initial.source);
 		this.applied = initial;
 		this.state = {
 			revision: 0,
@@ -45,7 +93,10 @@ export class WorkflowSession {
 		this.state = state;
 		for (const listener of this.listeners) listener();
 	}
-	async edit(source: string) {
+	edit(source: string) {
+		return this.evaluate(source);
+	}
+	private async evaluate(source: string, pendingStepId?: string) {
 		if (this.closed || source === this.state.source) return;
 		if (source === this.applied.source) {
 			this.discard();
@@ -54,13 +105,16 @@ export class WorkflowSession {
 		const revision = this.state.revision + 1;
 		this.publish({
 			revision,
-			source,
+			// Keep local Code history intact until the card candidate succeeds.
+			source: pendingStepId === undefined ? source : this.applied.source,
 			status: "pending",
+			pendingStepId,
 			logs: this.state.logs,
 			snapshot: this.state.snapshot,
 		});
 		try {
 			const snapshot = await this.adapter.evaluate(source);
+			validateRanges(snapshot, source);
 			if (!this.closed && revision === this.state.revision)
 				this.publish({
 					revision,
@@ -71,20 +125,66 @@ export class WorkflowSession {
 				});
 		} catch (error) {
 			const diagnostic =
-				error instanceof Error ? error.message : "Evaluation failed";
-			if (!this.closed && revision === this.state.revision)
+				error instanceof Error && error.message.trim()
+					? error.message
+					: "Evaluation failed";
+			if (this.closed || revision !== this.state.revision) return;
+			const logs = [`Revision ${revision} failed · ${diagnostic}`];
+			if (pendingStepId !== undefined) {
+				// A failed card submission stays in the form, not in the Code draft.
 				this.publish({
 					revision,
-					source,
-					status: "invalid",
-					snapshot: this.state.snapshot,
-					diagnostic,
-					logs: [`Revision ${revision} failed · ${diagnostic}`],
+					source: this.applied.source,
+					snapshot: this.applied,
+					status: "applied",
+					logs,
 				});
+				throw new Error(diagnostic, { cause: error });
+			}
+			this.publish({
+				revision,
+				source,
+				status: "invalid",
+				snapshot: this.state.snapshot,
+				diagnostic,
+				logs,
+			});
 		}
 	}
-	apply() {
+	async change(edit: StepEdit) {
+		if (this.closed || this.state.status !== "applied" || !this.adapter.patch)
+			throw new Error("Resolve the Code draft before editing a step.");
+		const source = this.adapter.patch(this.applied.source, edit);
+		if (source === this.applied.source) return;
+		const revision = this.state.revision + 1;
+		await this.evaluate(source, edit.id);
+		if (this.closed || this.state.revision !== revision) return;
+		this.apply();
+	}
+	undo() {
+		if (!this.closed && this.canUndo) this.restore(this.past, this.future);
+	}
+	redo() {
+		if (!this.closed && this.canRedo) this.restore(this.future, this.past);
+	}
+	private restore(from: WorkflowSnapshot[], to: WorkflowSnapshot[]) {
+		const snapshot = from.pop();
+		if (!snapshot) return;
+		to.push(this.applied);
+		this.applied = snapshot;
+		this.publish({
+			revision: this.state.revision + 1,
+			status: "applied",
+			source: snapshot.source,
+			snapshot,
+			logs: [...snapshot.logs, "Restored from document history."],
+		});
+	}
+	apply(confirmed = false) {
 		if (this.closed || this.state.status !== "draft") return;
+		if (!confirmed && this.ambiguousRenames.length) return;
+		this.past.push(this.applied);
+		this.future = [];
 		this.applied = this.state.snapshot;
 		this.publish({ ...this.state, status: "applied" });
 	}
