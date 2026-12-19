@@ -304,6 +304,7 @@ export function Graph({
 			}
 			if (!graph || !svg) return;
 			const bounds = graph.getBoundingClientRect();
+			const rowGap = Number.parseFloat(getComputedStyle(graph).rowGap);
 			// Output slots and input ports both follow step and argument order.
 			const used = new Map<HTMLElement, number>();
 			const wires = ports.map((port) => {
@@ -344,9 +345,19 @@ export function Graph({
 					(port.dataset.receiver
 						? to.top + to.height / 2
 						: port.getBoundingClientRect().top) - bounds.top;
+				const top = (node?.getBoundingClientRect().top ?? to.top) - bounds.top;
+				// For a non-adjacent consumer, leave the producer's column before
+				// the next row and descend in the gutter beside all intervening cards.
+				const skipsRow =
+					Number(node?.style.gridRowStart) >
+					Number(producer.style.gridRowStart) + 1;
+				const routeX = skipsRow ? from.left - bounds.left - 11 : x;
+				const start = skipsRow
+					? `M ${x} ${y} v 16 q 0 8 -8 8 H ${routeX + 8} q -8 0 -8 8`
+					: `M ${x} ${y}`;
 				const turn = wireTurn(
-					y,
-					(node?.getBoundingClientRect().top ?? to.top) - bounds.top,
+					skipsRow ? top - rowGap : y,
+					top,
 					slot,
 					dots.length,
 				);
@@ -366,7 +377,8 @@ export function Graph({
 					unplaced.delete(insert);
 				}
 				const bend =
-					Math.sign(entry - x) * Math.min(10, Math.abs(entry - x) / 2);
+					Math.sign(entry - routeX) *
+					Math.min(10, Math.abs(entry - routeX) / 2);
 				const drop =
 					entry === end
 						? `V ${bottom}`
@@ -379,9 +391,9 @@ export function Graph({
 				path.style.stroke = color;
 				path.setAttribute(
 					"d",
-					Math.abs(entry - x) < 0.5
-						? `M ${x} ${y} V ${bottom}`
-						: `M ${x} ${y} V ${turn - 10} Q ${x} ${turn} ${x + bend} ${turn} H ${entry - bend} Q ${entry} ${turn} ${entry} ${turn + 10} ${drop}`,
+					Math.abs(entry - routeX) < 0.5
+						? `${start} V ${bottom}`
+						: `${start} V ${turn - 10} Q ${routeX} ${turn} ${routeX + bend} ${turn} H ${entry - bend} Q ${entry} ${turn} ${entry} ${turn + 10} ${drop}`,
 				);
 
 				return path;

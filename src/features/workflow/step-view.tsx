@@ -198,9 +198,11 @@ export function StepView({
 							.map(({ argument }) => (
 								<span
 									key={JSON.stringify([consumer.id, argument])}
-									className="output-dot"
+									className="output-slot"
 									aria-hidden="true"
-								/>
+								>
+									<span className="output-dot" />
+								</span>
 							)) ?? [],
 				)}
 				{appendSession && focusAdded && (
