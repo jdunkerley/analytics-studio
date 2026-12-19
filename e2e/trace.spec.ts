@@ -124,8 +124,16 @@ test("trace inputs and rewire only the threshold", async ({ page: p }) => {
 	await expect(button("Trace total table to busy")).toHaveText("busy");
 	await aligned(3);
 	await button("Result for busy").click();
+	await expect(button("Result for busy")).toHaveAttribute(
+		"aria-expanded",
+		"false",
+	);
 	await aligned(3);
 	await button("Result for busy").click();
+	await expect(button("Result for busy")).toHaveAttribute(
+		"aria-expanded",
+		"true",
+	);
 	for (const name of ["stations", "minimum", "total"]) {
 		await button("Expression for " + name).click();
 		await aligned(3);
