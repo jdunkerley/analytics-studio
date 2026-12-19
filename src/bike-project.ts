@@ -24,7 +24,13 @@ function metadata(source: string, expectedExternal?: boolean) {
 		expectedExternal,
 	);
 	return {
-		version: 1,
+		// Keep downloads readable by the original reader whenever its grammar permits.
+		version:
+			threshold &&
+			steps.some((s) => s.id === "minimum") &&
+			steps.some((s) => s.id === "total")
+				? 1
+				: 2,
 		adapter: "bike-trips",
 		source,
 		input: external ? "external" : "bike-trips",
@@ -114,7 +120,7 @@ export function readBikeProject(text: string) {
 		throw new Error("This project needs an unavailable adapter.");
 	check(
 		"version" in doc &&
-			doc.version === 1 &&
+			(doc.version === 1 || doc.version === 2) &&
 			"source" in doc &&
 			typeof doc.source === "string",
 	);

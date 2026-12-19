@@ -79,7 +79,10 @@ unsaved changes, check the browser completed the download before clicking
 **Mark as saved**. To replace a workflow, choose **Open project**, select
 the JSON file, then save your changes, discard them or cancel.
 
-The version 1 bike-trips format stores source, IDs, names and bindings.
+Bike trips files store source, IDs, names and bindings. Workflows with
+a table, a number, a filter and a sum still use version 1. Partial
+workflows and literal filters without a number declaration use version 2.
+Open those files in a build that supports creating empty workflows.
 Code literals and comments are visible in both modes. Keep sensitive text
 out of the source. Workflow-only files omit input rows. The built-in
 sample resolves by ID. **Include data** embeds all input rows in plain

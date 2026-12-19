@@ -211,6 +211,73 @@ it("retains the last valid draft on error and invalidates replies on discard and
 	expect(session.read()).toBe(before);
 	expect(close).toHaveBeenCalledTimes(1);
 });
+it.each(["edit", "discard", "close"] as const)(
+	"rejects an append superseded by %s",
+	async (action) => {
+		const blank = { source: "", steps: [], logs: [] };
+		const op = {
+			id: "number",
+			label: "Number",
+			name: "x",
+			arguments: [],
+			validate: () => undefined,
+			append: () => "x <- 42",
+		};
+		let finish!: (snapshot: WorkflowSnapshot) => void;
+		const delayed = new Promise<WorkflowSnapshot>((resolve) => {
+			finish = resolve;
+		});
+		const session = new WorkflowSession(blank, {
+			close: vi.fn(),
+			operations: () => [op],
+			evaluate: async (source) =>
+				source === "x <- 42" ? delayed : { ...blank, source },
+		});
+		const pending = session.append(op, "x", []);
+		if (action === "edit") await session.edit("y <- 7");
+		else session[action]();
+		const latest = session.read();
+		finish({ ...blank, source: "x <- 42" });
+		await expect(pending).rejects.toThrow(/superseded/);
+		expect(session.read()).toBe(latest);
+		expect(session.canUndo).toBe(false);
+	},
+);
+it.each(["apply", "undo", "apply and undo"] as const)(
+	"reports a committed append when a subscriber calls %s",
+	async (action) => {
+		const blank = { source: "", steps: [], logs: [] };
+		const op = {
+			id: "number",
+			label: "Number",
+			name: "x",
+			arguments: [],
+			validate: () => undefined,
+			append: () => "x <- 42",
+		};
+		const session = new WorkflowSession(blank, {
+			close: vi.fn(),
+			operations: () => [op],
+			evaluate: async (source) => ({ ...blank, source }),
+		});
+		const unsubscribe = session.subscribe(() => {
+			if (action !== "undo" && session.read().status === "draft")
+				session.apply();
+			if (action !== "apply" && session.canUndo) session.undo();
+		});
+		await expect(session.append(op, "x", [])).resolves.toBeUndefined();
+		unsubscribe();
+		if (action === "apply") {
+			expect(session.read().source).toBe("x <- 42");
+			expect(session.canUndo).toBe(true);
+			session.undo();
+		}
+		expect(session.read().source).toBe("");
+		expect(session.canRedo).toBe(true);
+		session.redo();
+		expect(session.read().source).toBe("x <- 42");
+	},
+);
 it("keeps reconnect opt-in and commits only current adapter operations", async () => {
 	const { session } = setup((s) => s);
 	expect(session.canPatch).toBe(true);
