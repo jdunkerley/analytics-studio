@@ -7,46 +7,100 @@ including PR titles, descriptions and review summaries.
 
 ## Start a change
 
-1. Check the working tree and preserve unrelated work. Fetch `origin` and
-   create a focused feature branch from the latest `origin/main`.
+1. Read the issue, its acceptance criteria and any dependencies or owner
+   decisions. Check the working tree and preserve unrelated work. Fetch
+   `origin` and create a focused branch from the latest `origin/main`.
+   For unmerged dependencies, use the branch base described below.
 2. Keep the change small enough to review. Update tests and documentation
    alongside the behaviour they cover.
 3. Follow the [verification instructions](README.md#verify-changes)
    from the repository root. Run `pnpm verify` and `pnpm e2e`. Check the
-   diff for unintended files, including generated route changes.
+   staged diff for unintended files, including generated route changes.
+   Run `git diff --cached --check <base>` against the chosen base and
+   keep the tree ID from `git write-tree` in the review notes as the
+   comparison point for the next Council round.
 
-## Review each step
+## Run Council for every change
 
-Use the Council skill to get independent, read-only reviews from Claude
-Opus and GPT Sol at high reasoning effort. Give both reviewers the goal,
-the same diff and the checks already run. Ask for findings and a score
-out of 10. Keep the reviewed files unchanged until both reviews return.
+Start the first Council round before opening the PR. Use the Council
+skill to run independent, read-only
+reviews by Claude Opus and GPT Sol in parallel, each in a fresh context
+at high reasoning effort. Give both the same goal, acceptance criteria,
+diff and actual check results. Ask for findings, an explicit verdict and
+a score out of 10. Keep the reviewed files unchanged until both return.
 
-Check findings against the code, address valid issues and rerun affected
-checks. Request a fresh review after revisions. Record each round in the
-PR description with the reviewer names, scores and a brief summary of
-what changed. Report missing scores explicitly.
+Check findings against the code. Fix valid issues, add regression tests
+where appropriate and explain any disagreements. Rerun affected checks
+and start a fresh round with both reviewers after revisions. For follow-up
+rounds, give both reviewers the same changes since the last reviewed
+snapshot and the original goal. Keep unrelated suggestions out of scope.
 
-Complete both Council reviews before merging. If a reviewer is
-unavailable, report it and leave the PR open unless the owner explicitly
-waives that review. GitHub requires zero approving reviews, so the agent
-must check Council completion separately.
+Require both approvals before merging. A score alone is insufficient.
+If a reviewer is unavailable, report it and leave the PR open unless the
+owner explicitly waives that review. GitHub requires zero approving
+reviews, so the agent must check Council completion separately.
 
-## Land the change
+## Open and monitor the PR
 
 1. Push the feature branch and open a pull request against `main`. Use
    a descriptive title and explain the change, tests and Council results
    in the body. GitHub uses the PR title and body for the squash commit.
+   Link the issue. Keep a **Council review** section in the description
+   with one score per reviewer per round, verdicts and a brief summary of
+   fixes. Write `no score` for missing scores. Update it after every round.
    For every PR that changes the frontend, include screenshots of the
    affected screens in the PR description. Capture the running app with
    sample data, label the states shown and refresh the screenshots if
    the UI changes during review.
-2. Address review feedback and keep the branch up to date with `main`.
+2. Read checks, comments and review threads. In T3 Code, watch the PR
+   through merge and act on updates. Keep the existing watch on each wake.
+   Keep every branch up to date with `main`. After syncing, inspect the
+   diff, rerun affected checks and review conflict resolutions with Council.
    After any push, verify the [required checks](.github/workflows/ci.yml)
    on the latest commit. **Biome**, **Build and test** and **TruffleHog**
    must all pass.
-3. When authorised to merge, use **Squash and merge** for one commit per
-   PR. Confirm the merge and fast-forward the local `main` when safe.
+3. Keep building independent changes on separate branches while reviews
+   run. If a change needs an unmerged dependency, branch from its reviewed
+   commit, review the diff against that base and identify the dependency
+   in the PR. Merge the dependency first. After the squash merge, fetch
+   `origin`. For an unpublished branch, replay only the dependent commits
+   with `git rebase --onto origin/main <dependency-commit>`. For a published
+   branch, merge `origin/main` into it to avoid rewriting shared history.
+   Compare the resulting PR diff with the reviewed changes.
+
+## Check CodeRabbit separately
+
+- Read CodeRabbit's **Merge Risk** and the commit it covers. Require
+  **Minimal** or **Low** covering the latest substantive change.
+  A passing check, walkthrough, lack of comments
+  or rate-limit notice alone does not satisfy this requirement.
+- Verify inline and architecture findings even at Low or Minimal. Fix
+  valid issues, rerun checks and Council on revisions, push and resolve
+  addressed threads. Explain any accepted limitations in the PR body.
+- Once the change reaches Minimal or Low, retain that rating for follow-up
+  cleanup. Do not request another CodeRabbit review just for cleanup.
+  New scope or substantive behaviour changes need a covering review.
+  Council approval and required checks still apply after cleanup.
+- For Moderate or higher, address the findings and obtain a new rating.
+  Wait for automatic review first. On any open PR missing a qualifying
+  rating, check for an active review, an unanswered request and a shared
+  rate limit. If none applies, post exactly `@coderabbitai review`.
+  Allow only one outstanding request per PR. A rate-limit reply ends
+  that attempt, so a new request is allowed after reset.
+- If rate-limited, check the latest reset notice across active PRs in
+  this repository. Schedule one retry after the shared reset. At retry
+  time recheck the PR state, rating, active review and latest limit.
+  Skip closed, covered or processing PRs. Defer the retry if the reset
+  moved. Prioritise dependencies and avoid duplicate requests.
+
+## Land the change
+
+When authorised to merge, recheck the PR head, both Council approvals,
+CodeRabbit rating, review threads, dependencies and all three required
+checks. Use **Squash and merge** for one commit per PR. Confirm the merge,
+stop the watch and fast-forward local `main` when safe. At the end of an
+epic, rerun verification and the acceptance scenarios on merged `main`.
+Report any remaining limitations and outstanding issues.
 
 The [main branch rules](https://github.com/jdunkerley/analytics-studio/rules/29941789)
 apply to administrators too. Never bypass protection. Direct pushes,
