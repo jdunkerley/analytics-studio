@@ -21,6 +21,7 @@ export type Preview =
 	TablePreview | { readonly kind: "scalar"; readonly value: string | number };
 
 export interface StepEdit {
+	readonly reconnect?: { readonly argument: string } & InputSource;
 	readonly id: string;
 	readonly name: string;
 	/** Replacement literal in the adapter's syntax. */
@@ -37,11 +38,13 @@ export interface Step {
 	readonly expression: string;
 	readonly result: Preview;
 }
-export interface InputBinding {
+export type InputSource =
+	| { readonly stepId: string; readonly literal?: never }
+	| { readonly literal: string; readonly stepId?: never };
+export type InputBinding = InputSource & {
 	readonly argument: string;
 	readonly kind: "table" | "scalar";
-	readonly stepId: string;
-}
+};
 
 export interface ProjectFiles {
 	readonly inputLabel: string;

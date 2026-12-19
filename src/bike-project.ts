@@ -5,15 +5,24 @@ import { parseBikeSource } from "./bike-source";
 type Table = ReturnType<typeof bikeInput>;
 export const maxBytes = 2_000_000;
 // Only the filter threshold takes a scalar reference in this four-role grammar.
-export function bindings(refs: readonly { id: string }[]): InputBinding[] {
-	return refs.map(({ id }) =>
-		id === "minimum"
+export function bindings(
+	refs: readonly { id: string }[],
+	literal?: string,
+): InputBinding[] {
+	const inputs = refs.map<InputBinding>(({ id }) =>
+		id === "minimum" || id === "alternate"
 			? { argument: "at_least", kind: "scalar", stepId: id }
 			: { argument: "table", kind: "table", stepId: id },
 	);
+	if (literal !== undefined)
+		inputs.push({ argument: "at_least", kind: "scalar", literal });
+	return inputs;
 }
 function metadata(source: string, expectedExternal?: boolean) {
-	const { steps, external } = parseBikeSource(source, expectedExternal);
+	const { steps, external, threshold } = parseBikeSource(
+		source,
+		expectedExternal,
+	);
 	return {
 		version: 1,
 		adapter: "bike-trips",
@@ -22,7 +31,10 @@ function metadata(source: string, expectedExternal?: boolean) {
 		steps: steps.map(({ id, name, references }) => ({
 			id,
 			name,
-			bindings: bindings(references),
+			bindings: bindings(
+				references,
+				id === "busy" && !threshold.stepId ? threshold.token : undefined,
+			),
 		})),
 	};
 }

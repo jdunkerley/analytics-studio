@@ -40,7 +40,65 @@ it.each(["9007199254740993", "-1", "1.5", "200; SELECT 1", "1e2", ""])(
 		);
 	},
 );
-it("requires exactly the four ordered declarations", () => {
+it("rewires only the threshold token and rejects incompatible inputs", () => {
+	const two = `${source.replace("busy =", "high = 300\nbusy =")} # minimum`;
+	const edit = { id: "busy", name: "busy" };
+	const next = patchBikeSource(two, {
+		...edit,
+		reconnect: { argument: "at_least", stepId: "alternate" },
+	});
+	expect(next).toBe(two.replace("at_least=minimum", "at_least=high"));
+	expect(parseBikeSource(next).minimum).toBe(300);
+	const reconnect = { argument: "at_least", literal: "00160" };
+	expect(patchBikeSource(next, { ...edit, reconnect })).toBe(
+		two.replace("at_least=minimum", "at_least=00160"),
+	);
+	expect(() =>
+		patchBikeSource(two, {
+			...edit,
+			reconnect: { ...reconnect, argument: "table" },
+		}),
+	).toThrow();
+	expect(() =>
+		patchBikeSource(two, { ...edit, name: "newName", reconnect }),
+	).toThrow();
+	expect(() =>
+		patchBikeSource(two, { ...edit, value: "2", reconnect }),
+	).toThrow();
+	expect(() => parseBikeSource(`${source}\nlater = 300`)).toThrow(
+		/before the filter/,
+	);
+	expect(() =>
+		parseBikeSource(two.replace("busy =", "third = 99\nbusy =")),
+	).toThrow(/two numbers/);
+	for (const stepId of ["stations", "busy", "total", "missing"])
+		expect(() =>
+			patchBikeSource(two, {
+				...edit,
+				reconnect: { argument: "at_least", stepId },
+			}),
+		).toThrow();
+	expect(() =>
+		parseBikeSource(two.replace("at_least=minimum", "at_least=stations")),
+	).toThrow();
+});
+it("renames and edits a connected second number without changing the first", () => {
+	const before = source
+		.replace("busy =", "high = 300\nbusy =")
+		.replace("at_least=minimum", "at_least=high");
+	const after = patchBikeSource(before, {
+		id: "alternate",
+		name: "cutoff",
+		value: "160",
+	});
+	expect(after).toBe(
+		before
+			.replace("high = 300", "cutoff = 160")
+			.replace("at_least=high", "at_least=cutoff"),
+	);
+	expect(parseBikeSource(after).minimum).toBe(160);
+});
+it("requires the sample operations in dependency order", () => {
 	const lines = source.split("\n");
 	expect(() => parseBikeSource(lines.slice(0, -1).join("\n"))).toThrow(
 		/Missing/,

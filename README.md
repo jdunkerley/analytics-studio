@@ -19,9 +19,18 @@ threshold. **Update** changes the declaration and its bound references
 together. **Undo** and **Redo** travel through applied documents. CodeMirror
 keeps local typing history until a document replacement or Discard.
 
-The sample supports one declaration per operation and a non-negative safe
-integer threshold. The table and number can appear in either order before
-the filter. In Code, update references when renaming. Step IDs follow
+The filter accepts a non-negative safe integer or a reference. Add a
+second number such as `higher = 300` before the filter in Code and apply.
+Use **Reconnect** to choose either number or a literal. Each change has
+its own Undo. Activate an input label with Enter or a click to focus its
+producer. Labels stay available when expressions and results are hidden.
+
+The table and numbers can appear in any order before the filter. Numeric
+IDs follow declaration order. Inserting a number before an existing one
+or removing the first can move a name to a different ID. Review the
+confirmation before applying that change. Keep at least one number even
+for a literal threshold. Narrow windows scroll horizontally to preserve
+stream columns. In Code, update references when renaming. Other step IDs follow
 operations across renames. Reusing another step's old name requires
 confirmation before Apply. Comments and formatting outside edited ranges
 are preserved.

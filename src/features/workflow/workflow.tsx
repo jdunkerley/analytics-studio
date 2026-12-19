@@ -14,6 +14,7 @@ import {
 import { StepView } from "@/features/workflow/step-view";
 import { DisclosureButton } from "@/ui/disclosure-button";
 import { CodeXml, Terminal } from "@/ui/icons";
+import { Graph, streamLayout } from "./graph";
 
 const SourceEditor = lazy(() => import("./source-editor"));
 
@@ -44,6 +45,7 @@ export function Workflow({
 		editing ? "Code" : null,
 	);
 	const status = editing?.state.status;
+	const positions = streamLayout(snapshot.steps);
 	return (
 		<>
 			<section
@@ -52,9 +54,11 @@ export function Workflow({
 				data-stale={status === "invalid" || status === "pending"}
 				className={`canvas min-h-0 flex-1 overflow-auto ${editing ? "" : "read-only"}`}
 			>
-				<div className="mx-auto max-w-xl px-5 py-10">
+				<Graph steps={snapshot.steps}>
 					{snapshot.steps.map((step) => (
 						<StepView
+							position={positions.get(step.id)}
+							steps={snapshot.steps}
 							stale={status === "invalid" || status === "pending"}
 							step={step}
 							key={step.id}
@@ -75,7 +79,7 @@ export function Workflow({
 							}
 						/>
 					))}
-				</div>
+				</Graph>
 			</section>
 			<div className="border-t border-line">
 				<div className="flex gap-1 px-3 py-1">
