@@ -7,11 +7,17 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
-
 import { EditableExample } from "@/features/shell/shell";
+import { projectLimit } from "@/import-table";
+import { ImportTable } from "./import-table";
 
-async function read(file: File) {
-	if (file.size > 2_000_000) throw new Error("Choose a file up to 2 MB.");
+async function read(file: File, limit = projectLimit) {
+	if (file.size > limit)
+		throw new Error(
+			limit === projectLimit
+				? "Project file too large."
+				: "Choose a station input file up to 2 MB.",
+		);
 	return new TextDecoder("utf-8", { fatal: true }).decode(
 		await file.arrayBuffer(),
 	);
@@ -153,6 +159,9 @@ export function ProjectBar({
 		setBusy(false);
 	}
 	function cancel() {
+		setProject(undefined);
+		setInput(undefined);
+		setMode("open");
 		operation.current++;
 		dialog.current?.close();
 		menu.current?.querySelector("summary")?.focus();
@@ -200,6 +209,8 @@ export function ProjectBar({
 			);
 		}
 	}
+	const paste =
+		mode === "new" ? files.paste : mode === "open" ? project?.paste : undefined;
 	const primary =
 		"rounded-md bg-brand px-4 py-2 font-medium text-white cursor-pointer disabled:opacity-50";
 	return (
@@ -286,7 +297,7 @@ export function ProjectBar({
 											onPick={(file) => {
 												setInput(undefined);
 												void run(async (id) => {
-													const text = await read(file);
+													const text = await read(file, 2_000_000);
 													if (operation.current === id) setInput(text);
 												});
 											}}
@@ -364,6 +375,23 @@ export function ProjectBar({
 									Start empty
 								</button>
 							</>
+						)}
+						{paste && (
+							<ImportTable
+								key={`import-${pickerKey}`}
+								paste={paste}
+								busy={busy}
+								accept={(preview) =>
+									void run(async (id) => {
+										const next = await preview.open();
+										if (operation.current !== id || session.read() !== state) {
+											next.close();
+											return;
+										}
+										replace(next);
+									})
+								}
+							/>
 						)}
 						{mode === "open" && project && (
 							<button

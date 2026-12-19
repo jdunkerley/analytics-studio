@@ -367,6 +367,20 @@ body {
 	gap: 54px clamp(22px, 3vw, 40px);
 	padding: 16px 16px 36px;
 }
+.source-slot > button {
+	width: 100%;
+	border: 1px dashed var(--border);
+	background: var(--button);
+	border-radius: 12px;
+	color: var(--ink);
+	padding: 14px 10px;
+	font-size: 14px;
+	font-weight: 550;
+}
+.source-slot > button:enabled:is(:hover, :focus-visible) {
+	border-color: var(--blue);
+	color: var(--ink);
+}
 .stream-graph > svg {
 	z-index: 1;
 }

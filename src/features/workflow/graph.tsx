@@ -16,12 +16,9 @@ import { CardForm } from "./card-form";
 
 export function streamLayout(steps: readonly Step[]) {
 	const positions = new Map<string, { gridRow: number; gridColumn: number }>();
-	if (!steps.some((s) => s.bindings?.length)) return positions;
 	const sources = steps.filter((s) => !s.bindings?.length);
-	for (const kind of ["table", "scalar"]) {
-		for (const step of sources.filter((s) => s.result.kind === kind)) {
-			positions.set(step.id, { gridRow: 1, gridColumn: positions.size + 1 });
-		}
+	for (const step of sources) {
+		positions.set(step.id, { gridRow: 1, gridColumn: positions.size + 1 });
 	}
 	const used = new Set<string>();
 	for (const step of steps) {
@@ -236,8 +233,10 @@ export function Ports({
 
 export function Graph({
 	steps,
+	addSource,
 	children,
 }: {
+	addSource?: ReactNode;
 	steps: readonly Step[];
 	children: ReactNode;
 }) {
@@ -247,7 +246,9 @@ export function Graph({
 		1,
 		...Array.from(streamLayout(steps).values(), (p) => p.gridColumn),
 	);
-	const connected = steps.some((s) => s.bindings?.length);
+	const sourceColumn = steps.filter((s) => !s.bindings?.length).length + 1;
+	const extra = !!addSource && sourceColumn > columns;
+	const connected = !!addSource || steps.some((s) => s.bindings?.length);
 	useLayoutEffect(() => {
 		const graph = root.current,
 			svg = paths.current;
@@ -389,8 +390,10 @@ export function Graph({
 			style={
 				connected
 					? {
-							gridTemplateColumns: `repeat(${columns},minmax(360px,1fr))`,
-							maxWidth: columns * 640,
+							gridTemplateColumns:
+								`repeat(${columns},minmax(360px,1fr))` +
+								(extra ? " 128px" : ""),
+							maxWidth: columns * 640 + (extra ? 168 : 0),
 						}
 					: undefined
 			}
@@ -406,6 +409,14 @@ export function Graph({
 				/>
 			)}
 			{children}
+			{addSource && (
+				<div
+					className="source-slot"
+					style={{ gridRow: 1, gridColumn: sourceColumn }}
+				>
+					{addSource}
+				</div>
+			)}
 		</div>
 	);
 }

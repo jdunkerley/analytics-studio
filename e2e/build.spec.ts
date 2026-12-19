@@ -44,12 +44,21 @@ test("build, inspect and reopen a workflow by keyboard", async ({
 	await enter("Add");
 	await expect(card("stations")).toContainText("Riverside");
 	await expect(b("Add step")).toBeFocused();
+	const slot = p.locator(".canvas .source-slot");
+	await expect(slot).toContainText("+ Source");
+	await expect(slot).toHaveCSS("grid-column-start", "2");
+	await p.setViewportSize({ width: 750, height: 800 });
+	await b("Add step").scrollIntoViewIfNeeded();
+	await expect(b("Add step")).toBeInViewport();
+	await p.setViewportSize({ width: 1280, height: 900 });
 	await pick("num", "Number");
 	await expect(b("Add")).toBeDisabled();
 	await p.keyboard.press("Tab");
 	await p.keyboard.type("200");
 	await enter("Add");
 	await expect(card("minimum")).toContainText("200");
+	await expect(card("minimum")).toHaveCSS("grid-column-start", "2");
+	await expect(slot).toHaveCSS("grid-column-start", "3");
 	await pick("fil", "Filter · from stations");
 	await expect(p.getByRole("combobox", { name: "at_least" })).toHaveValue(
 		"minimum",

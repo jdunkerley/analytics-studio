@@ -115,14 +115,6 @@ export function Workflow({
 		<>
 			{editing && (
 				<div className="history-tools">
-					{!!snapshot.steps.length && (
-						<AddStep
-							trigger={addTrigger}
-							focusAdded={focusAdded}
-							session={editing.session}
-							disabled={status !== "applied"}
-						/>
-					)}
 					<button
 						className="disclosure disabled:opacity-50"
 						type="button"
@@ -175,7 +167,21 @@ export function Workflow({
 						</div>
 					)}
 					<CardForm.Provider value={{ open: !!cardForm, register }}>
-						<Graph steps={snapshot.steps}>
+						<Graph
+							steps={snapshot.steps}
+							addSource={
+								editing &&
+								count > 0 &&
+								editing.session.operations && (
+									<AddStep
+										trigger={addTrigger}
+										focusAdded={focusAdded}
+										session={editing.session}
+										disabled={status !== "applied"}
+									/>
+								)
+							}
+						>
 							{snapshot.steps.map((step) => (
 								<StepView
 									appendSession={editing?.session}

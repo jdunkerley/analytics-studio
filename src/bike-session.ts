@@ -8,14 +8,43 @@ import { AsyncDuckDB, VoidLogger } from "@duckdb/duckdb-wasm";
 import worker from "@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url";
 import wasm from "@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url";
 import { bikeOperations } from "./bike-operations";
-import { bindings, readBikeProject, serializeBike } from "./bike-project";
+import {
+	bindings,
+	readBikeProject,
+	serializeBike,
+	type Table,
+} from "./bike-project";
 import { declarations, parseBikeSource, patchBikeSource } from "./bike-source";
+import { parseTable } from "./import-table";
+
+function paste(text: string, source?: string) {
+	const table = parseTable(text);
+	const numeric = table.columns.some(
+		(c) => c.label === "Trips" && c.type === "Number",
+	);
+	const initial =
+		source ??
+		'stations = input("Stations")' +
+			(numeric ? '\ntotal = sum(stations, column="Trips")' : "");
+	return {
+		columns: table.columns,
+		rows: table.rows,
+		note: numeric
+			? undefined
+			: "Sum and Filter require a numeric Trips column.",
+		open: () => openBikeSession(table, initial),
+	};
+}
 export async function openBikeSession(
-	input?: ReturnType<typeof bikeInput>,
+	input?: Table,
 	initialSource?: string,
 	external = input !== undefined,
 ): Promise<WorkflowSession> {
-	const table = input ?? bikeInput();
+	const table: Table = input ?? bikeInput();
+	const trips = table.columns.findIndex((c) => c.label === "Trips");
+	const numeric =
+		table.tsv === undefined ||
+		(trips >= 0 && table.rows.some((r) => typeof r.cells[trips] === "number"));
 	const stations = tablePreview(table.columns, table.rows);
 	const db = new AsyncDuckDB(new VoidLogger(), new Worker(worker));
 	const close = () => {
@@ -31,7 +60,7 @@ export async function openBikeSession(
 			"INSERT INTO stations VALUES (?, ?)",
 		);
 		for (const [i, row] of table.rows.entries())
-			await insert.query(i, row.cells[1]);
+			await insert.query(i, numeric ? row.cells[trips] : null);
 		await insert.close();
 		const filter = await connection.prepare(
 			"SELECT idx, SUM(trips) OVER () AS total FROM stations WHERE trips >= ? ORDER BY idx",
@@ -53,6 +82,8 @@ export async function openBikeSession(
 					(s.id === "total" || s.id === "secondTotal") &&
 					s.references[0]?.id === "stations",
 			);
+			if (!numeric && (direct || threshold))
+				throw new Error("Sum and Filter require a numeric Trips column.");
 			if (direct && fullTotal === undefined) {
 				const all = await connection.query(
 					"SELECT COALESCE(SUM(trips),0) AS total FROM stations",
@@ -172,9 +203,11 @@ export async function openBikeSession(
 		// Serialize access to the prepared statement. The SDK rejects superseded replies.
 		let tail = Promise.resolve();
 		return new WorkflowSession(initial, {
-			operations: bikeOperations,
+			operations: (snapshot) =>
+				bikeOperations(snapshot).filter((op) => numeric || !op.producer),
 			reconnect: true,
 			files: {
+				paste,
 				create: () => openBikeSession(undefined, ""),
 				inputLabel: `${external ? "Stations" : "Bike trips"} · ${table.rows.length} rows`,
 				serialize: (source, include) =>
@@ -183,6 +216,9 @@ export async function openBikeSession(
 					const project = readBikeProject(text);
 					return {
 						missingInput: project.missingInput,
+						paste: project.missingInput
+							? (text) => paste(text, project.source)
+							: undefined,
 						open: (input) =>
 							openBikeSession(
 								project.resolve(input),

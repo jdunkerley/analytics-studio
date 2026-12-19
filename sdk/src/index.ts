@@ -85,13 +85,21 @@ export interface Operation {
 	/** Append one declaration, validating names and arguments in the adapter. */
 	append(name: string, values: readonly string[]): string;
 }
+export interface TableImport {
+	readonly columns: readonly { label: string; type: string }[];
+	readonly rows: readonly import("./table").Row[];
+	readonly note?: string;
+	open(): Promise<WorkflowSession>;
+}
 export interface ProjectFiles {
+	paste?(text: string): TableImport;
 	create?(): Promise<WorkflowSession>;
 	readonly inputLabel: string;
 	serialize(source: string, includeData: boolean): string;
 	/** Validate before replacing anything. Only explicitly selected input text is supplied. */
 	prepare(text: string): {
 		readonly missingInput?: string;
+		paste?(text: string): TableImport;
 		open(input?: string): Promise<WorkflowSession>;
 	};
 }
