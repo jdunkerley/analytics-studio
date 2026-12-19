@@ -1,17 +1,26 @@
 import type { Operation, WorkflowSession } from "@analytics-studio/sdk";
-import { type RefObject, useLayoutEffect, useRef, useState } from "react";
+import {
+	type RefObject,
+	useId,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 
 export function AddStep({
 	session,
 	trigger,
+	producer,
 	focusAdded,
 	disabled,
 }: {
 	session: WorkflowSession;
 	focusAdded: (id: string) => void;
+	producer?: string;
 	trigger: RefObject<HTMLButtonElement | null>;
 	disabled: boolean;
 }) {
+	const hint = useId();
 	const dialog = useRef<HTMLDialogElement>(null);
 	const [query, search] = useState("");
 	const [choice, choose] = useState<Operation>();
@@ -20,7 +29,9 @@ export function AddStep({
 	const [error, report] = useState("");
 	const [editingCard, setEditingCard] = useState(false);
 	const [pending, setPending] = useState(false);
-	const options = session.operations;
+	const options = session.operations?.filter(
+		(op) => !producer || op.producer === producer,
+	);
 	const steps = session.read().snapshot.steps;
 	useLayoutEffect(() => {
 		if (dialog.current?.open)
@@ -30,7 +41,7 @@ export function AddStep({
 				)
 				?.focus();
 	}, [choice, editingCard]);
-	if (!options) return null;
+	if (!options || (producer && !options.length)) return null;
 	const issue = choice?.validate(name, values);
 	const valid = choice && !issue;
 	const field = "block w-full mt-1 p-2 rounded-md border border-line bg-white";
@@ -48,10 +59,20 @@ export function AddStep({
 		<>
 			<button
 				ref={trigger}
+				aria-label={
+					producer
+						? "Add step from " +
+							steps.find((step) => step.id === producer)?.name
+						: steps.length
+							? "Add step"
+							: undefined
+				}
 				className={
-					steps.length
-						? "disclosure disabled:opacity-50"
-						: "rounded-lg bg-brand px-5 py-2 text-sm font-semibold text-white cursor-pointer disabled:opacity-50"
+					producer
+						? "rail-add"
+						: steps.length
+							? "disclosure disabled:opacity-50"
+							: "rounded-lg bg-brand px-5 py-2 text-sm font-semibold text-white cursor-pointer disabled:opacity-50"
 				}
 				type="button"
 				disabled={disabled || !options.length}
@@ -64,11 +85,15 @@ export function AddStep({
 					dialog.current?.showModal();
 				}}
 			>
-				{steps.length ? "Add step" : "Add source"}
+				{producer ? "+" : steps.length ? "+ Source" : "Add source"}
 			</button>
+			{!options.length && (
+				<span className="sr-only">No more compatible operations</span>
+			)}
 			<dialog
 				ref={dialog}
 				aria-label="Add step"
+				aria-describedby={editingCard ? hint : undefined}
 				onCancel={(e) => {
 					if (pending) e.preventDefault();
 				}}
@@ -78,7 +103,7 @@ export function AddStep({
 					{choice?.label ?? (steps.length ? "Add a step" : "Choose a source")}
 				</h2>
 				{editingCard ? (
-					<p>Update or cancel the open card edit first.</p>
+					<p id={hint}>Press Enter or Escape in the open field first.</p>
 				) : !choice ? (
 					<>
 						<label>
@@ -94,7 +119,7 @@ export function AddStep({
 							{matches.map(({ op, parent }) => (
 								<button
 									type="button"
-									key={op.id}
+									key={JSON.stringify([op.id, op.producer])}
 									className="block w-full rounded-lg border border-line p-3 text-left font-semibold text-brand hover:bg-teal-50 cursor-pointer"
 									onClick={() => {
 										choose(op);
@@ -192,7 +217,7 @@ export function AddStep({
 							disabled={!valid || pending}
 							className="rounded-md bg-brand px-4 py-2 font-medium text-white cursor-pointer disabled:opacity-50"
 						>
-							Apply step
+							Add
 						</button>
 					</form>
 				)}

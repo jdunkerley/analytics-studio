@@ -191,8 +191,37 @@ export class WorkflowSession {
 			throw new Error("Resolve the Code draft before editing a step.");
 		if (edit.reconnect && !this.canReconnect)
 			throw new Error("Reconnect unavailable.");
+		if (
+			edit.expression !== undefined &&
+			(edit.stream ||
+				edit.reconnect ||
+				edit.value !== undefined ||
+				!this.applied.steps.some(
+					(s) =>
+						s.id === edit.id && s.name === edit.name && s.editableExpression,
+				))
+		)
+			throw new Error("Expression edit unavailable.");
+		if (edit.stream) {
+			const step = this.applied.steps.find((s) => s.id === edit.id);
+			const supported =
+				edit.stream.kind === "insert"
+					? step?.insert && step.insert.argument === edit.stream.argument
+					: step?.replacements?.includes(edit.stream.replacement);
+			if (
+				!supported ||
+				edit.value !== undefined ||
+				edit.reconnect ||
+				step?.name !== edit.name
+			)
+				throw new Error("Stream edit unavailable.");
+		}
 		const source = this.adapter.patch(this.applied.source, edit);
-		await this.commitCandidate(source, edit.id);
+		if (edit.stream && source === this.applied.source)
+			throw new Error("Stream edit did not change the workflow.");
+		const committed = await this.commitCandidate(source, edit.id);
+		if (edit.stream && !committed)
+			throw new Error("Stream edit superseded or not committed.");
 	}
 	private candidate?: { revision: number; committed: boolean };
 	private async commitCandidate(source: string, id: string) {

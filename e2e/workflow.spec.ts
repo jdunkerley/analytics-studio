@@ -12,7 +12,9 @@ test("loads the example and keeps its source accessible when folded", async ({
 	).toBeHidden();
 	await expect(page.getByRole("table")).toBeVisible();
 	await page.getByRole("button", { name: "Code" }).click();
-	await expect(page.getByText(/stations = sample/)).toBeVisible();
+	await expect(
+		page.locator("pre").filter({ hasText: /stations = sample/ }),
+	).toBeVisible();
 	await page.getByRole("button", { name: "Logs" }).click();
 	await expect(page.getByText(/Loaded 4 sample/)).toBeVisible();
 	await expect(page.getByText("855")).toBeVisible();

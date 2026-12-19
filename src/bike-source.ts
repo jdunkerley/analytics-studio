@@ -6,7 +6,8 @@ export const declarations = [
 	'total = sum(busy, column="Trips")',
 ];
 
-type Role = "stations" | "minimum" | "alternate" | "busy" | "total";
+type Role =
+	"stations" | "minimum" | "alternate" | "busy" | "total" | "secondTotal";
 function numeric(text: string) {
 	return /^\d+$/.test(text) && Number.isSafeInteger(Number(text));
 }
@@ -15,6 +16,7 @@ interface Definition {
 	name: string;
 	expression: string;
 	range: { from: number; to: number };
+	lineStart: number;
 	nameFrom: number;
 	references: { id: Role; from: number }[];
 }
@@ -78,9 +80,15 @@ export function parseBikeSource(source: string, expectedExternal?: boolean) {
 				value: Number(producer?.expression ?? token),
 			};
 		} else if (expression.startsWith("sum(")) {
-			id = "total";
-			const expected = `sum(${input("busy", 4)}, column="Trips")`;
-			if (expression !== expected) return fail(`Expected ${expected}.`);
+			id = steps.some((s) => s.id === "total") ? "secondTotal" : "total";
+			const producer = steps.find(
+				(s) =>
+					(s.id === "busy" || s.id === "stations") &&
+					expression === `sum(${s.name}, column="Trips")`,
+			);
+			if (!producer)
+				return fail("Sum requires an earlier table and the Trips column.");
+			input(producer.id, 4);
 		} else {
 			if (threshold) return fail("Define numbers before the filter.");
 			if (steps.some((s) => s.id === "alternate"))
@@ -96,6 +104,7 @@ export function parseBikeSource(source: string, expectedExternal?: boolean) {
 			name,
 			expression,
 			range: { from, to: from + expression.length },
+			lineStart: start,
 			nameFrom,
 			references,
 		});
@@ -108,10 +117,93 @@ export function parseBikeSource(source: string, expectedExternal?: boolean) {
 }
 
 export function patchBikeSource(source: string, edit: StepEdit) {
-	const { steps, threshold } = parseBikeSource(source);
+	const { steps, threshold, external } = parseBikeSource(source);
 	const step = steps.find((item) => item.id === edit.id);
 	if (!step) throw new Error("Unknown step.");
 	const name = edit.name;
+	if (edit.expression !== undefined) {
+		const text = edit.expression;
+		if (
+			edit.stream ||
+			edit.reconnect ||
+			edit.value !== undefined ||
+			name !== step.name ||
+			/[\r\n#]/.test(text)
+		)
+			throw new Error("Enter one expression without comments.");
+		const result =
+			source.slice(0, step.range.from) + text + source.slice(step.range.to);
+		const parsed = parseBikeSource(result, external);
+		if (parsed.steps.some((next, i) => next.id !== steps[i]?.id))
+			throw new Error("Keep the same operation or edit the workflow in Code.");
+		return result;
+	}
+	if (edit.stream) {
+		const action = edit.stream;
+		const table = steps.find((s) => s.id === "stations");
+		if (
+			!table ||
+			name !== step.name ||
+			edit.value !== undefined ||
+			edit.reconnect
+		)
+			throw new Error("Conflicting stream edit.");
+		let result = source;
+		if (action.kind === "insert") {
+			const ref = step.references[0];
+			if (
+				threshold ||
+				action.argument !== "table" ||
+				(step.id !== "total" && step.id !== "secondTotal") ||
+				ref?.id !== "stations" ||
+				!numeric(action.value)
+			)
+				throw new Error(
+					"Choose a direct table input and a non-negative safe integer.",
+				);
+			let label = "busy";
+			for (let n = 2; steps.some((s) => s.name === label); n++)
+				label = "busy" + n;
+			const start = step.lineStart;
+			const newline = source.match(/\r\n?|\n/)?.[0] ?? "\n";
+			result =
+				source.slice(0, start) +
+				label +
+				" = " +
+				table.name +
+				'.filter(column="Trips", at_least=' +
+				action.value +
+				")" +
+				newline +
+				source.slice(start, ref.from) +
+				label +
+				source.slice(ref.from + table.name.length);
+		} else {
+			if (
+				action.kind !== "remove" ||
+				step.id !== "busy" ||
+				action.replacement !== table.id
+			)
+				throw new Error("No compatible replacement.");
+			for (const consumer of [...steps].reverse()) {
+				const ref = consumer.references.find((r) => r.id === step.id);
+				if (ref)
+					result =
+						result.slice(0, ref.from) +
+						table.name +
+						result.slice(ref.from + step.name.length);
+			}
+			// Keep any trailing comment, otherwise remove the entire declaration line.
+			const start = step.lineStart;
+			const tail = result.slice(step.range.to);
+			const lineEnd = /^[^\S\r\n]*(?:\r\n?|\n|$)/.exec(tail);
+			result = lineEnd
+				? result.slice(0, start) + tail.slice(lineEnd[0].length)
+				: result.slice(0, step.nameFrom) + tail.replace(/^[^\S\r\n]*/, "");
+		}
+		parseBikeSource(result);
+		return result;
+	}
 	if (edit.reconnect) {
 		const wire = edit.reconnect;
 		if (

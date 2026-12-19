@@ -4,7 +4,7 @@ test("links graph edits, Code and document history by stable identity", async ({
 	page,
 }) => {
 	await page.goto("/");
-	await page.getByRole("combobox").selectOption("filter");
+	await page.getByRole("combobox", { name: "Example" }).selectOption("filter");
 	const button = (name: string) =>
 		page.getByRole("button", { name, exact: true });
 	const editor = page.getByRole("textbox", { name: "Workflow source" });
@@ -23,25 +23,35 @@ test("links graph edits, Code and document history by stable identity", async ({
 	};
 	await editor.press("ControlOrMeta+End");
 	await expect(total).toHaveAttribute("data-selected", "true");
-	await button("minimum").click();
+	await button("Actions for minimum").click();
+	await button("Show in Code").click();
 	await expect
 		.poll(() => page.evaluate(() => window.getSelection()?.toString()))
 		.toBe("200");
 	await page.keyboard.insertText("160");
 	await expect(total).toContainText("757");
-	await button("Apply").click();
+
 	await button("Expression for minimum").click();
-	await button("Edit minimum").click();
+	await button("Rename minimum").click();
 	await page.getByLabel("Name", { exact: true }).fill("busy");
-	await button("Update").click();
+	await page.keyboard.press("Enter");
 	await expect(page.getByRole("alert")).toContainText("Duplicate");
 	await page.getByLabel("Name", { exact: true }).fill("minimum");
-	await button("Update").click();
-	await button("Edit minimum").click();
+	await page.keyboard.press("Enter");
+	await button("Rename minimum").click();
 	await expect(page.getByRole("alert")).toHaveCount(0);
 	await page.getByLabel("Name", { exact: true }).fill("limit");
+	await page.getByLabel("Name", { exact: true }).press("Enter");
+	await expect(button("Expression for limit")).toHaveAttribute(
+		"aria-expanded",
+		"false",
+	);
+	await button("Expression for limit").click();
+	await button("Change expression for limit").press("Enter");
 	await page.getByLabel("Value", { exact: true }).fill("300");
-	await button("Update").click();
+	await page.getByLabel("Value", { exact: true }).press("Enter");
+	await expect(total).toContainText("384");
+	await button("Expression for limit").click();
 	await expect(total).toContainText("384");
 	await expect(editor).toContainText("at_least=limit");
 	await selected("300");
@@ -56,7 +66,7 @@ test("links graph edits, Code and document history by stable identity", async ({
 	await button("Result for busy").click();
 	await button("Undo").click();
 	await expect(total).toContainText("757");
-	await expect(editor).toContainText("minimum = 160");
+	await expect(editor).toContainText("limit = 160");
 	await selected("160");
 	await button("Redo").click();
 	await selected("300");
@@ -66,7 +76,7 @@ test("links graph edits, Code and document history by stable identity", async ({
 		.join("\n")
 		.replaceAll("limit", "cutoff");
 	await write(reordered);
-	await button("Apply").click();
+
 	await expect(button("Expression for cutoff")).toHaveAttribute(
 		"aria-expanded",
 		"false",
@@ -83,14 +93,13 @@ test("links graph edits, Code and document history by stable identity", async ({
 	page.once("dialog", async (dialog) => {
 		await dialog.dismiss();
 	});
-	await button("Apply").click();
-	await expect(button("Apply")).toBeEnabled();
-	await button("Discard").click();
+
 	await expect(editor).toContainText("cutoff = 300");
-	await button("cutoff").click();
+	await button("Actions for cutoff").click();
+	await button("Show in Code").click();
 	await editor.press("ControlOrMeta+End");
 	await page.keyboard.insertText(" # temporary");
-	await button("Discard").click();
+	await button("Undo").click();
 	await expect(total).toHaveAttribute("data-selected", "true");
 	await selected('sum(busy, column="Trips")');
 });

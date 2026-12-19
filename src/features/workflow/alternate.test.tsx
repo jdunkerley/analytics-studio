@@ -4,7 +4,9 @@ import { EditorView } from "@codemirror/view";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { Expression } from "./step-edit";
+import { Workflow } from "./workflow";
 import { Live } from "./workspace";
 
 function snapshot(source: string): WorkflowSnapshot {
@@ -40,24 +42,29 @@ it("selects and edits through an adapter using arrow syntax", async () => {
 	const editor = await screen.findByRole("textbox", {
 		name: "Workflow source",
 	});
-	await user.click(screen.getByRole("button", { name: "n" }));
+	await user.click(screen.getByRole("button", { name: "Actions for n" }));
+	await userEvent
+		.setup()
+		.click(screen.getByRole("button", { name: "Show in Code" }));
 	await waitFor(() =>
 		expect(EditorView.findFromDOM(editor)?.state.sliceDoc(6)).toBe("160"),
 	);
 	const view = EditorView.findFromDOM(editor);
 	expect(view?.state.selection.main.from).toBe(6);
 	expect(view?.state.selection.main.to).toBe(9);
-	await user.click(screen.getByRole("button", { name: "Edit n" }));
+	await user.click(
+		screen.getByRole("button", { name: "Change expression for n" }),
+	);
 	const value = screen.getByLabelText("Value");
 	await user.clear(value);
 	await user.type(value, "300");
-	await user.click(screen.getByRole("button", { name: "Update" }));
+	await user.keyboard("{Enter}");
 	await waitFor(() => expect(view?.state.doc.toString()).toBe("n <-  300"));
 	await user.click(screen.getByRole("button", { name: "Undo" }));
 	expect(view?.state.doc.toString()).toBe("n <-  160");
 });
 
-it("clears local undo on Discard even when only line endings differ", async () => {
+it("retains CRLF during edits and clears local undo on workflow Undo", async () => {
 	const initial = snapshot("n <-  160\r\n");
 	const session = new WorkflowSession(initial, {
 		evaluate: async (source) => snapshot(source),
@@ -66,7 +73,7 @@ it("clears local undo on Discard even when only line endings differ", async () =
 	render(<Live session={session} />);
 	const view = EditorView.findFromDOM(await screen.findByRole("textbox"));
 	if (!view) throw new Error("Missing editor");
-	for (const insert of ["300", "160"]) {
+	for (const insert of ["300", "161"]) {
 		await act(async () => {
 			view.dispatch({
 				changes: { from: 6, to: 9, insert },
@@ -75,10 +82,11 @@ it("clears local undo on Discard even when only line endings differ", async () =
 		});
 	}
 	expect(undoDepth(view.state)).toBe(2);
-	expect(session.read().source).toBe("n <-  160\n");
-	await userEvent
-		.setup()
-		.click(screen.getByRole("button", { name: "Discard" }));
+	expect(session.read().source).toBe("n <-  161\r\n");
+	act(() => {
+		session.undo();
+		session.undo();
+	});
 	expect(session.read().source).toBe(initial.source);
 	expect(undoDepth(view.state)).toBe(0);
 });
@@ -109,13 +117,15 @@ it.each([
 		await act(async () => {
 			view.dispatch({ changes: { from: 6, to: 9, insert: "160" } });
 		});
-		await user.click(screen.getByRole("button", { name: "Apply" }));
+		expect(session.read().status).toBe("applied");
 		expect(undoDepth(view.state)).toBe(1);
-		await user.click(screen.getByRole("button", { name: "Edit n" }));
+		await user.click(
+			screen.getByRole("button", { name: "Change expression for n" }),
+		);
 		const value = screen.getByLabelText("Value");
 		await user.clear(value);
 		await user.type(value, "300");
-		await user.click(screen.getByRole("button", { name: "Update" }));
+		await user.keyboard("{Enter}");
 		expect(session.read().status).toBe("pending");
 		expect(view.state.doc.toString()).toBe("n <-  160");
 		await act(async () => fail(new Error(message)));
@@ -130,7 +140,7 @@ it.each([
 		);
 		await user.clear(value);
 		await user.type(value, "212");
-		await user.click(screen.getByRole("button", { name: "Update" }));
+		await user.keyboard("{Enter}");
 		await waitFor(() => expect(session.read().source).toBe("n <-  212"));
 		expect(screen.queryByRole("alert")).toBeNull();
 		expect(screen.queryByLabelText("Value")).toBeNull();
@@ -157,13 +167,13 @@ it.each(["success", "failure"])(
 		await screen.findByRole("textbox");
 		const click = (name: string) =>
 			user.click(screen.getByRole("button", { name }));
-		await click("Edit n");
+		await click("Change expression for n");
 		const value = screen.getByLabelText("Value");
 		for (const input of ["300", "212"]) {
 			await user.clear(value);
 			await user.type(value, input);
-			await click("Update");
-			if (input === "300") await click("Discard");
+			await user.keyboard("{Enter}");
+			if (input === "300") act(() => session.discard());
 		}
 		expect(replies).toHaveLength(2);
 		await act(async () => {
@@ -210,7 +220,12 @@ it.each(["move only", "old first", "new first"])(
 		render(<Live session={session} />);
 		const view = EditorView.findFromDOM(await screen.findByRole("textbox"));
 		if (!view) throw new Error("Missing editor");
-		await userEvent.setup().click(screen.getByRole("button", { name: "n" }));
+		await userEvent
+			.setup()
+			.click(screen.getByRole("button", { name: "Actions for n" }));
+		await userEvent
+			.setup()
+			.click(screen.getByRole("button", { name: "Show in Code" }));
 		act(() => {
 			view.dispatch({ changes: { from: 6, to: 9, insert: "9" } });
 		});
@@ -231,3 +246,103 @@ it.each(["move only", "old first", "new first"])(
 		).toBe("true");
 	},
 );
+it("retains the producer dialog and attempted name after a delayed append failure", async () => {
+	let reject!: (error: Error) => void;
+	const session = new WorkflowSession(snapshot("n <-  160"), {
+		operations: () => [
+			{
+				id: "copy",
+				name: "copy",
+				producer: "n",
+				label: "Copy",
+				arguments: [],
+				validate: () => undefined,
+				append: (name) => "n <-  160\n" + name + " <- n",
+			},
+		],
+		evaluate: () =>
+			new Promise((_, fail) => {
+				reject = fail;
+			}),
+		close: () => {},
+	});
+	const user = userEvent.setup();
+	render(<Live session={session} />);
+	const add = screen.getByRole("button", { name: "Add step from n" });
+	const dialog = add.parentElement?.querySelector<HTMLDialogElement>(
+		'dialog[aria-label="Add step"]',
+	);
+	if (!dialog) throw new Error("Missing add dialog");
+	dialog.showModal = () => {
+		dialog.open = true;
+	};
+	await user.click(add);
+	await user.click(screen.getByRole("button", { name: /Copy · from n/ }));
+	const field = screen.getByLabelText<HTMLInputElement>("Step name");
+	await user.type(field, "2");
+	await user.click(screen.getByRole("button", { name: "Add" }));
+	expect(field.disabled).toBe(true);
+	await act(async () => reject(new Error("Failed to copy")));
+	expect((await screen.findByRole("alert")).textContent).toContain(
+		"Failed to copy",
+	);
+	expect(field.value).toBe("copy2");
+	expect(field.disabled).toBe(false);
+});
+it.each(['sample("a\\"b")', 'unfinished("text'])(
+	"preserves expression text %s",
+	(expression) => {
+		const { container } = render(
+			<Expression
+				step={{
+					id: "x",
+					name: "x",
+					expression,
+					result: { kind: "scalar", value: 1 },
+				}}
+			/>,
+		);
+		expect(container.textContent).toBe(expression);
+	},
+);
+it("keeps the heading anchor only for the argument missing an offset", () => {
+	vi.stubGlobal(
+		"ResizeObserver",
+		class {
+			observe() {}
+			disconnect() {}
+		},
+	);
+	try {
+		const scalar = (name: string) => ({
+			name,
+			id: name,
+			expression: "1",
+			result: { kind: "scalar" as const, value: 1 },
+		});
+		const { container } = render(
+			<Workflow
+				snapshot={{
+					source: "",
+					logs: [],
+					steps: [
+						scalar("a"),
+						scalar("b"),
+						{
+							...scalar("c"),
+							expression: "combine(a, b)",
+							bindings: [
+								{ kind: "scalar", argument: "first", stepId: "a", offset: 8 },
+								{ kind: "scalar", argument: "second", stepId: "b" },
+							],
+						},
+					],
+				}}
+			/>,
+		);
+		const anchors = container.querySelectorAll<HTMLElement>(".heading-anchor");
+		expect(Array.from(anchors, (a) => a.style.display)).toEqual(["none", ""]);
+	} finally {
+		vi.unstubAllGlobals();
+	}
+});

@@ -1,0 +1,187 @@
+import type { Step, WorkflowSession } from "@analytics-studio/sdk";
+import {
+	type RefObject,
+	useId,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
+import { createPortal } from "react-dom";
+
+export function StreamAction({
+	step,
+	trigger,
+	steps,
+	session,
+}: {
+	step: Step;
+	trigger: RefObject<HTMLButtonElement | null>;
+	steps: readonly Step[];
+	session: WorkflowSession;
+}) {
+	const reason = useId();
+
+	const dialog = useRef<HTMLDialogElement>(null);
+	const [error, setError] = useState("");
+	const [pending, setPending] = useState(false);
+	const [open, setOpen] = useState(false);
+	const [conflict, setConflict] = useState(false);
+	useLayoutEffect(() => {
+		if (open) dialog.current?.showModal();
+	}, [open]);
+	const insert = step.insert;
+	if (!session.canPatch || (!insert && !step.replacements)) return null;
+	const choices = steps.filter((s) => step.replacements?.includes(s.id));
+	const blocked = !insert && !choices.length;
+	const label = insert
+		? insert.label + " before " + step.name
+		: "Remove " + step.name;
+	const consumers = steps.filter((s) =>
+		s.bindings?.some((b) => b.stepId === step.id),
+	);
+	return (
+		<>
+			<button
+				className="disclosure mt-2 aria-disabled:opacity-50"
+				type="button"
+				aria-disabled={blocked}
+				aria-describedby={blocked ? reason : undefined}
+				aria-label={label}
+				onClick={() => {
+					if (blocked) return;
+					trigger.current?.focus();
+					setConflict(!!document.querySelector(".step form"));
+					setError("");
+					setOpen(true);
+				}}
+			>
+				{insert?.label ?? "Remove"}
+			</button>
+			{blocked ? (
+				<span id={reason} className="text-xs text-muted">
+					No compatible replacement
+				</span>
+			) : (
+				open &&
+				createPortal(
+					<dialog
+						aria-label={label}
+						onClose={() => setOpen(false)}
+						ref={dialog}
+						onCancel={(e) => {
+							if (pending) e.preventDefault();
+						}}
+						className="m-auto w-[28rem] max-w-full rounded-2xl bg-white p-6 text-sm text-ink shadow-xl backdrop:bg-slate-900/35"
+					>
+						<h2 className="mb-3 text-lg font-semibold">{label}</h2>
+						{conflict ? (
+							<>
+								<p>Update or cancel the open card edit first.</p>
+								<button
+									className="disclosure mt-3"
+									type="button"
+									onClick={() => dialog.current?.close()}
+								>
+									Cancel
+								</button>
+							</>
+						) : (
+							<form
+								className="space-y-4"
+								onSubmit={async (e) => {
+									e.preventDefault();
+									if (pending) return;
+									const value = String(
+										new FormData(e.currentTarget).get("value") ?? "",
+									);
+									const graph = trigger.current?.closest(".stream-graph");
+									setPending(true);
+									setError("");
+									try {
+										await session.change({
+											id: step.id,
+											name: step.name,
+											stream: insert
+												? { kind: "insert", argument: insert.argument, value }
+												: { kind: "remove", replacement: value },
+										});
+										setOpen(false);
+										requestAnimationFrame(() =>
+											graph
+												?.querySelector<HTMLElement>(
+													`[data-node="${CSS.escape(insert ? step.id : value)}"]`,
+												)
+												?.focus(),
+										);
+									} catch (reason) {
+										setError(
+											reason instanceof Error
+												? reason.message
+												: "Could not update input.",
+										);
+									} finally {
+										setPending(false);
+									}
+								}}
+							>
+								{insert ? (
+									<label className="block">
+										Minimum trips
+										<input
+											name="value"
+											inputMode="numeric"
+											className="block mt-1 w-full rounded-md border border-line p-2"
+											required
+											defaultValue={insert.defaultValue}
+											disabled={pending}
+										/>
+									</label>
+								) : (
+									<>
+										<p>
+											Replace this input for{" "}
+											{consumers.map((s) => s.name).join(", ") ||
+												"no downstream steps"}
+											.
+										</p>
+										<label className="block">
+											Replacement
+											<select
+												name="value"
+												className="block mt-1 w-full rounded-md border border-line p-2"
+												disabled={pending}
+											>
+												{choices.map((s) => (
+													<option key={s.id} value={s.id}>
+														{s.name}
+													</option>
+												))}
+											</select>
+										</label>
+									</>
+								)}
+								{error && <p role="alert">{error}</p>}
+								<button
+									type="submit"
+									disabled={pending}
+									className="rounded-md bg-brand px-4 py-2 text-white cursor-pointer"
+								>
+									{insert ? "Insert" : "Remove step"}
+								</button>
+								<button
+									type="button"
+									className="disclosure ml-2"
+									disabled={pending}
+									onClick={() => dialog.current?.close()}
+								>
+									Cancel
+								</button>
+							</form>
+						)}
+					</dialog>,
+					document.body,
+				)
+			)}
+		</>
+	);
+}

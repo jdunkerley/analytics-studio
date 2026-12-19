@@ -15,6 +15,8 @@ it("places independent producers in distinct columns and keeps each receiver und
 				: [],
 		};
 	}
+	const fork = streamLayout([table("a"), table("b", "a"), table("c", "a")]);
+	expect(fork.get("c")).toEqual({ gridColumn: 2, gridRow: 2 });
 	const layout = streamLayout([
 		table("a"),
 		table("b"),

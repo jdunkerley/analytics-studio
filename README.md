@@ -1,29 +1,34 @@
 # Analytics Studio
 
+The theme control in the header follows the operating system by default.
+Choose Light or Dark to override it in this browser, or System to follow
+OS changes again. Trace a parameter by selecting its connected name.
+Member calls connect at the dot on the left rail. Code uses the same
+colors as the cards for names, references, functions, arguments and literals.
+
 An early frontend for exploring analytics workflows. The app opens a
 read-only example of 855 bike trips across four fictional stations. Try
 folding an expression, hiding its result and opening Code or Logs below
-the workflow. Everything runs in memory. No credentials or services are
-required.
+the workflow. No credentials or services are required.
 
-Select **Filtered bike trips · Editable** to open the CodeMirror draft.
-Change `minimum = 200` to `minimum = 160` to preview three rows and a
-total of 757 instead of 596. Apply commits the draft in memory. Discard
-returns to the last applied source and results. Switching examples keeps
-the draft. Reloading the page resets it.
+Select **Filtered bike trips**. Click the italic name to rename a step
+or its expression to edit it in place. Press Enter or leave the field to
+finish, or Escape to cancel. A rename updates its bound references.
+Click a step icon and choose **Show in Code** to select its expression.
+Moving the Code cursor into an expression selects its card.
 
-Select a step name to highlight its expression in Code. Place the cursor
-in an expression to select the corresponding card. After applying or
-discarding a draft, use **Edit** on a card to rename it or change the
-threshold. **Update** changes the declaration and its bound references
-together. **Undo** and **Redo** travel through applied documents. CodeMirror
-keeps local typing history until a document replacement or Discard.
+Change `minimum = 200` to `minimum = 160` to see three rows and a total
+of 757 instead of 596. Valid Code changes update the project automatically.
+Incomplete Code keeps the last valid results visible. Correct it or press
+Escape to restore the last valid source. **Undo** and **Redo** move between
+valid versions. Local typing history resets when another edit replaces Code.
 
 The filter accepts a non-negative safe integer or a reference. Add a
-second number such as `higher = 300` before the filter in Code and apply.
+second number such as `higher = 300` before the filter in Code.
 Use **Reconnect** to choose either number or a literal. Each change has
-its own Undo. Activate an input label with Enter or a click to focus its
-producer. Labels stay available when expressions and results are hidden.
+its own Undo. Activate an input dot with Enter or a click to focus its
+producer. A member call’s receiver dot follows the first line of the expression.
+Folding moves it to the heading. Editing shows the complete call.
 
 The table and numbers can appear in any order before the filter. Numeric
 IDs follow declaration order. Inserting a number before an existing one
@@ -32,7 +37,7 @@ confirmation before applying that change. A literal needs no number card.
 Narrow windows scroll horizontally to preserve
 stream columns. In Code, update references when renaming. Other step IDs follow
 operations across renames. Reusing another step's old name requires
-confirmation before Apply. Comments and formatting outside edited ranges
+confirmation. Comments and formatting outside edited ranges
 are preserved.
 
 The editable example loads DuckDB-Wasm on demand in a dedicated worker
@@ -41,7 +46,7 @@ The adapter retains the station table and recalculates only the threshold
 and its downstream filter and sum. A formatting-only edit can reuse the
 last calculation. Only a bound number reaches the prepared query.
 The source text stays in the browser. Logs retain the latest evaluation
-or diagnostic, even when Discard restores an earlier preview.
+or diagnostic, when Escape restores an earlier preview.
 If a card update fails, the form keeps your input and displays the error.
 Correct the value and retry, or cancel to leave the applied document unchanged.
 
@@ -55,10 +60,9 @@ unavailable. Switching views leaves the workflow and results unchanged.
 
 ## Build from an empty canvas
 
-In the editable example, choose **New** and **Start empty**. Unsaved work
-can be downloaded, discarded or kept by cancelling. Choose **Add source**
-and search for **Bike trips**. Press Tab, Enter and then **Apply step**.
-Use **Add step** beside Logs for each remaining declaration.
+From the project menu beside the title choose **New Project** and
+**Start empty**. Choose **Add source**, search for **Bike trips** and
+choose **Add**. Use **+ Source** or a table's **+** for compatible steps.
 
 1. Choose **Number**, keep the name `minimum` and enter 200.
 2. Search for **Filter** from stations. Keep Trips and select minimum
@@ -68,21 +72,44 @@ Use **Add step** beside Logs for each remaining declaration.
 
 Every applied step has its own Undo. You can save and reopen intermediate
 workflows. The bike adapter offers one table, up to two numbers before
-the filter, one filter and a sum of its output. Only operations compatible
+the filter, one filter and up to two sums. Only operations compatible
 with the current steps appear in search.
 
-## Save and reopen
+## Branch a table
 
-In the editable example, apply or discard the Code draft and finish any
-card edits first. Choose **Save project** and **Download project**. For
-unsaved changes, check the browser completed the download before clicking
-**Mark as saved**. To replace a workflow, choose **Open project**, select
-the JSON file, then save your changes, discard them or cancel.
+In the editable example choose **+ Source**, then **Sum · from stations**.
+The new branch totals 855 alongside the filtered total of 596. Choose
+**Remove** from the busy icon menu and confirm stations as the replacement for every
+consumer. Both sums now show 855. Choose **Insert filter** from either sum’s icon menu
+and enter 200 to filter only that input. This inserts a literal threshold.
+Use Reconnect to bind it to an existing number. Cancel leaves history unchanged.
+The source cannot be removed without a compatible replacement.
+
+In Code, put the caret inside a table expression and press **Ctrl+Space**
+to see compatible operations. Enter appends the chosen declaration using
+the same catalogue as the graph.
+Sum IDs follow declaration order. A single filter is supported, and all
+numbers must precede it. Insertion is available on a direct sum when
+there is no filter and no number follows that sum.
+
+## Local projects and export
+
+The browser keeps one current workflow in local storage on this origin.
+It includes code, literals, comments and bindings. It excludes external
+rows, results and undo history. Return to **Filtered bike trips** after
+reload to resume. Reconnect external data when prompted. **Download stored workflow**
+exports the local file unchanged before you reconnect or replace it. If storage fails
+or another tab changes the stored project, export a copy before leaving.
+
+Use **Export project** in the project menu for a portable JSON download.
+Export before replacing the current workflow with **New Project** or
+**Open Project**. Cancelling or opening a malformed file leaves it intact.
 
 Bike trips files store source, IDs, names and bindings. Workflows with
 a table, a number, a filter and a sum still use version 1. Partial
 workflows and literal filters without a number declaration use version 2.
-Open those files in a build that supports creating empty workflows.
+A direct sum of stations or a second sum requires version 3. Open these
+files in a build supporting the corresponding operations.
 Code literals and comments are visible in both modes. Keep sensitive text
 out of the source. Workflow-only files omit input rows. The built-in
 sample resolves by ID. **Include data** embeds all input rows in plain

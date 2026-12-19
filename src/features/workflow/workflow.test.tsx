@@ -16,9 +16,11 @@ it("folds one expression independently of its result and the source drawer", asy
 	expect(screen.queryByRole("table")).toBeNull();
 	expect(screen.getByText("855")).toBeDefined();
 	await user.click(screen.getByRole("button", { name: "Code" }));
-	expect(screen.getByText(/stations = sample/).textContent).toBe(
-		snapshot.source,
-	);
+	expect(
+		screen.getByText(
+			(_, el) => el?.tagName === "PRE" && el.textContent === snapshot.source,
+		).textContent,
+	).toBe(snapshot.source);
 	await user.click(screen.getByRole("button", { name: "Logs" }));
 	expect(screen.getByText(/Loaded 4 sample/).textContent).toBe(
 		snapshot.logs.join("\n"),

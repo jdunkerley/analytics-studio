@@ -104,3 +104,76 @@ it("requires the sample operations in dependency order", () => {
 	expect(() => parseBikeSource(`${source}\nminimum = 1`)).toThrow(/Line 5/);
 	expect(() => parseBikeSource(lines.reverse().join("\n"))).toThrow(/Line 1/);
 });
+it("splits just the second sum and preserves other declarations and comments", () => {
+	const raw = [
+		'busy = sample("Bike trips")',
+		'  a = sum(busy, column="Trips") # first',
+		'  b = sum(busy, column="Trips") # second',
+	].join("\r\n");
+	const insert = { kind: "insert", argument: "table", value: "0200" } as const;
+	const result = patchBikeSource(raw, {
+		name: "b",
+		id: "secondTotal",
+		stream: insert,
+	});
+	expect(result).toBe(
+		raw.replace(
+			"  b = sum(busy,",
+			'busy2 = busy.filter(column="Trips", at_least=0200)\r\n  b = sum(busy2,',
+		),
+	);
+	const remove = { kind: "remove", replacement: "stations" } as const;
+	expect(
+		patchBikeSource(result, { id: "busy", name: "busy2", stream: remove }),
+	).toBe(raw);
+	expect(() =>
+		patchBikeSource(result, {
+			id: "busy",
+			name: "busy2",
+			stream: { ...remove, replacement: "total" },
+		}),
+	).toThrow(/replacement/);
+	expect(() =>
+		patchBikeSource(raw, { id: "stations", name: "busy", stream: remove }),
+	).toThrow(/replacement/);
+	expect(() =>
+		patchBikeSource(raw, {
+			id: "total",
+			name: "a",
+			stream: { ...insert, value: "-3" },
+		}),
+	).toThrow();
+	expect(() =>
+		parseBikeSource(raw + '\nc = sum(busy, column="Trips")'),
+	).toThrow();
+});
+it("replaces every consumer when removing a shared filter", () => {
+	const shared = source + '\nextra = sum(busy, column="Trips")';
+	const result = patchBikeSource(shared, {
+		name: "busy",
+		id: "busy",
+		stream: { kind: "remove", replacement: "stations" },
+	});
+	expect(result.match(/sum\(stations,/g)).toHaveLength(2);
+	expect(result).not.toContain("busy");
+});
+it.each(["", "# keep"])(
+	"preserves whitespace after removing a filter with trailing Unicode space and %s",
+	(comment) => {
+		const prefix = 'stations = sample("Bike trips")\r\n';
+		const suffix = '\r\n  total = sum(busy, column="Trips")';
+		const filter =
+			'  busy = stations.filter(column="Trips", at_least=200)\u00a0';
+		expect(
+			patchBikeSource(prefix + filter + comment + "\r\n" + suffix, {
+				name: "busy",
+				id: "busy",
+				stream: { kind: "remove", replacement: "stations" },
+			}),
+		).toBe(
+			prefix +
+				(comment ? "  # keep\r\n" : "") +
+				suffix.replace("busy", "stations"),
+		);
+	},
+);

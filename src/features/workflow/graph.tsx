@@ -6,10 +6,13 @@ import type {
 import {
 	type ReactNode,
 	type RefObject,
+	useContext,
 	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
+import { Unplug } from "@/ui/icons";
+import { CardForm } from "./card-form";
 
 export function streamLayout(steps: readonly Step[]) {
 	const positions = new Map<string, { gridRow: number; gridColumn: number }>();
@@ -20,20 +23,21 @@ export function streamLayout(steps: readonly Step[]) {
 			positions.set(step.id, { gridRow: 1, gridColumn: positions.size + 1 });
 		}
 	}
-	const lastRow = new Map<number, number>();
+	const used = new Set<string>();
 	for (const step of steps) {
 		if (!step.bindings?.length) continue;
 		const table = step.bindings.find((b) => b.kind === "table")?.stepId;
-		const gridColumn = positions.get(table ?? "")?.gridColumn ?? 1;
+		let gridColumn = positions.get(table ?? "")?.gridColumn ?? 1;
 		const gridRow =
 			1 +
 			Math.max(
-				lastRow.get(gridColumn) ?? 1,
+				1,
 				...step.bindings.map(
 					(b) => positions.get(b.stepId ?? "")?.gridRow ?? 0,
 				),
 			);
-		lastRow.set(gridColumn, gridRow);
+		while (used.has(`${gridRow}:${gridColumn}`)) gridColumn++;
+		used.add(`${gridRow}:${gridColumn}`);
 		positions.set(step.id, { gridRow, gridColumn });
 	}
 	return positions;
@@ -52,6 +56,7 @@ function Reconnect({
 	binding: InputBinding;
 	numbers: readonly Step[];
 }) {
+	const card = useContext(CardForm);
 	const [open, setOpen] = useState(false);
 	const [target, setTarget] = useState(binding.stepId ?? "");
 	const [error, setError] = useState("");
@@ -72,15 +77,18 @@ function Reconnect({
 			<button
 				ref={trigger}
 				type="button"
-				className="disclosure"
+				className="disclosure reconnect"
+				title="Reconnect threshold"
 				aria-label={`Reconnect ${binding.argument} for ${step.name}`}
+				disabled={card.open}
 				onClick={() => setOpen(true)}
 			>
-				Reconnect
+				<Unplug size={15} />
 			</button>
 		);
 	return (
 		<form
+			ref={card.register}
 			className="flex flex-wrap items-center gap-2 rounded-lg bg-white p-2 text-sm"
 			onSubmit={async (e) => {
 				e.preventDefault();
@@ -182,22 +190,19 @@ export function Ports({
 			<div className="ports">
 				{step.bindings?.map((binding) => {
 					const producer = steps.find((s) => s.id === binding.stepId);
-					if (!producer)
-						return (
-							<span
-								key={binding.argument}
-								data-kind={binding.kind}
-								className="port"
-							>
-								{binding.argument} · {binding.literal}
-							</span>
-						);
+					if (!producer) return null;
+					const member = step.member?.argument === binding.argument;
 					return (
 						<button
 							type="button"
 							key={binding.argument}
-							className="port"
+							className={member ? "port" : "port parameter"}
+							data-argument={binding.argument}
 							data-source={producer.id}
+							data-receiver={
+								step.member?.argument === binding.argument ? true : undefined
+							}
+							title={binding.argument + " · " + producer.name}
 							data-kind={binding.kind}
 							aria-label={`Trace ${step.name} ${binding.argument} to ${producer.name}`}
 							onClick={(e) => {
@@ -208,7 +213,7 @@ export function Ports({
 								card?.focus();
 							}}
 						>
-							{binding.argument} · {producer.name}
+							{!member && <span>{producer.name}</span>}
 						</button>
 					);
 				})}
@@ -238,12 +243,16 @@ export function Graph({
 }) {
 	const root = useRef<HTMLDivElement>(null);
 	const paths = useRef<SVGSVGElement>(null);
-	const sources = steps.filter((s) => !s.bindings?.length);
+	const columns = Math.max(
+		1,
+		...Array.from(streamLayout(steps).values(), (p) => p.gridColumn),
+	);
 	const connected = steps.some((s) => s.bindings?.length);
 	useLayoutEffect(() => {
 		const graph = root.current,
 			svg = paths.current;
-		if (!steps.some((step) => step.bindings?.length) || !graph || !svg) return;
+		if (!steps.length || !graph || typeof ResizeObserver === "undefined")
+			return;
 		const cards = Array.from(
 			graph.querySelectorAll<HTMLElement>("[data-node]"),
 		);
@@ -251,40 +260,127 @@ export function Graph({
 			graph.querySelectorAll<HTMLElement>("[data-source]"),
 		);
 		function draw() {
+			for (const node of cards) {
+				const inline = new Set(
+					Array.from(
+						node.querySelectorAll<HTMLElement>(
+							".expression:not([hidden]) [data-anchor]",
+						),
+						(el) => el.dataset.anchor,
+					),
+				);
+				for (const fallback of node.querySelectorAll<HTMLElement>(
+					".heading-anchor",
+				)) {
+					fallback.style.display = inline.has(fallback.dataset.anchor)
+						? "none"
+						: "";
+				}
+				const anchor =
+					node.querySelector<HTMLElement>(".expression:not([hidden])") ??
+					node.querySelector<HTMLElement>(".step-heading");
+				if (anchor)
+					node.style.setProperty(
+						"--start-y",
+						anchor.offsetTop + Math.min(14, anchor.offsetHeight / 2) + "px",
+					);
+			}
 			if (!graph || !svg) return;
 			const bounds = graph.getBoundingClientRect();
 			const wires = ports.map((port) => {
-				const from = cards
-					.find((c) => c.dataset.node === port.dataset.source)
-					?.getBoundingClientRect();
-				const to = port.getBoundingClientRect();
-				if (!from) return null;
-				// The table receiver occupies the first of two equal port slots.
-				const x = from.left + from.width / 4 - bounds.left;
+				const producer = cards.find(
+					(c) => c.dataset.node === port.dataset.source,
+				);
+				const from = producer?.getBoundingClientRect();
+
+				if (!from || !producer) return null;
+				const color =
+					getComputedStyle(producer).getPropertyValue("--step-accent");
+				port.style.setProperty("--wire", color);
+				const node = port.closest<HTMLElement>("[data-node]");
+				if (port.dataset.receiver && node)
+					node.style.setProperty("--receiver-color", color);
+				if (!port.dataset.receiver && node) {
+					const anchor = Array.from(
+						node.querySelectorAll<HTMLElement>("[data-anchor]"),
+					).find(
+						(a) =>
+							a.dataset.anchor === port.dataset.argument &&
+							a.getClientRects().length,
+					);
+					if (!anchor) return null;
+					const card = node.getBoundingClientRect(),
+						rect = anchor.getBoundingClientRect();
+					port.style.left = rect.left - card.left + "px";
+					port.style.top = rect.top - card.top + "px";
+				}
+				const to = (port.querySelector("span") ?? port).getBoundingClientRect();
+				// The rail and table receiver share a fixed inset.
+				const x = from.left + 14 - bounds.left;
 				const y = from.bottom - bounds.top;
 				const end = to.left + to.width / 2 - bounds.left;
-				const bottom = to.top - bounds.top;
+				const bottom =
+					(port.dataset.receiver
+						? to.top + to.height / 2
+						: port.getBoundingClientRect().top) - bounds.top;
+				const turn =
+					(node?.getBoundingClientRect().top ?? to.top) - bounds.top - 26;
+				// Enter beside the heading, then turn above the referenced name.
+				const title = node
+					?.querySelector(".step-heading .mr-auto")
+					?.getBoundingClientRect();
+				const entry =
+					!port.dataset.receiver && title && title.bottom - bounds.top < bottom
+						? Math.max(end, title.right - bounds.left + 12)
+						: end;
+				const bend =
+					Math.sign(entry - x) * Math.min(10, Math.abs(entry - x) / 2);
+				const drop =
+					entry === end
+						? `V ${bottom}`
+						: `V ${bottom - 13} Q ${entry} ${bottom - 8} ${entry - 5} ${bottom - 8} H ${end + 5} Q ${end} ${bottom - 8} ${end} ${bottom - 3} V ${bottom}`;
 				const path = document.createElementNS(
 					"http://www.w3.org/2000/svg",
 					"path",
 				);
 				path.dataset.producer = port.dataset.source;
-				path.setAttribute(
-					"stroke",
-					port.dataset.kind === "scalar" ? "#7360c8" : "#087c71",
-				);
+				path.style.stroke = color;
 				path.setAttribute(
 					"d",
-					`M ${x} ${y} V ${bottom - 52} C ${x} ${bottom - 12} ${end} ${bottom - 40} ${end} ${bottom}`,
+					Math.abs(entry - x) < 0.5
+						? `M ${x} ${y} V ${bottom}`
+						: `M ${x} ${y} V ${turn - 10} Q ${x} ${turn} ${x + bend} ${turn} H ${entry - bend} Q ${entry} ${turn} ${entry} ${turn + 10} ${drop}`,
 				);
+
 				return path;
 			});
 			svg.replaceChildren(...wires.filter((w) => w !== null));
 		}
 		draw();
 		const observer = new ResizeObserver(draw);
-		for (const el of [graph, ...cards, ...ports]) observer.observe(el);
-		return () => observer.disconnect();
+		for (const el of [
+			graph,
+			...cards,
+			...ports,
+			...graph.querySelectorAll(".expression,.step-heading"),
+		])
+			observer.observe(el);
+		const changes = new MutationObserver(draw);
+		changes.observe(document.documentElement, {
+			attributes: true,
+			attributeFilter: ["data-theme"],
+		});
+		for (const node of cards)
+			changes.observe(node, {
+				subtree: true,
+				childList: true,
+				attributes: true,
+				attributeFilter: ["hidden"],
+			});
+		return () => {
+			changes.disconnect();
+			observer.disconnect();
+		};
 	}, [steps]);
 	return (
 		<div
@@ -293,8 +389,8 @@ export function Graph({
 			style={
 				connected
 					? {
-							gridTemplateColumns: `repeat(${sources.length},minmax(360px,1fr))`,
-							maxWidth: sources.length * 560,
+							gridTemplateColumns: `repeat(${columns},minmax(360px,1fr))`,
+							maxWidth: columns * 640,
 						}
 					: undefined
 			}
@@ -305,7 +401,8 @@ export function Graph({
 					aria-hidden="true"
 					className="pointer-events-none absolute inset-0 h-full w-full"
 					fill="none"
-					strokeWidth="2"
+					strokeWidth="1.5"
+					opacity="0.7"
 				/>
 			)}
 			{children}
