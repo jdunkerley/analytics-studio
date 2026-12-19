@@ -1,0 +1,94 @@
+import { bikeInput } from "@analytics-studio/sdk/example";
+import { expect, it } from "vitest";
+import { readBikeProject, serializeBike } from "./bike-project";
+import { declarations } from "./bike-source";
+
+const source = declarations
+	.join("\r\n")
+	.replaceAll("minimum", "cutoff")
+	.replace("200", "0160 # note");
+const file = serializeBike(
+	source,
+	{ table: bikeInput(), external: false },
+	false,
+);
+it.each([false, true])(
+	"rejects a changed input declaration on save (include data: %s)",
+	(include) => {
+		const table = bikeInput();
+		expect(() =>
+			serializeBike(source, { table, external: true }, include),
+		).toThrow(/connected input/);
+		expect(() =>
+			serializeBike(
+				source.replace('sample("Bike trips")', 'input("Stations")'),
+				{ table, external: false },
+				include,
+			),
+		).toThrow(/connected input/);
+	},
+);
+it("preserves exact source, identities and bindings without results", () => {
+	const doc = JSON.parse(file);
+	expect(doc.steps[2]).toEqual({
+		id: "busy",
+		name: "busy",
+		bindings: [
+			{ argument: "table", kind: "table", stepId: "stations" },
+			{ argument: "at_least", kind: "scalar", stepId: "minimum" },
+		],
+	});
+	expect(Object.keys(doc).sort()).toEqual([
+		"adapter",
+		"input",
+		"source",
+		"steps",
+		"version",
+	]);
+	expect(readBikeProject(file).source).toBe(source);
+	expect(readBikeProject(file).resolve()).toEqual(bikeInput());
+});
+it("rejects unsupported versions, forged metadata, extra fields and swapped sample data", () => {
+	const doc = JSON.parse(file);
+	for (const bad of [
+		{ version: 2 },
+		{ adapter: "unknown" },
+		{ source: "broken" },
+		{ input: "external" },
+		{ rows: [] },
+		{ path: "x" },
+		{ steps: doc.steps.slice(1) },
+	]) {
+		expect(() => readBikeProject(JSON.stringify({ ...doc, ...bad }))).toThrow();
+	}
+	for (const bad of [
+		file.replace('"stepId": "minimum"', '"stepId": "stations"'),
+		file.replace('"id": "busy"', '"id": "copy"'),
+		"{}",
+		"null",
+		"{",
+	])
+		expect(() => readBikeProject(bad)).toThrow();
+});
+it("validates every reconnected row before opening", () => {
+	const doc = readBikeProject(
+		serializeBike(
+			source.replace('sample("Bike trips")', 'input("Stations")'),
+			{ table: bikeInput(), external: true },
+			false,
+		),
+	);
+	expect(() => doc.resolve()).toThrow(/Reconnect/);
+	for (const bad of [
+		'[["x",0],["y","2"]]',
+		'[["a",1e999]]',
+		"[[1,2]]",
+		'[["a",0,1]]',
+		JSON.stringify(Array(5001).fill(["a", 0])),
+	])
+		expect(() => doc.resolve(bad)).toThrow();
+	expect(doc.resolve('[["a",0],["b",null]]').rows.map((r) => r.cells)).toEqual([
+		["a", 0],
+		["b", null],
+	]);
+});

@@ -27,6 +27,39 @@ test("DuckDB filters and totals the full input including rows beyond the preview
 			const { openBikeSession } = (await import(
 				modulePath
 			)) as typeof import("../src/bike-session");
+			const sample = await openBikeSession();
+			try {
+				const source = sample
+					.read()
+					.source.replace("200", "160")
+					.replaceAll("minimum", "cutoff");
+				const files = sample.files;
+				if (!files) throw new Error("Project files unavailable");
+				const reopened = await files
+					.prepare(files.serialize(source, false))
+					.open();
+				try {
+					const filter = reopened
+						.read()
+						.snapshot.steps.find((step) => step.id === "busy");
+					return { filter, source: reopened.read().source };
+				} finally {
+					reopened.close();
+				}
+			} finally {
+				sample.close();
+			}
+		});
+		expect(results.filter?.bindings).toEqual([
+			{ argument: "table", kind: "table", stepId: "stations" },
+			{ argument: "at_least", kind: "scalar", stepId: "minimum" },
+		]);
+		expect(results.source).toContain("at_least=cutoff");
+		const [large, sparse] = await page.evaluate(async () => {
+			const modulePath = "/src/bike-session.ts";
+			const { openBikeSession } = (await import(
+				modulePath
+			)) as typeof import("../src/bike-session");
 			async function run(values: (number | null)[]) {
 				const session = await openBikeSession({
 					columns: [
@@ -58,7 +91,6 @@ test("DuckDB filters and totals the full input including rows beyond the preview
 				await run([0, null, 4]),
 			] as const;
 		});
-		const [large, sparse] = results;
 		expect(large.steps[2]?.result).toMatchObject({
 			rowCount: 150,
 			rows: { length: 100 },

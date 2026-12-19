@@ -1,6 +1,7 @@
-import type { StepEdit, WorkflowSnapshot } from "./index";
+import type { ProjectFiles, StepEdit, WorkflowSnapshot } from "./index";
 
 export interface EvaluationAdapter {
+	readonly files?: ProjectFiles;
 	/** Patch only bound tokens. Throw on invalid input or a name collision. */
 	patch?(source: string, edit: StepEdit): string;
 	/** Adapters may normalize source. The session preserves the submitted text. */
@@ -36,6 +37,9 @@ function validateRanges(snapshot: WorkflowSnapshot, source: string) {
 
 /** Each input supersedes every outstanding reply, including errors. */
 export class WorkflowSession {
+	get files() {
+		return this.adapter.files;
+	}
 	private applied: WorkflowSnapshot;
 	private past: WorkflowSnapshot[] = [];
 	private future: WorkflowSnapshot[] = [];

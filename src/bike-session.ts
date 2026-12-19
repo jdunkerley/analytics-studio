@@ -7,9 +7,14 @@ import { bikeInput } from "@analytics-studio/sdk/example";
 import { AsyncDuckDB, VoidLogger } from "@duckdb/duckdb-wasm";
 import worker from "@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url";
 import wasm from "@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url";
-
+import { bindings, readBikeProject, serializeBike } from "./bike-project";
 import { declarations, parseBikeSource, patchBikeSource } from "./bike-source";
-export async function openBikeSession(table = bikeInput()) {
+export async function openBikeSession(
+	input?: ReturnType<typeof bikeInput>,
+	initialSource?: string,
+	external = input !== undefined,
+): Promise<WorkflowSession> {
+	const table = input ?? bikeInput();
 	const stations = tablePreview(table.columns, table.rows);
 	const db = new AsyncDuckDB(new VoidLogger(), new Worker(worker));
 	const close = () => {
@@ -39,7 +44,7 @@ export async function openBikeSession(table = bikeInput()) {
 			| undefined;
 		let count = 0;
 		async function run(source: string): Promise<WorkflowSnapshot> {
-			const { steps, minimum } = parseBikeSource(source);
+			const { steps, minimum } = parseBikeSource(source, external);
 
 			const reused = cache?.minimum === minimum;
 			if (!cache || !reused) {
@@ -65,8 +70,14 @@ export async function openBikeSession(table = bikeInput()) {
 						? "Reused all results."
 						: "Recalculated the threshold, filter and sum. Retained the input table.",
 				],
-				steps: steps.map(({ id, name, expression, range }) => {
-					const step = { id, name, expression, range };
+				steps: steps.map(({ id, name, expression, range, references }) => {
+					const step = {
+						id,
+						name,
+						expression,
+						range,
+						bindings: bindings(references),
+					};
 					switch (id) {
 						case "stations":
 							return { ...step, result: stations };
@@ -87,10 +98,34 @@ export async function openBikeSession(table = bikeInput()) {
 				}),
 			};
 		}
-		const initial = await run(declarations.join("\n"));
+		const initial = await run(
+			initialSource ??
+				(external
+					? declarations
+							.join("\n")
+							.replace('sample("Bike trips")', 'input("Stations")')
+					: declarations.join("\n")),
+		);
 		// Serialize access to the prepared statement. The SDK rejects superseded replies.
 		let tail = Promise.resolve();
 		return new WorkflowSession(initial, {
+			files: {
+				inputLabel: `${external ? "Stations" : "Bike trips"} · ${table.rows.length} rows`,
+				serialize: (source, include) =>
+					serializeBike(source, { table, external }, include),
+				prepare(text) {
+					const project = readBikeProject(text);
+					return {
+						missingInput: project.missingInput,
+						open: (input) =>
+							openBikeSession(
+								project.resolve(input),
+								project.source,
+								project.external,
+							),
+					};
+				},
+			},
 			patch: patchBikeSource,
 			close,
 			evaluate(source) {
