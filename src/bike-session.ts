@@ -44,7 +44,7 @@ export async function openBikeSession(
 			| undefined;
 		let count = 0;
 		async function run(source: string): Promise<WorkflowSnapshot> {
-			const { steps, minimum } = parseBikeSource(source, external);
+			const { steps, minimum, threshold } = parseBikeSource(source, external);
 
 			const reused = cache?.minimum === minimum;
 			if (!cache || !reused) {
@@ -65,9 +65,9 @@ export async function openBikeSession(
 			return {
 				source,
 				logs: [
-					`Evaluation ${++count} · DuckDB-Wasm · ${steps.find((step) => step.id === "minimum")?.name} ${minimum} · ${preview.rowCount} ${preview.rowCount === 1 ? "row" : "rows"} · total ${total}`,
+					`Evaluation ${++count} · DuckDB-Wasm · ${threshold.stepId ? threshold.token : "literal"} ${minimum} · ${preview.rowCount} ${preview.rowCount === 1 ? "row" : "rows"} · total ${total}`,
 					reused
-						? "Reused all results."
+						? "Reused the filter and sum results."
 						: "Recalculated the threshold, filter and sum. Retained the input table.",
 				],
 				steps: steps.map(({ id, name, expression, range, references }) => {
@@ -76,16 +76,20 @@ export async function openBikeSession(
 						name,
 						expression,
 						range,
-						bindings: bindings(references),
+						bindings: bindings(
+							references,
+							id === "busy" && !threshold.stepId ? threshold.token : undefined,
+						),
 					};
 					switch (id) {
 						case "stations":
 							return { ...step, result: stations };
 						case "minimum":
+						case "alternate":
 							return {
 								...step,
 								editableValue: true,
-								result: { kind: "scalar", value: minimum },
+								result: { kind: "scalar", value: Number(expression) },
 							};
 						case "busy":
 							return { ...step, result: preview };

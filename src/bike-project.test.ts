@@ -7,6 +7,24 @@ const source = declarations
 	.join("\r\n")
 	.replaceAll("minimum", "cutoff")
 	.replace("200", "0160 # note");
+it.each([
+	["higher", { stepId: "alternate" }],
+	["0212", { literal: "0212" }],
+] as const)("round trips a reconnected threshold %s", (token, binding) => {
+	const changed = source
+		.replace("busy =", "higher = 300\r\nbusy =")
+		.replace("at_least=cutoff", `at_least=${token}`);
+	const text = serializeBike(
+		changed,
+		{ external: false, table: bikeInput() },
+		false,
+	);
+	expect(JSON.parse(text).steps[3].bindings).toEqual([
+		{ argument: "table", kind: "table", stepId: "stations" },
+		{ argument: "at_least", kind: "scalar", ...binding },
+	]);
+	expect(readBikeProject(text).source).toBe(changed);
+});
 const file = serializeBike(
 	source,
 	{ table: bikeInput(), external: false },

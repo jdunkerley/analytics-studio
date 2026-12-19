@@ -3,16 +3,21 @@ import { useId, useState } from "react";
 import { DataTable } from "@/components/data-table";
 import { DisclosureButton } from "@/ui/disclosure-button";
 import { CodeXml, PanelBottom, Sigma, Table2 } from "@/ui/icons";
+import { Ports } from "./graph";
 import { StepEdit } from "./step-edit";
 
 export function StepView({
+	position,
+	steps,
 	step,
 	stale,
 	session,
 	selected,
 	select,
 }: {
+	position?: { gridRow: number; gridColumn: number };
 	step: Step;
+	steps?: readonly Step[];
 	stale?: boolean;
 	session?: WorkflowSession;
 	selected?: boolean;
@@ -24,11 +29,17 @@ export function StepView({
 	const Icon = step.result.kind === "table" ? Table2 : Sigma;
 	return (
 		<article
+			data-node={step.id}
+			style={position}
+			tabIndex={-1}
 			aria-labelledby={id}
 			className="step"
 			data-selected={selected}
 			data-kind={step.result.kind}
 		>
+			{steps && !!step.bindings?.length && (
+				<Ports step={step} steps={steps} session={session} />
+			)}
 			<div className="flex flex-wrap items-center gap-2">
 				<Icon className="text-accent" size={17} aria-hidden />
 				<h2 id={id} className="mr-auto text-sm font-medium italic">

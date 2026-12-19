@@ -30,13 +30,70 @@ body {
 .step + .step {
 	margin-top: 32px;
 }
+.stream-graph {
+	position: relative;
+	display: grid;
+	align-items: start;
+	margin: auto;
+	min-width: min-content;
+	gap: 76px 36px;
+	padding: 32px;
+}
+.stream-graph .step {
+	margin: 0;
+	min-width: 0;
+}
+.stream-graph .step:focus {
+	outline: 3px solid var(--step-accent);
+	outline-offset: 4px;
+}
+.stream-graph code {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.ports {
+	position: absolute;
+	inset: -15px 0 auto;
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	justify-items: center;
+}
+.port {
+	max-width: 94%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	border-radius: 20px;
+	background: white;
+	border: 1px solid #9fcac5;
+	font-size: 12px;
+	font-weight: 600;
+	padding: 5px 12px;
+	color: #08665e;
+}
+button.port {
+	cursor: pointer;
+}
+button.port:hover {
+	background: #e1f4f1;
+}
+.port[data-kind="scalar"] {
+	color: #5941a9;
+	border-color: #b7ade7;
+}
+.ports + button {
+	margin: 4px 0 0 60%;
+}
+.ports + form {
+	margin-top: 10px;
+}
 .step[data-selected="true"] {
 	box-shadow: 0 0 0 2px var(--step-accent);
 }
-.canvas[data-stale="true"] .step {
+.canvas[data-stale="true"] .step:not(:focus) {
 	outline: 1px dashed var(--color-muted);
 }
-.read-only .step + .step::before {
+.read-only > :not(.stream-graph) > .step + .step::before {
 	content: "";
 	position: absolute;
 	height: 32px;

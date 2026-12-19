@@ -55,9 +55,9 @@ test("edits a filtered draft in DuckDB independently of the original", async ({
 	await replace(`${source}\n# retain this`);
 	await expect(apply).toBeEnabled();
 	await page.getByRole("button", { name: "Logs" }).click();
-	await expect(page.getByText(/Reused all results/)).toContainText(
-		"DuckDB-Wasm · minimum 160 · 3 rows · total 757",
-	);
+	await expect(
+		page.getByText(/Reused the filter and sum results/),
+	).toContainText("DuckDB-Wasm · minimum 160 · 3 rows · total 757");
 	await page.getByRole("button", { name: "Code" }).click();
 	await expect(editor).toContainText("# retain this");
 	await apply.click();
