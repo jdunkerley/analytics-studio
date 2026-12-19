@@ -1,4 +1,5 @@
 import type { WorkflowClient, WorkflowSnapshot } from "./index";
+import { tablePreview } from "./table";
 
 const rows = [
 	{ id: "river", cells: ["Riverside", 384] },
@@ -7,13 +8,16 @@ const rows = [
 	{ id: "hill", cells: ["Hill Road", 98] },
 ] as const;
 
+export const stationDefinition = {
+	id: "stations",
+	name: "stations",
+	expression: 'sample("Bike trips")',
+};
 export const exampleClient: WorkflowClient = {
 	async readWorkflow() {
 		const steps = [
 			{
-				id: "stations",
-				name: "stations",
-				expression: 'sample("Bike trips")',
+				...stationDefinition,
 				result: table(rows),
 			},
 			{
@@ -45,9 +49,7 @@ export function evaluateBikeTrips(minimum: number): WorkflowSnapshot {
 	const filtered = rows.filter((row) => row.cells[1] >= minimum);
 	const steps = [
 		{
-			id: "stations",
-			name: "stations",
-			expression: 'sample("Bike trips")',
+			...stationDefinition,
 			result: table(rows),
 		},
 		{
@@ -74,17 +76,21 @@ export function evaluateBikeTrips(minimum: number): WorkflowSnapshot {
 
 type Station = (typeof rows)[number];
 
-function table(data: readonly Station[]) {
+export function bikeInput(): {
+	columns: readonly import("./table").Column[];
+	rows: readonly import("./table").Row[];
+} {
 	return {
-		kind: "table",
 		columns: [
 			{ id: "station", label: "Station" },
 			{ id: "trips", label: "Trips" },
 		],
-		rows: data.map(({ id, cells }) => ({ id, cells: [...cells] })),
-	} as const;
+		rows: rows.map(({ id, cells }) => ({ id, cells: [...cells] })),
+	};
 }
-
+function table(data: readonly Station[]) {
+	return tablePreview(bikeInput().columns, data);
+}
 function sumTrips(data: readonly Station[]) {
 	return data.reduce((count, row) => count + row.cells[1], 0);
 }
