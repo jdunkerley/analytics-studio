@@ -46,7 +46,23 @@ export type InputBinding = InputSource & {
 	readonly kind: "table" | "scalar";
 };
 
+export interface Operation {
+	/** Stable identifier unique across the adapter's operation and producer pairs. */
+	readonly id: string;
+	readonly label: string;
+	readonly name: string;
+	readonly producer?: string;
+	readonly arguments: readonly {
+		readonly label: string;
+		readonly choices: readonly string[];
+		readonly literal?: boolean;
+	}[];
+	validate(name: string, values: readonly string[]): string | undefined;
+	/** Append one declaration, validating names and arguments in the adapter. */
+	append(name: string, values: readonly string[]): string;
+}
 export interface ProjectFiles {
+	create?(): Promise<WorkflowSession>;
 	readonly inputLabel: string;
 	serialize(source: string, includeData: boolean): string;
 	/** Validate before replacing anything. Only explicitly selected input text is supplied. */

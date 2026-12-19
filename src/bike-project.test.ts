@@ -110,3 +110,17 @@ it("validates every reconnected row before opening", () => {
 		["b", null],
 	]);
 });
+it.each([
+	"",
+	declarations.slice(0, 1).join(""),
+	declarations.slice(0, 2).join("\n"),
+	source
+		.replace("cutoff = 0160 # note", "")
+		.replace("at_least=cutoff", "at_least=200"),
+])("round trips partial and literal workflows %s", (text) => {
+	expect(
+		readBikeProject(
+			serializeBike(text, { external: false, table: bikeInput() }, false),
+		).source,
+	).toBe(text);
+});

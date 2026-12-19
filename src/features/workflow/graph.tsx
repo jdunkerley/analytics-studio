@@ -213,7 +213,7 @@ export function Ports({
 					);
 				})}
 			</div>
-			{scalar && session?.canPatch && (
+			{scalar && session?.canReconnect && (
 				<Reconnect
 					trigger={trigger}
 					key={JSON.stringify(scalar)}

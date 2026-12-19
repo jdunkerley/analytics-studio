@@ -211,3 +211,37 @@ it("retains the last valid draft on error and invalidates replies on discard and
 	expect(session.read()).toBe(before);
 	expect(close).toHaveBeenCalledTimes(1);
 });
+it("keeps reconnect opt-in and commits only current adapter operations", async () => {
+	const { session } = setup((s) => s);
+	expect(session.canPatch).toBe(true);
+	expect(session.canReconnect).toBe(false);
+	await expect(
+		session.change({
+			id: "busy",
+			name: "busy",
+			reconnect: { argument: "at_least", literal: "300" },
+		}),
+	).rejects.toThrow("Reconnect unavailable");
+	const blank = { source: "", steps: [], logs: [] };
+	const op = {
+		id: "constant",
+		name: "x",
+		label: "Constant",
+		arguments: [],
+		validate: () => undefined,
+		append: () => "x <- 42",
+	};
+	const client = new WorkflowSession(blank, {
+		close: vi.fn(),
+		operations: (s) =>
+			s.source
+				? []
+				: [{ ...op, id: "other", append: () => "wrong operation" }, op],
+		evaluate: async (source) => ({ ...blank, source }),
+	});
+	await client.append({ ...op, append: () => "wrong" }, "x", []);
+	expect(client.read().source).toBe("x <- 42");
+	await expect(client.append(op, "x", [])).rejects.toThrow(/unavailable/);
+	client.undo();
+	expect(client.read().source).toBe("");
+});

@@ -28,8 +28,8 @@ producer. Labels stay available when expressions and results are hidden.
 The table and numbers can appear in any order before the filter. Numeric
 IDs follow declaration order. Inserting a number before an existing one
 or removing the first can move a name to a different ID. Review the
-confirmation before applying that change. Keep at least one number even
-for a literal threshold. Narrow windows scroll horizontally to preserve
+confirmation before applying that change. A literal needs no number card.
+Narrow windows scroll horizontally to preserve
 stream columns. In Code, update references when renaming. Other step IDs follow
 operations across renames. Reusing another step's old name requires
 confirmation before Apply. Comments and formatting outside edited ranges
@@ -52,6 +52,24 @@ distinct counts for all rows, plus minimum, maximum and mean for numeric
 columns. Missing cells are excluded from distinct counts and numeric
 statistics. Zero counts as a value. A dash means the statistic is
 unavailable. Switching views leaves the workflow and results unchanged.
+
+## Build from an empty canvas
+
+In the editable example, choose **New** and **Start empty**. Unsaved work
+can be downloaded, discarded or kept by cancelling. Choose **Add source**
+and search for **Bike trips**. Press Tab, Enter and then **Apply step**.
+Use **Add step** beside Logs for each remaining declaration.
+
+1. Choose **Number**, keep the name `minimum` and enter 200.
+2. Search for **Filter** from stations. Keep Trips and select minimum
+   for `at_least`, or choose **Enter a literal** and type 200.
+3. Choose **Sum** from busy. The result is 596. Toggle **Profile** on
+   busy to see a mean of 298.
+
+Every applied step has its own Undo. You can save and reopen intermediate
+workflows. The bike adapter offers one table, up to two numbers before
+the filter, one filter and a sum of its output. Only operations compatible
+with the current steps appear in search.
 
 ## Save and reopen
 

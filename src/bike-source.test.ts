@@ -100,9 +100,7 @@ it("renames and edits a connected second number without changing the first", () 
 });
 it("requires the sample operations in dependency order", () => {
 	const lines = source.split("\n");
-	expect(() => parseBikeSource(lines.slice(0, -1).join("\n"))).toThrow(
-		/Missing/,
-	);
+	expect(parseBikeSource(lines.slice(0, -1).join("\n")).steps).toHaveLength(3);
 	expect(() => parseBikeSource(`${source}\nminimum = 1`)).toThrow(/Line 5/);
 	expect(() => parseBikeSource(lines.reverse().join("\n"))).toThrow(/Line 1/);
 });

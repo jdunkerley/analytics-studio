@@ -1,6 +1,13 @@
-import type { ProjectFiles, StepEdit, WorkflowSnapshot } from "./index";
+import type {
+	Operation,
+	ProjectFiles,
+	StepEdit,
+	WorkflowSnapshot,
+} from "./index";
 
 export interface EvaluationAdapter {
+	operations?(snapshot: WorkflowSnapshot): readonly Operation[];
+	readonly reconnect?: boolean;
 	readonly files?: ProjectFiles;
 	/** Patch only bound tokens. Throw on invalid input or a name collision. */
 	patch?(source: string, edit: StepEdit): string;
@@ -48,6 +55,24 @@ export class WorkflowSession {
 	}
 	get canRedo() {
 		return this.state.status === "applied" && this.future.length > 0;
+	}
+	get canReconnect() {
+		return this.canPatch && this.adapter.reconnect === true;
+	}
+	get operations() {
+		return this.adapter.operations?.(this.applied);
+	}
+	async append(operation: Operation, name: string, values: readonly string[]) {
+		if (!this.adapter.operations) throw new Error("Operations unavailable.");
+		if (this.closed || this.state.status !== "applied")
+			throw new Error("Resolve the draft first.");
+		const matches = this.operations?.filter(
+			(item) =>
+				item.id === operation.id && item.producer === operation.producer,
+		);
+		const current = matches?.length === 1 ? matches[0] : undefined;
+		if (!current) throw new Error("Operation unavailable.");
+		await this.commitCandidate(current.append(name, values), "@append");
 	}
 	get canPatch() {
 		return !!this.adapter.patch;
@@ -158,10 +183,15 @@ export class WorkflowSession {
 	async change(edit: StepEdit) {
 		if (this.closed || this.state.status !== "applied" || !this.adapter.patch)
 			throw new Error("Resolve the Code draft before editing a step.");
+		if (edit.reconnect && !this.canReconnect)
+			throw new Error("Reconnect unavailable.");
 		const source = this.adapter.patch(this.applied.source, edit);
+		return this.commitCandidate(source, edit.id);
+	}
+	private async commitCandidate(source: string, id: string) {
 		if (source === this.applied.source) return;
 		const revision = this.state.revision + 1;
-		await this.evaluate(source, edit.id);
+		await this.evaluate(source, id);
 		if (this.closed || this.state.revision !== revision) return;
 		this.apply();
 	}

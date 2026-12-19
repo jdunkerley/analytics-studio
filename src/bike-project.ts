@@ -33,7 +33,9 @@ function metadata(source: string, expectedExternal?: boolean) {
 			name,
 			bindings: bindings(
 				references,
-				id === "busy" && !threshold.stepId ? threshold.token : undefined,
+				id === "busy" && threshold && !threshold.stepId
+					? threshold.token
+					: undefined,
 			),
 		})),
 	};

@@ -9,11 +9,14 @@ import {
 	type ReactNode,
 	Suspense,
 	useId,
+	useLayoutEffect,
+	useRef,
 	useState,
 } from "react";
 import { StepView } from "@/features/workflow/step-view";
 import { DisclosureButton } from "@/ui/disclosure-button";
 import { CodeXml, Terminal } from "@/ui/icons";
+import { AddStep } from "./add-step";
 import { Graph, streamLayout } from "./graph";
 
 const SourceEditor = lazy(() => import("./source-editor"));
@@ -45,15 +48,55 @@ export function Workflow({
 		editing ? "Code" : null,
 	);
 	const status = editing?.state.status;
+	const canvas = useRef<HTMLElement>(null);
+	function focusAdded(id: string) {
+		requestAnimationFrame(() => {
+			if (
+				(document.activeElement !== document.body &&
+					!document.activeElement?.closest("dialog:not([open])") &&
+					document.activeElement !== addTrigger.current) ||
+				!addTrigger.current?.disabled
+			)
+				return;
+			canvas.current
+				?.querySelector<HTMLElement>(`[data-node="${CSS.escape(id)}"]`)
+				?.focus();
+		});
+	}
+	const addTrigger = useRef<HTMLButtonElement>(null);
+	const lastAppliedCount = useRef(snapshot.steps.length);
+	const count = snapshot.steps.length;
+	useLayoutEffect(() => {
+		if (status !== "applied") return;
+		const previous = lastAppliedCount.current;
+		lastAppliedCount.current = count;
+		if ((!count || !previous) && document.activeElement === document.body)
+			addTrigger.current?.focus();
+	}, [status, count]);
 	const positions = streamLayout(snapshot.steps);
 	return (
 		<>
 			<section
+				ref={canvas}
 				aria-label="Workflow"
 				aria-busy={status === "pending"}
 				data-stale={status === "invalid" || status === "pending"}
 				className={`canvas min-h-0 flex-1 overflow-auto ${editing ? "" : "read-only"}`}
 			>
+				{editing && !snapshot.steps.length && (
+					<div className="mx-auto mt-16 max-w-md rounded-xl border border-line bg-white p-8 text-center shadow-sm">
+						<h2 className="text-lg font-semibold">Start a workflow</h2>
+						<p className="my-3 text-sm text-muted">
+							Choose a table or number, then add steps to work with it.
+						</p>
+						<AddStep
+							trigger={addTrigger}
+							focusAdded={focusAdded}
+							session={editing.session}
+							disabled={status !== "applied"}
+						/>
+					</div>
+				)}
 				<Graph steps={snapshot.steps}>
 					{snapshot.steps.map((step) => (
 						<StepView
@@ -97,6 +140,14 @@ export function Workflow({
 					))}
 					{editing && (
 						<div className="ml-auto flex items-center gap-3 text-sm">
+							{!!snapshot.steps.length && (
+								<AddStep
+									trigger={addTrigger}
+									focusAdded={focusAdded}
+									session={editing.session}
+									disabled={status !== "applied"}
+								/>
+							)}
 							<button
 								className="disclosure disabled:opacity-50"
 								type="button"
