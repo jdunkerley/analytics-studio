@@ -1,3 +1,11 @@
+import type { WorkflowSession } from "./session";
+
+export {
+	type EvaluationAdapter,
+	type SessionState,
+	WorkflowSession,
+} from "./session";
+
 export type Preview =
 	| {
 			readonly kind: "table";
@@ -28,4 +36,5 @@ export interface WorkflowSnapshot {
 /** A minimal read boundary. Implementations own transport and source syntax. */
 export interface WorkflowClient {
 	readWorkflow(): Promise<WorkflowSnapshot>;
+	openSession?(): Promise<WorkflowSession>;
 }

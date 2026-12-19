@@ -30,7 +30,10 @@ body {
 .step + .step {
 	margin-top: 32px;
 }
-.step + .step::before {
+.canvas[data-stale="true"] .step {
+	outline: 1px dashed var(--color-muted);
+}
+.read-only .step + .step::before {
 	content: "";
 	position: absolute;
 	height: 32px;
