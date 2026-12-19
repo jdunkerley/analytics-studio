@@ -35,9 +35,6 @@ export function StreamAction({
 	if (!session.canPatch || (!insert && !step.replacements)) return null;
 	const choices = steps.filter((s) => step.replacements?.includes(s.id));
 	const blocked = !insert && !choices.length;
-	const label = insert
-		? insert.label + " before " + step.name
-		: "Remove " + step.name;
 	const consumers = steps.filter((s) =>
 		s.bindings?.some((b) => b.stepId === step.id),
 	);
@@ -46,7 +43,13 @@ export function StreamAction({
 			(b) => b.argument === insert?.argument && b.stepId === s.id,
 		),
 	);
-	const wireLabel = `${insert?.label} between ${source?.name} and ${step.name}`;
+	if (onWire && (!insert || !source)) return null;
+	const label =
+		onWire && source && insert
+			? `${insert.label} between ${source.name} and ${step.name}`
+			: insert
+				? insert.label + " before " + step.name
+				: "Remove " + step.name;
 	return (
 		<>
 			<button
@@ -54,12 +57,13 @@ export function StreamAction({
 				className={
 					onWire ? "wire-insert" : "disclosure mt-2 aria-disabled:opacity-50"
 				}
-				title={onWire ? wireLabel : undefined}
+				title={onWire ? label : undefined}
 				data-insert={onWire ? insert?.argument : undefined}
+				disabled={onWire && session.read().status !== "applied"}
 				type="button"
-				aria-disabled={blocked}
+				aria-disabled={onWire ? undefined : blocked}
 				aria-describedby={blocked ? reason : undefined}
-				aria-label={onWire ? wireLabel : label}
+				aria-label={label}
 				onClick={() => {
 					if (blocked) return;
 					trigger.current?.focus();

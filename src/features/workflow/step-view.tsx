@@ -58,13 +58,13 @@ export function StepView({
 			data-kind={step.result.kind}
 			data-tone={tone(step)}
 		>
-			{step.insert && steps && session && (
+			{step.insert && steps && appendSession && (
 				<StreamAction
 					onWire
 					trigger={insertTrigger}
 					step={step}
 					steps={steps}
-					session={session}
+					session={appendSession}
 				/>
 			)}
 			{steps && !!step.bindings?.length && (

@@ -457,6 +457,9 @@ body {
 	cursor: pointer;
 	z-index: 1;
 }
+.wire-insert:not([data-positioned]) {
+	visibility: hidden;
+}
 .output-add:hover,
 .wire-insert:hover {
 	background: var(--step-accent);

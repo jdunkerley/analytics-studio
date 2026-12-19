@@ -231,6 +231,19 @@ export function Ports({
 	);
 }
 
+// Leave space below the output controls and above the insertion button.
+// Compress the lane spacing for producers with many consumers.
+export function wireTurn(
+	start: number,
+	top: number,
+	slot: number,
+	count: number,
+) {
+	const first = top - 42;
+	const available = Math.max(0, first - start - 24);
+	return first - slot * Math.min(12, available / Math.max(1, count - 1));
+}
+
 export function Graph({
 	steps,
 	addSource,
@@ -261,6 +274,9 @@ export function Graph({
 			graph.querySelectorAll<HTMLElement>("[data-source]"),
 		);
 		function draw() {
+			const unplaced = new Set(
+				graph?.querySelectorAll<HTMLElement>("[data-insert]"),
+			);
 			for (const node of cards) {
 				const inline = new Set(
 					Array.from(
@@ -299,9 +315,8 @@ export function Graph({
 				if (!from || !producer) return null;
 				const slot = used.get(producer) ?? 0;
 				used.set(producer, slot + 1);
-				const dot = producer
-					.querySelectorAll(".output-dot")
-					[slot]?.getBoundingClientRect();
+				const dots = producer.querySelectorAll(".output-dot");
+				const dot = dots[slot]?.getBoundingClientRect();
 				if (!dot) return null;
 				const color =
 					getComputedStyle(producer).getPropertyValue("--step-accent");
@@ -329,11 +344,12 @@ export function Graph({
 					(port.dataset.receiver
 						? to.top + to.height / 2
 						: port.getBoundingClientRect().top) - bounds.top;
-				const turn =
-					(node?.getBoundingClientRect().top ?? to.top) -
-					bounds.top -
-					42 -
-					slot * 12;
+				const turn = wireTurn(
+					y,
+					(node?.getBoundingClientRect().top ?? to.top) - bounds.top,
+					slot,
+					dots.length,
+				);
 				// Enter beside the heading, then turn above the referenced name.
 				const title = node
 					?.querySelector(".step-heading .mr-auto")
@@ -346,6 +362,8 @@ export function Graph({
 				if (node && insert && insert.dataset.insert === port.dataset.argument) {
 					insert.style.left =
 						entry + bounds.left - node.getBoundingClientRect().left + "px";
+					insert.setAttribute("data-positioned", "");
+					unplaced.delete(insert);
 				}
 				const bend =
 					Math.sign(entry - x) * Math.min(10, Math.abs(entry - x) / 2);
@@ -368,6 +386,7 @@ export function Graph({
 
 				return path;
 			});
+			for (const button of unplaced) button.removeAttribute("data-positioned");
 			svg.replaceChildren(...wires.filter((w) => w !== null));
 		}
 		draw();

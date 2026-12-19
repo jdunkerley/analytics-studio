@@ -64,6 +64,11 @@ test("add a branch from the next dot and insert on its wire only", async ({
 		)
 		.toBe(true);
 	await insert.press("Enter");
+	await expect(
+		page.getByRole("dialog", {
+			name: "Insert filter between stations and otherTotal",
+		}),
+	).toBeVisible();
 	await button("Cancel").click();
 	await expect(insert).toBeFocused();
 	await insert.click();

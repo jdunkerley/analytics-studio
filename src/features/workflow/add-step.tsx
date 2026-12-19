@@ -93,6 +93,7 @@ export function AddStep({
 			<dialog
 				ref={dialog}
 				aria-label="Add step"
+				// A closed picker form would still trip the open card edit guard.
 				onClose={() => choose(undefined)}
 				aria-describedby={editingCard ? hint : undefined}
 				onCancel={(e) => {
