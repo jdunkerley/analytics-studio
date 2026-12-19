@@ -6,6 +6,23 @@ folding an expression, hiding its result and opening Code or Logs below
 the workflow. Everything runs in memory. No credentials or services are
 required.
 
+Select **Filtered bike trips · Editable** to open the CodeMirror draft.
+Change `minimum = 200` to `minimum = 160` to preview three rows and a
+total of 757 instead of 596. Apply commits the draft in memory. Discard
+returns to the last applied source and results. Switching examples keeps
+the draft. Reloading the page resets it. The four declarations are fixed
+for this step. Only the non-negative safe integer, blank lines, comments
+and limited spacing can change.
+
+The editable example loads DuckDB-Wasm on demand in a dedicated worker
+(about 36 MB of Wasm before compression, requires Wasm exception handling).
+The adapter retains the station table and recalculates only the threshold
+and its downstream filter and sum. A formatting-only edit can reuse the
+last calculation. Only a bound number reaches the prepared query.
+The source text stays in the browser. Logs retain the latest evaluation
+or diagnostic, even when Discard restores an earlier preview.
+While a draft is incomplete or pending, the last valid results are marked stale.
+
 ## Run locally
 
 Use Node 24.15 or later in the 24.x line. The version in
@@ -35,8 +52,9 @@ The app and SDK share workspace tooling and disable registry publishing.
 The SDK exports TypeScript source for the app build. To try a different
 data provider, implement `WorkflowClient` and inject it in `src/main.tsx`
 with a fresh query cache.
-The sample expressions are illustrative text. Editing, execution and a
-network protocol are outside this starter.
+The optional `openSession` method provides a revisioned editing session.
+The [bike adapter](src/bike-session.ts) owns the source grammar and SQL.
+The SDK ignores late replies after a newer edit, discard or close.
 
 Add a screen under `src/features` and wire it into `src/routes`. Running Vite or
 building regenerates `src/routeTree.gen.ts`. Commit that file with

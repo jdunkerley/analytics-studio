@@ -1,16 +1,55 @@
-import type { WorkflowSnapshot } from "@analytics-studio/sdk";
-import { useState } from "react";
+import type {
+	SessionState,
+	WorkflowSession,
+	WorkflowSnapshot,
+} from "@analytics-studio/sdk";
+import {
+	Component,
+	lazy,
+	type ReactNode,
+	Suspense,
+	useId,
+	useState,
+} from "react";
 import { StepView } from "@/features/workflow/step-view";
 import { DisclosureButton } from "@/ui/disclosure-button";
 import { CodeXml, Terminal } from "@/ui/icons";
 
-export function Workflow({ snapshot }: { snapshot: WorkflowSnapshot }) {
-	const [panel, setPanel] = useState<"Code" | "Logs" | null>(null);
+const SourceEditor = lazy(() => import("./source-editor"));
+
+class EditorBoundary extends Component<{ children: ReactNode }> {
+	state = { failed: false };
+	static getDerivedStateFromError() {
+		return { failed: true };
+	}
+	render() {
+		return this.state.failed ? (
+			<p role="alert">Could not load the editor. Reload the page to retry.</p>
+		) : (
+			this.props.children
+		);
+	}
+}
+export function Workflow({
+	snapshot,
+	editing,
+}: {
+	snapshot: WorkflowSnapshot;
+	editing?: { session: WorkflowSession; state: SessionState };
+}) {
+	const drawer = useId();
+	const [generation, reset] = useState(0);
+	const [panel, setPanel] = useState<"Code" | "Logs" | null>(
+		editing ? "Code" : null,
+	);
+	const status = editing?.state.status;
 	return (
 		<>
 			<section
 				aria-label="Workflow"
-				className="canvas min-h-0 flex-1 overflow-auto"
+				aria-busy={status === "pending"}
+				data-stale={status === "invalid" || status === "pending"}
+				className={`canvas min-h-0 flex-1 overflow-auto ${editing ? "" : "read-only"}`}
 			>
 				<div className="mx-auto max-w-xl px-5 py-10">
 					{snapshot.steps.map((step) => (
@@ -25,21 +64,76 @@ export function Workflow({ snapshot }: { snapshot: WorkflowSnapshot }) {
 							label={name}
 							key={name}
 							expanded={panel === name}
-							controls="drawer"
+							controls={drawer}
 							onToggle={() => setPanel(panel === name ? null : name)}
 						>
 							{name === "Code" ? <CodeXml size={15} /> : <Terminal size={15} />}
 							{name}
 						</DisclosureButton>
 					))}
+					{editing && (
+						<div className="ml-auto flex items-center gap-3 text-sm">
+							<span role="status" className="text-muted">
+								{status === "pending"
+									? "Evaluating · Stale results"
+									: status === "invalid"
+										? "Invalid draft · Stale results"
+										: status === "draft"
+											? "Draft"
+											: "Applied"}
+							</span>
+							<button
+								type="button"
+								className="disclosure disabled:opacity-50"
+								disabled={status === "applied"}
+								onClick={() => {
+									editing.session.discard();
+									reset(generation + 1);
+								}}
+							>
+								Discard
+							</button>
+							<button
+								type="button"
+								className="cursor-pointer rounded-md bg-brand px-4 py-1.5 font-medium text-white disabled:opacity-50"
+								disabled={status !== "draft"}
+								onClick={() => {
+									editing.session.apply();
+								}}
+							>
+								Apply
+							</button>
+						</div>
+					)}
 				</div>
-				<pre
-					id="drawer"
+				{editing?.state.diagnostic && (
+					<p
+						role="alert"
+						className="bg-amber-50 px-5 py-2 text-sm text-amber-950"
+					>
+						{editing.state.diagnostic}
+					</p>
+				)}
+				<div
+					id={drawer}
 					hidden={panel === null}
 					className="max-h-[35dvh] overflow-auto border-t border-line px-5 py-4 text-sm leading-6"
 				>
-					{panel === "Code" ? snapshot.source : snapshot.logs.join("\n")}
-				</pre>
+					{editing && (
+						<div hidden={panel !== "Code"}>
+							<EditorBoundary>
+								<Suspense fallback="Opening editor…">
+									<SourceEditor key={generation} session={editing.session} />
+								</Suspense>
+							</EditorBoundary>
+						</div>
+					)}
+					{panel === "Logs" ? (
+						<pre>{(editing?.state.logs ?? snapshot.logs).join("\n")}</pre>
+					) : (
+						!editing && <pre>{snapshot.source}</pre>
+					)}
+				</div>
 			</div>
 		</>
 	);

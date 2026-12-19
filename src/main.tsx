@@ -9,7 +9,13 @@ import "@/styles.css";
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing application root");
 const queryClient = new QueryClient();
-const router = createStudioRouter({ queryClient, client: exampleClient });
+const router = createStudioRouter({
+	queryClient,
+	client: {
+		...exampleClient,
+		openSession: async () => (await import("./bike-session")).openBikeSession(),
+	},
+});
 
 createRoot(root).render(
 	<StrictMode>
