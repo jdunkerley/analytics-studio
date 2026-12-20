@@ -106,6 +106,11 @@ Use `resultFor(graph, results, port)` to ignore a response from a different
 graph or revision. Undo and redo restore values under a new revision.
 A structured backend without execution needs no results interface.
 
+Adapters that project results must use a fresh graph ID whenever a new
+session restarts the revision counter. Keep that ID stable within the
+session. Reusing an ID and revision for a different evaluation would let
+a retained batch match the wrong graph. Bike generates a new ID on open.
+
 For applied source workflows, the card and Inspector use the same result
 batch. Match each step ID to a graph node with one output. A missing output,
 invalid payload, kind mismatch or mismatched batch shows Result unavailable.
