@@ -1,6 +1,7 @@
 import type { Step, WorkflowSession } from "@analytics-studio/sdk";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { CardForm } from "./card-form";
+import { changeStep } from "./graph-edit";
 import { reference, tokens, tone } from "./syntax";
 
 export function StepEdit({
@@ -14,6 +15,7 @@ export function StepEdit({
 }) {
 	const [error, setError] = useState("");
 	const card = useContext(CardForm);
+	const openedAt = useRef(session.read().revision);
 	const [open, setOpen] = useState(false);
 	const pending = session.read().status === "pending";
 	const cancelling = useRef(false);
@@ -46,6 +48,7 @@ export function StepEdit({
 				disabled={card.open}
 				onClick={() => {
 					cancelling.current = false;
+					openedAt.current = session.read().revision;
 					setOpen(true);
 				}}
 			>
@@ -69,19 +72,23 @@ export function StepEdit({
 				const form = event.currentTarget;
 				const data = new FormData(form);
 				setError("");
-				const submission = session.change({
-					id: step.id,
-					name: rename ? String(data.get("entry")) : step.name,
-					value: step.editableValue
-						? rename
-							? step.expression
-							: String(data.get("entry"))
-						: undefined,
-					expression:
-						!rename && !step.editableValue
-							? String(data.get("entry"))
+				const submission = changeStep(
+					session,
+					{
+						id: step.id,
+						name: rename ? String(data.get("entry")) : step.name,
+						value: step.editableValue
+							? rename
+								? step.expression
+								: String(data.get("entry"))
 							: undefined,
-				});
+						expression:
+							!rename && !step.editableValue
+								? String(data.get("entry"))
+								: undefined,
+					},
+					openedAt,
+				);
 				// change publishes the pending revision before yielding. Discard
 				// invalidates it even when the same form stays open for a retry.
 				const revision = session.read().revision;

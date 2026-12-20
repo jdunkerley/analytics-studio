@@ -137,3 +137,34 @@ consumer detaches its other consumers. Discovery filters components by
 the published graph. Batch edits validate binding types on the final graph.
 A document at the maximum safe integer revision remains readable and can
 be saved, but edits and history are disabled.
+
+### Source-backed controls
+
+This bridge migrates existing WorkflowSession controls to graph commands.
+The adapter still determines which controls appear. Supply these hooks
+and the corresponding step metadata for each control you expose.
+
+- Card edits and insert or remove actions require patch.
+- Threshold reconnect also requires reconnect set to true.
+- Wire controls require planConnection.
+- The canvas and output pickers require operations. Return an empty list
+  when there are no components to add.
+
+Supply graph, planGraphEdit and components together to route these controls
+through graph commands. Without all three they use the original methods.
+Use one output per step, matching node and step IDs, and input IDs matching
+arguments. Match Operation.component.key to the descriptor key within each
+producer context. The existing operations provide menu order, stable
+selection IDs and local field validators. Discovery supplies the available
+descriptors. The canvas picker combines sources and append operations.
+
+Wire gestures request all targets once and submit the previewed command.
+Reopen a connection menu after a failed evaluation to refresh its previews.
+Forms capture the applied revision on open. After a failed evaluation the
+submitting form can retry while the original snapshot remains current.
+After a conflict, reopen the control to work against the current graph.
+
+Removal uses graph bypass for the connected primary source. Other
+advertised replacements go through the adapter’s patch hook after the
+revision check. An unchanged create, insert or bypass leaves the
+form open for retry.
