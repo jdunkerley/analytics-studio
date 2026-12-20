@@ -15,28 +15,177 @@ import { Unplug } from "@/ui/icons";
 import { CardForm } from "./card-form";
 import { changeStep } from "./graph-edit";
 
-export function streamLayout(steps: readonly Step[]) {
-	const positions = new Map<string, { gridRow: number; gridColumn: number }>();
-	const sources = steps.filter((s) => !s.bindings?.length);
-	for (const step of sources) {
-		positions.set(step.id, { gridRow: 1, gridColumn: positions.size + 1 });
-	}
-	const used = new Set<string>();
+// Snapshots may list consumers first. Only the row passes need dependency
+// order. Keep the original sequence for column ties and keyboard navigation.
+function dependencyOrder(steps: readonly Step[]) {
+	const consumers = new Map<string, Step[]>();
+	for (const step of steps) consumers.set(step.id, []);
+	const pending = new Map<Step, number>();
+	const ready: Step[] = [];
 	for (const step of steps) {
-		if (!step.bindings?.length) continue;
-		const table = step.bindings.find((b) => b.kind === "table")?.stepId;
-		let gridColumn = positions.get(table ?? "")?.gridColumn ?? 1;
-		const gridRow =
-			1 +
-			Math.max(
-				1,
-				...step.bindings.map(
-					(b) => positions.get(b.stepId ?? "")?.gridRow ?? 0,
-				),
-			);
-		while (used.has(`${gridRow}:${gridColumn}`)) gridColumn++;
-		used.add(`${gridRow}:${gridColumn}`);
-		positions.set(step.id, { gridRow, gridColumn });
+		let count = 0;
+		for (const { stepId } of step.bindings ?? []) {
+			if (!stepId) continue;
+			const uses = consumers.get(stepId);
+			if (!uses) continue;
+			uses.push(step);
+			count++;
+		}
+		if (count) pending.set(step, count);
+		else ready.push(step);
+	}
+	for (const producer of ready) {
+		for (const consumer of consumers.get(producer.id) ?? []) {
+			const remaining = (pending.get(consumer) ?? 0) - 1;
+			if (remaining === 0) {
+				pending.delete(consumer);
+				ready.push(consumer);
+			} else pending.set(consumer, remaining);
+		}
+	}
+	// Leave cyclic components out of row scheduling. Their cards still
+	// render in the default row instead of following a cycle indefinitely.
+	return ready;
+}
+
+export function streamLayout(steps: readonly Step[]) {
+	const dependencies = dependencyOrder(steps);
+	const rows = new Map<string, number>();
+	const primary = new Map<string, string>();
+	const index = new Map(steps.map((step, i) => [step.id, i]));
+	for (const step of dependencies) {
+		let row = 1;
+		const parent = step.bindings?.find(
+			(input) => input.kind === "table",
+		)?.stepId;
+		if (parent) primary.set(step.id, parent);
+		for (const input of step.bindings ?? []) {
+			if (!input.stepId) continue;
+			row = Math.max(row, (rows.get(input.stepId) ?? 0) + 1);
+		}
+		rows.set(step.id, row);
+	}
+
+	// Carry an output's priority back along its primary path. An earlier
+	// declaration on that path keeps its place when the output is extended.
+	// Shared inputs take their priority from their consumers instead.
+	const deadlines = new Map<string, number>();
+	const main = new Map<string, number>();
+	const secondary = new Map<string, number>();
+	const sideRows = new Map<string, number>();
+	// Integer ranks follow declaration order. Half steps put secondary
+	// chains just after the streams they feed, even if later anchored.
+	const priority = (id: string) => main.get(id) ?? steps.length;
+	const order = (id: string) =>
+		main.get(id) ?? secondary.get(id) ?? steps.length;
+	for (const step of dependencies.reverse()) {
+		const { id } = step;
+		const deadline = deadlines.get(id);
+		const parent = primary.get(id);
+		const anchored = deadline === undefined || main.has(id);
+		if (anchored) {
+			// A preview anchors rows, but the chain still belongs beside its
+			// first use. At a rejoin the earlier main path owns the common stem.
+			const side = secondary.get(id);
+			let own = index.get(id) ?? steps.length;
+			if (side !== undefined && priority(id) >= side) {
+				// If the preview pulls this chain up, leave existing streams
+				// on that row in front of the newly arrived cards.
+				own = sideRows.get(id) === rows.get(id) ? side : steps.length;
+			}
+			main.set(id, Math.min(own, priority(id)));
+		} else {
+			rows.set(id, deadline);
+		}
+		const before = (rows.get(id) ?? 1) - 1;
+		// A new preview can change the main rank of a secondary join.
+		// Its other inputs still serve the earlier use of that join.
+		const earliestUse = Math.min(priority(id), secondary.get(id) ?? Infinity);
+		for (const { stepId } of step.bindings ?? []) {
+			if (!stepId) continue;
+			const followsMain = anchored && stepId === parent;
+			if (followsMain) {
+				main.set(stepId, Math.min(priority(id), priority(stepId)));
+			}
+			// Carry secondary use through the entire chain, even when a
+			// preview now follows its last step.
+			const rank = followsMain
+				? secondary.get(id)
+				: Math.floor(earliestUse) + 0.5;
+			if (rank !== undefined) {
+				const row = followsMain ? (sideRows.get(id) ?? 1) - 1 : before;
+				sideRows.set(stepId, Math.min(row, sideRows.get(stepId) ?? Infinity));
+				secondary.set(
+					stepId,
+					Math.min(rank, secondary.get(stepId) ?? Infinity),
+				);
+			}
+			deadlines.set(stepId, Math.min(before, deadlines.get(stepId) ?? before));
+		}
+	}
+
+	// Prefer the earliest stream served, including secondary continuations.
+	const positions = new Map<string, { gridRow: number; gridColumn: number }>();
+	const ordered = steps.map(({ id, bindings }) => ({
+		id,
+		bindings,
+		gridRow: rows.get(id) ?? 1,
+	}));
+	ordered.sort(
+		(a, b) =>
+			a.gridRow - b.gridRow ||
+			order(a.id) - order(b.id) ||
+			Number(primary.has(b.id)) - Number(primary.has(a.id)),
+	);
+	// Decide which main child would keep the column before considering
+	// side branches. A losing main child cannot reserve a gap.
+	const mainChild = new Map<string, string>();
+	for (const { id } of ordered) {
+		const parent = primary.get(id);
+		if (!parent || !main.has(id)) continue;
+		const best = mainChild.get(parent);
+		if (!best || order(id) < order(best)) mainChild.set(parent, id);
+	}
+	const continuation = new Map<string, string>();
+	for (const { id, gridRow } of ordered) {
+		const parent = primary.get(id);
+		if (!parent) continue;
+		const best = mainChild.get(parent);
+		// A side branch below that landing can reuse the column later.
+		if (best && gridRow > (rows.get(best) ?? 1)) continue;
+		const current = continuation.get(parent);
+		if (!current || order(id) < order(current)) continuation.set(parent, id);
+	}
+	// Reserve both the gap and the landing cell for the chosen child.
+	const reserved = new Map<number, { through: number; child?: string }>();
+	for (const { id, gridRow, bindings } of ordered) {
+		const parent = primary.get(id);
+		let gridColumn = parent ? (positions.get(parent)?.gridColumn ?? 1) : 1;
+		while (true) {
+			const slot = reserved.get(gridColumn);
+			if (!slot || slot.through < gridRow || slot.child === id) break;
+			// A literal primary has no upstream card to reserve its column.
+			// It may preempt a preview of its own input only.
+			const producer = slot.child && primary.get(slot.child);
+			if (
+				!parent &&
+				slot.child &&
+				slot.through === gridRow &&
+				priority(id) < priority(slot.child) &&
+				producer &&
+				bindings?.some((input) => input.stepId === producer)
+			)
+				break;
+			gridColumn++;
+		}
+		const child = continuation.get(id);
+		reserved.set(
+			gridColumn,
+			child
+				? { through: rows.get(child) ?? gridRow, child }
+				: { through: gridRow },
+		);
+		positions.set(id, { gridRow, gridColumn });
 	}
 	return positions;
 }
@@ -267,13 +416,19 @@ export function Graph({
 }) {
 	const root = useRef<HTMLDivElement>(null);
 	const paths = useRef<SVGSVGElement>(null);
-	const columns = Math.max(
-		1,
-		...Array.from(streamLayout(steps).values(), (p) => p.gridColumn),
-	);
-	const sourceColumn = steps.filter((s) => !s.bindings?.length).length + 1;
+	const cells = [...streamLayout(steps).values()];
+	const columns = Math.max(1, ...cells.map((p) => p.gridColumn));
+	const sourceColumn =
+		1 +
+		Math.max(
+			0,
+			...cells
+				.filter((cell) => cell.gridRow === 1)
+				.map((cell) => cell.gridColumn),
+		);
 	const extra = !!addSource && sourceColumn > columns;
-	const connected = !!addSource || steps.some((s) => s.bindings?.length);
+	const connected =
+		!!addSource || steps.length > 1 || steps.some((s) => s.bindings?.length);
 	useLayoutEffect(() => {
 		const graph = root.current,
 			svg = paths.current;

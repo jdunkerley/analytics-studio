@@ -9,6 +9,14 @@ stays clear when you fold the expression or hide the result. Code uses
 the same colors as the cards for names, references, functions, arguments
 and literals.
 
+The graph keeps each main stream anchored at the top. Secondary sources
+and their transformations sit just above their first use. Shared sources
+stay above every consumer, and independent sources start on the top row.
+Extending a stream or fork can push a competing branch to the right.
+Previewing a join can bring a source up to the top row and shift later
+independent sources right. Follow the wires to see which inputs feed each
+card. Tab follows declaration order.
+
 An early frontend for exploring analytics workflows. The app opens a
 read-only example of 855 bike trips across four fictional stations. Try
 folding an expression, hiding its result and opening Code or Logs below
