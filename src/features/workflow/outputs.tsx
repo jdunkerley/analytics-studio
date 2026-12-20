@@ -1,4 +1,9 @@
-import type { Connection, Step, WorkflowSession } from "@analytics-studio/sdk";
+import type {
+	Connection,
+	GraphEdit,
+	Step,
+	WorkflowSession,
+} from "@analytics-studio/sdk";
 import {
 	useCallback,
 	useContext,
@@ -9,9 +14,19 @@ import {
 import { createPortal } from "react-dom";
 import { AddStep } from "./add-step";
 import { CardForm } from "./card-form";
+import { graphChoices, submit } from "./graph-edit";
 
 type Start = Pick<Connection, "producer" | "from">;
-function choices(session: WorkflowSession, start: Start) {
+function choices(session: WorkflowSession, start: Start): Choice[] {
+	let unavailable: string | undefined;
+	if (session.graphControls) {
+		try {
+			return graphChoices(session, start);
+		} catch (error) {
+			unavailable =
+				error instanceof Error ? error.message : "Input unavailable.";
+		}
+	}
 	const { revision, snapshot } = session.read();
 	return snapshot.steps.flatMap(
 		(step) =>
@@ -23,8 +38,9 @@ function choices(session: WorkflowSession, start: Start) {
 						connection,
 						revision,
 						name,
-						description: session.previewConnection(connection, revision),
-						valid: true,
+						description:
+							unavailable ?? session.previewConnection(connection, revision),
+						valid: unavailable === undefined,
 					};
 				} catch (error) {
 					return {
@@ -39,7 +55,14 @@ function choices(session: WorkflowSession, start: Start) {
 			}) ?? [],
 	);
 }
-type Choice = ReturnType<typeof choices>[number];
+type Choice = {
+	connection: Connection;
+	revision: number;
+	name: string;
+	description: string;
+	valid: boolean;
+	edit?: GraphEdit;
+};
 
 function nearest(root: HTMLElement, options: Choice[], x: number, y: number) {
 	let best: { choice: Choice; x: number; y: number } | undefined;
@@ -91,6 +114,8 @@ type Gesture = {
 	button: HTMLButtonElement;
 	root: HTMLElement;
 	options: Choice[];
+	start: Start;
+	revision: number;
 	id: number;
 	downX: number;
 	downY: number;
@@ -197,7 +222,9 @@ export function Outputs({
 				gesture.current = {
 					button,
 					root,
-					options: choices(session, start),
+					options: [],
+					start,
+					revision: session.read().revision,
 					id: e.pointerId,
 					downX: e.clientX,
 					downY: e.clientY,
@@ -212,6 +239,12 @@ export function Outputs({
 					y = e.clientY;
 				if (!g.dragged) {
 					if (Math.hypot(x - g.downX, y - g.downY) < 5) return;
+					if (!session || g.revision !== session.read().revision) {
+						suppress.current = true;
+						cancel();
+						return;
+					}
+					g.options = choices(session, g.start);
 					g.dragged = true;
 					suppress.current = true;
 					for (const port of g.root.querySelectorAll<HTMLElement>(
@@ -365,7 +398,9 @@ export function Outputs({
 									onClick={async () => {
 										setPending(true);
 										try {
-											await session.connect(item.connection, item.revision);
+											if (item.edit) await submit(session, item.edit);
+											else
+												await session.connect(item.connection, item.revision);
 											focusAfterSwap.current = !!item.connection.from;
 											dialog.current?.close();
 										} catch (reason) {

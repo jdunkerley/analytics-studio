@@ -7,6 +7,7 @@ import {
 	useState,
 } from "react";
 import { ComponentBrowser, useAnchor } from "./component-browser";
+import { appendStep, pickerOptions } from "./graph-edit";
 
 export function AddStep({
 	session,
@@ -24,6 +25,7 @@ export function AddStep({
 	disabled: boolean;
 }) {
 	const hint = useId();
+	const openedAt = useRef(session.read().revision);
 	const dialog = useRef<HTMLDialogElement>(null);
 	const [open, setOpen] = useState(false);
 	useAnchor(dialog, trigger, open);
@@ -33,9 +35,11 @@ export function AddStep({
 	const [error, report] = useState("");
 	const [editingCard, setEditingCard] = useState(false);
 	const [pending, setPending] = useState(false);
-	const options = session.operations?.filter(
+	const [menu, setMenu] = useState<readonly Operation[]>();
+	const available = session.operations?.filter(
 		(op) => !producer || op.producer === producer,
 	);
+	const options = open ? menu : available;
 	const onlyConnections = !!connect && !options?.length;
 	const steps = session.read().snapshot.steps;
 	useLayoutEffect(() => {
@@ -52,7 +56,8 @@ export function AddStep({
 				)
 				?.focus();
 	}, [open, choice, editingCard, onlyConnections]);
-	if (!options || (producer && !options.length && !connect)) return null;
+	if (!options || (!open && producer && !options.length && !connect))
+		return null;
 	const issue = choice?.validate(name, values);
 	const valid = choice && !issue;
 	const field = "block w-full mt-1 p-2 rounded-md border border-line bg-white";
@@ -85,7 +90,9 @@ export function AddStep({
 							: undefined
 				}
 				onClick={() => {
+					setMenu(pickerOptions(session, options));
 					setEditingCard(!!document.querySelector(".step form"));
+					openedAt.current = session.read().revision;
 					setOpen(true);
 					choose(undefined);
 					report("");
@@ -138,7 +145,10 @@ export function AddStep({
 								input…
 							</button>
 						)}
-						{!onlyConnections && (
+						{!options.length && !connect && (
+							<p role="alert">No compatible operations available.</p>
+						)}
+						{!onlyConnections && options.length > 0 && (
 							<ComponentBrowser
 								entries={options.map((op) => {
 									const parent = steps.find((s) => s.id === op.producer)?.name;
@@ -167,7 +177,7 @@ export function AddStep({
 							setPending(true);
 							report("");
 							try {
-								await session.append(choice, name, values);
+								await appendStep(session, choice, name, values, openedAt);
 								dialog.current?.close();
 								const added = session
 									.read()

@@ -13,6 +13,7 @@ import {
 } from "react";
 import { Unplug } from "@/ui/icons";
 import { CardForm } from "./card-form";
+import { changeStep } from "./graph-edit";
 
 export function streamLayout(steps: readonly Step[]) {
 	const positions = new Map<string, { gridRow: number; gridColumn: number }>();
@@ -54,6 +55,7 @@ function Reconnect({
 	numbers: readonly Step[];
 }) {
 	const card = useContext(CardForm);
+	const openedAt = useRef(session.read().revision);
 	const [open, setOpen] = useState(false);
 	const [target, setTarget] = useState(binding.stepId ?? "");
 	const [error, setError] = useState("");
@@ -81,7 +83,10 @@ function Reconnect({
 				title="Reconnect threshold"
 				aria-label={`Reconnect ${binding.argument} for ${step.name}`}
 				disabled={card.open}
-				onClick={() => setOpen(true)}
+				onClick={() => {
+					openedAt.current = session.read().revision;
+					setOpen(true);
+				}}
 			>
 				<Unplug size={15} />
 			</button>
@@ -94,14 +99,18 @@ function Reconnect({
 				e.preventDefault();
 				const form = e.currentTarget;
 				const literal = String(new FormData(form).get("literal") ?? "");
-				const submission = session.change({
-					id: step.id,
-					name: step.name,
-					reconnect: {
-						argument: binding.argument,
-						...(target ? { stepId: target } : { literal }),
+				const submission = changeStep(
+					session,
+					{
+						id: step.id,
+						name: step.name,
+						reconnect: {
+							argument: binding.argument,
+							...(target ? { stepId: target } : { literal }),
+						},
 					},
-				});
+					openedAt,
+				);
 				const revision = session.read().revision;
 				try {
 					await submission;
