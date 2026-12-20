@@ -168,3 +168,8 @@ Reopen a connection menu after a failed evaluation to refresh its previews.
 Forms capture the applied revision on open. After a failed evaluation the
 submitting form can retry while the original snapshot remains current.
 After a conflict, reopen the control to work against the current graph.
+
+Removal uses graph bypass for the connected primary source. Other
+advertised replacements go through the adapter’s patch hook after the
+revision check. An unchanged create, insert or bypass leaves the
+form open for retry.
