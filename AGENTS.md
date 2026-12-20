@@ -5,6 +5,46 @@ Keep credentials and local configuration out of commits and pull requests.
 Do not name, link or quote private design documents in public material,
 including PR titles, descriptions and review summaries.
 
+## Build every feature with Superpowers
+
+Use `superpowers:brainstorming`, `superpowers:writing-plans` and
+`superpowers:test-driven-development` in that order for every feature,
+including small features and SDK work. If the skills are unavailable,
+follow the same steps below. Keep the written spec and plan even when
+a skill offers a shorter path.
+
+1. **Brainstorm and agree on a spec.** Read the issue, relevant code,
+   tests and recent changes. Clarify the goal, constraints and success
+   criteria one question at a time. Compare viable approaches, explain
+   trade-offs and recommend one. Review the design with the owner.
+   Write a public-safe spec in
+   `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` covering scope,
+   non-goals, behaviour, interfaces, data flow, failures and testable
+   acceptance criteria. Check for gaps, contradictions and ambiguity.
+   Obtain owner approval of the written spec before planning or coding.
+   Commit the approved spec with the feature or its first slice.
+2. **Plan locally.** Write `docs/superpowers/plans/YYYY-MM-DD-<topic>.md`.
+   Keep this directory ignored and never stage or publish plans. Map each
+   acceptance criterion to small, ordered tasks with dependencies, exact
+   file paths, test cases, implementation steps, verification commands,
+   expected results and commit boundaries. Check coverage against the spec
+   before starting. Update the checklist as work proceeds.
+3. **Develop test-first.** For each behaviour or bug fix, write one focused
+   test and run it. Confirm it fails for the intended missing behaviour,
+   resolving setup errors or an unexpected pass before writing production
+   code. Make the smallest change that passes, rerun the test and related
+   suite, then refactor while keeping them green. Repeat for each behaviour.
+   Record the failing and passing results for review. Run the full checks
+   below before Council.
+
+For multi-PR features, use the Epic skill's design and slicing approach.
+Keep the owner, decisions, acceptance criteria and dependencies on the
+epic issue. Resolve open design decisions with the owner before planning.
+After approval, create or reuse linked sub-issues for independently
+testable slices. Resume from the first unfinished slice. Reuse an approved
+spec across slices and revisit approval only for material design changes.
+The delivery and merge rules below apply to every slice.
+
 ## Deliver an epic through final review
 
 When the owner asks to build an epic, carry it through every acceptance
@@ -72,12 +112,16 @@ reviews, so the agent must check Council completion separately.
    For every PR that changes the frontend, include screenshots of the
    affected screens in the PR description. Capture the running app with
    sample data, label the states shown and refresh the screenshots if
-   the UI changes during review.
+   the UI changes during review. Keep screenshots on the shared
+   `pr-screenshots` branch under `pr-<number>/`. Add commits on top of
+   its latest remote tip, preserving other folders. Only fast-forward
+   this branch. Link to the published commit and verify each image in
+   the PR body.
 2. Read checks, comments and review threads. In T3 Code, watch the PR
    through merge and act on updates. Keep the existing watch on each wake.
-   Keep every branch up to date with `main`. After syncing, inspect the
+   Keep each feature PR branch current with `main`. After syncing, inspect the
    diff, rerun affected checks and review conflict resolutions with Council.
-   After any push, verify the [required checks](.github/workflows/ci.yml)
+   After each PR branch push, verify the [required checks](.github/workflows/ci.yml)
    on the latest commit. **Biome**, **Build and test** and **TruffleHog**
    must all pass.
 3. Keep building independent changes on separate branches while reviews
@@ -125,6 +169,16 @@ checks. Use **Squash and merge** for one commit per PR. Confirm the merge,
 stop the watch and fast-forward local `main` when safe. At the end of an
 epic, rerun verification and the acceptance scenarios on merged `main`.
 Report any remaining limitations and outstanding issues.
+
+After a squash merge, fetch origin and confirm the squash commit is on
+`origin/main`. Compare its tree with the result of `git merge-tree
+--write-tree <squash-parent> <reviewed-head>`. If the merge conflicts,
+the trees differ or either Git check fails, keep the branch and report why.
+Otherwise remove the merged feature branch from origin and locally only
+where the tip still matches the reviewed PR head. Use an expected SHA
+guard on each deletion. Keep branches needed by open PRs or checked out
+in any worktree, including the current one. Always preserve `main` and
+`pr-screenshots`.
 
 The [main branch rules](https://github.com/jdunkerley/analytics-studio/rules/29941789)
 apply to administrators too. Never bypass protection. Direct pushes,
