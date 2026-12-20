@@ -1,3 +1,5 @@
+export * from "./graph";
+
 import type { TablePreview } from "./table";
 
 export {

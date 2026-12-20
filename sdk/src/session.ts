@@ -1,3 +1,4 @@
+import { type GraphBinding, type GraphSnapshot, graphEdges } from "./graph";
 import type {
 	Connection,
 	Operation,
@@ -6,7 +7,66 @@ import type {
 	WorkflowSnapshot,
 } from "./index";
 
+// Project only declared fields. Adapter metadata can contain mutable state
+// or cycles and must never enter the serialisable graph or be frozen here.
+function copyBinding(binding: GraphBinding): GraphBinding {
+	switch (binding.kind) {
+		case "connection": {
+			const { nodeId, portId } = binding.source;
+			return Object.freeze({
+				kind: binding.kind,
+				source: Object.freeze({ nodeId, portId }),
+			});
+		}
+		case "expression":
+			return Object.freeze({ kind: binding.kind, text: binding.text });
+		case "literal":
+			return Object.freeze({ kind: binding.kind, value: binding.value });
+		case "default":
+		case "unbound":
+			return Object.freeze({ kind: binding.kind });
+	}
+}
+
+function immutableGraph(
+	graph: Omit<GraphSnapshot, "revision">,
+	revision: number,
+): GraphSnapshot {
+	const nodes = Array.from(
+		graph.nodes,
+		({ id, name, expression, inputs, outputs }) =>
+			Object.freeze({
+				id,
+				name,
+				...(expression === undefined ? {} : { expression }),
+				inputs: Object.freeze(
+					Array.from(inputs, ({ id, type, role, required, binding }) =>
+						Object.freeze({
+							id,
+							type,
+							role,
+							required,
+							binding: copyBinding(binding),
+						}),
+					),
+				),
+				outputs: Object.freeze(
+					Array.from(outputs, ({ id, type }) => Object.freeze({ id, type })),
+				),
+			}),
+	);
+	const { source, execution, history } = graph.capabilities;
+	return Object.freeze({
+		graphId: graph.graphId,
+		revision,
+		capabilities: Object.freeze({ source, execution, history }),
+		nodes: Object.freeze(nodes),
+	});
+}
+
 export interface EvaluationAdapter {
+	/** Project the applied document without executing it. Keep graphId stable for this session. */
+	graph?(snapshot: WorkflowSnapshot): Omit<GraphSnapshot, "revision">;
 	/**
 	 * Validate without evaluating or mutating the workflow. Preview and
 	 * confirmation call this separately. Return identical source and description
@@ -150,6 +210,22 @@ export class WorkflowSession {
 		};
 	}
 	read = () => this.state;
+	private lastGraph?: GraphSnapshot;
+	/** Only applied revisions are addressable for graph edits. */
+	readGraph(): GraphSnapshot | undefined {
+		if (this.closed || this.state.status !== "applied" || !this.adapter.graph)
+			return;
+		if (this.lastGraph?.revision === this.state.revision) return this.lastGraph;
+		const graph = immutableGraph(
+			this.adapter.graph(this.applied),
+			this.state.revision,
+		);
+		if (this.lastGraph && this.lastGraph.graphId !== graph.graphId)
+			throw Error("Graph ID changed within the session.");
+		graphEdges(graph);
+		this.lastGraph = graph;
+		return graph;
+	}
 	subscribe = (listener: () => void) => {
 		this.listeners.add(listener);
 		return () => {
