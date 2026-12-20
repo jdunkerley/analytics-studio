@@ -1,0 +1,331 @@
+import { expect, it } from "vitest";
+import {
+	type GraphCommand,
+	graphEdges,
+	type PortRef,
+	StructuredGraph,
+} from "./index";
+
+const port = (nodeId: string, portId = "result"): PortRef => ({
+	nodeId,
+	portId,
+});
+const create = (
+	operationId: string,
+	name: string,
+	producer?: string,
+): GraphCommand => ({
+	kind: "create",
+	operationId,
+	name,
+	producer: producer ? port(producer) : undefined,
+	values: operationId === "number" || operationId === "filter" ? ["12"] : [],
+});
+const connect = (target: PortRef, producer?: string): GraphCommand => ({
+	kind: "setInput",
+	target,
+	binding: producer
+		? { kind: "connection", source: port(producer) }
+		: { kind: "unbound" },
+});
+function request(session: StructuredGraph, ...commands: GraphCommand[]) {
+	const { graphId, revision } = session.readGraph();
+	return { graphId, baseRevision: revision, commands };
+}
+async function commit(session: StructuredGraph, ...commands: GraphCommand[]) {
+	const edit = request(session, ...commands);
+	expect(await session.commitGraphEdit(edit)).toMatchObject({
+		status: "committed",
+	});
+}
+async function example() {
+	const session = StructuredGraph.create("demo");
+	await commit(
+		session,
+		create("table", "orders"),
+		create("table", "rates"),
+		create("number", "limit"),
+		create("filter", "clean", "n1"),
+		create("join", "report", "n4"),
+		connect(port("n5", "right"), "n2"),
+		connect(port("n4", "minimum"), "n3"),
+	);
+	return session;
+}
+it("chooses the earliest declaration among all currently ready nodes", async () => {
+	const session = StructuredGraph.create("interleaved");
+	await commit(
+		session,
+		create("table", "orders"),
+		create("filter", "clean", "n1"),
+		create("table", "rates"),
+		create("table", "extra"),
+	);
+	const order = () => session.readGraph().nodes.map((node) => node.id);
+	expect(order()).toEqual(["n1", "n2", "n3", "n4"]);
+	await commit(session, connect(port("n2", "table"), "n3"));
+	expect(order()).toEqual(["n1", "n3", "n2", "n4"]);
+	expect(StructuredGraph.open(session.save()).readGraph()).toEqual(
+		session.readGraph(),
+	);
+	session.undo();
+	expect(order()).toEqual(["n1", "n2", "n3", "n4"]);
+});
+it("saves a revision without Code or evaluation and preserves identity across reload and history", async () => {
+	const session = await example();
+	const first = session.readGraph();
+	expect(Object.isFrozen(first.nodes[0])).toBe(true);
+	expect(first.capabilities).toEqual({
+		source: false,
+		execution: false,
+		history: true,
+	});
+	expect(graphEdges(first)).toHaveLength(4);
+	const edit = request(
+		session,
+		{ kind: "rename", nodeId: "n1", name: "sales" },
+		{ kind: "setValue", nodeId: "n3", value: 7 },
+	);
+	const preview = session.previewGraphEdit(edit);
+	expect(preview).toMatchObject({ status: "ready", affected: ["n1", "n3"] });
+	expect(session.readGraph()).toBe(first);
+	await session.commitGraphEdit(edit);
+	const saved = session.save();
+	const reopened = StructuredGraph.open(saved);
+	expect(reopened.readGraph()).toEqual(session.readGraph());
+	expect(reopened.canUndo).toBe(false);
+	expect(reopened.previewGraphEdit(edit).status).toBe("conflict");
+	session.undo();
+	expect(session.readGraph().nodes).toEqual(first.nodes);
+	expect(session.readGraph().revision).toBe(3);
+	session.redo();
+	expect(session.readGraph().nodes).toEqual(reopened.readGraph().nodes);
+	await commit(reopened, create("table", "extra"));
+	expect(reopened.readGraph().nodes.map((n) => n.id)).toContain("n6");
+	reopened.undo();
+	await commit(reopened, create("table", "another"));
+	expect(reopened.readGraph().nodes.map((n) => n.id)).toContain("n7");
+	expect(reopened.canRedo).toBe(false);
+});
+it("discovers and commits the same target, swaps table inputs, clears and deletes atomically", async () => {
+	const session = await example();
+	const { graphId, revision } = session.readGraph();
+	const result = session.discover({
+		graphId,
+		revision,
+		context: { kind: "targets", producer: port("n1") },
+	});
+	if (result.kind !== "targets") throw Error(result.kind);
+	const choice = result.choices.find((c) => c.target.portId === "right");
+	if (!choice) throw Error("No join target");
+	expect(choice.preview.status).toBe("ready");
+	await commit(session, choice.command);
+	await commit(session, {
+		kind: "swapInputs",
+		first: port("n5", "table"),
+		second: port("n5", "right"),
+	});
+	expect(graphEdges(session.readGraph())).toContainEqual({
+		source: port("n4"),
+		target: port("n5", "right"),
+	});
+	await commit(
+		session,
+		{ kind: "delete", nodeIds: ["n4"] },
+		connect(port("n5", "right")),
+	);
+	expect(graphEdges(session.readGraph())).toEqual([
+		{ source: port("n1"), target: port("n5", "table") },
+	]);
+});
+it("moves a filter between edges and bypasses it across all consumers", async () => {
+	const session = await example();
+	await commit(session, create("filter", "extra", "n4"));
+	await commit(session, {
+		kind: "move",
+		nodeId: "n4",
+		target: port("n5", "right"),
+	});
+	const edges = graphEdges(session.readGraph());
+	for (const [from, to, input] of [
+		["n1", "n5", "table"],
+		["n1", "n6", "table"],
+		["n4", "n5", "right"],
+		["n2", "n4", "table"],
+	] as const)
+		expect(edges).toContainEqual({
+			source: port(from),
+			target: port(to, input),
+		});
+	session.undo();
+	await commit(session, { kind: "bypass", nodeIds: ["n4"] });
+	expect(
+		graphEdges(session.readGraph()).filter((e) => e.source.nodeId === "n1"),
+	).toHaveLength(2);
+	await commit(session, {
+		kind: "insert",
+		operationId: "filter",
+		target: port("n5", "table"),
+		values: ["2"],
+	});
+	const ids = session.readGraph().nodes.map((n) => n.id);
+	expect(ids.indexOf("n7")).toBeLessThan(ids.indexOf("n5"));
+});
+it("rejects invalid final states without losing redo or allocating IDs", async () => {
+	const session = await example();
+	await commit(session, create("table", "extra"));
+	session.undo();
+	const saved = session.save();
+	const cases: [GraphCommand, RegExp][] = [
+		[connect(port("n4", "table"), "n5"), /cycle/],
+		[connect(port("n5", "table"), "n3"), /table/],
+		[connect(port("n5", "table")), /table/],
+		[{ kind: "delete", nodeIds: ["n4"] }, /missing/],
+		[{ kind: "setExpression", nodeId: "n3", expression: "sum()" }, /Code/],
+		[{ kind: "rename", nodeId: "n3", name: "orders" }, /Duplicate/],
+		[create("constructor", "bad"), /Unknown component/],
+	];
+	for (const [command, reason] of cases) {
+		const edit = request(session, create("number", "temp"), command);
+		const preview = session.previewGraphEdit(edit);
+		expect(preview).toMatchObject({
+			status: "rejected",
+			message: expect.stringMatching(reason),
+		});
+		expect(await session.commitGraphEdit(edit)).toEqual(preview);
+		expect(session.save()).toBe(saved);
+		expect(session.canRedo).toBe(true);
+	}
+});
+it("validates native projects before exposing their graph", async () => {
+	const session = await example();
+	const doc = JSON.parse(session.save());
+	for (const invalid of [
+		{ ...doc, format: "unknown" },
+		{ ...doc, next: 2 },
+		{ ...doc, revision: -1 },
+		{ ...doc, items: [...doc.items, doc.items[0]] },
+		{ ...doc, items: doc.items.slice(1) },
+		{ ...doc, items: [{ ...doc.items[0], operation: "toString" }] },
+		{ ...doc, items: [{ ...doc.items[2], values: [{}] }] },
+	])
+		expect(() => StructuredGraph.open(JSON.stringify(invalid))).toThrow();
+});
+it("validates binding types after an insert and its repair", async () => {
+	const session = await example();
+	const insert: GraphCommand = {
+		kind: "insert",
+		operationId: "filter",
+		target: port("n5", "table"),
+		values: [""],
+	};
+	const temporary = connect(port("n5", "table"), "n3");
+	expect(
+		session.previewGraphEdit(request(session, temporary, insert)).status,
+	).toBe("rejected");
+	await commit(session, temporary, insert, connect(port("n6", "table"), "n1"));
+	const filter = session.readGraph().nodes.find((n) => n.id === "n6");
+	expect(filter?.inputs[1]?.binding).toEqual({ kind: "unbound" });
+	expect(
+		session.discover({
+			graphId: "demo",
+			revision: 2,
+			context: { kind: "append", producer: port("n3") },
+		}),
+	).toEqual({ kind: "components", components: [] });
+});
+it("moving to an existing consumer detaches every other use and checks the operation", async () => {
+	const session = await example();
+	await commit(session, create("join", "second", "n4"));
+	await commit(session, {
+		kind: "move",
+		nodeId: "n4",
+		target: port("n5", "table"),
+	});
+	const edges = graphEdges(session.readGraph());
+	expect(edges).toContainEqual({
+		source: port("n4"),
+		target: port("n5", "table"),
+	});
+	expect(edges).toContainEqual({
+		source: port("n1"),
+		target: port("n6", "table"),
+	});
+	expect(
+		session.previewGraphEdit(
+			request(session, {
+				kind: "move",
+				nodeId: "n1",
+				target: port("n6", "table"),
+			}),
+		),
+	).toMatchObject({
+		status: "rejected",
+		message: expect.stringMatching(/filter/),
+	});
+});
+it("stops history and edits at the last representable revision", async () => {
+	const data = JSON.parse((await example()).save());
+	const session = StructuredGraph.open(
+		JSON.stringify({ ...data, revision: Number.MAX_SAFE_INTEGER - 2 }),
+	);
+	await commit(session, { kind: "rename", nodeId: "n1", name: "renamed" });
+	expect(session.canUndo).toBe(true);
+	session.undo();
+	const before = session.save();
+	expect(session.canUndo).toBe(false);
+	expect(session.canRedo).toBe(false);
+	session.redo();
+	session.undo();
+	expect(
+		await session.commitGraphEdit(request(session, create("table", "new"))),
+	).toMatchObject({ status: "rejected", message: "Revision limit reached." });
+	expect(session.save()).toBe(before);
+});
+it("reports creation limits in discovery and allows edits that need no new ID", async () => {
+	const saved = JSON.parse((await example()).save());
+	for (const field of ["revision", "next"]) {
+		const session = StructuredGraph.open(
+			JSON.stringify({ ...saved, [field]: Number.MAX_SAFE_INTEGER }),
+		);
+		const { revision, graphId } = session.readGraph();
+		const query = { graphId, revision, context: { kind: "source" as const } };
+		const message =
+			field === "revision"
+				? "Revision limit reached."
+				: "Node ID limit reached.";
+		expect(session.discover(query)).toEqual({ kind: "unavailable", message });
+		expect(session.discover({ ...query, revision: revision - 1 })).toEqual({
+			kind: "conflict",
+		});
+		expect(
+			session.previewGraphEdit(request(session, create("table", "extra"))),
+		).toEqual({ status: "rejected", message });
+		if (field === "next")
+			await commit(session, { kind: "rename", nodeId: "n1", name: "changed" });
+	}
+});
+it("marks the filter minimum optional and accepts the offered default", async () => {
+	const session = await example();
+	const producer = port("n1");
+	const result = session.discover({
+		graphId: "demo",
+		revision: 1,
+		context: { kind: "append", producer },
+	});
+	if (result.kind !== "components") throw Error(result.kind);
+	const choice = result.components.find((c) => c.key === "filter");
+	if (!choice) throw Error("Missing Filter");
+	expect(choice.arguments[0]?.optional).toBe(true);
+	await commit(session, {
+		kind: "create",
+		operationId: choice.key,
+		producer,
+		name: choice.name,
+		values: choice.defaults,
+	});
+	expect(
+		session.readGraph().nodes.find((n) => n.name === choice.name)?.inputs[1]
+			?.binding.kind,
+	).toBe("unbound");
+});
