@@ -8,6 +8,7 @@ import { AsyncDuckDB, VoidLogger } from "@duckdb/duckdb-wasm";
 import worker from "@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url";
 import wasm from "@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url";
 import { planBikeConnection } from "./bike-connection";
+import { bikeGraph } from "./bike-graph";
 import { bikeComponents, bikeOperations } from "./bike-operations";
 import {
 	bindings,
@@ -207,7 +208,9 @@ export async function openBikeSession(
 		);
 		// Serialize access to the prepared statement. The SDK rejects superseded replies.
 		let tail = Promise.resolve();
+		const graphId = crypto.getRandomValues(new Uint32Array(4)).join("-");
 		return new WorkflowSession(initial, {
+			graph: (snapshot) => bikeGraph(graphId, snapshot),
 			planConnection: planBikeConnection,
 			operations: (snapshot) =>
 				bikeOperations(snapshot).filter((op) => numeric || !op.producer),
