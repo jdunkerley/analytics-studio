@@ -52,6 +52,25 @@ async function example() {
 	);
 	return session;
 }
+it("chooses the earliest declaration among all currently ready nodes", async () => {
+	const session = StructuredGraph.create("interleaved");
+	await commit(
+		session,
+		create("table", "orders"),
+		create("filter", "clean", "n1"),
+		create("table", "rates"),
+		create("table", "extra"),
+	);
+	const order = () => session.readGraph().nodes.map((node) => node.id);
+	expect(order()).toEqual(["n1", "n2", "n3", "n4"]);
+	await commit(session, connect(port("n2", "table"), "n3"));
+	expect(order()).toEqual(["n1", "n3", "n2", "n4"]);
+	expect(StructuredGraph.open(session.save()).readGraph()).toEqual(
+		session.readGraph(),
+	);
+	session.undo();
+	expect(order()).toEqual(["n1", "n2", "n3", "n4"]);
+});
 it("saves a revision without Code or evaluation and preserves identity across reload and history", async () => {
 	const session = await example();
 	const first = session.readGraph();
