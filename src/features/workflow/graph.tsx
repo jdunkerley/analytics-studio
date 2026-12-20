@@ -299,8 +299,6 @@ export function Graph({
 					getComputedStyle(producer).getPropertyValue("--step-accent");
 				port.style.setProperty("--wire", color);
 				const node = port.closest<HTMLElement>("[data-node]");
-				if (port.dataset.receiver && node)
-					node.style.setProperty("--receiver-color", color);
 				if (!port.dataset.receiver && node) {
 					const anchor = Array.from(
 						node.querySelectorAll<HTMLElement>("[data-anchor]"),
@@ -316,7 +314,7 @@ export function Graph({
 					port.style.top = rect.top - card.top + "px";
 				}
 				const to = (port.querySelector("span") ?? port).getBoundingClientRect();
-				// The rail and table receiver share a fixed inset.
+				// The output and table receiver share a fixed inset.
 				const x = from.left + 14 - bounds.left;
 				const y = from.bottom - bounds.top;
 				const end = to.left + to.width / 2 - bounds.left;

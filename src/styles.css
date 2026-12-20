@@ -246,17 +246,7 @@ body {
 [data-tone="sum"] {
 	--step-accent: var(--purple);
 }
-.step::before {
-	content: "";
-	position: absolute;
-	left: 13px;
-	width: 1.5px;
-	top: var(--start-y, 22px);
-	bottom: 0;
-	background: var(--step-accent);
-	opacity: 0.7;
-}
-.step::after {
+.step:not([data-member])::after {
 	content: "";
 	position: absolute;
 	left: 9px;
@@ -268,17 +258,6 @@ body {
 	border-radius: 50%;
 }
 
-.step[data-member]::after {
-	pointer-events: none;
-	top: 0;
-	left: 13px;
-	width: 1.5px;
-	height: var(--start-y, 22px);
-	border: none;
-	border-radius: 0;
-	background: var(--receiver-color);
-	opacity: 0.7;
-}
 .ports .port[data-receiver] {
 	top: calc(var(--start-y, 22px) - 5px);
 	left: 9px;
