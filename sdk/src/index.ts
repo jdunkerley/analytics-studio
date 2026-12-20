@@ -1,6 +1,7 @@
 export * from "./discovery";
 export * from "./edits";
 export * from "./graph";
+export { StructuredGraph } from "./structured";
 
 import type { TablePreview } from "./table";
 

@@ -10,6 +10,8 @@ export interface ComponentDescriptor extends ComponentInfo {
 		readonly label: string;
 		readonly choices: readonly string[];
 		readonly literal?: boolean;
+		/** Blank text leaves this argument unbound. */
+		readonly optional?: boolean;
 	}[];
 	readonly defaults: readonly string[];
 }
