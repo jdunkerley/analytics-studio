@@ -4,9 +4,10 @@ import type {
 	WorkflowSnapshot,
 } from "@analytics-studio/sdk";
 import { parseBikeSource } from "./bike-source";
+import type { BikePlanDocument } from "./bike-steps";
 
 export function planBikeConnection(
-	{ steps, source }: WorkflowSnapshot,
+	{ steps, source }: WorkflowSnapshot | BikePlanDocument,
 	{ producer, from, to }: Connection,
 ) {
 	function input(target: ConnectionTarget) {
@@ -27,6 +28,7 @@ export function planBikeConnection(
 		throw Error("Connection changed. Try again.");
 	function replace(slot: ReturnType<typeof input>, id: string | undefined) {
 		const next = steps.find((s) => s.id === id);
+		if (!next && id !== undefined) throw Error("Unknown connection source.");
 		if (!next)
 			throw Error("Moving this wire would leave a required input empty.");
 		const { step, binding, token, start } = slot;
@@ -45,7 +47,10 @@ export function planBikeConnection(
 			);
 		if (next.id === binding.stepId)
 			throw Error("This input is already connected.");
-		if (steps.indexOf(next) >= steps.indexOf(step))
+		if (
+			steps.findIndex((s) => s.id === next.id) >=
+			steps.findIndex((s) => s.id === step.id)
+		)
 			throw Error("Out of scope. Define the source before this step.");
 		if (binding.kind === "scalar" && !next.editableValue)
 			throw Error("Use a number declaration for this threshold.");
