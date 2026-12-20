@@ -34,6 +34,7 @@ export function StreamAction({
 		if (open) dialog.current?.showModal();
 	}, [open]);
 	const insert = step.insert;
+	const parameterLabel = insert?.parameterLabel ?? "Parameter";
 	useAnchor(dialog, trigger, open && !!insert);
 	if (!session.canPatch || (!insert && !step.replacements)) return null;
 	const choices = steps.filter((s) => step.replacements?.includes(s.id));
@@ -71,6 +72,7 @@ export function StreamAction({
 					if (blocked) return;
 					trigger.current?.focus();
 					setConflict(!!document.querySelector(".step form"));
+					setMatched(true);
 					setError("");
 					setOpen(true);
 				}}
@@ -120,7 +122,7 @@ export function StreamAction({
 												id: insert.label,
 												label: insert.label,
 												component: insert.component,
-												inputs: `${source?.name ?? insert.argument} · Minimum trips`,
+												inputs: `${source?.name ?? insert.argument} · ${parameterLabel}`,
 												select: () =>
 													dialog.current
 														?.querySelector<HTMLInputElement>(
@@ -171,7 +173,7 @@ export function StreamAction({
 								>
 									{insert ? (
 										<label hidden={!matched} className="block">
-											Minimum trips
+											{parameterLabel}
 											<input
 												name="value"
 												inputMode="numeric"

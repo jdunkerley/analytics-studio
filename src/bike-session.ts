@@ -181,6 +181,7 @@ export async function openBikeSession(
 										? {
 												argument: "table",
 												label: "Insert filter",
+												parameterLabel: "Minimum trips",
 												component: bikeComponents.Filter,
 												defaultValue: "200",
 											}

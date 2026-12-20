@@ -85,5 +85,12 @@ test("browse compatible components and share favourites with wire insertion", as
 	await search.focus();
 	await page.keyboard.press("Escape");
 	await expect(wire).toBeFocused();
+	await wire.click();
+	await expect(search).toHaveValue("");
+	await expect(button("Insert filter")).toHaveAccessibleDescription(
+		/stations · Minimum trips/,
+	);
+	await expect(button("Insert")).toBeEnabled();
+	await button("Cancel").click();
 	await expect(total).toContainText("855");
 });

@@ -54,6 +54,8 @@ export interface Step {
 		readonly component?: ComponentInfo;
 		readonly argument: string;
 		readonly label: string;
+		/** Display name of the parameter configured on the inserted step. */
+		readonly parameterLabel?: string;
 		readonly defaultValue: string;
 	};
 	/** Empty when no safe replacement exists. */
