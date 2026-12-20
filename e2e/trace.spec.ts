@@ -10,7 +10,7 @@ test("trace inputs and rewire only the threshold", async ({ page: p }) => {
 	async function aligned(n: number) {
 		await expect
 			.poll(() =>
-				p.locator(".stream-graph .step").evaluateAll((nodes) =>
+				p.locator(".stream-graph:visible .step").evaluateAll((nodes) =>
 					nodes.every((node) => {
 						// Only the SVG connects steps. No rail extends through the result.
 						if (getComputedStyle(node, "::before").content !== "none")
@@ -36,7 +36,7 @@ test("trace inputs and rewire only the threshold", async ({ page: p }) => {
 			.toBe(true);
 		await expect
 			.poll(() =>
-				p.locator(".stream-graph").evaluate((g) => {
+				p.locator(".stream-graph:visible").evaluate((g) => {
 					const ports = g.querySelectorAll("[data-source]");
 					const paths = g.querySelectorAll("svg > path[data-producer]");
 					if (paths.length !== ports.length) return -1;

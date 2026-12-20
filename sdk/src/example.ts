@@ -24,6 +24,9 @@ export const exampleClient: WorkflowClient = {
 				id: "total",
 				name: "trips",
 				expression: 'sum(stations, column="Trips")',
+				bindings: [
+					{ argument: "table", kind: "table", stepId: "stations", offset: 4 },
+				],
 				result: {
 					kind: "scalar",
 					value: sumTrips(rows),
