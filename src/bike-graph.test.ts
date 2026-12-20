@@ -5,7 +5,7 @@ import {
 } from "@analytics-studio/sdk";
 import { evaluateBikeTrips } from "@analytics-studio/sdk/example";
 import { expect, it } from "vitest";
-import { bikeGraph } from "./bike-graph";
+import { bikeGraph, bikeResults } from "./bike-graph";
 import { bindings } from "./bike-project";
 import { parseBikeSource, patchBikeSource } from "./bike-source";
 
@@ -32,12 +32,19 @@ function snapshot(source: string): WorkflowSnapshot {
 }
 it("projects stable Bike identities across rename and undo without exposing draft revisions", async () => {
 	const session = new WorkflowSession(snapshot(example.source), {
+		results: bikeResults,
 		graph: (doc) => bikeGraph("test", doc),
 		patch: patchBikeSource,
 		evaluate: async (source) => snapshot(source),
 		close() {},
 	});
 	const initial = session.readGraph();
+	expect(session.readResults()?.outputs).toEqual(
+		example.steps.map((step) => ({
+			output: { nodeId: step.id, portId: "result" },
+			preview: step.result,
+		})),
+	);
 	if (!initial) throw Error("Expected the initial graph");
 	expect(graphEdges(initial)).toHaveLength(3);
 	expect(initial.nodes[2]?.inputs.map((port) => port.role)).toEqual([

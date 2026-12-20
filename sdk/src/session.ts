@@ -16,6 +16,11 @@ import type {
 	StepEdit,
 	WorkflowSnapshot,
 } from "./index";
+import {
+	type GraphResults,
+	type OutputResult,
+	projectResults,
+} from "./results";
 
 // Project only declared fields. Adapter metadata can contain mutable state
 // or cycles and must never enter the serialisable graph or be frozen here.
@@ -75,12 +80,14 @@ export function immutableGraph(
 }
 
 export interface EvaluationAdapter {
+	/** Project already evaluated outputs for this exact applied document. No execution or side effects. */
+	results?(snapshot: WorkflowSnapshot): readonly OutputResult[];
 	/** Pure and deterministic. Validate the entire batch or throw. Never publish intermediate states. */
 	planGraphEdit?(
 		snapshot: WorkflowSnapshot,
 		commands: readonly GraphCommand[],
 	): EditSummary & { readonly source: string };
-	/** Project the applied document without executing it. Keep graphId stable for this session. */
+	/** Project the applied document without executing it. Keep graphId stable within a session and use a fresh ID when revisions restart. */
 	graph?(snapshot: WorkflowSnapshot): Omit<GraphSnapshot, "revision">;
 	/**
 	 * Validate without evaluating or mutating the workflow. Preview and
@@ -242,6 +249,16 @@ export class WorkflowSession implements GraphEditor {
 		graphEdges(graph);
 		this.lastGraph = graph;
 		return graph;
+	}
+	private lastResults?: GraphResults;
+	readResults(): GraphResults | undefined {
+		if (!this.adapter.results) return;
+		const graph = this.readGraph();
+		if (!graph?.capabilities.execution) return;
+		if (this.lastResults?.revision === graph.revision) return this.lastResults;
+		const results = projectResults(graph, this.adapter.results(this.applied));
+		this.lastResults = results;
+		return results;
 	}
 	private planEdit(
 		request: GraphEdit,
