@@ -7,6 +7,7 @@ export {
 	type OutputResult,
 	resultFor,
 } from "./results";
+export { StructuredGraph } from "./structured";
 
 import type { TablePreview } from "./table";
 

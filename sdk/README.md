@@ -111,6 +111,33 @@ session restarts the revision counter. Keep that ID stable within the
 session. Reusing an ID and revision for a different evaluation would let
 a retained batch match the wrong graph. Bike generates a new ID on open.
 
+### Structured example
+
+`StructuredGraph.create(graphId)` creates an empty local graph. Give each
+new document its own unique ID. The example supports Table and Number
+sources, Filter with an optional numeric minimum, and Join with an optional
+right input. It has no Code view or evaluator. Use discovery to obtain
+component keys, arguments and defaults. Use `readGraph()` after committing
+or restoring history.
+
+Set an optional input to `unbound` to clear it. Delete leaves connections
+for the batch to repair. Bypass replaces every use of a filter with its
+upstream table. Move bypasses that filter then inserts it on a connected
+table input, keeping its ID and minimum. Only the final batch must be a
+valid acyclic graph. Disconnected required inputs and incompatible types
+are rejected. Undo and redo advance revision and never recycle IDs.
+
+`save()` returns native JSON. `StructuredGraph.open(text)` validates the
+document and restores identity, revision and the next ID. History is local
+to the session. Cancel gestures before replacing a document. This example
+assumes one writer per document and does not coordinate concurrent copies.
+
+A blank Filter minimum starts unbound. Moving a filter to an existing
+consumer detaches its other consumers. Discovery filters components by
+the published graph. Batch edits validate binding types on the final graph.
+A document at the maximum safe integer revision remains readable and can
+be saved, but edits and history are disabled.
+
 ### Source-backed controls
 
 This bridge migrates existing WorkflowSession controls to graph commands.

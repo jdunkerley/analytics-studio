@@ -50,7 +50,7 @@ function copyBinding(binding: GraphBinding): GraphBinding {
 	}
 }
 
-function immutableGraph(
+export function immutableGraph(
 	graph: Omit<GraphSnapshot, "revision">,
 	revision: number,
 ): GraphSnapshot {
