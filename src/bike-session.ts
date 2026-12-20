@@ -9,7 +9,7 @@ import worker from "@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url";
 import wasm from "@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url";
 import { planBikeConnection } from "./bike-connection";
 import { planBikeEdit } from "./bike-edits";
-import { bikeGraph } from "./bike-graph";
+import { bikeGraph, bikeResults } from "./bike-graph";
 import {
 	bikeComponents,
 	bikeOperations,
@@ -193,6 +193,7 @@ export async function openBikeSession(
 		let tail = Promise.resolve();
 		const graphId = crypto.getRandomValues(new Uint32Array(4)).join("-");
 		return new WorkflowSession(initial, {
+			results: bikeResults,
 			components: (snapshot, context) =>
 				describeBikeComponents(snapshot, context, numeric),
 			planGraphEdit: (snapshot, commands) =>
