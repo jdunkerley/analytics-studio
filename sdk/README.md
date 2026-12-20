@@ -80,3 +80,16 @@ queries supersede earlier ones even at the same revision. Results include
 the original graph ID and revision for later submission. Stale responses
 and errors are ignored. Current errors propagate to the caller. A current
 conflict signals that the client needs to refresh the graph before retrying.
+
+### Revision-scoped results
+
+Execution is optional. A source adapter can project previously computed
+values with `results(snapshot)`. Each entry identifies an output port.
+The session validates those references, detaches the values and caches
+the frozen batch for that applied revision. An output can be absent.
+Reading results never starts an evaluation. Drafts, pending edits, closed
+sessions and backends without result projection return `undefined`.
+
+Use `resultFor(graph, results, port)` to ignore a response from a different
+graph or revision. Undo and redo restore values under a new revision.
+A structured backend without execution needs no results interface.

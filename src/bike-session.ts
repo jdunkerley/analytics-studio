@@ -8,7 +8,7 @@ import { AsyncDuckDB, VoidLogger } from "@duckdb/duckdb-wasm";
 import worker from "@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url";
 import wasm from "@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url";
 import { planBikeConnection } from "./bike-connection";
-import { bikeGraph } from "./bike-graph";
+import { bikeGraph, bikeResults } from "./bike-graph";
 import { bikeComponents, bikeOperations } from "./bike-operations";
 import {
 	bindings,
@@ -210,6 +210,7 @@ export async function openBikeSession(
 		let tail = Promise.resolve();
 		const graphId = crypto.getRandomValues(new Uint32Array(4)).join("-");
 		return new WorkflowSession(initial, {
+			results: bikeResults,
 			graph: (snapshot) => bikeGraph(graphId, snapshot),
 			planConnection: planBikeConnection,
 			operations: (snapshot) =>

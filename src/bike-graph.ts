@@ -29,3 +29,10 @@ export function bikeGraph(
 		})),
 	};
 }
+
+export function bikeResults(snapshot: WorkflowSnapshot) {
+	return snapshot.steps.map((step) => ({
+		output: { nodeId: step.id, portId: "result" },
+		preview: step.result,
+	}));
+}
