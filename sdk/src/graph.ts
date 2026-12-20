@@ -11,7 +11,7 @@ export type GraphBinding =
 			readonly value: string | number | boolean | null;
 	  }
 	| { readonly kind: "expression"; readonly text: string }
-	| { readonly kind: "default" | "unbound" };
+	| { readonly kind: "default" | "unbound" | "missing" };
 
 export interface GraphPort {
 	readonly id: string;

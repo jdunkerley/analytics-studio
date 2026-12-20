@@ -2,6 +2,7 @@ import {
 	createContext,
 	type ReactNode,
 	useLayoutEffect,
+	useRef,
 	useState,
 } from "react";
 
@@ -11,6 +12,57 @@ export const StatusSlot = createContext<HTMLDivElement | null>(null);
 export const StructuredExample = createContext(false);
 export const EditableExample = createContext(false);
 
+export const FileSlot = createContext<HTMLDivElement | null>(null);
+export const EditSlot = createContext<HTMLDivElement | null>(null);
+const examples = {
+	original: "Bike trips",
+	filter: "Filtered bike trips",
+	structured: "Structured graph",
+};
+function Menu({ name, children }: { name: string; children: ReactNode }) {
+	const root = useRef<HTMLDetailsElement>(null);
+	useLayoutEffect(() => {
+		const el = root.current;
+		if (!el) return;
+		function closeOutside(event: Event) {
+			if (event.target instanceof Node && !root.current?.contains(event.target))
+				el?.removeAttribute("open");
+		}
+		function choose(event: MouseEvent) {
+			if (
+				event.target instanceof Element &&
+				event.target.closest("button:enabled") &&
+				root.current
+			) {
+				root.current.open = false;
+				root.current.querySelector("summary")?.focus();
+			}
+		}
+		el.addEventListener("click", choose, true);
+		document.addEventListener("pointerdown", closeOutside);
+		document.addEventListener("focusin", closeOutside);
+		return () => {
+			el.removeEventListener("click", choose, true);
+			document.removeEventListener("pointerdown", closeOutside);
+			document.removeEventListener("focusin", closeOutside);
+		};
+	}, []);
+	return (
+		<details
+			className="studio-menu"
+			ref={root}
+			onKeyDown={(event) => {
+				if (event.key === "Escape") {
+					event.currentTarget.open = false;
+					event.currentTarget.querySelector("summary")?.focus();
+				}
+			}}
+		>
+			<summary aria-label={name}>{name}</summary>
+			<div className="project-menu">{children}</div>
+		</details>
+	);
+}
 function ThemeControl() {
 	const [theme, setTheme] = useState(() => {
 		try {
@@ -63,7 +115,9 @@ function ThemeControl() {
 export function Shell({ children }: { children: ReactNode }) {
 	const [menu, setMenu] = useState<HTMLDivElement | null>(null);
 	const [slot, setSlot] = useState<HTMLDivElement | null>(null);
-	const [example, setExample] = useState("original");
+	const [example, setExample] = useState<keyof typeof examples>("original");
+	const [file, setFile] = useState<HTMLDivElement | null>(null);
+	const [edit, setEdit] = useState<HTMLDivElement | null>(null);
 	const editable = example === "filter";
 	return (
 		<div className="studio flex h-dvh flex-col">
@@ -77,17 +131,31 @@ export function Shell({ children }: { children: ReactNode }) {
 					</span>
 					<span className="brand-name">Analytics Studio</span>
 				</h1>
-				<div hidden={example === "original"} ref={setMenu} />
-				<select
-					aria-label="Example"
-					className="cursor-pointer"
-					value={example}
-					onChange={(event) => setExample(event.target.value)}
-				>
-					<option value="original">Bike trips</option>
-					<option value="filter">Filtered bike trips</option>
-					<option value="structured">Structured graph</option>
-				</select>
+				<strong className="project-name">{examples[example]}</strong>
+				<Menu name="File">
+					<div ref={setFile} />
+					<div className="example-list">
+						<span className="example-label text-muted text-xs">Examples</span>
+						{(Object.keys(examples) as (keyof typeof examples)[]).map((key) => (
+							<button
+								className="disclosure"
+								type="button"
+								key={key}
+								aria-current={example === key ? "true" : undefined}
+								onClick={() => setExample(key)}
+							>
+								{examples[key]}
+							</button>
+						))}
+					</div>
+				</Menu>
+				<Menu name="Edit">
+					<div ref={setEdit} />
+					{example === "original" && (
+						<span className="text-muted text-sm">Read-only workflow</span>
+					)}
+				</Menu>
+				<div hidden={!editable} ref={setMenu} />
 				<div
 					ref={setSlot}
 					className="flex items-center gap-2 text-muted text-sm"
@@ -99,15 +167,19 @@ export function Shell({ children }: { children: ReactNode }) {
 				<ThemeControl />
 			</header>
 			<main className="flex min-h-0 flex-1 flex-col">
-				<EditableExample.Provider value={editable}>
-					<ProjectSlot.Provider value={menu}>
-						<StatusSlot.Provider value={editable ? slot : null}>
-							<StructuredExample.Provider value={example === "structured"}>
-								{children}
-							</StructuredExample.Provider>
-						</StatusSlot.Provider>
-					</ProjectSlot.Provider>
-				</EditableExample.Provider>
+				<FileSlot.Provider value={file}>
+					<EditSlot.Provider value={edit}>
+						<EditableExample.Provider value={editable}>
+							<ProjectSlot.Provider value={menu}>
+								<StatusSlot.Provider value={editable ? slot : null}>
+									<StructuredExample.Provider value={example === "structured"}>
+										{children}
+									</StructuredExample.Provider>
+								</StatusSlot.Provider>
+							</ProjectSlot.Provider>
+						</EditableExample.Provider>
+					</EditSlot.Provider>
+				</FileSlot.Provider>
 			</main>
 		</div>
 	);

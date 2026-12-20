@@ -9,7 +9,14 @@ stays clear when you fold the expression or hide the result. Code uses
 the same colors as the cards for names, references, functions, arguments
 and literals.
 
-Choose **Structured graph** in the example selector to edit a graph without
+Select an editable card and press **Delete** or use its trash icon. Downstream
+cards stay in place with missing required inputs. Reconnect them from a
+compatible output. Optional connections reset to their default (an empty
+input in Structured graph, or 200 for the Bike threshold). Choose **Edit**
+then **Undo** to restore the card and all its connections in one action.
+Deleting a filter differs from bypassing it, which keeps the stream connected.
+
+Choose **Structured graph** under **File** to edit a graph without
 Code or execution. Add two tables with **+ Source**, add a Filter and Join
 with the **+** on an output, then drag the second table output to the unbound right
 input and confirm the connection. You can also activate the output with the keyboard and choose the
@@ -18,7 +25,7 @@ delete and, for filters, move and bypass. Moving a filter reconnects
 all its old consumers to the upstream table before inserting it on one wire.
 
 Edits, undo and redo save automatically in this browser, separately from Bike.
-Use the project menu to export or open native JSON. Opening a file requires
+Use the **File** menu to export or open native JSON. Opening a file requires
 confirmation. Reloading restores the current graph and clears undo history.
 If the saved graph is unreadable or storage is temporarily unavailable,
 export any new work. Once storage is available, open a valid project and
@@ -93,7 +100,7 @@ unavailable. Switching views leaves the workflow and results unchanged.
 
 ## Build from an empty canvas
 
-From the project menu beside the title choose **New Project** and
+From the **File** menu beside the title choose **New Project** and
 **Start empty**. Choose **Add source**, search for **Bike trips** and
 choose **Add**. Use **+ Source** in the next canvas column or a table's
 **+** for compatible steps.
@@ -155,7 +162,7 @@ reload to resume. Reconnect external data when prompted. **Download stored workf
 exports the local file unchanged before you reconnect or replace it. If storage fails
 or another tab changes the stored project, export a copy before leaving.
 
-Use **Export project** in the project menu for a portable JSON download.
+Use **Export project** in the **File** menu for a portable JSON download.
 Export before replacing the current workflow with **New Project** or
 **Open Project**. Cancelling or opening a malformed file leaves it intact.
 

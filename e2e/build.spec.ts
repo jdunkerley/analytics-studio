@@ -12,8 +12,13 @@ test("build, inspect and reopen a workflow by keyboard", async ({
 	if (process.env.CAPTURE_WORKFLOW)
 		await p.screenshot({ path: ".playwright/readonly36.png", fullPage: true });
 	await p.keyboard.press("Tab");
-	await expect(p.getByRole("combobox", { name: "Example" })).toBeFocused();
-	await p.keyboard.press("ArrowDown");
+	await expect(p.getByLabel("File", { exact: true })).toBeFocused();
+	await p.keyboard.press("Enter");
+	await p.keyboard.press("Tab");
+	await p.keyboard.press("Tab");
+	await expect(
+		p.getByRole("button", { name: "Filtered bike trips" }),
+	).toBeFocused();
 	await p.keyboard.press("Enter");
 	const b = (name: string) => p.getByRole("button", { name, exact: true });
 	const card = (name: string) => p.getByRole("article", { name, exact: true });
@@ -29,7 +34,7 @@ test("build, inspect and reopen a workflow by keyboard", async ({
 		await expect(b(name)).toBeFocused();
 		await p.keyboard.press("Enter");
 	};
-	await p.getByLabel("Project menu").press("Enter");
+	await p.getByLabel("File", { exact: true }).press("Enter");
 	await enter("New Project");
 	await enter("Start empty");
 	await expect(b("Add source")).toBeFocused({ timeout: 15000 });
@@ -79,6 +84,7 @@ test("build, inspect and reopen a workflow by keyboard", async ({
 	await p.keyboard.type("300");
 	await enter("Add");
 	await expect(card("busy")).toContainText("1 of 1 row");
+	await p.getByLabel("Edit", { exact: true }).press("Enter");
 	await enter("Undo");
 	await pick("filter", "Filter · from stations");
 	await enter("Add");
@@ -97,20 +103,22 @@ test("build, inspect and reopen a workflow by keyboard", async ({
 	await expect(b("Add source")).toBeFocused();
 	await enter("Profile for busy");
 	await expect(card("busy")).toContainText("298");
-	await p.getByLabel("Project menu").press("Enter");
+	await p.getByLabel("File", { exact: true }).press("Enter");
 	await enter("New Project");
 	await expect(b("Start empty")).toBeVisible();
 	await enter("Cancel");
-	await p.getByLabel("Project menu").press("Enter");
+	await p.getByLabel("File", { exact: true }).press("Enter");
 	await enter("Export project");
 	const download = p.waitForEvent("download");
 	await enter("Download project");
 	const path = await (await download).path();
-	await p.getByLabel("Project menu").press("Enter");
+	await p.getByLabel("File", { exact: true }).press("Enter");
 	await enter("Open Project");
 	await p.getByLabel("Workflow file").setInputFiles(path);
 	await enter("Open workflow");
-	await expect(b("Undo")).toBeDisabled({ timeout: 15000 });
+	await expect(p.locator('[data-history="undo"]')).toBeDisabled({
+		timeout: 15000,
+	});
 	await enter("Trace busy at_least to minimum");
 	await expect(card("minimum")).toBeFocused();
 	await enter("Change expression for minimum");

@@ -45,6 +45,7 @@ function copyBinding(binding: GraphBinding): GraphBinding {
 		case "literal":
 			return Object.freeze({ kind: binding.kind, value: binding.value });
 		case "default":
+		case "missing":
 		case "unbound":
 			return Object.freeze({ kind: binding.kind });
 	}

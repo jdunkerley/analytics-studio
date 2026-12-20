@@ -147,3 +147,15 @@ it("reopens the branch bindings and rejects a swapped or downlevel branch", () =
 	doc.steps.at(-1).bindings[0].stepId = "busy";
 	expect(() => readBikeProject(JSON.stringify(doc))).toThrow();
 });
+
+it("keeps old comments inert and round trips explicit deletion metadata", () => {
+	const sample = { table: bikeInput(), external: false };
+	const old = "minimum = 200 # @bike:alternate\n# @bike:external";
+	const file = serializeBike(old, sample, false);
+	expect(JSON.parse(file).steps[0].id).toBe("minimum");
+	expect(readBikeProject(file).source).toBe(old);
+	const gap = 'amount:alternate = 400\ntotal = sum(missing(), column="Trips")';
+	const saved = serializeBike(gap, sample, false);
+	expect(JSON.parse(saved).version).toBe(6);
+	expect(readBikeProject(saved).source).toBe(gap);
+});

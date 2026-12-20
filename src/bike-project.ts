@@ -29,17 +29,24 @@ function metadata(source: string, expectedExternal?: boolean) {
 	);
 	return {
 		// Keep downloads readable by the original reader whenever its grammar permits.
-		version: steps.some(
-			(s) =>
-				s.id === "secondTotal" ||
-				(s.id === "total" && s.references[0]?.id === "stations"),
-		)
-			? 3
-			: threshold &&
-					steps.some((s) => s.id === "minimum") &&
-					steps.some((s) => s.id === "total")
-				? 1
-				: 2,
+		version:
+			steps.some(
+				(s) =>
+					s.missingTable !== undefined ||
+					source[s.nameFrom + s.name.length] === ":",
+			) || source.split(/\r\n?|\n/).includes("@bike:external")
+				? 6
+				: steps.some(
+							(s) =>
+								s.id === "secondTotal" ||
+								(s.id === "total" && s.references[0]?.id === "stations"),
+						)
+					? 3
+					: threshold &&
+							steps.some((s) => s.id === "minimum") &&
+							steps.some((s) => s.id === "total")
+						? 1
+						: 2,
 		adapter: "bike-trips",
 		source,
 		input: external ? "external" : "bike-trips",
@@ -119,8 +126,8 @@ export function serializeBike(
 		const text = JSON.stringify({
 			...doc,
 			...(table.csv !== undefined
-				? { version: 5, csv: table.csv }
-				: { version: 4, tsv: table.tsv }),
+				? { version: doc.version === 6 ? 6 : 5, csv: table.csv }
+				: { version: doc.version === 6 ? 6 : 4, tsv: table.tsv }),
 		});
 		if (new TextEncoder().encode(text).length > projectLimit)
 			throw new Error("Project too large. Export the workflow without data.");
@@ -153,15 +160,22 @@ export function readBikeProject(text: string) {
 				doc.version === 2 ||
 				doc.version === 3 ||
 				doc.version === 4 ||
-				doc.version === 5) &&
+				doc.version === 5 ||
+				doc.version === 6) &&
 			"source" in doc &&
 			typeof doc.source === "string",
 	);
 	const { source } = doc;
 	check(source.length <= maxBytes);
 	const expected = metadata(source);
-	if (doc.version === 4 || doc.version === 5) {
-		const format = doc.version === 4 ? "tsv" : "csv";
+	if (
+		doc.version === 4 ||
+		doc.version === 5 ||
+		(doc.version === 6 && ("csv" in doc || "tsv" in doc))
+	) {
+		check((doc.version === 6) === (expected.version === 6));
+		const format =
+			doc.version === 4 || (doc.version === 6 && "tsv" in doc) ? "tsv" : "csv";
 		const raw: unknown = Reflect.get(doc, format);
 		check(expected.input === "external" && typeof raw === "string");
 		check(matches(doc, { ...expected, version: doc.version, [format]: raw }));

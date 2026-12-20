@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { editAction, openExample } from "./menus";
 
 test("edit and reopen a structured graph without Code or execution", async ({
 	page: p,
@@ -10,7 +11,7 @@ test("edit and reopen a structured graph without Code or execution", async ({
 		if (r.url().includes("duckdb")) queries.push(r.url());
 	});
 	await p.goto("/");
-	await p.getByLabel("Example", { exact: true }).selectOption("structured");
+	await openExample(p, "structured");
 	const b = (name: string) => p.getByRole("button", { name, exact: true });
 	const card = (name: string) => p.getByRole("article", { name, exact: true });
 
@@ -25,7 +26,7 @@ test("edit and reopen a structured graph without Code or execution", async ({
 	await expect(p.getByText("Start a workflow")).toBeVisible();
 	await expect(
 		p.getByText("Structured graph", { exact: true }).filter({ visible: true }),
-	).toHaveCount(0);
+	).toHaveCount(1);
 	const checkFocus = async () => {
 		await expect(b("Add source")).toBeFocused();
 		await p.keyboard.press("Tab");
@@ -54,17 +55,17 @@ test("edit and reopen a structured graph without Code or execution", async ({
 	await click("Swap inputs");
 	await click("join.table");
 	await expect(card("join").getByText("right · filter")).toBeVisible();
-	await click("Undo");
+	await editAction(p, "Undo");
 	await expect(card("join").getByText("right · table2")).toBeVisible();
 	await click("Change value for number");
 	await p.getByLabel("Value", { exact: true }).fill("12");
 	await p.keyboard.press("Enter");
 	await expect(card("number").getByText("12")).toBeVisible();
 	await click("Actions for table");
-	await expect(b("Delete")).toBeDisabled();
+	await expect(b("Delete")).toBeEnabled();
 	await click("Cancel");
 	const download = p.waitForEvent("download");
-	await p.getByLabel("Project menu").filter({ visible: true }).click();
+	await p.getByLabel("File", { exact: true }).filter({ visible: true }).click();
 	await click("Export project");
 	const path = await (await download).path();
 	await click("minimum · number");
@@ -73,10 +74,10 @@ test("edit and reopen a structured graph without Code or execution", async ({
 	const storedGraph = () =>
 		p.evaluate(() => localStorage.getItem("studio.structured"));
 	await expect.poll(storedGraph).toContain('"revision":11');
-	await click("Undo");
+	await editAction(p, "Undo");
 	await expect.poll(storedGraph).toContain('"revision":12');
 	await expect(b("minimum · number")).toBeVisible();
-	await click("Redo");
+	await editAction(p, "Redo");
 	await expect.poll(storedGraph).toContain('"revision":13');
 	await click("Actions for filter");
 	await click("join.right");
@@ -104,7 +105,7 @@ test("edit and reopen a structured graph without Code or execution", async ({
 	await click("Replace graph");
 	await expect(card("filter")).toHaveAttribute("data-node", "n2");
 	await expect(b("minimum · number")).toBeVisible();
-	await expect(b("Undo")).toBeDisabled();
+	await expect(p.locator('[data-history="undo"]')).toBeDisabled();
 	await click("right · table2");
 	await click("Insert step");
 	await click("Filter");
@@ -114,11 +115,11 @@ test("edit and reopen a structured graph without Code or execution", async ({
 	await p.getByLabel("Name", { exact: true }).fill("clean");
 	await p.keyboard.press("Enter");
 	await expect(card("clean")).toBeVisible();
-	await p.getByLabel("Example", { exact: true }).selectOption("original");
-	await p.getByLabel("Example", { exact: true }).selectOption("structured");
+	await openExample(p, "original");
+	await openExample(p, "structured");
 	await expect(card("clean")).toBeVisible();
 	await p.reload();
-	await p.getByLabel("Example", { exact: true }).selectOption("structured");
+	await openExample(p, "structured");
 	await expect(card("clean")).toBeVisible();
 	await expect(b("Save graph")).toHaveCount(0);
 	await expect(p.getByText("+ Step", { exact: true })).toHaveCount(0);
@@ -128,12 +129,11 @@ test("edit and reopen a structured graph without Code or execution", async ({
 test("structured edits and file replacement preserve the edited Bike project", async ({
 	page: p,
 }) => {
-	const example = p.getByLabel("Example", { exact: true });
 	const b = (name: string) => p.getByRole("button", { name, exact: true });
 	const total = p.getByRole("article", { name: "total", exact: true });
 	const stored = () => p.evaluate(() => localStorage.getItem("studio.current"));
 	await p.goto("/");
-	await example.selectOption("filter");
+	await openExample(p, "filter");
 	await expect(total).toContainText("596", { timeout: 15000 });
 	await b("Actions for minimum").click();
 	await b("Show in Code").click();
@@ -141,9 +141,9 @@ test("structured edits and file replacement preserve the edited Bike project", a
 	await expect(total).toContainText("757");
 	await expect.poll(stored).toContain("160");
 	const saved = await stored();
-	await example.selectOption("structured");
+	await openExample(p, "structured");
 	const download = p.waitForEvent("download");
-	await p.getByLabel("Project menu").filter({ visible: true }).click();
+	await p.getByLabel("File", { exact: true }).filter({ visible: true }).click();
 	await b("Export project").click();
 	const path = await (await download).path();
 	await b("Add source").click();
@@ -153,11 +153,11 @@ test("structured edits and file replacement preserve the edited Bike project", a
 	await p.getByLabel("Graph file").setInputFiles(path);
 	await b("Replace graph").click();
 	await expect(p.getByText("Start a workflow")).toBeVisible();
-	await example.selectOption("filter");
+	await openExample(p, "filter");
 	await expect(total).toContainText("757");
 	expect(await stored()).toBe(saved);
 	await p.reload();
-	await example.selectOption("filter");
+	await openExample(p, "filter");
 	await expect(total).toContainText("757");
 });
 
@@ -165,7 +165,7 @@ test("structured edits protect newer local work and keep theme at the right edge
 	page,
 }) => {
 	await page.goto("/");
-	await page.getByLabel("Example", { exact: true }).selectOption("structured");
+	await openExample(page, "structured");
 	for (const width of [390, 1280]) {
 		await page.setViewportSize({ width, height: 780 });
 		const edge = await page
@@ -192,8 +192,7 @@ test("only a confirmed replacement recovers an unreadable saved graph", async ({
 	page: p,
 }) => {
 	await p.goto("/");
-	const select = () =>
-		p.getByLabel("Example", { exact: true }).selectOption("structured");
+	const select = () => openExample(p, "structured");
 	const stored = () =>
 		p.evaluate(() => localStorage.getItem("studio.structured"));
 	const b = (name: string) => p.getByRole("button", { name, exact: true });
@@ -231,7 +230,7 @@ test("a rejected inline rename can be corrected without competing graph actions"
 	page: p,
 }) => {
 	await p.goto("/");
-	await p.getByLabel("Example", { exact: true }).selectOption("structured");
+	await openExample(p, "structured");
 	const b = (name: string) => p.getByRole("button", { name, exact: true });
 	for (const name of [
 		"Add source",
@@ -252,7 +251,6 @@ test("a rejected inline rename can be corrected without competing graph actions"
 		"minimum · Unbound",
 		"Insert before filter",
 		"Add step from table",
-		"Undo",
 		"Add source",
 	])
 		await expect(b(name)).toBeDisabled();
@@ -266,7 +264,7 @@ test("queued structured writes protect reload until saved", async ({
 	page: p,
 }) => {
 	await p.goto("/");
-	await p.getByLabel("Example", { exact: true }).selectOption("structured");
+	await openExample(p, "structured");
 	const canLeave = () =>
 		p.evaluate(() =>
 			window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
@@ -296,7 +294,7 @@ test("queued structured writes protect reload until saved", async ({
 	await p.evaluate(() => window.dispatchEvent(new Event("release-write")));
 	await expect.poll(canLeave).toBe(true);
 	await p.reload();
-	await p.getByLabel("Example", { exact: true }).selectOption("structured");
+	await openExample(p, "structured");
 	await expect(
 		p.getByRole("button", { name: "Rename table", exact: true }),
 	).toBeVisible();
@@ -316,7 +314,7 @@ test("recovered storage is checked again when confirming a replacement", async (
 		};
 	});
 	await p.goto("/");
-	await p.getByLabel("Example", { exact: true }).selectOption("structured");
+	await openExample(p, "structured");
 	await expect(p.getByRole("alert")).toContainText(
 		"Local storage is unavailable",
 	);
@@ -354,7 +352,7 @@ test("connection discovery explains exhausted revisions on click and drag", asyn
 	page: p,
 }) => {
 	await p.goto("/");
-	await p.getByLabel("Example", { exact: true }).selectOption("structured");
+	await openExample(p, "structured");
 	await p.getByLabel("Graph file").setInputFiles({
 		name: "graph.json",
 		mimeType: "application/json",
@@ -390,4 +388,105 @@ test("connection discovery explains exhausted revisions on click and drag", asyn
 	await p.keyboard.press("Escape");
 	await output.dragTo(p.getByRole("button", { name: "Rename filter" }));
 	await expect(p.getByRole("alert")).toContainText("Revision limit reached");
+});
+
+test("first activation reads the latest graph and later switches preserve undo", async ({
+	page,
+	context,
+}) => {
+	const other = await context.newPage();
+	await page.goto("/");
+	await other.goto("/");
+	const example = other.getByLabel("File", { exact: true });
+	await expect(example).toBeVisible();
+	await openExample(page, "structured");
+	for (const name of ["Add source", "Table", "Add"])
+		await page.getByRole("button", { name, exact: true }).click();
+	await expect
+		.poll(() => page.evaluate(() => localStorage.getItem("studio.structured")))
+		.toContain("table");
+	await openExample(other, "structured");
+	const b = (name: string) => other.getByRole("button", { name, exact: true });
+	await expect(b("Rename table")).toBeVisible();
+	for (const name of ["Add source", "Number", "Add"]) await b(name).click();
+	await expect(b("Rename number")).toBeVisible();
+	await openExample(other, "original");
+	await openExample(other, "structured");
+	await editAction(other, "Undo");
+	await expect(b("Rename number")).toHaveCount(0);
+	await expect(b("Rename table")).toBeVisible();
+	await expect(
+		other.getByRole("region", { name: "Workflow", exact: true }),
+	).toHaveCount(1);
+});
+
+test("shared selection deletes by key and icon, preserves gaps and supports undo", async ({
+	page: p,
+}) => {
+	await p.goto("/");
+	await openExample(p, "structured");
+	const b = (name: string) => p.getByRole("button", { name, exact: true });
+	const card = (name: string) => p.getByRole("article", { name, exact: true });
+	await b("Add source").click();
+	await b("Table").click();
+	await b("Add").click();
+	await b("Add step from table").click();
+	await b("Filter · from table").click();
+	await b("Add").click();
+	await card("table").click({ position: { x: 10, y: 12 } });
+	await expect(b("Delete table")).toBeVisible();
+	await p.keyboard.press("Delete");
+	await expect(b("table · Missing")).toBeVisible();
+	await editAction(p, "Undo");
+	await editAction(p, "Redo");
+	await b("Add source").click();
+	await b("Table").click();
+	await b("Add").click();
+	await b("Add step from table").click();
+	await b("Connect table to an input…").click();
+	await b("Connect · filter.table").click();
+	await expect(b("table · table")).toBeVisible();
+	await card("filter").focus();
+	await b("Delete filter").click();
+	await expect(card("filter")).toHaveCount(0);
+	await editAction(p, "Undo");
+	await expect(card("filter")).toBeVisible();
+	await openExample(p, "filter");
+	await expect(card("busy")).toBeVisible();
+	await card("minimum").focus();
+	await b("Delete minimum").click();
+	await expect(card("minimum")).toHaveCount(0);
+	await expect(card("busy")).toContainText("200");
+	await card("stations").focus();
+	await p.keyboard.press("Delete");
+	await expect(card("busy")).toContainText("Missing table");
+	await expect(card("total")).toContainText("Missing upstream input");
+	await editAction(p, "Undo");
+	await expect(card("stations")).toBeVisible();
+	await card("busy").focus();
+	await p.keyboard.press("Delete");
+	await expect(card("total")).toContainText("Missing table");
+	await editAction(p, "Undo");
+	await expect(card("busy")).toBeVisible();
+});
+
+test("read-only Edit never exposes the hidden project's undo", async ({
+	page: p,
+}) => {
+	await p.goto("/");
+	await openExample(p, "filter");
+	const card = p.getByRole("article", { name: "minimum", exact: true });
+	await card.focus();
+	await p.keyboard.press("Delete");
+	await expect(card).toHaveCount(0);
+	await openExample(p, "original");
+	await p.getByLabel("Edit", { exact: true }).click();
+	await expect(
+		p.getByText("Read-only workflow", { exact: true }),
+	).toBeVisible();
+	await expect(p.locator("[data-history]")).toHaveCount(0);
+	await p.keyboard.press("Escape");
+	await openExample(p, "filter");
+	await editAction(p, "Undo");
+	await expect(card).toBeVisible();
 });

@@ -106,6 +106,8 @@ function binding(
 	value: Slot | undefined,
 	items: Map<string, Item>,
 ): GraphInput {
+	if (value === "missing()" && port.required && port.type === "table")
+		return { ...port, binding: { kind: "missing" } };
 	if (value === null && !port.required)
 		return { ...port, binding: { kind: "unbound" } };
 	if (validNumber(value) && port.type === "number")

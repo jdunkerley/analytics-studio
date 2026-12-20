@@ -35,6 +35,9 @@ function output(doc: Document, ref: PortRef) {
 	if (ref.portId !== "result") throw Error("Unknown output.");
 	return find(doc, ref.nodeId).id;
 }
+function connected(value: Slot | undefined): value is string {
+	return typeof value === "string" && value !== "missing()";
+}
 function slot(doc: Document, ref: PortRef) {
 	const node = find(doc, ref.nodeId);
 	const index = operations[node.operation].inputs.findIndex(
@@ -70,10 +73,7 @@ function components(
 			keys.push("filter", "join");
 	} else {
 		const id = slot(doc, context.target).value;
-		if (
-			typeof id === "string" &&
-			operations[find(doc, id).operation].type === "table"
-		)
+		if (connected(id) && operations[find(doc, id).operation].type === "table")
 			keys.push("filter", "join");
 	}
 	return keys.map((key) => descriptor(doc, key));
@@ -118,13 +118,13 @@ function add(
 			: target?.value;
 	const transform = key === "filter" || key === "join";
 	if (
-		transform !== (typeof parent === "string") ||
+		transform !== connected(parent) ||
 		(target && !transform) ||
 		cmd.values.length !== choice.arguments.length
 	)
 		throw Error("Component unavailable or invalid arguments.");
 	const values: Slot[] = [];
-	if (typeof parent === "string") values.push(parent);
+	if (connected(parent)) values.push(parent);
 	if (key === "join") values.push(null);
 	for (const value of cmd.values) {
 		if (key === "filter" && !value.trim()) {
@@ -148,7 +148,7 @@ function detach(doc: Document, item: Item) {
 	if (item.operation !== "filter")
 		throw Error("Only a filter can be bypassed or moved.");
 	const parent = item.values[0];
-	if (typeof parent !== "string") throw Error("Connect the filter first.");
+	if (!connected(parent)) throw Error("Connect the filter first.");
 	for (const node of doc.items)
 		node.values = node.values.map((v) => (v === item.id ? parent : v));
 }
@@ -195,6 +195,16 @@ function apply(doc: Document, cmd: GraphCommand) {
 				if (cmd.kind === "bypass") detach(doc, node);
 			}
 			doc.items = doc.items.filter((item) => !ids.has(item.id));
+			if (cmd.kind === "delete")
+				for (const item of doc.items) {
+					item.values = item.values.map((value, index) =>
+						typeof value === "string" && ids.has(value)
+							? operations[item.operation].inputs[index]?.required
+								? "missing()"
+								: null
+							: value,
+					);
+				}
 			break;
 		}
 		case "move": {
@@ -203,7 +213,7 @@ function apply(doc: Document, cmd: GraphCommand) {
 				throw Error("Cannot move a step onto itself.");
 			const target = slot(doc, cmd.target);
 
-			if (typeof target.value !== "string")
+			if (!connected(target.value))
 				throw Error("Choose a connected table input.");
 			detach(doc, node);
 			node.values[0] = target.value;

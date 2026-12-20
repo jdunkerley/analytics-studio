@@ -126,7 +126,7 @@ it("rejects invalid ports, types, cycles, missing inputs and unsupported operati
 			target: input("total", "missing"),
 			binding: { kind: "connection", source: result("stations") },
 		},
-		{ kind: "delete", nodeIds: ["stations"] },
+		{ kind: "delete", nodeIds: ["absent"] },
 		{ kind: "setValue", nodeId: "minimum", value: true },
 	];
 	const reasons = [
@@ -135,7 +135,7 @@ it("rejects invalid ports, types, cycles, missing inputs and unsupported operati
 		/Choose a table/,
 		/requires a value/,
 		/Input unavailable/,
-		/unavailable in Bike/,
+		/Unknown step/,
 		/safe integer/,
 	];
 	for (const [i, cmd] of invalid.entries())
@@ -334,3 +334,50 @@ it.each(["\n", "\r", "\r\n"])(
 		expect(rebuilt.affected).toEqual(["busy"]);
 	},
 );
+
+it("deletes producers without bypassing, restores the threshold default and repairs a missing table", () => {
+	const deleted = plan(source, {
+		kind: "delete",
+		nodeIds: ["minimum", "stations"],
+	});
+	expect(deleted).toContain('missing().filter(column="Trips", at_least=200)');
+	expect(
+		bikeGraph("test", snapshot(deleted)).nodes[0]?.inputs[0]?.binding.kind,
+	).toBe("missing");
+	const restored = plan(
+		deleted,
+		{ kind: "create", operationId: "bike.trips", name: "fresh", values: [] },
+		{
+			kind: "setInput",
+			target: input("busy"),
+			binding: { kind: "connection", source: result("stations") },
+		},
+	);
+	expect(restored).toContain("busy = fresh.filter");
+	const noFilter = plan(restored, { kind: "delete", nodeIds: ["busy"] });
+	expect(noFilter).toContain('sum(missing(), column="Trips") # keep busy');
+});
+it("preserves remaining slot identities and the external input on delete", () => {
+	const text =
+		source
+			.replace('sample("Bike trips")', 'input("Stations")')
+			.replace("minimum =", "old = 1\nminimum =") +
+		'\nother = sum(stations, column="Trips")';
+	const deleted = plan(text, {
+		kind: "delete",
+		nodeIds: ["minimum", "total", "stations"],
+	});
+	expect(parseBikeSource(deleted, true).steps.map((s) => s.id)).toEqual([
+		"alternate",
+		"busy",
+		"secondTotal",
+	]);
+	expect(
+		plan(deleted, {
+			kind: "create",
+			operationId: "bike.trips",
+			name: "again",
+			values: [],
+		}),
+	).toContain('again = input("Stations")');
+});

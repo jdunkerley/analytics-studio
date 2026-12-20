@@ -110,8 +110,8 @@ export async function openBikeSession(
 					total: result.get(0)?.total ?? 0,
 				};
 			}
-			const preview = threshold ? cache?.preview : undefined;
-			const total = cache?.total;
+			const preview = minimum !== undefined ? cache?.preview : undefined;
+			const total = preview ? cache?.total : undefined;
 			return {
 				source,
 				logs: [
@@ -142,7 +142,12 @@ export async function openBikeSession(
 								result: { kind: "scalar", value: Number(expression) },
 							};
 						case "busy":
-							if (!preview) throw new Error("Missing filter result.");
+							if (!preview)
+								return {
+									...step,
+									blocked: true,
+									result: tablePreview(table.columns, []),
+								};
 							return {
 								...step,
 								member: {
@@ -154,8 +159,17 @@ export async function openBikeSession(
 							};
 						default: {
 							const raw = step.bindings[0]?.stepId === "stations";
-							const value = raw ? fullTotal : total;
-							if (value === undefined) throw new Error("Missing total.");
+							const value = raw
+								? fullTotal
+								: step.bindings[0]?.stepId === "busy"
+									? total
+									: undefined;
+							if (value === undefined)
+								return {
+									...step,
+									blocked: true,
+									result: { kind: "scalar", value: "" },
+								};
 							return {
 								insert:
 									raw &&

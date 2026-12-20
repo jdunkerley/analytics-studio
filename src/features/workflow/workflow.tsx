@@ -10,19 +10,15 @@ import {
 	Suspense,
 	useContext,
 	useId,
-	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
 import { StatusSlot } from "@/features/shell/shell";
-import { StepView } from "@/features/workflow/step-view";
 import { DisclosureButton } from "@/ui/disclosure-button";
 import { CodeXml, Terminal } from "@/ui/icons";
-import { AddStep } from "./add-step";
-import { CardForm } from "./card-form";
-import { Graph, streamLayout } from "./graph";
 import { highlights } from "./syntax";
+import { WorkflowCanvas } from "./workflow-canvas";
 
 function ReadOnlyCode({ snapshot }: { snapshot: WorkflowSnapshot }) {
 	const parts = [];
@@ -78,59 +74,35 @@ export function Workflow({
 	const current =
 		snapshot.steps.find((s) => s.id === (inspected ?? selected)) ??
 		snapshot.steps[0];
-	const [cardForm, register] = useState<HTMLFormElement | null>(null);
 
 	const [request, setRequest] = useState<{ id: string }>();
 	const [panel, setPanel] = useState<"Code" | "Logs" | null>(
 		editing ? "Code" : null,
 	);
 	const status = editing?.state.status;
-	const canvas = useRef<HTMLElement>(null);
-	function focusAdded(id: string) {
-		requestAnimationFrame(() => {
-			if (
-				(document.activeElement !== document.body &&
-					!document.activeElement?.closest("dialog:not([open])") &&
-					document.activeElement !== addTrigger.current) ||
-				!addTrigger.current?.disabled
-			)
-				return;
-			canvas.current
-				?.querySelector<HTMLElement>(`[data-node="${CSS.escape(id)}"]`)
-				?.focus();
-		});
-	}
 	const addTrigger = useRef<HTMLButtonElement>(null);
-	const lastAppliedCount = useRef(snapshot.steps.length);
-	const count = snapshot.steps.length;
-	useLayoutEffect(() => {
-		if (status !== "applied") return;
-		const previous = lastAppliedCount.current;
-		lastAppliedCount.current = count;
-		if ((!count || !previous) && document.activeElement === document.body)
-			addTrigger.current?.focus();
-	}, [status, count]);
-	const positions = streamLayout(snapshot.steps);
 	return (
 		<>
-			{editing && (
-				<div className="history-tools">
-					<button
-						className="disclosure disabled:opacity-50"
-						type="button"
-						disabled={!!cardForm || !editing.session.canUndo}
-						onClick={() => editing.session.undo()}
-					>
-						Undo
-					</button>
-					<button
-						className="disclosure disabled:opacity-50"
-						type="button"
-						disabled={!!cardForm || !editing.session.canRedo}
-						onClick={() => editing.session.redo()}
-					>
-						Redo
-					</button>
+			<WorkflowCanvas
+				nodes={snapshot.steps.map((source) => ({
+					id: source.id,
+					name: source.name,
+					bindings: source.bindings,
+					kind: source.result.kind,
+					source,
+				}))}
+				session={editing?.session}
+				status={status}
+				pendingStepId={editing?.state.pendingStepId}
+				addTrigger={addTrigger}
+				selected={selected}
+				onInspect={setInspected}
+				onSelect={(id) => {
+					setSelected(id);
+					setRequest({ id });
+					setPanel("Code");
+				}}
+				tools={
 					<button
 						type="button"
 						aria-pressed={inspect}
@@ -138,115 +110,47 @@ export function Workflow({
 					>
 						Inspector
 					</button>
-				</div>
-			)}
-			<div className="flex min-h-0 flex-1 gap-3">
-				<section
-					onFocusCapture={(e) => {
-						const node = e.target.closest<HTMLElement>("[data-node]");
-						if (node) setInspected(node.dataset.node);
-					}}
-					ref={canvas}
-					aria-label="Workflow"
-					aria-busy={status === "pending"}
-					data-stale={status === "invalid" || status === "pending"}
-					className={`canvas min-h-0 flex-1 overflow-auto ${editing ? "" : "read-only"}`}
-				>
-					{editing && !snapshot.steps.length && (
-						<div className="mx-auto mt-16 max-w-md rounded-xl border border-line bg-white p-8 text-center shadow-sm">
-							<h2 className="text-lg font-semibold">Start a workflow</h2>
-							<p className="my-3 text-sm text-muted">
-								Choose a table or number, then add steps to work with it.
-							</p>
-							<AddStep
-								trigger={addTrigger}
-								focusAdded={focusAdded}
-								session={editing.session}
-								disabled={status !== "applied"}
-							/>
-						</div>
-					)}
-					<CardForm.Provider value={{ open: !!cardForm, register }}>
-						<Graph
-							steps={snapshot.steps}
-							addSource={
-								editing &&
-								count > 0 &&
-								editing.session.operations && (
-									<AddStep
-										trigger={addTrigger}
-										focusAdded={focusAdded}
-										session={editing.session}
-										disabled={status !== "applied"}
-									/>
-								)
-							}
-						>
-							{snapshot.steps.map((step) => (
-								<StepView
-									appendSession={editing?.session}
-									focusAdded={focusAdded}
-									position={positions.get(step.id)}
-									steps={snapshot.steps}
-									stale={status === "invalid" || status === "pending"}
-									step={step}
-									key={step.id}
-									selected={selected === step.id}
-									session={
-										status === "applied" ||
-										editing?.state.pendingStepId === step.id
-											? editing?.session
-											: undefined
-									}
-									select={
-										step.range && (status === "applied" || status === "draft")
-											? () => {
-													setSelected(step.id);
-													setRequest({ id: step.id });
-													setPanel("Code");
-												}
-											: undefined
-									}
-								/>
-							))}
-						</Graph>
-					</CardForm.Provider>
-				</section>
-				{inspect && current && (
-					<aside aria-label="Inspector" className="inspector">
-						<h2>{current.name}</h2>
-						<code>{current.expression}</code>
-						{current.result.kind === "scalar" ? (
-							<p>{current.result.value}</p>
-						) : (
-							<>
-								<p>{current.result.rowCount} rows</p>
-								{current.result.columns.map((column, i) => {
-									const p =
-										current.result.kind === "table"
-											? current.result.profiles[i]
-											: undefined;
-									return (
-										p && (
-											<div key={column.id}>
-												<strong>{column.label}</strong>
-												<p>
-													{p.distinct} distinct · {p.missing} missing
-												</p>
-												{p.mean !== null && (
+				}
+				inspector={
+					inspect &&
+					current && (
+						<aside aria-label="Inspector" className="inspector">
+							<h2>{current.name}</h2>
+							<code>{current.expression}</code>
+							{current.blocked ? (
+								<p>Missing input</p>
+							) : current.result.kind === "scalar" ? (
+								<p>{current.result.value}</p>
+							) : (
+								<>
+									<p>{current.result.rowCount} rows</p>
+									{current.result.columns.map((column, i) => {
+										const p =
+											current.result.kind === "table"
+												? current.result.profiles[i]
+												: undefined;
+										return (
+											p && (
+												<div key={column.id}>
+													<strong>{column.label}</strong>
 													<p>
-														Mean {p.mean} · Min {p.minimum} · Max {p.maximum}
+														{p.distinct} distinct · {p.missing} missing
 													</p>
-												)}
-											</div>
-										)
-									);
-								})}
-							</>
-						)}
-					</aside>
-				)}
-			</div>
+													{p.mean !== null && (
+														<p>
+															Mean {p.mean} · Min {p.minimum} · Max {p.maximum}
+														</p>
+													)}
+												</div>
+											)
+										);
+									})}
+								</>
+							)}
+						</aside>
+					)
+				}
+			/>
 			<div className="work-drawer">
 				<div className="flex gap-1 px-3 py-1">
 					{(["Code", "Logs"] as const).map((name) => (

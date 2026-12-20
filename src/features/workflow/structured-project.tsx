@@ -9,15 +9,10 @@ import {
 } from "@analytics-studio/sdk";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ProjectSlot } from "@/features/shell/shell";
-import { FileText, Sigma, Table2 } from "@/ui/icons";
-import { AddStep } from "./add-step";
-import { CardForm } from "./card-form";
+import { FileSlot } from "@/features/shell/shell";
 import { ComponentBrowser } from "./component-browser";
-import { Graph, streamLayout } from "./graph";
 import { request, singleOutput, submit } from "./graph-edit";
-import { Outputs } from "./outputs";
-import { StepEdit } from "./step-edit";
+import { WorkflowCanvas } from "./workflow-canvas";
 
 type InsertContext = Extract<ComponentContext, { kind: "insert" }>;
 type Panel =
@@ -63,9 +58,9 @@ function label(node: GraphNode) {
 	if (node.inputs.some((p) => p.id === "minimum")) return "Filter";
 	return node.outputs[0]?.type === "number" ? "Number" : "Table";
 }
-export function StructuredCanvas({ active }: { active: boolean }) {
-	const menuSlot = useContext(ProjectSlot);
-	const menu = useRef<HTMLDetailsElement>(null);
+export function StructuredProject({ active }: { active: boolean }) {
+	const menuSlot = useContext(FileSlot);
+
 	const [initial] = useState(restore);
 	const stored = useRef(initial.text);
 	// A confirmed import can seed a recovery attempt, but only a successful
@@ -127,7 +122,7 @@ export function StructuredCanvas({ active }: { active: boolean }) {
 	if (!active) return null;
 	const { nodes, revision, graphId } = graph;
 	const names = new Map(nodes.map((n) => [n.id, n.name]));
-	const steps = nodes.map((n) => ({
+	const projectNode = (n: GraphNode) => ({
 		id: n.id,
 		name: n.name,
 		bindings: n.inputs.flatMap((p) =>
@@ -144,8 +139,8 @@ export function StructuredCanvas({ active }: { active: boolean }) {
 					]
 				: [],
 		),
-	}));
-	const positions = streamLayout(steps);
+	});
+
 	function changed(next = editor) {
 		report("");
 		unsaved.current = true;
@@ -176,21 +171,6 @@ export function StructuredCanvas({ active }: { active: boolean }) {
 		void persist();
 	}
 	const controls = { editor, changed, locked };
-	function focusAdded(id: string) {
-		const previous = document.activeElement;
-		requestAnimationFrame(
-			() =>
-				(document.activeElement === previous ||
-					document.activeElement === document.body) &&
-				document
-					.querySelector<HTMLElement>(
-						'[aria-label="Structured workflow"] [data-node="' +
-							CSS.escape(id) +
-							'"]',
-					)
-					?.focus(),
-		);
-	}
 	function open(next: Panel) {
 		if (next.kind !== "connect" || next.choices.length) report("");
 		show(next);
@@ -496,248 +476,81 @@ export function StructuredCanvas({ active }: { active: boolean }) {
 		}
 	}
 
-	const add = (
-		<AddStep
-			trigger={trigger}
-			session={controls}
-			focusAdded={focusAdded}
-			disabled={locked || !!cardForm}
-		/>
-	);
 	return (
-		<CardForm.Provider value={{ open: !!cardForm, register }}>
-			<div className="history-tools">
-				<button
-					className={button}
-					type="button"
-					disabled={locked || !!cardForm || !editor.canUndo}
-					onClick={() => {
-						editor.undo();
-						changed();
-						report("");
-					}}
-				>
-					Undo
-				</button>
-				<button
-					className={button}
-					type="button"
-					disabled={locked || !!cardForm || !editor.canRedo}
-					onClick={() => {
-						editor.redo();
-						changed();
-						report("");
-					}}
-				>
-					Redo
-				</button>
-				<input
-					hidden
-					ref={file}
-					type="file"
-					aria-label="Graph file"
-					accept=".json"
-					onChange={async (e) => {
-						const selected = e.currentTarget.files?.[0];
-						e.currentTarget.value = "";
-						if (!selected) return;
-						load(true);
-						try {
-							const next = StructuredGraph.open(await selected.text());
-							// Snapshot recovered storage before confirmation, then compare under the lock.
-							let baseline: string | null | undefined;
-							if (stored.current === undefined) {
-								try {
-									baseline = localStorage.getItem(storageKey);
-								} catch {
-									// A file can still be opened without persistence.
-									baseline = undefined;
-								}
+		<>
+			<input
+				hidden
+				ref={file}
+				type="file"
+				aria-label="Graph file"
+				accept=".json"
+				onChange={async (e) => {
+					const selected = e.currentTarget.files?.[0];
+					e.currentTarget.value = "";
+					if (!selected) return;
+					load(true);
+					try {
+						const next = StructuredGraph.open(await selected.text());
+						// Snapshot recovered storage before confirmation, then compare under the lock.
+						let baseline: string | null | undefined;
+						if (stored.current === undefined) {
+							try {
+								baseline = localStorage.getItem(storageKey);
+							} catch {
+								// A file can still be opened without persistence.
+								baseline = undefined;
 							}
-							open({ kind: "open", next, baseline });
-						} catch {
-							report("Invalid graph file. Your graph is unchanged.");
-						} finally {
-							load(false);
 						}
-					}}
-				/>
-			</div>
+						open({ kind: "open", next, baseline });
+					} catch {
+						report("Invalid graph file. Your graph is unchanged.");
+					} finally {
+						load(false);
+					}
+				}}
+			/>
 			{menuSlot &&
 				createPortal(
-					<div className="project-bar flex items-center gap-2 text-sm">
-						<details ref={menu}>
-							<summary aria-label="Project menu" title="Project menu">
-								☰
-							</summary>
-							<div className="project-menu">
-								<button
-									className={button}
-									type="button"
-									disabled={locked}
-									onClick={() => {
-										menu.current?.removeAttribute("open");
-										save();
-									}}
-								>
-									Export project
-								</button>
-								<button
-									className={button}
-									type="button"
-									disabled={locked || !!cardForm}
-									onClick={() => {
-										menu.current?.removeAttribute("open");
-										file.current?.click();
-									}}
-								>
-									Open Project
-								</button>
-							</div>
-						</details>
-					</div>,
+					<>
+						<button
+							className={button}
+							type="button"
+							disabled={locked}
+							onClick={() => {
+								save();
+							}}
+						>
+							Export project
+						</button>
+						<button
+							className={button}
+							type="button"
+							disabled={locked || !!cardForm}
+							onClick={() => {
+								file.current?.click();
+							}}
+						>
+							Open Project
+						</button>
+					</>,
 					menuSlot,
 				)}
 			{warning && <p role="alert">{warning}</p>}
 			{!panel && error && <p role="alert">{error}</p>}
-			<section
-				className="canvas min-h-0 flex-1 overflow-auto"
-				inert={locked}
-				aria-label="Structured workflow"
-			>
-				{!nodes.length ? (
-					<div className="mx-auto mt-16 max-w-md rounded-xl border border-line bg-white p-8 text-center shadow-sm">
-						<h2 className="text-lg font-semibold">Start a workflow</h2>
-						<p className="my-3 text-muted">
-							Add a table or number to build a workflow without running queries.
-							{!warning && " Changes save in this browser."}
-						</p>
-						{add}
-					</div>
-				) : (
-					<Graph steps={steps} addSource={add}>
-						{nodes.map((node) => {
-							const slots = node.inputs.length;
-							const primary = node.inputs.find(
-								(p) => p.role === "primary" && p.binding.kind === "connection",
-							);
-							return (
-								<article
-									tabIndex={-1}
-									className="step"
-									data-tone={node.outputs[0]?.type}
-									aria-label={node.name}
-									key={node.id}
-									data-node={node.id}
-									style={positions.get(node.id)}
-								>
-									{primary && (
-										<button
-											className="wire-insert"
-											disabled={locked || !!cardForm}
-											type="button"
-											data-insert={primary.id}
-											aria-label={"Insert before " + node.name}
-											onClick={() =>
-												pick({
-													kind: "insert",
-													target: { nodeId: node.id, portId: primary.id },
-												})
-											}
-										>
-											+
-										</button>
-									)}
-									<div className="step-heading flex flex-wrap items-center gap-2">
-										<button
-											type="button"
-											className="disclosure text-accent"
-											disabled={locked || !!cardForm}
-											aria-label={"Actions for " + node.name}
-											onClick={() => open({ kind: "node", node })}
-										>
-											{label(node) === "Number" ? (
-												<Sigma size={17} />
-											) : label(node) === "Table" ? (
-												<FileText size={17} />
-											) : (
-												<Table2 size={17} />
-											)}
-										</button>
-										<div className="mr-auto min-w-0 text-sm font-medium italic text-accent font-mono">
-											<StepEdit
-												field="name"
-												step={{ id: node.id, name: node.name, value: "" }}
-												session={controls}
-											/>
-										</div>
-										<span className="text-muted">{label(node)}</span>
-									</div>
-									<div className="grid grid-flow-col auto-cols-fr gap-2 py-2">
-										{node.inputs.map((p, i) => {
-											const source =
-												p.binding.kind === "connection"
-													? p.binding.source.nodeId
-													: undefined;
-											const value = source
-												? names.get(source)
-												: p.binding.kind === "literal"
-													? String(p.binding.value)
-													: "Unbound";
-											const target = { nodeId: node.id, portId: p.id };
-											if (p.id === "value")
-												return (
-													<StepEdit
-														key={p.id}
-														field="value"
-														step={{
-															id: node.id,
-															name: node.name,
-															value: value ?? "",
-														}}
-														session={controls}
-													/>
-												);
-											return (
-												<button
-													type="button"
-													key={p.id}
-													className="disclosure max-w-full truncate"
-													disabled={locked || !!cardForm}
-													title={value}
-													data-argument={p.id}
-													onClick={() => open({ kind: "input", target })}
-												>
-													{source && (
-														<span
-															aria-hidden="true"
-															data-receiver="true"
-															data-source={source}
-															data-argument={p.id}
-															className="absolute -top-1 h-2 w-2 rounded-full"
-															style={{
-																left: ((i + 0.5) * 100) / slots + "%",
-																background: "var(--wire)",
-															}}
-														/>
-													)}
-													{p.id} · {value}
-												</button>
-											);
-										})}
-									</div>
-									<Outputs
-										step={node}
-										steps={steps}
-										session={controls}
-										focusAdded={focusAdded}
-									/>
-								</article>
-							);
-						})}
-					</Graph>
-				)}
-			</section>
+			<WorkflowCanvas
+				session={controls}
+				addTrigger={trigger}
+				onForm={register}
+				nodes={nodes.map((node) => ({
+					...projectNode(node),
+					kind: node.outputs[0]?.type === "table" ? "table" : "scalar",
+					label: label(node),
+					inputs: node.inputs,
+					onActions: () => open({ kind: "node", node }),
+					onInput: (target) => open({ kind: "input", target }),
+					onInsert: (target) => pick({ kind: "insert", target }),
+				}))}
+			/>
 			<dialog
 				ref={dialog}
 				className="component-panel structured-dialog"
@@ -760,6 +573,6 @@ export function StructuredCanvas({ active }: { active: boolean }) {
 					</button>
 				</div>
 			</dialog>
-		</CardForm.Provider>
+		</>
 	);
 }

@@ -72,6 +72,8 @@ export interface ComponentInfo {
 }
 
 export interface Step {
+	/** A required input is missing here or upstream. Do not display a result. */
+	readonly blocked?: boolean;
 	readonly insert?: {
 		readonly component?: ComponentInfo;
 		readonly argument: string;

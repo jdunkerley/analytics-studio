@@ -24,15 +24,19 @@ export function bikeGraph(
 								kind: "connection",
 								source: { nodeId: input.stepId, portId: "result" },
 							}
-						: { kind: "literal", value: Number(input.literal) },
+						: input.literal === "missing()"
+							? { kind: "missing" }
+							: { kind: "literal", value: Number(input.literal) },
 			})),
 		})),
 	};
 }
 
 export function bikeResults(snapshot: WorkflowSnapshot) {
-	return snapshot.steps.map((step) => ({
-		output: { nodeId: step.id, portId: "result" },
-		preview: step.result,
-	}));
+	return snapshot.steps
+		.filter((s) => !s.blocked)
+		.map((step) => ({
+			output: { nodeId: step.id, portId: "result" },
+			preview: step.result,
+		}));
 }

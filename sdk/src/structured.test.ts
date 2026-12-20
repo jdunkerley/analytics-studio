@@ -161,7 +161,7 @@ it("rejects invalid final states without losing redo or allocating IDs", async (
 		[connect(port("n4", "table"), "n5"), /cycle/],
 		[connect(port("n5", "table"), "n3"), /table/],
 		[connect(port("n5", "table")), /table/],
-		[{ kind: "delete", nodeIds: ["n4"] }, /missing/],
+		[{ kind: "delete", nodeIds: ["absent"] }, /Unknown/],
 		[{ kind: "setExpression", nodeId: "n3", expression: "sum()" }, /Code/],
 		[{ kind: "rename", nodeId: "n3", name: "orders" }, /Duplicate/],
 		[create("constructor", "bad"), /Unknown component/],
@@ -309,4 +309,51 @@ it("marks the filter minimum optional and accepts the offered default", async ()
 		session.readGraph().nodes.find((n) => n.name === choice.name)?.inputs[1]
 			?.binding.kind,
 	).toBe("unbound");
+});
+
+it("keeps required gaps and resets optional ports across deletion, reload and repair", async () => {
+	const session = await example();
+	const original = session.readGraph();
+	await commit(session, { kind: "delete", nodeIds: ["n1", "n3"] });
+	const reopened = StructuredGraph.open(session.save());
+	expect(
+		reopened
+			.readGraph()
+			.nodes.find((n) => n.id === "n4")
+			?.inputs.map((p) => p.binding.kind),
+	).toEqual(["missing", "unbound"]);
+	await commit(reopened, connect(port("n4", "table"), "n2"));
+	expect(graphEdges(reopened.readGraph())).toHaveLength(3);
+	session.undo();
+	expect(session.readGraph().nodes).toEqual(original.nodes);
+	session.redo();
+	expect(session.readGraph().nodes).toEqual(
+		StructuredGraph.open(session.save()).readGraph().nodes,
+	);
+});
+
+it("does not treat a missing table as a wire for insertion, move or bypass", async () => {
+	const session = await example();
+	await commit(session, create("filter", "another", "n2"), {
+		kind: "delete",
+		nodeIds: ["n1"],
+	});
+	const { graphId, revision } = session.readGraph();
+	const target = port("n4", "table");
+	expect(
+		session.discover({
+			graphId,
+			revision,
+			context: { kind: "insert", target },
+		}),
+	).toMatchObject({ kind: "components", components: [] });
+	const commands: GraphCommand[] = [
+		{ kind: "insert", target, operationId: "filter", values: [""] },
+		{ kind: "move", nodeId: "n6", target },
+		{ kind: "bypass", nodeIds: ["n4"] },
+	];
+	for (const c of commands)
+		expect(session.previewGraphEdit(request(session, c)).status).toBe(
+			"rejected",
+		);
 });
