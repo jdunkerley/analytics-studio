@@ -1,6 +1,201 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 
+test("wide output rows and skipped connections stay clear of adjacent cards", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 750, height: 950 });
+	await page.goto("/");
+	await page.getByRole("combobox", { name: "Example" }).selectOption("filter");
+	const button = (name: string) =>
+		page.getByRole("button", { name, exact: true });
+	const card = (name: string) =>
+		page.getByRole("article", { name, exact: true });
+	await expect(card("total")).toContainText("596", { timeout: 15000 });
+	await button("Actions for busy").click();
+	await button("Remove busy").click();
+	await button("Remove step").click();
+	await expect(card("total")).toContainText("855");
+	// The bike adapter caps the number of consumers. Exercise the real
+	// output styles with twelve copies of its slot at minimum grid width.
+	const layout = await card("stations").evaluate((node) => {
+		const slot = node.querySelector(".output-slot");
+		const add = node.querySelector(".output-add");
+		if (!slot || !add) throw Error("Missing output controls");
+		const copies = Array.from({ length: 11 }, () => slot.cloneNode(true));
+		slot.after(...copies);
+		const dots = Array.from(node.querySelectorAll(".output-dot"), (d) =>
+			d.getBoundingClientRect(),
+		);
+		const box = node.getBoundingClientRect(),
+			button = add.getBoundingClientRect();
+		const result = {
+			width: box.width,
+			count: dots.length,
+			button: button.width,
+			inside:
+				button.right <= box.right &&
+				dots.every(
+					(d, i) =>
+						d.width === 10 &&
+						d.left >= box.left &&
+						d.right < (dots[i + 1]?.left ?? button.left),
+				),
+		};
+		for (const copy of copies) copy.parentNode?.removeChild(copy);
+		return result;
+	});
+	expect(layout).toEqual({ width: 360, count: 12, button: 28, inside: true });
+
+	await button("Add step from stations").click();
+	await button("Sum · from stations").click();
+	await button("Add").click();
+	await expect(card("otherTotal")).toContainText("855");
+	// Model two consumers that also depend on a step in the middle row.
+	await card("minimum").evaluate((node) => {
+		node.style.gridRow = "2";
+		node.style.gridColumn = "1";
+	});
+	for (const name of ["total", "otherTotal"]) {
+		await card(name).evaluate((node) => {
+			node.style.gridRow = "3";
+		});
+	}
+	await button("Result for minimum").click();
+	await button("Result for minimum").click();
+	await expect
+		.poll(() =>
+			page.locator(".stream-graph").evaluate((graph) => {
+				const paths = graph.querySelectorAll<SVGPathElement>(
+					"path[data-producer='stations']",
+				);
+				const card = graph
+					.querySelector('[data-node="minimum"]')
+					?.getBoundingClientRect();
+				if (paths.length !== 2 || !card) return false;
+				const box = graph.getBoundingClientRect();
+				const exits: number[] = [];
+				const lanes: number[] = [];
+				for (const path of paths) {
+					let exit: number | undefined;
+					let lane: number | undefined;
+					const length = path.getTotalLength();
+					if (path.getPointAtLength(length).y + box.top <= card.bottom)
+						return false;
+					for (let i = 0; i < length; i++) {
+						const pt = path.getPointAtLength(i);
+						if (pt.y + box.top < card.top && pt.x + box.left <= card.left)
+							exit ??= pt.y;
+						if (pt.y + box.top >= card.top + card.height / 2) lane ??= pt.x;
+						if (
+							pt.y + box.top >= card.top &&
+							pt.y + box.top <= card.bottom &&
+							pt.x + box.left >= card.left &&
+							pt.x + box.left <= card.right
+						)
+							return false;
+					}
+					if (exit === undefined || lane === undefined) return false;
+					exits.push(exit);
+					lanes.push(lane);
+				}
+				return [exits, lanes].every(
+					(values) => Math.max(...values) - Math.min(...values) >= 3,
+				);
+			}),
+		)
+		.toBe(true);
+});
+
+test("add a branch from the next dot and insert on its wire only", async ({
+	page,
+}) => {
+	await page.goto("/");
+	await page.getByRole("combobox", { name: "Example" }).selectOption("filter");
+	const button = (name: string) =>
+		page.getByRole("button", { name, exact: true });
+	const card = (name: string) =>
+		page.getByRole("article", { name, exact: true });
+	await expect(card("total")).toContainText("596", { timeout: 15000 });
+	await button("Actions for busy").click();
+	await button("Remove busy").click();
+	await button("Remove step").click();
+	await expect(card("total")).toContainText("855");
+	const dots = card("stations").locator(".output-dot");
+	await expect(dots).toHaveCount(1);
+	const add = button("Add step from stations");
+	const center = (el: Element) => {
+		const r = el.getBoundingClientRect();
+		return r.left + r.width / 2;
+	};
+	const next = await add.evaluate(center);
+	await add.click();
+	await button("Sum · from stations").click();
+	await button("Add").click();
+	await expect(card("otherTotal")).toContainText("855");
+	await expect(dots).toHaveCount(2);
+	expect(await dots.nth(1).evaluate(center)).toBeCloseTo(next, 0);
+	await expect(card("otherTotal")).toHaveCSS("grid-column-start", "2");
+	await expect(page.locator(".source-slot")).toHaveCSS("grid-row-start", "1");
+	const insert = button("Insert filter between stations and otherTotal");
+	await expect(insert).toBeVisible();
+	await expect
+		.poll(() =>
+			page.locator(".stream-graph").evaluate((g) => {
+				const paths = g.querySelectorAll<SVGPathElement>(
+					"path[data-producer='stations']",
+				);
+				const dots = g.querySelectorAll(".output-dot");
+				const buttons = g.querySelectorAll(".wire-insert");
+				const bounds = g.getBoundingClientRect();
+				return (
+					paths.length === 2 &&
+					Array.from(paths).every((path, i) => {
+						const dot = dots[i]?.getBoundingClientRect(),
+							button = buttons[i]?.getBoundingClientRect();
+						if (!dot || !button) return false;
+						const start = path.getPointAtLength(0);
+						return (
+							Math.abs(start.x + bounds.left - dot.left - dot.width / 2) < 1 &&
+							path.isPointInStroke(
+								new DOMPoint(
+									button.left + button.width / 2 - bounds.left,
+									button.top + button.height / 2 - bounds.top,
+								),
+							)
+						);
+					})
+				);
+			}),
+		)
+		.toBe(true);
+	await insert.press("Enter");
+	await expect(
+		page.getByRole("dialog", {
+			name: "Insert filter between stations and otherTotal",
+		}),
+	).toBeVisible();
+	await button("Cancel").click();
+	await expect(insert).toBeFocused();
+	await insert.click();
+	await button("Insert").click();
+	await expect(card("otherTotal")).toContainText("596");
+	await expect(card("total")).toContainText("855");
+	await expect(button("Trace otherTotal table to busy")).toBeVisible();
+	await button("Undo").click();
+	await expect(card("otherTotal")).toContainText("855");
+	await expect(insert).toBeVisible();
+	await button("Actions for stations").click();
+	await button("Show in Code").click();
+	const editor = page.getByRole("textbox", { name: "Workflow source" });
+	await editor.press("ControlOrMeta+a");
+	await page.keyboard.insertText("unfinished");
+	await expect(page.getByRole("alert")).toBeVisible();
+	await expect(insert).toBeDisabled();
+	await editor.press("Escape");
+	await expect(insert).toBeEnabled();
+});
+
 test("split one sum input and safely restore the shared table", async ({
 	page: p,
 }) => {

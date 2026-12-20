@@ -231,6 +231,19 @@ export function Ports({
 	);
 }
 
+// Leave space below the output controls and above the insertion button.
+// Compress the lane spacing for producers with many consumers.
+export function wireTurn(
+	start: number,
+	top: number,
+	slot: number,
+	count: number,
+) {
+	const first = top - 42;
+	const available = Math.max(0, first - start - 24);
+	return first - slot * Math.min(12, available / Math.max(1, count - 1));
+}
+
 export function Graph({
 	steps,
 	addSource,
@@ -260,7 +273,11 @@ export function Graph({
 		const ports = Array.from(
 			graph.querySelectorAll<HTMLElement>("[data-source]"),
 		);
+		const producers = new Map(cards.map((card) => [card.dataset.node, card]));
 		function draw() {
+			const unplaced = new Set(
+				graph?.querySelectorAll<HTMLElement>("[data-insert]"),
+			);
 			for (const node of cards) {
 				const inline = new Set(
 					Array.from(
@@ -287,14 +304,43 @@ export function Graph({
 					);
 			}
 			if (!graph || !svg) return;
+			// Reserve one lane per long connection in each column's left gutter.
+			// Outer lanes leave first so later wires can turn inside them.
+			const lanes = new Map<HTMLElement, number>();
+			const counts = new Map<string, number>();
+			for (const port of ports) {
+				const producer = producers.get(port.dataset.source);
+				const node = port.closest<HTMLElement>("[data-node]");
+				if (
+					!producer ||
+					!node ||
+					Number(node.style.gridRowStart) <=
+						Number(producer.style.gridRowStart) + 1
+				)
+					continue;
+				const column = producer.style.gridColumnStart;
+				const lane = counts.get(column) ?? 0;
+				lanes.set(port, lane);
+				counts.set(column, lane + 1);
+			}
+			const spacing = 5;
+			const extraSpace =
+				Math.max(0, Math.max(0, ...counts.values()) - 2) * spacing;
+			graph.style.setProperty("--lane-space", extraSpace + "px");
 			const bounds = graph.getBoundingClientRect();
+			const rowGap = Number.parseFloat(getComputedStyle(graph).rowGap);
+			// Output slots and input ports both follow step and argument order.
+			const used = new Map<HTMLElement, number>();
 			const wires = ports.map((port) => {
-				const producer = cards.find(
-					(c) => c.dataset.node === port.dataset.source,
-				);
+				const producer = producers.get(port.dataset.source);
 				const from = producer?.getBoundingClientRect();
 
 				if (!from || !producer) return null;
+				const slot = used.get(producer) ?? 0;
+				used.set(producer, slot + 1);
+				const dots = producer.querySelectorAll(".output-dot");
+				const dot = dots[slot]?.getBoundingClientRect();
+				if (!dot) return null;
 				const color =
 					getComputedStyle(producer).getPropertyValue("--step-accent");
 				port.style.setProperty("--wire", color);
@@ -314,16 +360,30 @@ export function Graph({
 					port.style.top = rect.top - card.top + "px";
 				}
 				const to = (port.querySelector("span") ?? port).getBoundingClientRect();
-				// The output and table receiver share a fixed inset.
-				const x = from.left + 14 - bounds.left;
+				const x = dot.left + dot.width / 2 - bounds.left;
 				const y = from.bottom - bounds.top;
 				const end = to.left + to.width / 2 - bounds.left;
 				const bottom =
 					(port.dataset.receiver
 						? to.top + to.height / 2
 						: port.getBoundingClientRect().top) - bounds.top;
-				const turn =
-					(node?.getBoundingClientRect().top ?? to.top) - bounds.top - 26;
+				const top = (node?.getBoundingClientRect().top ?? to.top) - bounds.top;
+				// For a non-adjacent consumer, leave the producer's column before
+				// the next row and descend in the gutter beside all intervening cards.
+				const lane = lanes.get(port);
+				let routeX = x;
+				let start = `M ${x} ${y}`;
+				if (lane !== undefined) {
+					const count = counts.get(producer.style.gridColumnStart) ?? 1;
+					routeX = from.left - bounds.left - 8 - (count - lane - 1) * spacing;
+					start += ` v ${16 + lane * spacing} q 0 8 -8 8 H ${routeX + 8} q -8 0 -8 8`;
+				}
+				const turn = wireTurn(
+					lane !== undefined ? top - rowGap : y,
+					top,
+					slot,
+					dots.length,
+				);
 				// Enter beside the heading, then turn above the referenced name.
 				const title = node
 					?.querySelector(".step-heading .mr-auto")
@@ -332,8 +392,16 @@ export function Graph({
 					!port.dataset.receiver && title && title.bottom - bounds.top < bottom
 						? Math.max(end, title.right - bounds.left + 12)
 						: end;
+				const insert = node?.querySelector<HTMLElement>("[data-insert]");
+				if (node && insert && insert.dataset.insert === port.dataset.argument) {
+					insert.style.left =
+						entry + bounds.left - node.getBoundingClientRect().left + "px";
+					insert.setAttribute("data-positioned", "");
+					unplaced.delete(insert);
+				}
 				const bend =
-					Math.sign(entry - x) * Math.min(10, Math.abs(entry - x) / 2);
+					Math.sign(entry - routeX) *
+					Math.min(10, Math.abs(entry - routeX) / 2);
 				const drop =
 					entry === end
 						? `V ${bottom}`
@@ -346,13 +414,14 @@ export function Graph({
 				path.style.stroke = color;
 				path.setAttribute(
 					"d",
-					Math.abs(entry - x) < 0.5
-						? `M ${x} ${y} V ${bottom}`
-						: `M ${x} ${y} V ${turn - 10} Q ${x} ${turn} ${x + bend} ${turn} H ${entry - bend} Q ${entry} ${turn} ${entry} ${turn + 10} ${drop}`,
+					Math.abs(entry - routeX) < 0.5
+						? `${start} V ${bottom}`
+						: `${start} V ${turn - 10} Q ${routeX} ${turn} ${routeX + bend} ${turn} H ${entry - bend} Q ${entry} ${turn} ${entry} ${turn + 10} ${drop}`,
 				);
 
 				return path;
 			});
+			for (const button of unplaced) button.removeAttribute("data-positioned");
 			svg.replaceChildren(...wires.filter((w) => w !== null));
 		}
 		draw();

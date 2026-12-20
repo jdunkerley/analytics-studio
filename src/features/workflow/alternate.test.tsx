@@ -31,6 +31,33 @@ Object.assign(Range.prototype, {
 	getClientRects: () => [],
 	getBoundingClientRect: () => new DOMRect(),
 });
+it("keeps insertion on the menu only for a literal argument", async () => {
+	const initial = snapshot("n <-  160");
+	const session = new WorkflowSession(
+		{
+			...initial,
+			steps: initial.steps.map((step) => ({
+				...step,
+				insert: { argument: "value", label: "Insert round", defaultValue: "1" },
+				bindings: [{ kind: "scalar", argument: "value", literal: "160" }],
+			})),
+		},
+		{
+			patch: (source) => source,
+			evaluate: async (source) => snapshot(source),
+			close: () => {},
+		},
+	);
+	const { container } = render(<Live session={session} />);
+	expect(container.querySelector("[data-insert]")).toBeNull();
+	await userEvent
+		.setup()
+		.click(screen.getByRole("button", { name: "Actions for n" }));
+	expect(
+		screen.getByRole("button", { name: "Insert round before n" }),
+	).toBeTruthy();
+});
+
 it("selects and edits through an adapter using arrow syntax", async () => {
 	const session = new WorkflowSession(snapshot("n <-  160"), {
 		patch: (_, edit) => `${edit.name} <-  ${edit.value}`,

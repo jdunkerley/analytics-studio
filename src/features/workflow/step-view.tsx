@@ -33,6 +33,7 @@ export function StepView({
 	const id = useId();
 	const [actions, showActions] = useState(false);
 	const addTrigger = useRef<HTMLButtonElement>(null);
+	const insertTrigger = useRef<HTMLButtonElement>(null);
 	const trigger = useRef<HTMLButtonElement>(null);
 	const canEdit = session?.canPatch;
 	const icon =
@@ -49,7 +50,6 @@ export function StepView({
 	return (
 		<article
 			data-node={step.id}
-			data-member={step.member ? true : undefined}
 			style={position}
 			tabIndex={-1}
 			aria-label={step.name}
@@ -58,6 +58,15 @@ export function StepView({
 			data-kind={step.result.kind}
 			data-tone={tone(step)}
 		>
+			{step.insert && steps && appendSession && (
+				<StreamAction
+					onWire
+					trigger={insertTrigger}
+					step={step}
+					steps={steps}
+					session={appendSession}
+				/>
+			)}
 			{steps && !!step.bindings?.length && (
 				<Ports step={step} steps={steps} session={session} />
 			)}
@@ -181,15 +190,31 @@ export function StepView({
 					</p>
 				)}
 			</div>
-			{appendSession && focusAdded && (
-				<AddStep
-					trigger={addTrigger}
-					producer={step.id}
-					focusAdded={focusAdded}
-					session={appendSession}
-					disabled={appendSession.read().status !== "applied"}
-				/>
-			)}
+			<div className="outputs">
+				{steps?.flatMap(
+					(consumer) =>
+						consumer.bindings
+							?.filter((binding) => binding.stepId === step.id)
+							.map(({ argument }) => (
+								<span
+									key={JSON.stringify([consumer.id, argument])}
+									className="output-slot"
+									aria-hidden="true"
+								>
+									<span className="output-dot" />
+								</span>
+							)) ?? [],
+				)}
+				{appendSession && focusAdded && (
+					<AddStep
+						trigger={addTrigger}
+						producer={step.id}
+						focusAdded={focusAdded}
+						session={appendSession}
+						disabled={appendSession.read().status !== "applied"}
+					/>
+				)}
+			</div>
 		</article>
 	);
 }

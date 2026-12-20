@@ -9,11 +9,13 @@ import {
 import { createPortal } from "react-dom";
 
 export function StreamAction({
+	onWire = false,
 	step,
 	trigger,
 	steps,
 	session,
 }: {
+	onWire?: boolean;
 	step: Step;
 	trigger: RefObject<HTMLButtonElement | null>;
 	steps: readonly Step[];
@@ -33,18 +35,33 @@ export function StreamAction({
 	if (!session.canPatch || (!insert && !step.replacements)) return null;
 	const choices = steps.filter((s) => step.replacements?.includes(s.id));
 	const blocked = !insert && !choices.length;
-	const label = insert
-		? insert.label + " before " + step.name
-		: "Remove " + step.name;
 	const consumers = steps.filter((s) =>
 		s.bindings?.some((b) => b.stepId === step.id),
 	);
+	const source = steps.find((s) =>
+		step.bindings?.some(
+			(b) => b.argument === insert?.argument && b.stepId === s.id,
+		),
+	);
+	if (onWire && (!insert || !source)) return null;
+	const label =
+		onWire && source && insert
+			? `${insert.label} between ${source.name} and ${step.name}`
+			: insert
+				? insert.label + " before " + step.name
+				: "Remove " + step.name;
 	return (
 		<>
 			<button
-				className="disclosure mt-2 aria-disabled:opacity-50"
+				ref={onWire ? trigger : undefined}
+				className={
+					onWire ? "wire-insert" : "disclosure mt-2 aria-disabled:opacity-50"
+				}
+				title={onWire ? label : undefined}
+				data-insert={onWire ? insert?.argument : undefined}
+				disabled={onWire && session.read().status !== "applied"}
 				type="button"
-				aria-disabled={blocked}
+				aria-disabled={onWire ? undefined : blocked}
 				aria-describedby={blocked ? reason : undefined}
 				aria-label={label}
 				onClick={() => {
@@ -55,7 +72,7 @@ export function StreamAction({
 					setOpen(true);
 				}}
 			>
-				{insert?.label ?? "Remove"}
+				{onWire ? "+" : (insert?.label ?? "Remove")}
 			</button>
 			{blocked ? (
 				<span id={reason} className="text-xs text-muted">

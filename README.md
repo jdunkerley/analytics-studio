@@ -81,6 +81,13 @@ with the current steps appear in search.
 
 ## Branch a table
 
+Each wire starts at a separate dot below its producer. Choose the **+**
+beside the dots to add another consumer in the next available column.
+The first **+** on an unused table continues its column. When a filter
+can be inserted, the **+** on the wire changes just that connection.
+The buttons appear only when compatible operations are available.
+**+ Source** stays in the first row beside the independent inputs.
+
 In the editable example choose **+ Source**, then **Sum · from stations**.
 The new branch totals 855 alongside the filtered total of 596. Choose
 **Remove** from the busy icon menu and confirm stations as the replacement for every
