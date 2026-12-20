@@ -127,6 +127,39 @@ function binding(
 		},
 	};
 }
+// A newly released dependency can precede nodes already waiting. Use a
+// min-heap so even a wide graph needs no repeated scans of the ready set.
+type Candidate = { index: number; node: GraphNode };
+function enqueue(heap: Candidate[], entry: Candidate) {
+	let i = heap.length;
+	while (i > 0) {
+		const parent = Math.floor((i - 1) / 2);
+		const above = heap[parent];
+		if (!above || above.index < entry.index) break;
+		heap[i] = above;
+		i = parent;
+	}
+	heap[i] = entry;
+}
+function dequeue(heap: Candidate[]) {
+	const first = heap[0];
+	const last = heap.pop();
+	if (!first || !last || !heap.length) return first?.node;
+	let i = 0;
+	while (true) {
+		const left = 2 * i + 1;
+		const a = heap[left],
+			b = heap[left + 1];
+		if (!a) break;
+		const child = b && b.index < a.index ? b : a;
+		if (child.index > last.index) break;
+		heap[i] = child;
+		i = child === a ? left : left + 1;
+	}
+	heap[i] = last;
+	return first.node;
+}
+
 // Stable dependency order is derived from the native declaration order.
 export function project(doc: Document): GraphSnapshot {
 	if (
@@ -147,10 +180,11 @@ export function project(doc: Document): GraphSnapshot {
 		items.set(item.id, item);
 		names.add(item.name);
 	}
-	const ready: GraphNode[] = [];
+	const ready: Candidate[] = [];
+	const nodes: GraphNode[] = [];
 	const pending = new Map<string, number>();
-	const uses = new Map<string, GraphNode[]>();
-	for (const item of doc.items) {
+	const uses = new Map<string, Candidate[]>();
+	for (const [index, item] of doc.items.entries()) {
 		const spec = operations[item.operation];
 		const node: GraphNode = {
 			id: item.id,
@@ -160,30 +194,33 @@ export function project(doc: Document): GraphSnapshot {
 			),
 			outputs: [{ id: "result", type: spec.type }],
 		};
+		const entry = { index, node };
 		let count = 0;
 		for (const input of node.inputs)
 			if (input.binding.kind === "connection") {
 				const parent = input.binding.source.nodeId;
 				const children = uses.get(parent) ?? [];
-				children.push(node);
+				children.push(entry);
 				uses.set(parent, children);
 				count++;
 			}
 		if (count) pending.set(node.id, count);
-		else ready.push(node);
+		else enqueue(ready, entry);
 	}
-	for (const node of ready)
+	for (let node = dequeue(ready); node; node = dequeue(ready)) {
+		nodes.push(node);
 		for (const child of uses.get(node.id) ?? []) {
-			const count = (pending.get(child.id) ?? 0) - 1;
-			pending.set(child.id, count);
-			if (!count) ready.push(child);
+			const count = (pending.get(child.node.id) ?? 0) - 1;
+			pending.set(child.node.id, count);
+			if (!count) enqueue(ready, child);
 		}
-	if (ready.length !== items.size)
+	}
+	if (nodes.length !== items.size)
 		throw Error("This edit would create a cycle.");
 	const graph = immutableGraph(
 		{
 			graphId: doc.graphId,
-			nodes: ready,
+			nodes,
 			capabilities: { source: false, execution: false, history: true },
 		},
 		doc.revision,
