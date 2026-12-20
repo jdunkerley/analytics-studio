@@ -1,0 +1,155 @@
+import type { EditPreview, GraphCommand, GraphEditor } from "./edits";
+import type { GraphSnapshot, PortRef } from "./graph";
+import type { ComponentInfo } from "./index";
+
+/** Use key as the operationId together with the requested context. */
+export interface ComponentDescriptor extends ComponentInfo {
+	readonly label: string;
+	readonly name: string;
+	readonly arguments: readonly {
+		readonly label: string;
+		readonly choices: readonly string[];
+		readonly literal?: boolean;
+	}[];
+	readonly defaults: readonly string[];
+}
+export type ComponentContext =
+	| { readonly kind: "source" }
+	| { readonly kind: "append"; readonly producer: PortRef }
+	| { readonly kind: "insert"; readonly target: PortRef };
+export type DiscoveryContext =
+	| ComponentContext
+	| {
+			readonly kind: "targets";
+			readonly producer: PortRef;
+			readonly from?: PortRef;
+	  };
+export interface DiscoveryRequest {
+	readonly graphId: string;
+	readonly revision: number;
+	readonly context: DiscoveryContext;
+}
+export interface TargetChoice {
+	readonly target: PortRef;
+	readonly name: string;
+	readonly command: Extract<GraphCommand, { kind: "setInput" | "swapInputs" }>;
+	readonly preview: EditPreview;
+}
+export type DiscoveryResult =
+	| { readonly kind: "conflict" }
+	| { readonly kind: "unavailable"; readonly message: string }
+	| {
+			readonly kind: "components";
+			readonly components: readonly ComponentDescriptor[];
+	  }
+	| { readonly kind: "targets"; readonly choices: readonly TargetChoice[] };
+
+export interface GraphDiscovery {
+	discover(
+		request: DiscoveryRequest,
+	): DiscoveryResult | Promise<DiscoveryResult>;
+}
+function outputExists(graph: GraphSnapshot, port: PortRef) {
+	return graph.nodes
+		.find((n) => n.id === port.nodeId)
+		?.outputs.some((p) => p.id === port.portId);
+}
+function input(graph: GraphSnapshot, port: PortRef) {
+	return graph.nodes
+		.find((n) => n.id === port.nodeId)
+		?.inputs.find((p) => p.id === port.portId);
+}
+
+/** Run on the backend side of the boundary. One request serves the entire gesture. */
+export function discoverGraph(
+	graph: GraphSnapshot | undefined,
+	request: DiscoveryRequest,
+	editor: Pick<GraphEditor, "previewGraphEdit">,
+	components: (context: ComponentContext) => readonly ComponentDescriptor[],
+): DiscoveryResult {
+	const { graphId, revision, context } = request;
+	if (!graph || graph.graphId !== graphId || graph.revision !== revision)
+		return { kind: "conflict" };
+	if ("producer" in context && !outputExists(graph, context.producer))
+		return { kind: "unavailable", message: "Output unavailable." };
+	if (context.kind === "insert" && !input(graph, context.target))
+		return { kind: "unavailable", message: "Input unavailable." };
+	if (context.kind !== "targets")
+		return { kind: "components", components: components(context) };
+	const { producer, from } = context;
+	if (from) {
+		const binding = input(graph, from)?.binding;
+		if (
+			binding?.kind !== "connection" ||
+			binding.source.nodeId !== producer.nodeId ||
+			binding.source.portId !== producer.portId
+		)
+			return { kind: "unavailable", message: "Connection changed. Try again." };
+	}
+	const choices: TargetChoice[] = [];
+	for (const node of graph.nodes)
+		for (const port of node.inputs) {
+			const target = { nodeId: node.id, portId: port.id };
+			const command: TargetChoice["command"] = from
+				? { kind: "swapInputs", first: from, second: target }
+				: {
+						kind: "setInput",
+						target,
+						binding: { kind: "connection", source: producer },
+					};
+			const preview = editor.previewGraphEdit({
+				graphId,
+				baseRevision: revision,
+				commands: [command],
+			});
+			if (preview.status === "conflict") return { kind: "conflict" };
+			choices.push({
+				target,
+				name: node.name + "." + port.id,
+				command,
+				preview,
+			});
+		}
+	return { kind: "targets", choices };
+}
+
+/** One instance per menu or gesture. Cancel when it closes or changes document. */
+export class DiscoveryCursor {
+	private sequence = 0;
+	constructor(
+		private readonly backend: GraphDiscovery,
+		private readonly read: () => GraphSnapshot | undefined,
+	) {}
+	cancel() {
+		this.sequence++;
+	}
+	async query(
+		context: DiscoveryContext,
+	): Promise<
+		| (Pick<DiscoveryRequest, "graphId" | "revision"> & DiscoveryResult)
+		| undefined
+	> {
+		const token = ++this.sequence;
+		const graph = this.read();
+		if (!graph) return;
+		const { graphId, revision } = graph;
+		const current = () => {
+			const active = this.read();
+			return (
+				token === this.sequence &&
+				graphId === active?.graphId &&
+				revision === active.revision
+			);
+		};
+		try {
+			const result = await this.backend.discover({
+				graphId,
+				revision,
+				context,
+			});
+			if (current()) return { ...result, graphId, revision };
+		} catch (error) {
+			if (current()) throw error;
+		}
+	}
+}
