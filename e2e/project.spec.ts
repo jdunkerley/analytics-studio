@@ -50,6 +50,16 @@ test("open a saved workflow in a fresh context, select its expression, edit and 
 	await button(page, "Show in Code").click();
 	await page.keyboard.insertText("160");
 	await expect(total(page)).toContainText("757");
+	await button(page, "Change expression for busy").click();
+	await page
+		.getByLabel("Expression", { exact: true })
+		.fill('stations.filter(column="Trips", at_least=200)');
+	await page.keyboard.press("Enter");
+	await expect(total(page)).toContainText("596");
+	await button(page, "Add step from minimum").click();
+	await button(page, "Connect minimum to an input…").click();
+	await button(page, "Connect · busy.at_least: 200 → minimum").click();
+	await expect(total(page)).toContainText("757");
 	const text = await save(page);
 	expect(text).not.toMatch(/Riverside|757|logs|history|result|private.json/);
 	expect(JSON.parse(await save(page, true)).rows).toHaveLength(4);

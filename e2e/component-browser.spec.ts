@@ -43,13 +43,24 @@ test("browse compatible components and share favourites with wire insertion", as
 	await search.fill("");
 	await expect(button("Favourites")).toHaveAttribute("aria-pressed", "true");
 	await page.setViewportSize({ width: 720, height: 400 });
-	const bounds = await add.boundingBox();
+	// Resize handlers run on the next browser frame. Read both rectangles together.
+	await expect
+		.poll(() =>
+			add.evaluate((el) => {
+				const panel = el.parentElement?.querySelector("dialog[open]");
+				if (!panel) return false;
+				const a = el.getBoundingClientRect(),
+					b = panel.getBoundingClientRect();
+				return (
+					b.bottom <= innerHeight &&
+					b.top >= 0 &&
+					(b.bottom <= a.top || b.top >= a.bottom)
+				);
+			}),
+		)
+		.toBe(true);
 	const picker = await panel.boundingBox();
-	if (!bounds || !picker) throw Error("Expected visible picker and anchor");
-	expect(
-		picker.y + picker.height <= bounds.y ||
-			picker.y >= bounds.y + bounds.height,
-	).toBe(true);
+	if (!picker) throw Error("Expected visible picker");
 	await search.fill("where");
 	await expect.poll(async () => (await panel.boundingBox())?.y).toBe(picker.y);
 	await page.keyboard.press("Escape");

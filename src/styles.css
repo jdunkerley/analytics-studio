@@ -715,3 +715,64 @@ dialog :is(input, select),
 	font-size: 20px;
 	margin-right: 4px;
 }
+button.output-slot,
+.outputs .output-add:enabled {
+	touch-action: none;
+	cursor: crosshair;
+}
+button.output-slot {
+	height: 28px;
+	text-align: left;
+	border-radius: 10px;
+}
+button.output-slot:is(:hover, :focus-visible) .output-dot {
+	box-shadow: 0 0 0 5px var(--selection);
+}
+[data-eligible] {
+	outline: 2px dashed var(--subtle);
+	outline-offset: 2px;
+}
+[data-eligible="true"] {
+	outline: 3px solid var(--teal);
+	background: var(--selected);
+}
+.connection-drag {
+	position: fixed;
+	inset: 0;
+	color: var(--blue);
+	z-index: 50;
+	pointer-events: none;
+}
+.connection-hint,
+.connection-menu {
+	background: var(--surface);
+	color: var(--ink);
+	border: 1px solid var(--border);
+	border-radius: 14px;
+	padding: 16px;
+	box-shadow: 0 8px 32px var(--shadow-color);
+	font-size: 14px;
+	overflow-wrap: anywhere;
+}
+.connection-hint {
+	position: absolute;
+	width: min(290px, calc(100vw - 16px));
+}
+.connection-menu {
+	margin: auto;
+	width: min(430px, calc(100vw - 24px));
+}
+.connection-menu p {
+	color: var(--subtle);
+	margin-block: 12px;
+}
+.connection-menu .connection-option,
+.component-panel .connect-input {
+	display: block;
+	width: 100%;
+	background: var(--selected);
+	color: var(--blue);
+	text-align: left;
+	margin-block: 10px;
+	padding: 10px;
+}

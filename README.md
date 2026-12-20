@@ -88,6 +88,19 @@ with the current steps appear in search.
 
 ## Branch a table
 
+Drag a bottom **+** to a highlighted argument, literal or method receiver.
+Review the old and new values and choose **Connect**. Drag a used dot to
+swap two compatible inputs. The preview shows both changes. A swap must
+keep both inputs valid and each source must precede its consumer in Code.
+One Undo restores both. Escape cancels a drag or preview without editing.
+Drop on blank canvas to browse with the source selected.
+
+For the same actions by keyboard or click, activate the bottom **+** and
+choose **Connect … to an input**, or activate a used dot to move it.
+The list explains unavailable targets. Bike trips supports earlier number
+declarations for thresholds and earlier tables for sums. The filter
+receiver is restricted to the original table.
+
 Each wire starts at a separate dot below its producer. Choose the **+**
 beside the dots to add another consumer in the next available column.
 The first **+** on an unused table continues its column. When a filter

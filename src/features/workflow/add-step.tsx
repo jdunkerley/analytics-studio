@@ -12,12 +12,14 @@ export function AddStep({
 	session,
 	trigger,
 	producer,
+	connect,
 	focusAdded,
 	disabled,
 }: {
 	session: WorkflowSession;
 	focusAdded: (id: string) => void;
 	producer?: string;
+	connect?: () => void;
 	trigger: RefObject<HTMLButtonElement | null>;
 	disabled: boolean;
 }) {
@@ -34,16 +36,23 @@ export function AddStep({
 	const options = session.operations?.filter(
 		(op) => !producer || op.producer === producer,
 	);
+	const onlyConnections = !!connect && !options?.length;
 	const steps = session.read().snapshot.steps;
 	useLayoutEffect(() => {
 		if (open && dialog.current?.open)
 			dialog.current
 				.querySelector<HTMLElement>(
-					editingCard ? "button" : choice ? "form input" : "input[type=search]",
+					editingCard
+						? "button"
+						: choice
+							? "form input"
+							: onlyConnections
+								? ".connect-input"
+								: "input[type=search]",
 				)
 				?.focus();
-	}, [open, choice, editingCard]);
-	if (!options || (producer && !options.length)) return null;
+	}, [open, choice, editingCard, onlyConnections]);
+	if (!options || (producer && !options.length && !connect)) return null;
 	const issue = choice?.validate(name, values);
 	const valid = choice && !issue;
 	const field = "block w-full mt-1 p-2 rounded-md border border-line bg-white";
@@ -67,8 +76,14 @@ export function AddStep({
 							: "rounded-lg bg-brand px-5 py-2 text-sm font-semibold text-white cursor-pointer disabled:opacity-50"
 				}
 				type="button"
-				disabled={disabled || !options.length}
-				title={!options.length ? "No more compatible operations" : undefined}
+				disabled={disabled || (!options.length && !connect)}
+				title={
+					connect
+						? "Drag to an input or click to browse"
+						: !options.length
+							? "No more compatible operations"
+							: undefined
+				}
 				onClick={() => {
 					setEditingCard(!!document.querySelector(".step form"));
 					setOpen(true);
@@ -79,14 +94,15 @@ export function AddStep({
 			>
 				{producer ? "+" : steps.length ? "+ Source" : "Add source"}
 			</button>
-			{!options.length && (
+			{!options.length && !connect && (
 				<span className="sr-only">No more compatible operations</span>
 			)}
 			<dialog
 				ref={dialog}
 				aria-label="Add step"
 				// A closed picker form would still trip the open card edit guard.
-				onClose={() => {
+				onClose={(event) => {
+					if (event.currentTarget.open) return;
 					choose(undefined);
 					setOpen(false);
 				}}
@@ -97,29 +113,49 @@ export function AddStep({
 				className="component-panel"
 			>
 				<h2 className="mb-4 text-lg font-semibold">
-					{choice?.label ?? (steps.length ? "Add a step" : "Choose a source")}
+					{choice?.label ??
+						(onlyConnections
+							? "Connect an output"
+							: steps.length
+								? "Add a step"
+								: "Choose a source")}
 				</h2>
 				{editingCard ? (
 					<p id={hint}>Press Enter or Escape in the open field first.</p>
 				) : null}
 				{open && !editingCard && (
 					<div hidden={!!choice}>
-						<ComponentBrowser
-							entries={options.map((op) => {
-								const parent = steps.find((s) => s.id === op.producer)?.name;
-								return {
-									id: op.id,
-									label: op.label + (parent ? " · from " + parent : ""),
-									component: op.component,
-									inputs: op.arguments.map((a) => a.label).join(", "),
-									select: () => {
-										choose(op);
-										rename(op.name);
-										setValues(op.arguments.map((a) => a.choices[0] ?? ""));
-									},
-								};
-							})}
-						/>
+						{connect && (
+							<button
+								type="button"
+								className="connect-input"
+								onClick={() => {
+									dialog.current?.close();
+									connect();
+								}}
+							>
+								Connect {steps.find((s) => s.id === producer)?.name} to an
+								input…
+							</button>
+						)}
+						{!onlyConnections && (
+							<ComponentBrowser
+								entries={options.map((op) => {
+									const parent = steps.find((s) => s.id === op.producer)?.name;
+									return {
+										id: op.id,
+										label: op.label + (parent ? " · from " + parent : ""),
+										component: op.component,
+										inputs: op.arguments.map((a) => a.label).join(", "),
+										select: () => {
+											choose(op);
+											rename(op.name);
+											setValues(op.arguments.map((a) => a.choices[0] ?? ""));
+										},
+									};
+								})}
+							/>
+						)}
 					</div>
 				)}
 				{choice && (

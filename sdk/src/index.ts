@@ -20,6 +20,17 @@ export {
 export type Preview =
 	TablePreview | { readonly kind: "scalar"; readonly value: string | number };
 
+export interface ConnectionTarget {
+	readonly stepId: string;
+	readonly argument: string;
+}
+export interface Connection {
+	readonly producer: string;
+	/** For a move the adapter must keep the previous input satisfied. */
+	readonly from?: ConnectionTarget;
+	readonly to: ConnectionTarget;
+}
+
 export type StreamEdit =
 	| {
 			readonly kind: "insert";

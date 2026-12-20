@@ -2,6 +2,34 @@ import { expect, it, vi } from "vitest";
 import { evaluateBikeTrips } from "./example";
 import { WorkflowSession, type WorkflowSnapshot } from "./index";
 
+it("previews without editing and rejects a stale connection after undo", async () => {
+	const initial = evaluateBikeTrips(200);
+	const next = evaluateBikeTrips(160);
+	const session = new WorkflowSession(initial, {
+		planConnection: () => ({
+			source: next.source,
+			description: "new threshold",
+		}),
+		evaluate: async () => next,
+		close: () => {},
+	});
+	const connection = {
+		producer: "minimum",
+		to: { stepId: "busy", argument: "at_least" },
+	};
+	const revision = session.read().revision;
+	expect(session.previewConnection(connection, revision)).toBe("new threshold");
+	expect(session.canUndo).toBe(false);
+	await session.connect(connection, revision);
+	expect(session.read().source).toBe(next.source);
+	session.undo();
+	expect(session.read().source).toBe(initial.source);
+	expect(session.canUndo).toBe(false);
+	await expect(session.connect(connection, revision)).rejects.toThrow(
+		/changed/,
+	);
+});
+
 function setup(patch?: (source: string) => string) {
 	const initial = evaluateBikeTrips(200);
 	const pending: Array<{
