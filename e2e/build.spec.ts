@@ -6,6 +6,11 @@ test("build, inspect and reopen a workflow by keyboard", async ({
 	test.setTimeout(60000);
 	await p.goto("/");
 	await expect(p.getByRole("article").first()).toBeVisible();
+	await expect(
+		p.locator(".read-only path[data-producer='stations']"),
+	).toHaveCount(1);
+	if (process.env.CAPTURE_WORKFLOW)
+		await p.screenshot({ path: ".playwright/readonly36.png", fullPage: true });
 	await p.keyboard.press("Tab");
 	await expect(p.getByRole("combobox", { name: "Example" })).toBeFocused();
 	await p.keyboard.press("End");
@@ -31,8 +36,8 @@ test("build, inspect and reopen a workflow by keyboard", async ({
 	await expect(p.getByRole("article")).toHaveCount(0);
 	if (process.env.CAPTURE_WORKFLOW)
 		await p.screenshot({ path: ".playwright/empty12.png" });
-	async function pick(query: string, button: string, first = false) {
-		await enter(first ? "Add source" : "Add step");
+	async function pick(query: string, button: string) {
+		await enter("Add source");
 		await expect(p.getByRole("searchbox")).toBeFocused();
 		await p.keyboard.type(query);
 		await p.keyboard.press("Tab");
@@ -40,16 +45,16 @@ test("build, inspect and reopen a workflow by keyboard", async ({
 		await p.keyboard.press("Enter");
 		await expect(p.getByLabel("Step name")).toBeFocused();
 	}
-	await pick("bike", "Bike trips", true);
+	await pick("bike", "Bike trips");
 	await enter("Add");
 	await expect(card("stations")).toContainText("Riverside");
-	await expect(b("Add step")).toBeFocused();
+	await expect(b("Add source")).toBeFocused();
 	const slot = p.locator(".canvas .source-slot");
 	await expect(slot).toContainText("+ Source");
 	await expect(slot).toHaveCSS("grid-column-start", "2");
 	await p.setViewportSize({ width: 750, height: 800 });
-	await b("Add step").scrollIntoViewIfNeeded();
-	await expect(b("Add step")).toBeInViewport();
+	await b("Add source").scrollIntoViewIfNeeded();
+	await expect(b("Add source")).toBeInViewport();
 	await p.setViewportSize({ width: 1280, height: 900 });
 	await pick("num", "Number");
 	await expect(b("Add")).toBeDisabled();
@@ -89,7 +94,7 @@ test("build, inspect and reopen a workflow by keyboard", async ({
 	await pick("sum", "Sum · from busy");
 	await enter("Add");
 	await expect(card("total")).toContainText("596");
-	await expect(b("Add step")).toBeFocused();
+	await expect(b("Add source")).toBeFocused();
 	await enter("Profile for busy");
 	await expect(card("busy")).toContainText("298");
 	await p.getByLabel("Project menu").press("Enter");

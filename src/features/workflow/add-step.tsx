@@ -70,7 +70,7 @@ export function AddStep({
 						? "Add step from " +
 							steps.find((step) => step.id === producer)?.name
 						: steps.length
-							? "Add step"
+							? "Add source"
 							: undefined
 				}
 				className={
