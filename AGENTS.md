@@ -5,6 +5,34 @@ Keep credentials and local configuration out of commits and pull requests.
 Do not name, link or quote private design documents in public material,
 including PR titles, descriptions and review summaries.
 
+## Mandatory reuse of the existing Studio application
+
+**Do not reimplement existing functionality. A duplicate implementation
+blocks approval, including in a prototype, demo or proof of concept.**
+
+- Start in the existing Studio application. Trace the real user journey
+  and inspect the current stack, including relevant open PRs. Build on
+  the reviewed dependency when it has not yet landed. Never recreate it
+  to avoid a dependency.
+- Use the same application entry point, shell, toolbar, File and Edit
+  menus, theme, canvas, cards, ports, wires, component browser, forms and
+  Inspector. A separate page that imports the shared canvas but rebuilds
+  the surrounding UI violates this rule. Matching styling is insufficient.
+- Integrate backends through the SDK. Use their real discovery, metadata,
+  editing and execution services where supported. Never substitute a
+  hardcoded catalogue or simulated operation for a real integration.
+  Keep test doubles in isolated tests. Surface unsupported capabilities
+  honestly.
+- If a shared component or contract lacks a capability, extend it once
+  for all backends. Keep backend-specific translation in the adapter.
+  Do not fork controls, copy logic or add a backend-specific UI path.
+  If reuse appears impossible, stop that part and obtain explicit owner
+  approval for an exception before building an alternative.
+- Identify the reused components and any shared gaps in the spec. Prove
+  the feature through the normal Studio entry point with the real backend.
+  Include that evidence in the PR and Council brief. Reviewers must reject
+  unapproved duplicates even when tests pass.
+
 ## Build every feature with Superpowers
 
 Use `superpowers:brainstorming`, `superpowers:writing-plans` and
@@ -171,8 +199,10 @@ epic, rerun verification and the acceptance scenarios on merged `main`.
 Report any remaining limitations and outstanding issues.
 
 After a squash merge, fetch origin and confirm the squash commit is on
-`origin/main`. Compare its tree with the result of `git merge-tree
---write-tree <squash-parent> <reviewed-head>`. If the merge conflicts,
+`origin/main`. Use the squash commit's first parent, `<squash-commit>^1`,
+even if main has advanced. Compare the squash commit's tree with the
+output of `git merge-tree --write-tree <squash-commit>^1 <reviewed-head>`.
+Never substitute the squash commit itself or `origin/main^`. If the merge conflicts,
 the trees differ or either Git check fails, keep the branch and report why.
 Otherwise remove the merged feature branch from origin and locally only
 where the tip still matches the reviewed PR head. Use an expected SHA
