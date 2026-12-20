@@ -61,6 +61,18 @@ Code. The first affected ID identifies the pending card when one exists.
 The optional third session constructor argument reports synchronous subscriber
 errors. Neither a listener nor its error reporter can veto a committed edit.
 
+### Bike graph commands
+
+Bike plans each command against the previous command’s source. It reparses
+references and ranges without running a query. Only the final source is
+evaluated. Create uses the component key (for example `bike.sum`) and an
+optional producer on the `result` output. Insert uses `bike.filter` with
+one threshold string on a sum’s `table` input. Bypass removes the filter
+and reconnects all consumers to its input. Swaps require two connected
+inputs. Required inputs cannot be cleared. Other unsupported operations
+return a rejection. Number literals may use digit strings to keep leading
+zeroes. Code comments and line endings survive the edits.
+
 ### Contextual discovery
 
 Implement `GraphDiscovery.discover` on the backend. Use `discoverGraph` with
