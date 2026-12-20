@@ -23,7 +23,7 @@ export function bindings(
 	return inputs;
 }
 function metadata(source: string, expectedExternal?: boolean) {
-	const { steps, external, threshold } = parseBikeSource(
+	const { steps, external, threshold, externalDirective } = parseBikeSource(
 		source,
 		expectedExternal,
 	);
@@ -34,7 +34,7 @@ function metadata(source: string, expectedExternal?: boolean) {
 				(s) =>
 					s.missingTable !== undefined ||
 					source[s.nameFrom + s.name.length] === ":",
-			) || source.split(/\r\n?|\n/).includes("@bike:external")
+			) || externalDirective
 				? 6
 				: steps.some(
 							(s) =>

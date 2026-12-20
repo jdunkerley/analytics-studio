@@ -82,14 +82,16 @@ export function bikeOperations({
 				if (error) throw new Error(error);
 				const parsed = parseBikeSource(source);
 				const line = next + " = " + expression(values);
-				const before = parsed.steps.find(
-					(s) =>
-						(label === "Bike trips" && s.missingTable !== undefined) ||
-						(label === "Filter" &&
-							s.missingTable !== undefined &&
-							s.lineStart > (table?.range?.from ?? -1) &&
-							numbers.every((n) => (n.range?.from ?? 0) < s.lineStart)),
-				);
+				// Numbers must precede a replacement filter, which must itself
+				// precede the Sum it can repair. Preserve existing number slot order.
+				const before = parsed.steps.find((s) => {
+					if (s.missingTable === undefined) return false;
+					if (label === "Bike trips") return true;
+					if (label !== "Number" && label !== "Filter") return false;
+					if (label === "Filter" && s.lineStart <= (table?.range?.from ?? -1))
+						return false;
+					return numbers.every((n) => (n.range?.from ?? 0) < s.lineStart);
+				});
 				const result = before
 					? source.slice(0, before.lineStart) +
 						line +

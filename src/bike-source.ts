@@ -22,6 +22,10 @@ interface Definition {
 	references: { id: Role; from: number }[];
 }
 
+function externalLine(line: string) {
+	return line.split("#", 1)[0]?.trim() === "@bike:external";
+}
+
 // The two numeric slots follow declaration order. Reusing names needs confirmation.
 export function parseBikeSource(source: string, expectedExternal?: boolean) {
 	const steps: Definition[] = [];
@@ -29,13 +33,18 @@ export function parseBikeSource(source: string, expectedExternal?: boolean) {
 	let threshold:
 		| { from: number; token: string; stepId?: Role; value: number }
 		| undefined;
+	let externalDirective = false;
 	let offset = 0;
 	for (const [i, line] of source.split(/\r?\n|\r/).entries()) {
 		const start = offset;
 		offset += line.length;
 		offset += source.startsWith("\r\n", offset) ? 2 : 1;
 		const code = line.split("#", 1)[0]?.trimEnd();
-		if (!code?.trim() || code === "@bike:external") continue;
+		if (!code?.trim()) continue;
+		if (externalLine(code)) {
+			externalDirective = true;
+			continue;
+		}
 		const fail = (message: string): never => {
 			throw new Error(`Line ${i + 1} — ${message}`);
 		};
@@ -131,8 +140,7 @@ export function parseBikeSource(source: string, expectedExternal?: boolean) {
 		});
 	}
 	const external =
-		(!steps.some((s) => s.id === "stations") &&
-			source.split(/\r\n?|\n/).includes("@bike:external")) ||
+		(!steps.some((s) => s.id === "stations") && externalDirective) ||
 		steps.find((s) => s.id === "stations")?.expression === 'input("Stations")';
 	if (expectedExternal !== undefined && external !== expectedExternal)
 		throw new Error("Keep the connected input declaration.");
@@ -142,6 +150,7 @@ export function parseBikeSource(source: string, expectedExternal?: boolean) {
 			? undefined
 			: threshold?.value,
 		threshold,
+		externalDirective,
 		external,
 	};
 }
@@ -212,6 +221,7 @@ export function patchBikeSource(source: string, edit: StepEdit) {
 			if (
 				action.kind !== "remove" ||
 				step.id !== "busy" ||
+				!step.references.some((ref) => ref.id === table.id) ||
 				action.replacement !== table.id
 			)
 				throw new Error("No compatible replacement.");
@@ -307,7 +317,7 @@ function removeLine(result: string, step: Definition) {
 }
 
 export function deleteBikeSteps(source: string, ids: ReadonlySet<string>) {
-	const { steps, external } = parseBikeSource(source);
+	const { steps, external, externalDirective } = parseBikeSource(source);
 	// Walk backwards so earlier offsets remain valid. Keep the other numeric
 	// or aggregate slot stable when its first sibling disappears.
 	for (const step of [...steps].reverse()) {
@@ -337,11 +347,12 @@ export function deleteBikeSteps(source: string, ids: ReadonlySet<string>) {
 				source = source.slice(0, end) + marker + source.slice(end);
 		}
 	}
-	if (
-		ids.has("stations") &&
-		external &&
-		!source.split(/\r\n?|\n/).includes("@bike:external")
-	)
+	// An inactive directive must not switch a sample to an imported dataset.
+	if (ids.has("stations") && !external && externalDirective)
+		source = source.replace(/[^\r\n]+/g, (line) =>
+			externalLine(line) ? "# " + line : line,
+		);
+	if (ids.has("stations") && external && !externalDirective)
 		source =
 			"@bike:external" + (source.match(/\r\n?|\n/)?.[0] ?? "\n") + source;
 	return source;

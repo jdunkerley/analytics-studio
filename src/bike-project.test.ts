@@ -159,3 +159,14 @@ it("keeps old comments inert and round trips explicit deletion metadata", () => 
 	expect(JSON.parse(saved).version).toBe(6);
 	expect(readBikeProject(saved).source).toBe(gap);
 });
+
+it("recognizes a detached external directive with whitespace and a comment", () => {
+	const text = "  @bike:external  # keep the imported dataset\nminimum = 200";
+	const file = serializeBike(
+		text,
+		{ table: bikeInput(), external: true },
+		false,
+	);
+	expect(JSON.parse(file).version).toBe(6);
+	expect(readBikeProject(file).missingInput).toBe("Stations");
+});
