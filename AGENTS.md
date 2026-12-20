@@ -5,6 +5,24 @@ Keep credentials and local configuration out of commits and pull requests.
 Do not name, link or quote private design documents in public material,
 including PR titles, descriptions and review summaries.
 
+## Deliver an epic through final review
+
+When the owner asks to build an epic, carry it through every acceptance
+criterion and dependency. Unless the owner specifies otherwise, this
+authorises merging the epic's slices once all gates below pass. Keep the
+issue checklist and decision log current. Continue with the next slice
+without asking for approval between PRs. Resume automatically on review,
+CI and scheduled updates. Ask only when a decision or blocker genuinely
+requires the owner, and continue independent work in the meantime.
+Hand back the integrated result for one owner review after verifying
+merged main. Include how to try it, the checks run and any limitations.
+
+Investigate every CI failure, including earlier failed attempts and
+intermittent failures that pass on retry. Read the failing logs, reproduce
+where possible, fix the cause and add regression coverage. Repeat affected
+tests under the failing conditions. A passing retry alone does not resolve
+a flaky test. Record the cause, evidence and any outstanding uncertainty.
+
 ## Start a change
 
 1. Read the issue, its acceptance criteria and any dependencies or owner

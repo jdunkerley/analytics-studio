@@ -7,6 +7,7 @@ import { bikeInput } from "@analytics-studio/sdk/example";
 import { AsyncDuckDB, VoidLogger } from "@duckdb/duckdb-wasm";
 import worker from "@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url";
 import wasm from "@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url";
+import { planBikeConnection } from "./bike-connection";
 import { bikeComponents, bikeOperations } from "./bike-operations";
 import {
 	bindings,
@@ -141,7 +142,9 @@ export async function openBikeSession(
 							const ref = references[i];
 							return ref
 								? { ...binding, offset: ref.from - range.from }
-								: binding;
+								: id === "busy" && threshold
+									? { ...binding, offset: threshold.from - range.from }
+									: binding;
 						}),
 					};
 					switch (id) {
@@ -205,6 +208,7 @@ export async function openBikeSession(
 		// Serialize access to the prepared statement. The SDK rejects superseded replies.
 		let tail = Promise.resolve();
 		return new WorkflowSession(initial, {
+			planConnection: planBikeConnection,
 			operations: (snapshot) =>
 				bikeOperations(snapshot).filter((op) => numeric || !op.producer),
 			reconnect: true,

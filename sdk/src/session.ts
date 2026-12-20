@@ -1,4 +1,5 @@
 import type {
+	Connection,
 	Operation,
 	ProjectFiles,
 	StepEdit,
@@ -6,6 +7,11 @@ import type {
 } from "./index";
 
 export interface EvaluationAdapter {
+	/** Validate a proposed connection without evaluating or mutating the workflow. */
+	planConnection?(
+		snapshot: WorkflowSnapshot,
+		connection: Connection,
+	): { source: string; description: string };
 	operations?(snapshot: WorkflowSnapshot): readonly Operation[];
 	/** Set true only when patch supports reconnect edits. Defaults to disabled. */
 	readonly reconnect?: boolean;
@@ -59,6 +65,27 @@ export class WorkflowSession {
 	}
 	get canReconnect() {
 		return this.canPatch && this.adapter.reconnect === true;
+	}
+	get canConnect() {
+		return !!this.adapter.planConnection;
+	}
+	private plan(connection: Connection, revision: number) {
+		if (
+			this.closed ||
+			this.state.status !== "applied" ||
+			revision !== this.state.revision ||
+			!this.adapter.planConnection
+		)
+			throw new Error("Workflow changed. Start the connection again.");
+		return this.adapter.planConnection(this.applied, connection);
+	}
+	previewConnection(connection: Connection, revision: number) {
+		return this.plan(connection, revision).description;
+	}
+	async connect(connection: Connection, revision: number) {
+		const { source } = this.plan(connection, revision);
+		if (!(await this.commitCandidate(source, connection.to.stepId)))
+			throw new Error("Connection superseded or not committed.");
 	}
 	get operations() {
 		return this.adapter.operations?.(this.applied);

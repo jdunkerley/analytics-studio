@@ -161,6 +161,14 @@ test("paste, profile, filter, reopen and reconnect", async ({
 	);
 	if (process.env.CAPTURE_WORKFLOW)
 		await p.screenshot({ path: ".playwright/result14.png" });
+	await button(p, "Add step from stations").click();
+	await button(p, "Connect stations to an input…").click();
+	await button(p, "Connect · total.table: busy → stations").click();
+	await expect(total(p)).toHaveText("6");
+	await button(p, "Undo").click();
+	await expect(total(p)).toHaveText("4");
+	await button(p, "Redo").click();
+	await expect(total(p)).toHaveText("6");
 	const plain = await save(p, false);
 	expect(plain).not.toContain("North");
 	expect(
@@ -181,6 +189,10 @@ test("paste, profile, filter, reopen and reconnect", async ({
 				await preview(fresh, data);
 				await button(fresh, "Use table").click();
 			} else await button(fresh, "Open workflow").click();
+			await expect(total(fresh)).toHaveText("6");
+			await button(fresh, "Add step from busy").click();
+			await button(fresh, "Connect busy to an input…").click();
+			await button(fresh, "Connect · total.table: stations → busy").click();
 			await expect(total(fresh)).toHaveText("4");
 			await expect(fresh.getByRole("article", { name: "busy" })).toContainText(
 				"South",

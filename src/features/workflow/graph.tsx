@@ -75,6 +75,9 @@ function Reconnect({
 				ref={trigger}
 				type="button"
 				className="disclosure reconnect"
+				data-input={
+					binding.literal !== undefined ? binding.argument : undefined
+				}
 				title="Reconnect threshold"
 				aria-label={`Reconnect ${binding.argument} for ${step.name}`}
 				disabled={card.open}

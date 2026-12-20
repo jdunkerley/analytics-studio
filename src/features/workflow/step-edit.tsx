@@ -170,6 +170,11 @@ export function Expression({
 				return (
 					<span
 						key={from}
+						data-input={
+							step.bindings?.find(
+								(b) => b.literal !== undefined && b.offset === from + start,
+							)?.argument
+						}
 						className={producer ? "syntax reference" : style}
 						data-tone={producer ? tone(producer) : undefined}
 					>

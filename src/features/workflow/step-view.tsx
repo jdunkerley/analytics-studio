@@ -3,8 +3,8 @@ import { useId, useRef, useState } from "react";
 import { DataTable } from "@/components/data-table";
 import { DisclosureButton } from "@/ui/disclosure-button";
 import { ChartColumn, CodeXml, FileText, Sigma, Table2 } from "@/ui/icons";
-import { AddStep } from "./add-step";
 import { Ports } from "./graph";
+import { Outputs } from "./outputs";
 import { Expression, StepEdit } from "./step-edit";
 import { StreamAction } from "./stream-action";
 import { tone } from "./syntax";
@@ -32,7 +32,7 @@ export function StepView({
 }) {
 	const id = useId();
 	const [actions, showActions] = useState(false);
-	const addTrigger = useRef<HTMLButtonElement>(null);
+
 	const insertTrigger = useRef<HTMLButtonElement>(null);
 	const trigger = useRef<HTMLButtonElement>(null);
 	const canEdit = session?.canPatch;
@@ -190,31 +190,12 @@ export function StepView({
 					</p>
 				)}
 			</div>
-			<div className="outputs">
-				{steps?.flatMap(
-					(consumer) =>
-						consumer.bindings
-							?.filter((binding) => binding.stepId === step.id)
-							.map(({ argument }) => (
-								<span
-									key={JSON.stringify([consumer.id, argument])}
-									className="output-slot"
-									aria-hidden="true"
-								>
-									<span className="output-dot" />
-								</span>
-							)) ?? [],
-				)}
-				{appendSession && focusAdded && (
-					<AddStep
-						trigger={addTrigger}
-						producer={step.id}
-						focusAdded={focusAdded}
-						session={appendSession}
-						disabled={appendSession.read().status !== "applied"}
-					/>
-				)}
-			</div>
+			<Outputs
+				step={step}
+				steps={steps ?? []}
+				session={appendSession}
+				focusAdded={focusAdded}
+			/>
 		</article>
 	);
 }
