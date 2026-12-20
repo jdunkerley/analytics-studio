@@ -1,0 +1,344 @@
+import {
+	type ComponentContext,
+	type ComponentDescriptor,
+	type DiscoveryRequest,
+	discoverGraph,
+	type GraphDiscovery,
+} from "./discovery";
+import {
+	type EditPreview,
+	type EditResult,
+	type GraphCommand,
+	type GraphEdit,
+	type GraphEditor,
+	validateEditNumbers,
+} from "./edits";
+import type { GraphSnapshot, PortRef } from "./graph";
+import {
+	type Document,
+	type Item,
+	type Operation,
+	openDocument,
+	operation,
+	operations,
+	project,
+	type Slot,
+	validNumber,
+} from "./structured-document";
+
+function find(doc: Document, id: string) {
+	const node = doc.items.find((item) => item.id === id);
+	if (!node) throw Error("Unknown step.");
+	return node;
+}
+function output(doc: Document, ref: PortRef) {
+	if (ref.portId !== "result") throw Error("Unknown output.");
+	return find(doc, ref.nodeId).id;
+}
+function slot(doc: Document, ref: PortRef) {
+	const node = find(doc, ref.nodeId);
+	const index = operations[node.operation].inputs.findIndex(
+		(port) => port.id === ref.portId,
+	);
+	if (index < 0) throw Error("Unknown input.");
+	return {
+		get value() {
+			return node.values[index] ?? null;
+		},
+		set value(next: Slot) {
+			node.values[index] = next;
+		},
+	};
+}
+function suggest(doc: Document, key: Operation) {
+	let name = key as string;
+	for (let i = 2; doc.items.some((item) => item.name === name); i++)
+		name = key + i;
+	return name;
+}
+function components(
+	doc: Document,
+	context: ComponentContext,
+): ComponentDescriptor[] {
+	const keys: Operation[] = [];
+	if (context.kind === "source") keys.push("table", "number");
+	else if (context.kind === "append") {
+		if (
+			operations[find(doc, output(doc, context.producer)).operation].type ===
+			"table"
+		)
+			keys.push("filter", "join");
+	} else {
+		const id = slot(doc, context.target).value;
+		if (
+			typeof id === "string" &&
+			operations[find(doc, id).operation].type === "table"
+		)
+			keys.push("filter", "join");
+	}
+	return keys.map((key) => descriptor(doc, key));
+}
+function descriptor(doc: Document, key: Operation): ComponentDescriptor {
+	const args =
+		key === "number" || key === "filter"
+			? [
+					{
+						label: key === "number" ? "Value" : "Minimum",
+						literal: true,
+						optional: key === "filter",
+						choices: [],
+					},
+				]
+			: [];
+	return {
+		key,
+		label: operations[key].label,
+		name: suggest(doc, key),
+		category: key === "number" || key === "table" ? "Sources" : "Transform",
+		result: operations[key].type,
+		aliases: [],
+		arguments: args,
+		defaults: args.map(() => (key === "filter" ? "" : "0")),
+	};
+}
+function add(
+	doc: Document,
+	cmd: Extract<GraphCommand, { kind: "create" | "insert" }>,
+) {
+	if (doc.next === Number.MAX_SAFE_INTEGER)
+		throw Error("Node ID limit reached.");
+	const key = operation(cmd.operationId);
+	// Discovery filters by the published input type. Here an earlier
+	// command may have left a temporary mismatch that a later one repairs.
+	const choice = descriptor(doc, key);
+	const target = cmd.kind === "insert" ? slot(doc, cmd.target) : undefined;
+	const parent =
+		cmd.kind === "create" && cmd.producer
+			? output(doc, cmd.producer)
+			: target?.value;
+	const transform = key === "filter" || key === "join";
+	if (
+		transform !== (typeof parent === "string") ||
+		(target && !transform) ||
+		cmd.values.length !== choice.arguments.length
+	)
+		throw Error("Component unavailable or invalid arguments.");
+	const values: Slot[] = [];
+	if (typeof parent === "string") values.push(parent);
+	if (key === "join") values.push(null);
+	for (const value of cmd.values) {
+		if (key === "filter" && !value.trim()) {
+			values.push(null);
+			continue;
+		}
+		const n = Number(value);
+		if (!value.trim() || !validNumber(n)) throw Error("Enter a finite number.");
+		values.push(n);
+	}
+	const id = "n" + doc.next++;
+	doc.items.push({
+		id,
+		name: cmd.kind === "create" ? cmd.name : choice.name,
+		operation: key,
+		values,
+	});
+	if (target) target.value = id;
+}
+function detach(doc: Document, item: Item) {
+	if (item.operation !== "filter")
+		throw Error("Only a filter can be bypassed or moved.");
+	const parent = item.values[0];
+	if (typeof parent !== "string") throw Error("Connect the filter first.");
+	for (const node of doc.items)
+		node.values = node.values.map((v) => (v === item.id ? parent : v));
+}
+function apply(doc: Document, cmd: GraphCommand) {
+	switch (cmd.kind) {
+		case "rename":
+			find(doc, cmd.nodeId).name = cmd.name;
+			break;
+		case "create":
+		case "insert":
+			add(doc, cmd);
+			break;
+		case "setValue": {
+			const node = find(doc, cmd.nodeId);
+			if (node.operation !== "number" || !validNumber(cmd.value))
+				throw Error("Only a Number accepts a numeric value.");
+			node.values[0] = cmd.value;
+			break;
+		}
+		case "setInput": {
+			const target = slot(doc, cmd.target);
+			const b = cmd.binding;
+			if (b.kind === "unbound") target.value = null;
+			else if (b.kind === "connection") target.value = output(doc, b.source);
+			else if (b.kind === "literal" && validNumber(b.value))
+				target.value = b.value;
+			else
+				throw Error(
+					"Use a connection, a numeric literal or an empty optional input.",
+				);
+			break;
+		}
+		case "swapInputs": {
+			const a = slot(doc, cmd.first),
+				b = slot(doc, cmd.second);
+			[a.value, b.value] = [b.value, a.value];
+			break;
+		}
+		case "delete":
+		case "bypass": {
+			const ids = new Set(cmd.nodeIds);
+			for (const id of ids) {
+				const node = find(doc, id);
+				if (cmd.kind === "bypass") detach(doc, node);
+			}
+			doc.items = doc.items.filter((item) => !ids.has(item.id));
+			break;
+		}
+		case "move": {
+			const node = find(doc, cmd.nodeId);
+			if (node.id === cmd.target.nodeId)
+				throw Error("Cannot move a step onto itself.");
+			const target = slot(doc, cmd.target);
+
+			if (typeof target.value !== "string")
+				throw Error("Choose a connected table input.");
+			detach(doc, node);
+			node.values[0] = target.value;
+			target.value = node.id;
+			break;
+		}
+		default:
+			throw Error("Code expressions are unavailable.");
+	}
+}
+
+export class StructuredGraph implements GraphEditor, GraphDiscovery {
+	private graph: GraphSnapshot;
+	private past: Item[][] = [];
+	private future: Item[][] = [];
+	private constructor(private doc: Document) {
+		this.graph = project(doc);
+	}
+	static create(graphId: string) {
+		return new StructuredGraph({ graphId, revision: 0, next: 1, items: [] });
+	}
+	static open(text: string) {
+		return new StructuredGraph(openDocument(text));
+	}
+	save() {
+		return JSON.stringify({ format: "structured-1", ...this.doc });
+	}
+	readGraph = () => this.graph;
+	discover(request: DiscoveryRequest) {
+		if (
+			request.graphId !== this.doc.graphId ||
+			request.revision !== this.doc.revision
+		)
+			return { kind: "conflict" as const };
+		if (!this.canAdvance)
+			return {
+				kind: "unavailable" as const,
+				message: "Revision limit reached.",
+			};
+		if (
+			request.context.kind !== "targets" &&
+			this.doc.next === Number.MAX_SAFE_INTEGER
+		)
+			return {
+				kind: "unavailable" as const,
+				message: "Node ID limit reached.",
+			};
+		return discoverGraph(this.graph, request, this, (context) =>
+			components(this.doc, context),
+		);
+	}
+	private plan(edit: GraphEdit) {
+		const { revision, graphId, items } = this.doc;
+		if (edit.graphId !== graphId || edit.baseRevision !== revision)
+			return { status: "conflict" as const, revision };
+		try {
+			validateEditNumbers(edit);
+			if (!this.canAdvance) throw Error("Revision limit reached.");
+			const candidate: Document = {
+				...this.doc,
+				revision: revision + 1,
+				items: items.map((i) => ({ ...i, values: [...i.values] })),
+			};
+			for (const command of edit.commands) apply(candidate, command);
+			const graph = project(candidate);
+			const before = new Map(items.map((i) => [i.id, JSON.stringify(i)]));
+			const after = new Map(
+				candidate.items.map((i) => [i.id, JSON.stringify(i)]),
+			);
+			const affected = [...new Set([...before.keys(), ...after.keys()])].filter(
+				(id) => before.get(id) !== after.get(id),
+			);
+			if (!affected.length) return { status: "unchanged" as const };
+			const description = edit.commands.map((cmd) => cmd.kind).join(" · ");
+			return {
+				status: "ready" as const,
+				candidate,
+				graph,
+				description,
+				affected,
+			};
+		} catch (error) {
+			return {
+				status: "rejected" as const,
+				message: error instanceof Error ? error.message : "Invalid graph edit.",
+			};
+		}
+	}
+	previewGraphEdit(edit: GraphEdit): EditPreview {
+		const plan = this.plan(edit);
+		return plan.status === "ready"
+			? {
+					status: "ready",
+					description: plan.description,
+					affected: plan.affected,
+				}
+			: plan;
+	}
+	async commitGraphEdit(edit: GraphEdit): Promise<EditResult> {
+		const plan = this.plan(edit);
+		if (plan.status !== "ready") return plan;
+		this.past.push(this.doc.items);
+		this.future = [];
+		this.doc = plan.candidate;
+		this.graph = plan.graph;
+		return {
+			status: "committed",
+			revision: this.doc.revision,
+			description: plan.description,
+			affected: plan.affected,
+		};
+	}
+	private get canAdvance() {
+		return this.doc.revision < Number.MAX_SAFE_INTEGER;
+	}
+	get canUndo() {
+		return this.canAdvance && !!this.past.length;
+	}
+	get canRedo() {
+		return this.canAdvance && !!this.future.length;
+	}
+	undo() {
+		this.restore(this.past, this.future);
+	}
+	redo() {
+		this.restore(this.future, this.past);
+	}
+	private restore(from: Item[][], to: Item[][]) {
+		const items = from.at(-1);
+		if (!items || !this.canAdvance) return;
+		const next = { ...this.doc, revision: this.doc.revision + 1, items };
+		const graph = project(next);
+		from.pop();
+		to.push(this.doc.items);
+		this.doc = next;
+		this.graph = graph;
+	}
+}
