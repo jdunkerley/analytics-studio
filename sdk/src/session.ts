@@ -1,3 +1,10 @@
+import {
+	type ComponentContext,
+	type ComponentDescriptor,
+	type DiscoveryRequest,
+	type DiscoveryResult,
+	discoverGraph,
+} from "./discovery";
 import type {
 	EditFailure,
 	EditPreview,
@@ -75,6 +82,15 @@ export function immutableGraph(
 }
 
 export interface EvaluationAdapter {
+	/** Route existing controls through graph commands with graph and planGraphEdit.
+	 * Visibility still requires patch for cards and stream actions, patch plus
+	 * reconnect for thresholds, planConnection for wires and operations for pickers.
+	 * Step IDs, argument IDs and component
+	 * keys map to nodes, input ports and descriptor keys within each producer context. One output per step. */
+	components?(
+		snapshot: WorkflowSnapshot,
+		context: ComponentContext,
+	): readonly ComponentDescriptor[];
 	/** Pure and deterministic. Validate the entire batch or throw. Never publish intermediate states. */
 	planGraphEdit?(
 		snapshot: WorkflowSnapshot,
@@ -131,6 +147,23 @@ function validateRanges(snapshot: WorkflowSnapshot, source: string) {
 
 /** Each input supersedes every outstanding reply, including errors. */
 export class WorkflowSession implements GraphEditor {
+	get graphControls() {
+		return !!(
+			this.adapter.components &&
+			this.adapter.graph &&
+			this.adapter.planGraphEdit
+		);
+	}
+	discover(query: DiscoveryRequest): DiscoveryResult {
+		if (!this.graphControls)
+			return { kind: "unavailable", message: "Graph editing unavailable." };
+		return discoverGraph(
+			this.readGraph(),
+			query,
+			this,
+			(context) => this.adapter.components?.(this.applied, context) ?? [],
+		);
+	}
 	get files() {
 		return this.adapter.files;
 	}

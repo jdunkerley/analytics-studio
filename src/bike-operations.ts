@@ -1,5 +1,11 @@
-import type { Operation, WorkflowSnapshot } from "@analytics-studio/sdk";
+import type {
+	ComponentContext,
+	ComponentDescriptor,
+	Operation,
+	WorkflowSnapshot,
+} from "@analytics-studio/sdk";
 import { parseBikeSource } from "./bike-source";
+import type { BikePlanDocument } from "./bike-steps";
 
 export const bikeComponents = {
 	"Bike trips": {
@@ -31,7 +37,7 @@ export const bikeComponents = {
 export function bikeOperations({
 	source,
 	steps,
-}: WorkflowSnapshot): Operation[] {
+}: WorkflowSnapshot | BikePlanDocument): Operation[] {
 	const ops: Operation[] = [];
 	const table = steps.find((s) => s.id === "stations");
 	const filter = steps.find((s) => s.id === "busy");
@@ -125,4 +131,52 @@ export function bikeOperations({
 		}
 	}
 	return ops;
+}
+
+export function describeBikeComponents(
+	snapshot: WorkflowSnapshot,
+	context: ComponentContext,
+	numeric: boolean,
+): ComponentDescriptor[] {
+	if (context.kind === "insert") {
+		const step = snapshot.steps.find((s) => s.id === context.target.nodeId);
+		const insert = step?.insert;
+		if (
+			!numeric ||
+			!insert?.component ||
+			insert.argument !== context.target.portId
+		)
+			return [];
+		return [
+			{
+				...insert.component,
+				label: insert.label,
+				name: "",
+				arguments: [
+					{
+						label: insert.parameterLabel ?? "Minimum",
+						literal: true,
+						choices: [],
+					},
+				],
+				defaults: [insert.defaultValue],
+			},
+		];
+	}
+	const producer =
+		context.kind === "append" ? context.producer.nodeId : undefined;
+	if (producer && !numeric) return [];
+	return bikeOperations(snapshot).flatMap((op) =>
+		op.producer === producer && op.component
+			? [
+					{
+						...op.component,
+						label: op.label,
+						name: op.name,
+						arguments: op.arguments,
+						defaults: op.defaults ?? [],
+					},
+				]
+			: [],
+	);
 }

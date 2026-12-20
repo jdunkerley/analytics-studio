@@ -8,6 +8,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { ComponentBrowser, useAnchor } from "./component-browser";
+import { changeStep, components } from "./graph-edit";
 
 export function StreamAction({
 	onWire = false,
@@ -29,12 +30,15 @@ export function StreamAction({
 	const [error, setError] = useState("");
 	const [pending, setPending] = useState(false);
 	const [matched, setMatched] = useState(true);
+	const openedAt = useRef(session.read().revision);
 	const [open, setOpen] = useState(false);
 	const [conflict, setConflict] = useState(false);
 	useLayoutEffect(() => {
 		if (open) dialog.current?.showModal();
 	}, [open]);
-	const insert = step.insert;
+	const [selection, select] = useState<Step["insert"]>();
+	const [unavailable, setUnavailable] = useState(false);
+	const insert = open && step.insert && selection ? selection : step.insert;
 	const parameterLabel = insert?.parameterLabel ?? "Parameter";
 	useAnchor(dialog, trigger, open && !!insert);
 	if (!session.canPatch || (!insert && !step.replacements)) return null;
@@ -75,6 +79,28 @@ export function StreamAction({
 					setConflict(!!document.querySelector(".step form"));
 					setMatched(true);
 					setError("");
+					openedAt.current = session.read().revision;
+					setUnavailable(false);
+					select(undefined);
+					if (insert && session.graphControls) {
+						const graph = session.readGraph();
+						const offered =
+							graph &&
+							components(session, graph, {
+								kind: "insert",
+								target: { nodeId: step.id, portId: insert.argument },
+							}).find((c) => c.key === insert.component?.key);
+						if (offered?.arguments.length !== 1) {
+							setUnavailable(true);
+						} else
+							select({
+								...insert,
+								label: offered.label,
+								component: offered,
+								parameterLabel: offered.arguments[0]?.label,
+								defaultValue: offered.defaults[0] ?? "",
+							});
+					}
 					setOpen(true);
 				}}
 			>
@@ -102,7 +128,9 @@ export function StreamAction({
 					>
 						<div className="stream-content">
 							<h2 className="mb-3 text-lg font-semibold">{label}</h2>
-							{conflict ? (
+							{unavailable && !conflict ? (
+								<p role="alert">Insert unavailable.</p>
+							) : conflict ? (
 								<p>Update or cancel the open card edit first.</p>
 							) : (
 								<>
@@ -139,17 +167,21 @@ export function StreamAction({
 											setPending(true);
 											setError("");
 											try {
-												await session.change({
-													id: step.id,
-													name: step.name,
-													stream: insert
-														? {
-																kind: "insert",
-																argument: insert.argument,
-																value,
-															}
-														: { kind: "remove", replacement: value },
-												});
+												await changeStep(
+													session,
+													{
+														id: step.id,
+														name: step.name,
+														stream: insert
+															? {
+																	kind: "insert",
+																	argument: insert.argument,
+																	value,
+																}
+															: { kind: "remove", replacement: value },
+													},
+													openedAt,
+												);
 												setOpen(false);
 												requestAnimationFrame(() =>
 													graph
@@ -211,7 +243,7 @@ export function StreamAction({
 							)}
 						</div>
 						<div className={insert ? "shrink-0 pt-2" : "pt-4"}>
-							{!conflict && (
+							{!conflict && !unavailable && (
 								<button
 									form={formId}
 									type="submit"
