@@ -235,7 +235,9 @@ test("a competing tab cannot overwrite a project during replacement", async ({
 	await p.getByLabel("Project menu").click();
 	await button(p, "New Project").click();
 	await button(p, "Start empty").click();
-	await expect(button(p, "Add source")).toBeVisible();
+	await expect(
+		p.getByRole("heading", { name: "Start a workflow" }),
+	).toBeVisible();
 	await expect
 		.poll(() =>
 			p.evaluate(async () =>

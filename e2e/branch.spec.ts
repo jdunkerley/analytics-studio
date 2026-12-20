@@ -65,7 +65,7 @@ test("wide output rows and skipped connections stay clear of adjacent cards", as
 	await button("Result for minimum").click();
 	await expect
 		.poll(() =>
-			page.locator(".stream-graph").evaluate((graph) => {
+			page.locator(".stream-graph:visible").evaluate((graph) => {
 				const paths = graph.querySelectorAll<SVGPathElement>(
 					"path[data-producer='stations']",
 				);
@@ -141,7 +141,7 @@ test("add a branch from the next dot and insert on its wire only", async ({
 	await expect(insert).toBeVisible();
 	await expect
 		.poll(() =>
-			page.locator(".stream-graph").evaluate((g) => {
+			page.locator(".stream-graph:visible").evaluate((g) => {
 				const paths = g.querySelectorAll<SVGPathElement>(
 					"path[data-producer='stations']",
 				);
@@ -226,7 +226,7 @@ test("split one sum input and safely restore the shared table", async ({
 	await b("Remove busy").click();
 	await b("Remove step").click();
 	await expect(card("total")).toContainText("855");
-	await b("Add step").click();
+	await b("Add source").click();
 	await p.getByRole("searchbox").fill("stations");
 	const entries = await p
 		.getByRole("dialog")
@@ -332,7 +332,9 @@ test("completion protects card edits and preserves a reopened CRLF source", asyn
 	}
 	await editor.press("ControlOrMeta+a");
 	await editor.press("Backspace");
-	await expect(b("Add source")).toBeVisible();
+	await expect(
+		p.getByRole("heading", { name: "Start a workflow" }),
+	).toBeVisible();
 	await editor.press("ControlOrMeta+z");
 	await expect(b("Rename stations")).toBeVisible();
 	await complete();
@@ -405,17 +407,16 @@ test("Code shares card and input colors in both themes", async ({ page }) => {
 			.locator('[data-node="stations"] .text-accent')
 			.first()
 			.evaluate((el) => getComputedStyle(el).color);
-		await expect(page.locator(".read-only .expression .reference")).toHaveCSS(
-			"color",
-			expected,
-		);
+		await expect(
+			page.locator(".read-only .port[data-source='stations'] span"),
+		).toHaveCSS("color", expected);
 		await expect(page.locator("pre .reference")).toHaveCSS("color", expected);
 	}
 	await page.getByLabel("Example", { exact: true }).selectOption("filter");
 	const code = page.locator(".cm-content");
 	const color = async (selector: string) =>
 		page
-			.locator(".stream-graph " + selector)
+			.locator(".stream-graph:visible " + selector)
 			.first()
 			.evaluate((el) => getComputedStyle(el).color);
 	for (const theme of ["light", "dark"]) {
