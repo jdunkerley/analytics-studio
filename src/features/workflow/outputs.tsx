@@ -43,6 +43,19 @@ type Choice = ReturnType<typeof choices>[number];
 
 function nearest(root: HTMLElement, options: Choice[], x: number, y: number) {
 	let best: { choice: Choice; x: number; y: number } | undefined;
+	const bounds = root.getBoundingClientRect();
+	const left = bounds.left + root.clientLeft,
+		top = bounds.top + root.clientTop;
+	const right = left + root.clientWidth,
+		bottom = top + root.clientHeight;
+	if (
+		x < left ||
+		x >= right ||
+		y < top ||
+		y >= bottom ||
+		!root.contains(document.elementFromPoint(x, y))
+	)
+		return;
 	let distance = 19;
 	for (const el of root.querySelectorAll<HTMLElement>(
 		"[data-argument], [data-input]",
@@ -54,14 +67,21 @@ function nearest(root: HTMLElement, options: Choice[], x: number, y: number) {
 				o.connection.to.argument === (el.dataset.argument ?? el.dataset.input),
 		);
 		if (!choice || !el.getClientRects().length) continue;
-		const r = el.getBoundingClientRect();
+		const rect = el.getBoundingClientRect();
+		const r = {
+			left: Math.max(left, rect.left),
+			right: Math.min(right, rect.right),
+			top: Math.max(top, rect.top),
+			bottom: Math.min(bottom, rect.bottom),
+		};
+		if (r.left >= r.right || r.top >= r.bottom) continue;
 		const d = Math.hypot(
 			Math.max(r.left - x, 0, x - r.right),
 			Math.max(r.top - y, 0, y - r.bottom),
 		);
 		if (d < distance) {
 			distance = d;
-			best = { choice, x: r.left + r.width / 2, y: r.top + r.height / 2 };
+			best = { choice, x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
 		}
 	}
 	return best;
@@ -98,6 +118,7 @@ export function Outputs({
 	const add = useRef<HTMLButtonElement>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
 	const gesture = useRef<Gesture | null>(null);
+	const focusAfterSwap = useRef(false);
 	const suppress = useRef(false);
 	const [line, draw] = useState<Line>();
 	const [menu, show] = useState<Choice[]>();
@@ -138,6 +159,10 @@ export function Outputs({
 	}, [enabled, cancel]);
 	useLayoutEffect(() => {
 		if (menu) dialog.current?.showModal();
+		else if (focusAfterSwap.current) {
+			focusAfterSwap.current = false;
+			add.current?.focus();
+		}
 	}, [menu]);
 	function open(options: Choice[]) {
 		report("");
@@ -341,6 +366,7 @@ export function Outputs({
 										setPending(true);
 										try {
 											await session.connect(item.connection, item.revision);
+											focusAfterSwap.current = !!item.connection.from;
 											dialog.current?.close();
 										} catch (reason) {
 											report(

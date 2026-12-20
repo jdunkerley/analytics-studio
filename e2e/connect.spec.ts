@@ -45,11 +45,16 @@ test("drag to literal, cancel, reject cycle, connect and undo once", async ({
 	await p.mouse.down();
 	await p.mouse.move(start.x + 20, start.y + 30);
 	await expect(p.locator(".connection-drag")).toBeVisible();
+	const target = card(p, "busy").locator(".expression [data-input]");
+	await expect(target).toHaveAttribute("data-eligible", "true");
+	const rect = await target.boundingBox();
+	if (!rect) throw Error("Missing threshold");
+	await p.mouse.move(rect.x + rect.width / 2, rect.y - 7);
+	await expect(p.locator(".connection-hint")).toContainText("200 → minimum");
 	await p.keyboard.press("Escape");
 	await p.mouse.up();
 	await expect(p.getByRole("dialog")).toHaveCount(0);
 	await expect(p.locator("[data-eligible]")).toHaveCount(0);
-	const target = card(p, "busy").locator(".expression [data-input]");
 	await drag(p, b("Add step from total"), target);
 	await expect(p.getByRole("dialog")).toContainText("cycle");
 	await p.keyboard.press("Escape");
@@ -102,7 +107,36 @@ test("empty drops browse with source and moving a dot swaps two table inputs", a
 		.press("Enter");
 	await expect(card(p, "otherTotal")).toContainText("596");
 	await expect(card(p, "total")).toContainText("855");
+	await expect(b("Add step from busy")).toBeFocused();
 	await b("Undo").click();
 	await expect(card(p, "otherTotal")).toContainText("855");
 	await expect(card(p, "total")).toContainText("596");
+});
+test("a clipped receiver cannot capture a drop beyond the canvas", async ({
+	page: p,
+}) => {
+	const start = await point(button(p, "Add step from stations"));
+	const port = card(p, "busy").locator("[data-receiver]");
+	const canvas = p.getByRole("region", { name: "Workflow", exact: true });
+	const limit = await port.evaluate(
+		(el) =>
+			el.getBoundingClientRect().top -
+			(el.closest(".canvas")?.getBoundingClientRect().top ?? 0) -
+			3,
+	);
+	await canvas.evaluate((el, h) => {
+		el.style.maxHeight = h + "px";
+	}, limit);
+	const end = await point(port);
+	const bottom = await canvas.evaluate(
+		(el) => el.getBoundingClientRect().bottom,
+	);
+	expect(end.y).toBeGreaterThan(bottom);
+	expect(end.y - bottom).toBeLessThan(19);
+	await p.mouse.move(start.x, start.y);
+	await p.mouse.down();
+	await p.mouse.move(end.x, end.y, { steps: 8 });
+	await expect(p.locator(".connection-hint")).toContainText("Drop on an input");
+	await p.mouse.up();
+	await expect(p.getByRole("dialog")).toHaveCount(0);
 });

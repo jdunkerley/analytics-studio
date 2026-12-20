@@ -27,6 +27,18 @@ it("checks both sides of a move and preserves comments and CRLF", () => {
 	const to = { stepId: "secondTotal", argument: "table" };
 	const from = { stepId: "total", argument: "table" };
 	expect(() =>
+		planBikeConnection(snapshot, {
+			producer: "total",
+			to: { stepId: "busy", argument: "at_least" },
+		}),
+	).toThrow(/number declaration/);
+	expect(() =>
+		planBikeConnection(snapshot, { producer: "stations", to: from }),
+	).toThrow(/already connected/);
+	expect(() =>
+		planBikeConnection(snapshot, { producer: "minimum", to }),
+	).toThrow(/Choose a table/);
+	expect(() =>
 		planBikeConnection(snapshot, { producer: "stations", from, to }),
 	).toThrow(/scope/);
 	expect(() =>
