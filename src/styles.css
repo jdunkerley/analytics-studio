@@ -626,3 +626,75 @@ dialog :is(input, select),
 		font-size: 12px;
 	}
 }
+.component-panel {
+	position: fixed;
+	inset: auto;
+	margin: 0;
+	width: min(390px, calc(100vw - 24px));
+	max-width: none;
+	max-height: calc(100dvh - 24px);
+	padding: 18px;
+	border: 1px solid var(--border);
+	border-radius: 16px;
+	font-size: 14px;
+	box-shadow: 0 12px 40px var(--shadow-color);
+}
+.component-panel::backdrop {
+	background: transparent;
+}
+.catalogue {
+	display: grid;
+	gap: 8px;
+	margin-bottom: 12px;
+}
+.catalogue[data-empty] + form > :not([type="button"]) {
+	display: none;
+}
+.catalogue input {
+	width: 100%;
+	padding: 10px;
+	border: 1px solid var(--field-border);
+	border-radius: 9px;
+}
+.catalogue-groups {
+	display: flex;
+	gap: 4px;
+	flex-wrap: wrap;
+}
+.catalogue-groups .category-choice {
+	font-size: 12px;
+	padding: 5px 7px;
+	border: none;
+}
+.catalogue button[aria-pressed="true"] {
+	background: var(--selected);
+	color: var(--blue);
+}
+.component-row {
+	display: flex;
+	align-items: center;
+	border: 1px solid var(--divider);
+	border-radius: 10px;
+}
+.component-row :is(.component-choice, .component-star) {
+	border: 0;
+	background: transparent;
+}
+.component-row:is(:hover, :focus-within) {
+	background: var(--selected);
+}
+.component-row .component-choice {
+	flex: 1;
+	text-align: left;
+	padding: 10px;
+	overflow-wrap: anywhere;
+}
+.component-choice small {
+	display: block;
+	color: var(--subtle);
+	margin-top: 3px;
+}
+.component-row .component-star {
+	font-size: 20px;
+	margin-right: 4px;
+}

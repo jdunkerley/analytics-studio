@@ -37,8 +37,17 @@ export interface StepEdit {
 	/** Replacement literal in the adapter's syntax. */
 	readonly value?: string;
 }
+/** Optional display metadata shared by append and insertion choices. */
+export interface ComponentInfo {
+	readonly key: string;
+	readonly category: string;
+	readonly aliases: readonly string[];
+	readonly result: string;
+}
+
 export interface Step {
 	readonly insert?: {
+		readonly component?: ComponentInfo;
 		readonly argument: string;
 		readonly label: string;
 		readonly defaultValue: string;
@@ -69,6 +78,7 @@ export type InputBinding = InputSource & {
 };
 
 export interface Operation {
+	readonly component?: ComponentInfo;
 	/** Stable identifier unique across the adapter's operation and producer pairs. */
 	readonly id: string;
 	readonly label: string;

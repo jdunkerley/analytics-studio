@@ -1,0 +1,62 @@
+import { expect, test } from "@playwright/test";
+
+test("browse compatible components and share favourites with wire insertion", async ({
+	page,
+}) => {
+	await page.goto("/");
+	await page.getByRole("combobox", { name: "Example" }).selectOption("filter");
+	const button = (name: string) =>
+		page.getByRole("button", { name, exact: true });
+	const total = page.getByRole("article", { name: "total", exact: true });
+	await expect(total).toContainText("596", { timeout: 15000 });
+	await button("Actions for busy").click();
+	await button("Remove busy").click();
+	await button("Remove step").click();
+	await expect(total).toContainText("855");
+	const add = button("Add step from stations");
+	const panel = page.getByRole("dialog");
+	const search = page.getByRole("searchbox");
+	await page.getByLabel("Theme", { exact: true }).selectOption("light");
+	await add.click();
+	await expect(search).toBeFocused();
+	await expect(panel).toBeInViewport({ ratio: 1 });
+	const anchor = await add.boundingBox();
+	expect((await panel.boundingBox())?.x).toBeCloseTo(anchor?.x ?? -1, 0);
+	await expect(button("Number")).toHaveCount(0);
+	if (process.env.CAPTURE_BROWSER)
+		await page.screenshot({ path: ".playwright/components.png" });
+	await button("Transform").click();
+	await expect(button("Sum · from stations")).toHaveCount(0);
+	await button("Favourite Filter · from stations").click();
+	await button("Favourites").click();
+	await expect(panel).toContainText("Table of rows");
+	await search.fill("TOTAL");
+	await search.press("ArrowDown");
+	await expect(button("Sum · from stations")).toBeFocused();
+	await page.keyboard.press("Enter");
+	await expect(page.getByLabel("Step name")).toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect(add).toBeFocused();
+	await page.getByLabel("Theme", { exact: true }).selectOption("dark");
+	await page.setViewportSize({ width: 390, height: 690 });
+	const wire = button("Insert filter between stations and total");
+	await wire.click();
+	await button("Favourites").click();
+	await expect(button("Favourite Insert filter")).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	await expect(panel).toBeInViewport({ ratio: 1 });
+	if (process.env.CAPTURE_BROWSER)
+		await page.screenshot({ path: ".playwright/components-wire.png" });
+	await search.fill("unavailable");
+	await expect(button("Insert")).toBeHidden();
+	await expect(button("Cancel")).toBeVisible();
+	await search.fill("where");
+	await search.press("Enter");
+	await expect(page.getByLabel("Minimum trips")).toBeFocused();
+	await search.focus();
+	await page.keyboard.press("Escape");
+	await expect(wire).toBeFocused();
+	await expect(total).toContainText("855");
+});

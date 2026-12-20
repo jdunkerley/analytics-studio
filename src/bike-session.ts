@@ -7,7 +7,7 @@ import { bikeInput } from "@analytics-studio/sdk/example";
 import { AsyncDuckDB, VoidLogger } from "@duckdb/duckdb-wasm";
 import worker from "@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url";
 import wasm from "@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url";
-import { bikeOperations } from "./bike-operations";
+import { bikeComponents, bikeOperations } from "./bike-operations";
 import {
 	bindings,
 	readBikeProject,
@@ -181,6 +181,7 @@ export async function openBikeSession(
 										? {
 												argument: "table",
 												label: "Insert filter",
+												component: bikeComponents.Filter,
 												defaultValue: "200",
 											}
 										: undefined,

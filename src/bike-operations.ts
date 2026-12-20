@@ -1,6 +1,33 @@
 import type { Operation, WorkflowSnapshot } from "@analytics-studio/sdk";
 import { parseBikeSource } from "./bike-source";
 
+export const bikeComponents = {
+	"Bike trips": {
+		key: "bike.trips",
+		category: "Sources",
+		aliases: ["sample", "stations"],
+		result: "Table of stations and trips",
+	},
+	Number: {
+		key: "bike.number",
+		category: "Sources",
+		aliases: ["constant", "literal", "threshold"],
+		result: "Whole number",
+	},
+	Filter: {
+		key: "bike.filter",
+		category: "Transform",
+		aliases: ["where", "select rows", "threshold"],
+		result: "Table of rows at or above the minimum",
+	},
+	Sum: {
+		key: "bike.sum",
+		category: "Aggregate",
+		aliases: ["total", "add"],
+		result: "Number · column total",
+	},
+};
+
 export function bikeOperations({
 	source,
 	steps,
@@ -10,7 +37,7 @@ export function bikeOperations({
 	const filter = steps.find((s) => s.id === "busy");
 	const numbers = steps.filter((s) => s.editableValue);
 	function offer(
-		label: string,
+		label: keyof typeof bikeComponents,
 		base: string,
 		args: Operation["arguments"],
 		expression: (values: readonly string[]) => string,
@@ -36,6 +63,7 @@ export function bikeOperations({
 				return "Choose a listed value or enter a non-negative safe integer.";
 		}
 		ops.push({
+			component: bikeComponents[label],
 			id: producer ? base + "-" + producer : base,
 			defaults: args.map((a) => a.choices[0] ?? "200"),
 			validate,

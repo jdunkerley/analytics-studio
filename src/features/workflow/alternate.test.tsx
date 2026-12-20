@@ -304,7 +304,7 @@ it("retains the producer dialog and attempted name after a delayed append failur
 		dialog.open = true;
 	};
 	await user.click(add);
-	await user.click(screen.getByRole("button", { name: /Copy · from n/ }));
+	await user.click(screen.getByRole("button", { name: "Copy · from n" }));
 	const field = screen.getByLabelText<HTMLInputElement>("Step name");
 	await user.type(field, "2");
 	await user.click(screen.getByRole("button", { name: "Add" }));
