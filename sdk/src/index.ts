@@ -37,10 +37,25 @@ export interface StepEdit {
 	/** Replacement literal in the adapter's syntax. */
 	readonly value?: string;
 }
+/** Optional display metadata shared by append and insertion choices. */
+export interface ComponentInfo {
+	/** Stable favourites key shared across producers and insertion choices. */
+	readonly key: string;
+	/** Display name of the group in the component browser. */
+	readonly category: string;
+	/** Additional search terms for this component. */
+	readonly aliases: readonly string[];
+	/** Short description of the output shown before configuration. */
+	readonly result: string;
+}
+
 export interface Step {
 	readonly insert?: {
+		readonly component?: ComponentInfo;
 		readonly argument: string;
 		readonly label: string;
+		/** Display name of the parameter configured on the inserted step. */
+		readonly parameterLabel?: string;
 		readonly defaultValue: string;
 	};
 	/** Empty when no safe replacement exists. */
@@ -69,6 +84,7 @@ export type InputBinding = InputSource & {
 };
 
 export interface Operation {
+	readonly component?: ComponentInfo;
 	/** Stable identifier unique across the adapter's operation and producer pairs. */
 	readonly id: string;
 	readonly label: string;

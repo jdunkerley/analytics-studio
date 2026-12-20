@@ -31,32 +31,53 @@ Object.assign(Range.prototype, {
 	getClientRects: () => [],
 	getBoundingClientRect: () => new DOMRect(),
 });
-it("keeps insertion on the menu only for a literal argument", async () => {
-	const initial = snapshot("n <-  160");
-	const session = new WorkflowSession(
-		{
-			...initial,
-			steps: initial.steps.map((step) => ({
-				...step,
-				insert: { argument: "value", label: "Insert round", defaultValue: "1" },
-				bindings: [{ kind: "scalar", argument: "value", literal: "160" }],
-			})),
-		},
-		{
-			patch: (source) => source,
-			evaluate: async (source) => snapshot(source),
-			close: () => {},
-		},
-	);
-	const { container } = render(<Live session={session} />);
-	expect(container.querySelector("[data-insert]")).toBeNull();
-	await userEvent
-		.setup()
-		.click(screen.getByRole("button", { name: "Actions for n" }));
-	expect(
-		screen.getByRole("button", { name: "Insert round before n" }),
-	).toBeTruthy();
-});
+// jsdom does not implement native dialog activation.
+HTMLDialogElement.prototype.showModal ??= function () {
+	this.open = true;
+};
+it.each([undefined, "Decimal places"])(
+	"uses the menu for a literal input with parameter label %s",
+	async (parameterLabel) => {
+		const initial = snapshot("n <-  160");
+		const session = new WorkflowSession(
+			{
+				...initial,
+				steps: initial.steps.map((step) => ({
+					...step,
+					insert: {
+						argument: "value",
+						label: "Insert round",
+						defaultValue: "1",
+						...(parameterLabel && { parameterLabel }),
+					},
+					bindings: [{ kind: "scalar", argument: "value", literal: "160" }],
+				})),
+			},
+			{
+				patch: (source) => source,
+				evaluate: async (source) => snapshot(source),
+				close: () => {},
+			},
+		);
+		const { container } = render(<Live session={session} />);
+		expect(container.querySelector("[data-insert]")).toBeNull();
+		const user = userEvent.setup();
+		await user.click(screen.getByRole("button", { name: "Actions for n" }));
+		await user.click(
+			screen.getByRole("button", { name: "Insert round before n" }),
+		);
+		const label = parameterLabel ?? "Parameter";
+		expect(
+			screen.getByRole("button", {
+				name: "Insert round",
+				description: `value · ${label}`,
+			}),
+		).toBeTruthy();
+		expect(
+			screen.getByRole<HTMLInputElement>("textbox", { name: label }).value,
+		).toBe("1");
+	},
+);
 
 it("selects and edits through an adapter using arrow syntax", async () => {
 	const session = new WorkflowSession(snapshot("n <-  160"), {
@@ -300,11 +321,8 @@ it("retains the producer dialog and attempted name after a delayed append failur
 		'dialog[aria-label="Add step"]',
 	);
 	if (!dialog) throw new Error("Missing add dialog");
-	dialog.showModal = () => {
-		dialog.open = true;
-	};
 	await user.click(add);
-	await user.click(screen.getByRole("button", { name: /Copy · from n/ }));
+	await user.click(screen.getByRole("button", { name: "Copy · from n" }));
 	const field = screen.getByLabelText<HTMLInputElement>("Step name");
 	await user.type(field, "2");
 	await user.click(screen.getByRole("button", { name: "Add" }));

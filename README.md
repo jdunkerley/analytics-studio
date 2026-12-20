@@ -20,6 +20,13 @@ finish, or Escape to cancel. A rename updates its bound references.
 Click a step icon and choose **Show in Code** to select its expression.
 Moving the Code cursor into an expression selects its card.
 
+Open **+ Source**, a bottom **+** or a wire **+** to browse compatible
+components. Search by name or alias (try `where` or `total`), or choose a
+category. Each entry previews its arguments and result type. Stars save
+favourites in this browser. Suggested lists compatible favourites first.
+Back keeps the search and category. Use the arrow keys and Enter to select a
+component, or Escape to return without changing the workflow.
+
 Change `minimum = 200` to `minimum = 160` to see three rows and a total
 of 757 instead of 596. Valid Code changes update the project automatically.
 Incomplete Code keeps the last valid results visible. Correct it or press

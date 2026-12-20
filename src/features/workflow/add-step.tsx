@@ -6,6 +6,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { ComponentBrowser, useAnchor } from "./component-browser";
 
 export function AddStep({
 	session,
@@ -22,7 +23,8 @@ export function AddStep({
 }) {
 	const hint = useId();
 	const dialog = useRef<HTMLDialogElement>(null);
-	const [query, search] = useState("");
+	const [open, setOpen] = useState(false);
+	useAnchor(dialog, trigger, open);
 	const [choice, choose] = useState<Operation>();
 	const [name, rename] = useState("");
 	const [values, setValues] = useState<string[]>([]);
@@ -34,27 +36,17 @@ export function AddStep({
 	);
 	const steps = session.read().snapshot.steps;
 	useLayoutEffect(() => {
-		if (dialog.current?.open)
+		if (open && dialog.current?.open)
 			dialog.current
 				.querySelector<HTMLElement>(
 					editingCard ? "button" : choice ? "form input" : "input[type=search]",
 				)
 				?.focus();
-	}, [choice, editingCard]);
+	}, [open, choice, editingCard]);
 	if (!options || (producer && !options.length)) return null;
 	const issue = choice?.validate(name, values);
 	const valid = choice && !issue;
 	const field = "block w-full mt-1 p-2 rounded-md border border-line bg-white";
-	const matches = options
-		.map((op) => ({
-			op,
-			parent: steps.find((s) => s.id === op.producer)?.name,
-		}))
-		.filter(({ op, parent }) =>
-			(op.label + " " + (parent ?? ""))
-				.toLowerCase()
-				.includes(query.trim().toLowerCase()),
-		);
 	return (
 		<>
 			<button
@@ -79,7 +71,7 @@ export function AddStep({
 				title={!options.length ? "No more compatible operations" : undefined}
 				onClick={() => {
 					setEditingCard(!!document.querySelector(".step form"));
-					search("");
+					setOpen(true);
 					choose(undefined);
 					report("");
 					dialog.current?.showModal();
@@ -94,49 +86,43 @@ export function AddStep({
 				ref={dialog}
 				aria-label="Add step"
 				// A closed picker form would still trip the open card edit guard.
-				onClose={() => choose(undefined)}
+				onClose={() => {
+					choose(undefined);
+					setOpen(false);
+				}}
 				aria-describedby={editingCard ? hint : undefined}
 				onCancel={(e) => {
 					if (pending) e.preventDefault();
 				}}
-				className="m-auto w-[28rem] max-w-full rounded-2xl bg-white p-6 text-sm shadow-xl backdrop:bg-slate-900/35"
+				className="component-panel"
 			>
 				<h2 className="mb-4 text-lg font-semibold">
 					{choice?.label ?? (steps.length ? "Add a step" : "Choose a source")}
 				</h2>
 				{editingCard ? (
 					<p id={hint}>Press Enter or Escape in the open field first.</p>
-				) : !choice ? (
-					<>
-						<label>
-							Search operations
-							<input
-								className={field}
-								type="search"
-								value={query}
-								onChange={(e) => search(e.target.value)}
-							/>
-						</label>
-						<div className="my-3 space-y-2">
-							{matches.map(({ op, parent }) => (
-								<button
-									type="button"
-									key={JSON.stringify([op.id, op.producer])}
-									className="block w-full rounded-lg border border-line p-3 text-left font-semibold text-brand hover:bg-teal-50 cursor-pointer"
-									onClick={() => {
+				) : null}
+				{open && !editingCard && (
+					<div hidden={!!choice}>
+						<ComponentBrowser
+							entries={options.map((op) => {
+								const parent = steps.find((s) => s.id === op.producer)?.name;
+								return {
+									id: op.id,
+									label: op.label + (parent ? " · from " + parent : ""),
+									component: op.component,
+									inputs: op.arguments.map((a) => a.label).join(", "),
+									select: () => {
 										choose(op);
 										rename(op.name);
 										setValues(op.arguments.map((a) => a.choices[0] ?? ""));
-									}}
-								>
-									{op.label}
-									{parent && " · from " + parent}
-								</button>
-							))}
-							{!matches.length && <p>No matching operations</p>}
-						</div>
-					</>
-				) : (
+									},
+								};
+							})}
+						/>
+					</div>
+				)}
+				{choice && (
 					<form
 						className="space-y-3"
 						onSubmit={async (e) => {
@@ -162,6 +148,9 @@ export function AddStep({
 							}
 						}}
 					>
+						{choice.component && (
+							<p className="text-muted">Result · {choice.component.result}</p>
+						)}
 						<label className="block">
 							Step name
 							<input
@@ -220,6 +209,17 @@ export function AddStep({
 							className="rounded-md bg-brand px-4 py-2 font-medium text-white cursor-pointer disabled:opacity-50"
 						>
 							Add
+						</button>
+						<button
+							className="ml-2"
+							type="button"
+							disabled={pending}
+							onClick={() => {
+								choose(undefined);
+								report("");
+							}}
+						>
+							Back
 						</button>
 					</form>
 				)}

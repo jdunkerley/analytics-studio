@@ -230,19 +230,15 @@ test("split one sum input and safely restore the shared table", async ({
 	await p.getByRole("searchbox").fill("stations");
 	const entries = await p
 		.getByRole("dialog")
-		.getByRole("button")
+		.locator(".component-choice strong")
 		.allTextContents();
-	expect(entries).toEqual([
-		"Filter · from stations",
-		"Sum · from stations",
-		"Cancel",
-	]);
+	expect(entries).toEqual(["Filter · from stations", "Sum · from stations"]);
 	await b("Cancel").click();
 	await b("Actions for stations").click();
 	await b("Show in Code").click();
 	await p.keyboard.press("Control+Space");
 	const suggestions = p.locator(".cm-completionLabel");
-	await expect(suggestions).toHaveText(entries.slice(0, -1));
+	await expect(suggestions).toHaveText(entries);
 	if (process.env.CAPTURE_WORKFLOW)
 		await p.screenshot({ path: ".playwright/code13.png" });
 	await p.keyboard.press("ArrowDown");

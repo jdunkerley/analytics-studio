@@ -7,6 +7,7 @@ import {
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { ComponentBrowser, useAnchor } from "./component-browser";
 
 export function StreamAction({
 	onWire = false,
@@ -22,16 +23,20 @@ export function StreamAction({
 	session: WorkflowSession;
 }) {
 	const reason = useId();
+	const formId = useId();
 
 	const dialog = useRef<HTMLDialogElement>(null);
 	const [error, setError] = useState("");
 	const [pending, setPending] = useState(false);
+	const [matched, setMatched] = useState(true);
 	const [open, setOpen] = useState(false);
 	const [conflict, setConflict] = useState(false);
 	useLayoutEffect(() => {
 		if (open) dialog.current?.showModal();
 	}, [open]);
 	const insert = step.insert;
+	const parameterLabel = insert?.parameterLabel ?? "Parameter";
+	useAnchor(dialog, trigger, open && !!insert);
 	if (!session.canPatch || (!insert && !step.replacements)) return null;
 	const choices = steps.filter((s) => step.replacements?.includes(s.id));
 	const blocked = !insert && !choices.length;
@@ -68,6 +73,7 @@ export function StreamAction({
 					if (blocked) return;
 					trigger.current?.focus();
 					setConflict(!!document.querySelector(".step form"));
+					setMatched(true);
 					setError("");
 					setOpen(true);
 				}}
@@ -88,113 +94,143 @@ export function StreamAction({
 						onCancel={(e) => {
 							if (pending) e.preventDefault();
 						}}
-						className="m-auto w-[28rem] max-w-full rounded-2xl bg-white p-6 text-sm text-ink shadow-xl backdrop:bg-slate-900/35"
+						className={
+							insert
+								? "component-panel insertion-panel"
+								: "m-auto w-[28rem] max-w-full rounded-2xl bg-white p-6 text-sm text-ink shadow-xl backdrop:bg-slate-900/35"
+						}
 					>
-						<h2 className="mb-3 text-lg font-semibold">{label}</h2>
-						{conflict ? (
-							<>
+						<div className="stream-content">
+							<h2 className="mb-3 text-lg font-semibold">{label}</h2>
+							{conflict ? (
 								<p>Update or cancel the open card edit first.</p>
-								<button
-									className="disclosure mt-3"
-									type="button"
-									onClick={() => dialog.current?.close()}
-								>
-									Cancel
-								</button>
-							</>
-						) : (
-							<form
-								className="space-y-4"
-								onSubmit={async (e) => {
-									e.preventDefault();
-									if (pending) return;
-									const value = String(
-										new FormData(e.currentTarget).get("value") ?? "",
-									);
-									const graph = trigger.current?.closest(".stream-graph");
-									setPending(true);
-									setError("");
-									try {
-										await session.change({
-											id: step.id,
-											name: step.name,
-											stream: insert
-												? { kind: "insert", argument: insert.argument, value }
-												: { kind: "remove", replacement: value },
-										});
-										setOpen(false);
-										requestAnimationFrame(() =>
-											graph
-												?.querySelector<HTMLElement>(
-													`[data-node="${CSS.escape(insert ? step.id : value)}"]`,
-												)
-												?.focus(),
-										);
-									} catch (reason) {
-										setError(
-											reason instanceof Error
-												? reason.message
-												: "Could not update input.",
-										);
-									} finally {
-										setPending(false);
-									}
-								}}
-							>
-								{insert ? (
-									<label className="block">
-										Minimum trips
-										<input
-											name="value"
-											inputMode="numeric"
-											className="block mt-1 w-full rounded-md border border-line p-2"
-											required
-											defaultValue={insert.defaultValue}
+							) : (
+								<>
+									{insert && (
+										<ComponentBrowser
 											disabled={pending}
+											onMatch={setMatched}
+											entries={[
+												{
+													id: insert.label,
+													label: insert.label,
+													component: insert.component,
+													inputs: `${source?.name ?? insert.argument} · ${parameterLabel}`,
+													select: () =>
+														dialog.current
+															?.querySelector<HTMLInputElement>(
+																"input[name=value]",
+															)
+															?.focus(),
+												},
+											]}
 										/>
-									</label>
-								) : (
-									<>
-										<p>
-											Replace this input for{" "}
-											{consumers.map((s) => s.name).join(", ") ||
-												"no downstream steps"}
-											.
-										</p>
-										<label className="block">
-											Replacement
-											<select
-												name="value"
-												className="block mt-1 w-full rounded-md border border-line p-2"
-												disabled={pending}
-											>
-												{choices.map((s) => (
-													<option key={s.id} value={s.id}>
-														{s.name}
-													</option>
-												))}
-											</select>
-										</label>
-									</>
-								)}
-								{error && <p role="alert">{error}</p>}
+									)}
+									<form
+										id={formId}
+										className={insert ? "space-y-2" : "space-y-4"}
+										onSubmit={async (e) => {
+											e.preventDefault();
+											if (pending || !matched) return;
+											const value = String(
+												new FormData(e.currentTarget).get("value") ?? "",
+											);
+											const graph = trigger.current?.closest(".stream-graph");
+											setPending(true);
+											setError("");
+											try {
+												await session.change({
+													id: step.id,
+													name: step.name,
+													stream: insert
+														? {
+																kind: "insert",
+																argument: insert.argument,
+																value,
+															}
+														: { kind: "remove", replacement: value },
+												});
+												setOpen(false);
+												requestAnimationFrame(() =>
+													graph
+														?.querySelector<HTMLElement>(
+															`[data-node="${CSS.escape(insert ? step.id : value)}"]`,
+														)
+														?.focus(),
+												);
+											} catch (reason) {
+												setError(
+													reason instanceof Error
+														? reason.message
+														: "Could not update input.",
+												);
+											} finally {
+												setPending(false);
+											}
+										}}
+									>
+										{insert ? (
+											<label hidden={!matched} className="block">
+												{parameterLabel}
+												<input
+													name="value"
+													inputMode="numeric"
+													className="block mt-1 w-full rounded-md border border-line p-2"
+													required
+													defaultValue={insert.defaultValue}
+													disabled={pending || !matched}
+												/>
+											</label>
+										) : (
+											<>
+												<p>
+													Replace this input for{" "}
+													{consumers.map((s) => s.name).join(", ") ||
+														"no downstream steps"}
+													.
+												</p>
+												<label className="block">
+													Replacement
+													<select
+														name="value"
+														className="block mt-1 w-full rounded-md border border-line p-2"
+														disabled={pending}
+													>
+														{choices.map((s) => (
+															<option key={s.id} value={s.id}>
+																{s.name}
+															</option>
+														))}
+													</select>
+												</label>
+											</>
+										)}
+										{error && <p role="alert">{error}</p>}
+									</form>
+								</>
+							)}
+						</div>
+						<div className={insert ? "shrink-0 pt-2" : "pt-4"}>
+							{!conflict && (
 								<button
+									form={formId}
 									type="submit"
+									hidden={!matched}
 									disabled={pending}
 									className="rounded-md bg-brand px-4 py-2 text-white cursor-pointer"
 								>
 									{insert ? "Insert" : "Remove step"}
 								</button>
-								<button
-									type="button"
-									className="disclosure ml-2"
-									disabled={pending}
-									onClick={() => dialog.current?.close()}
-								>
-									Cancel
-								</button>
-							</form>
-						)}
+							)}
+							<button
+								type="button"
+								className={conflict ? "disclosure" : "disclosure ml-2"}
+								disabled={pending}
+								onClick={() => dialog.current?.close()}
+							>
+								Cancel
+							</button>
+						</div>
 					</dialog>,
 					document.body,
 				)
