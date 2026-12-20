@@ -229,6 +229,36 @@ pnpm dev
 
 Open the local URL printed by Vite.
 
+### Try a local Enso project
+
+The optional adapter needs a trusted Enso engine and a compiled Enso IDE
+checkout. It was tested with engine 2026.1.1-dev and the embedded Ydoc
+protocol. Set `ENSO_BIN` to the engine executable and `ENSO_IDE_ROOT` to
+the checkout containing the built `app/ydoc-shared`, `app/ydoc-channel`
+and `app/ydoc-server` packages and installed GUI dependencies. Then run
+`pnpm dev --host 127.0.0.1` and use the printed IPv4 loopback URL.
+
+Choose **File → Enso tables**. Studio creates a disposable local project,
+opens its main module and shows the evaluated table and its row count in
+the same canvas as Bike trips. Select a card and open **Inspector** to
+inspect the result. Switching away closes the session and removes the
+temporary project. This first integration is read-only. It supports one
+tab at a time and does not open arbitrary files.
+
+Studio sends same-origin JSON POST requests to `/api/studio/open`,
+`/read` and `/close` under the same prefix. A per-tab token identifies the
+owner. Another owner receives HTTP 409 until teardown finishes. Idle
+sessions expire after 15 minutes. The example only accepts complete
+primitive tables so that partial rows cannot distort profiles. The shared
+Inspector now works even when a project has no undo history.
+
+Run `pnpm test:server` and `pnpm exec playwright test e2e/enso.spec.ts`
+with both variables set to exercise the real engine. Without them the
+normal build omits the menu entry and the engine tests report skips.
+Only enable this on a trusted local machine. The adapter requires a
+same-origin client on loopback, but the engine's own local ports are
+accessible to other processes on this machine.
+
 ## Project structure
 
 | Location                     | Responsibility                                                                                                                            |

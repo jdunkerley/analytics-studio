@@ -168,7 +168,7 @@ export function WorkflowCanvas({
 					("editor" in session ? structured : filtered) &&
 					createPortal(commands, editSlot)
 				: commands}
-			{history && tools && <div className="history-tools">{tools}</div>}
+			{tools && <div className="history-tools">{tools}</div>}
 			<div className="flex min-h-0 flex-1 gap-3">
 				<section
 					ref={canvas}

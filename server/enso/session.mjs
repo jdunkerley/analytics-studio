@@ -1,0 +1,290 @@
+import { execFile, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { EventEmitter, once } from "node:events";
+import { createServer } from "node:net";
+import { setTimeout as delay } from "node:timers/promises";
+import { projectGraph, withTooling } from "./graph.mjs";
+
+const host = "127.0.0.1";
+async function freePort() {
+	const server = createServer().listen(0, host);
+	await once(server, "listening");
+	const port = server.address().port;
+	await new Promise((done) => server.close(done));
+	return port;
+}
+
+async function tooling() {
+	return withTooling(async (app) => {
+		const { Doc } = await import(
+			`${app}ydoc-shared/node_modules/yjs/dist/yjs.mjs`
+		);
+		const { WebsocketProvider } = await import(
+			`${app}gui/node_modules/y-websocket/src/y-websocket.js`
+		);
+		const { YjsChannel } = await import(`${app}ydoc-channel/dist/index.js`);
+		return { Doc, WebsocketProvider, YjsChannel };
+	});
+}
+export function waitForMain(events, id, signal) {
+	return new Promise((resolve, reject) => {
+		const finish = ({ contextId }) => {
+			if (contextId === id) {
+				clear();
+				resolve(true);
+			}
+		};
+		const fail = ({ contextId }) => {
+			if (contextId === id) {
+				clear();
+				reject(Error("Enso main execution failed."));
+			}
+		};
+		const abort = () => {
+			clear();
+			reject(signal.reason);
+		};
+		function clear() {
+			events.off("executionContext/executionComplete", finish);
+			events.off("executionContext/executionFailed", fail);
+			signal.removeEventListener("abort", abort);
+		}
+		signal.throwIfAborted();
+		events.on("executionContext/executionComplete", finish);
+		events.on("executionContext/executionFailed", fail);
+		signal.addEventListener("abort", abort, { once: true });
+	});
+}
+export async function openSession({ engine, project }) {
+	const port = await freePort(),
+		rootId = randomUUID(),
+		clientId = randomUUID();
+	const { Doc, WebsocketProvider, YjsChannel } = await tooling();
+	const ydocPort = await freePort();
+	const child = spawn(
+		engine,
+		[
+			"--server",
+			"--root-id",
+			rootId,
+			"--project-id",
+			randomUUID(),
+			"--path",
+			project,
+			"--interface",
+			host,
+			"--rpc-port",
+			String(port),
+		],
+		{
+			windowsHide: true,
+			stdio: ["pipe", "ignore", "ignore"],
+			cwd: `${project}/..`,
+			env: {
+				...process.env,
+				LANGUAGE_SERVER_YDOC_PORT: String(ydocPort),
+				LANGUAGE_SERVER_YDOC_HOSTNAME: host,
+			},
+		},
+	);
+	const controller = new AbortController();
+	const startup = AbortSignal.any([
+		controller.signal,
+		AbortSignal.timeout(100000),
+	]);
+	let ws,
+		provider,
+		indexDoc,
+		closed = false,
+		closing;
+	child.stdin.on("error", () => {});
+	const pending = new Map(),
+		events = new EventEmitter();
+	const exited = new Promise((resolve) => child.once("close", resolve));
+	function disconnect() {
+		if (closed) return;
+		closed = true;
+		controller.abort(Error("Enso session closed."));
+		for (const entry of pending.values())
+			entry.reject(Error("Enso session closed."));
+		events.emit("closed");
+	}
+	child.once("close", disconnect);
+	function close() {
+		closing ??= shutdown();
+		return closing;
+	}
+	async function shutdown() {
+		disconnect();
+		ws?.close();
+		provider?.destroy();
+		indexDoc?.destroy();
+		if (child.exitCode === null && !child.signalCode && child.pid) {
+			child.stdin.end("\n");
+			const timer = setTimeout(() => {
+				if (process.platform === "win32")
+					execFile("taskkill", ["/T", "/F", "/PID", String(child.pid)], {
+						windowsHide: true,
+					});
+				else child.kill("SIGKILL");
+			}, 6000);
+			await exited;
+			clearTimeout(timer);
+		}
+	}
+	const on = (method, listener) => {
+		events.on(method, listener);
+		return () => events.off(method, listener);
+	};
+	async function request(method, params = {}) {
+		if (closed) throw Error("Enso session closed.");
+		const id = randomUUID();
+		const response = Promise.withResolvers();
+		const timer = setTimeout(
+			() => response.reject(Error(`Enso request timed out: ${method}`)),
+			30000,
+		);
+		pending.set(id, response);
+		try {
+			ws.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+			return await response.promise;
+		} finally {
+			clearTimeout(timer);
+			pending.delete(id);
+		}
+	}
+	try {
+		await once(child, "spawn");
+		indexDoc = new Doc();
+		const params = {
+			ls: `gui-rpc-${randomUUID()}`,
+			data: `gui-data-${randomUUID()}`,
+		};
+		const attach = (doc, room) =>
+			new WebsocketProvider(`ws://${host}:${ydocPort}/project`, room, doc, {
+				params,
+				disableBc: true,
+				awareness: provider?.awareness,
+			});
+		ws = new YjsChannel(indexDoc, params.ls);
+
+		ws.subscribe((data) => {
+			const message = JSON.parse(data);
+			if (message.method) {
+				events.emit(message.method, message.params);
+				return;
+			}
+			const call = pending.get(message.id);
+			if (message.error) call?.reject(Error(message.error.message));
+			else call?.resolve(message.result);
+		});
+		provider = attach(indexDoc, "index");
+		await new Promise((resolve, reject) => {
+			startup.addEventListener("abort", () => reject(startup.reason), {
+				once: true,
+			});
+			provider.on("sync", (synced) => {
+				if (synced) resolve();
+			});
+		});
+		provider.on("connection-close", disconnect);
+		await request("session/initProtocolConnection", { clientId });
+		const updates = [];
+		const stop = on("search/suggestionsDatabaseUpdates", (u) =>
+			updates.push(u),
+		);
+		await request("capability/acquire", {
+			method: "search/receivesSuggestionsDatabaseUpdates",
+			registerOptions: {},
+		});
+		const { contents } = await request("file/read", {
+			path: { rootId, segments: ["src", "Main.enso"] },
+		});
+		const file = { content: contents };
+		const { nodes } = await projectGraph(contents, {
+			graphId: rootId,
+			revision: 0,
+		});
+		const { contextId } = await request("executionContext/create");
+		const types = new Map();
+		on("executionContext/expressionUpdates", (message) => {
+			if (message.contextId === contextId)
+				for (const u of message.updates)
+					if (u.type?.length) types.set(u.expressionId, u.type);
+		});
+		const executionComplete = waitForMain(events, contextId, startup);
+		executionComplete.catch(() => {});
+		const module = "local.Studio.Main";
+		await request("executionContext/push", {
+			contextId,
+			stackItem: {
+				type: "ExplicitCall",
+				methodPointer: { module, definedOnType: module, name: "main" },
+				positionalArgumentsExpressions: [],
+			},
+		});
+		// Execution completion, type updates and suggestion batches can arrive
+		// independently. The engine may need a recomputation on a cold start.
+		const done = await Promise.race([
+			executionComplete,
+			delay(12000, false, { ref: false }),
+		]);
+		if (!done && !types.size)
+			await request("executionContext/recompute", {
+				contextId,
+				invalidatedExpressions: "all",
+			});
+		await executionComplete;
+		// Request the snapshot only after imports have executed. This engine
+		// invalidates its index and delivers library entries as notifications.
+		updates.length = 0;
+		const initial = await request("search/getSuggestionsDatabase");
+		const entries = new Map();
+		let currentVersion = 0;
+		function merge(batch) {
+			if (batch.currentVersion < currentVersion) return;
+			currentVersion = batch.currentVersion;
+			for (const { id, suggestion, type } of batch.entries ?? batch.updates) {
+				if (type === "Remove") entries.delete(id);
+				else if (suggestion) entries.set(id, { id, suggestion });
+			}
+		}
+		merge(initial);
+		let processed = 0;
+		while (true) {
+			startup.throwIfAborted();
+			while (processed < updates.length) merge(updates[processed++]);
+			if (
+				nodes.every((n) => types.has(n.id)) &&
+				[...entries.values()].some(
+					(e) =>
+						e.suggestion.module === "Standard.Table.Table" &&
+						e.suggestion.type === "method",
+				)
+			)
+				break;
+			await delay(100, undefined, { signal: startup });
+		}
+		stop();
+		const snapshot = { currentVersion, entries: [...entries.values()] };
+		return {
+			pid: child.pid,
+			request,
+			close,
+			on,
+			snapshot,
+			updates,
+			rootId,
+			clientId,
+			file,
+			contextId,
+			types,
+			executionComplete,
+			indexDoc,
+			attach,
+		};
+	} catch (error) {
+		await close();
+		throw error;
+	}
+}

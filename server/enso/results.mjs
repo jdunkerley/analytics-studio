@@ -1,0 +1,139 @@
+import { tablePreview } from "../../sdk/src/table.ts";
+import { withTooling } from "./graph.mjs";
+
+const isTable = (type) => type === "Standard.Table.Table.Table";
+function preprocessor(type) {
+	const table = isTable(type);
+	const module = table
+		? "Standard.Visualization.Table.Visualization"
+		: "Standard.Visualization.Preprocessor";
+	return {
+		visualizationModule: module,
+		expression: {
+			module,
+			definedOnType: module,
+			name: table ? "prepare_visualization" : "default_preprocessor",
+		},
+	};
+}
+
+export async function openResults(session) {
+	const { Visualizations, DistributedProject } = await withTooling(
+		async (app) => ({
+			...(await import(`${app}ydoc-shared/dist/visualizations.js`)),
+			...(await import(`${app}ydoc-shared/dist/yjsModel.js`)),
+		}),
+	);
+	const project = new DistributedProject(session.indexDoc);
+	const doc = project.visualizationsDoc;
+	if (!doc) throw Error("Enso visualizations are unavailable.");
+	const provider = session.attach(doc, doc.guid);
+	const vis = new Visualizations(doc);
+	let closed = false;
+	let active;
+	function close() {
+		if (closed) return;
+		closed = true;
+		active?.reject(Error("Enso visualization session closed."));
+		provider.off("connection-close", close);
+		provider.destroy();
+		unsubscribe();
+	}
+	const unsubscribe = session.on("closed", close);
+	provider.on("connection-close", close);
+	async function read(graph) {
+		if (closed || project.visualizationsDoc !== doc)
+			throw Error("Enso visualization session closed.");
+		if (active) throw Error("Enso result read in progress.");
+		const pending = Promise.withResolvers();
+		active = pending;
+		const ids = [];
+		function check() {
+			let ready = true;
+			for (const id of ids) {
+				const slot = vis.getSlot(id);
+				if (!slot || slot.status === "failed")
+					return pending.reject(
+						Error(slot?.failure?.message ?? "Visualization unavailable."),
+					);
+				if (slot.status !== "ready") ready = false;
+			}
+			if (ready) pending.resolve();
+		}
+		const timer = setTimeout(
+			() => pending.reject(Error("Enso visualization timed out.")),
+			30000,
+		);
+		try {
+			for (const node of graph.nodes) {
+				ids.push(
+					vis.createSlot({
+						visualizationId: crypto.randomUUID(),
+						contextId: session.contextId,
+						nodeExternalId: node.id,
+						request: preprocessor(node.outputs[0].type),
+					}),
+				);
+			}
+			vis.slots.observeDeep(check);
+			check();
+			await pending.promise;
+			if (closed || project.visualizationsDoc !== doc)
+				throw Error("Enso visualization session closed.");
+			return graph.nodes.map((node, i) => {
+				const port = node.outputs[0];
+				const preview = decodePreview(
+					JSON.parse(new TextDecoder().decode(vis.getSlot(ids[i]).response)),
+				);
+				if (isTable(port.type) !== (preview.kind === "table"))
+					throw Error("Unsupported Enso preview.");
+				return { output: { nodeId: node.id, portId: port.id }, preview };
+			});
+		} finally {
+			active = undefined;
+			clearTimeout(timer);
+			vis.slots.unobserveDeep(check);
+			doc.transact(() => {
+				for (const id of ids) vis.removeSlot(id);
+			});
+		}
+	}
+	return { read, close };
+}
+const scalar = (value) => Number.isFinite(value) || typeof value === "string";
+export function decodePreview(value) {
+	if (scalar(value)) return { kind: "scalar", value };
+	if (value?.type === "EnsoTableOrColumn" && Array.isArray(value.header)) {
+		return decodePreview({
+			kind: "grid",
+			columns: value.header.map((name) => ({ name })),
+			data: value.data,
+			row_count: value.all_rows_count,
+		});
+	}
+	const { columns, data, row_count: count } = value ?? {};
+	if (
+		value?.kind !== "grid" ||
+		!Array.isArray(columns) ||
+		!columns.length ||
+		!columns.every((c) => typeof c?.name === "string") ||
+		!Array.isArray(data) ||
+		data.length !== columns.length ||
+		!Number.isSafeInteger(count) ||
+		count < 0 ||
+		!data.every(
+			(col) =>
+				Array.isArray(col) &&
+				col.length === count &&
+				col.every((v) => v === null || scalar(v)),
+		)
+	)
+		throw Error("Unsupported Enso preview.");
+	return tablePreview(
+		columns.map(({ name }, i) => ({ id: String(i), label: name })),
+		Array.from({ length: count }, (_, i) => ({
+			id: String(i),
+			cells: data.map((col) => col[i]),
+		})),
+	);
+}
