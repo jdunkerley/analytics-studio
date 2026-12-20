@@ -7,7 +7,12 @@ import type {
 } from "./index";
 
 export interface EvaluationAdapter {
-	/** Validate a proposed connection without evaluating or mutating the workflow. */
+	/**
+	 * Validate without evaluating or mutating the workflow. Preview and
+	 * confirmation call this separately. Return identical source and description
+	 * for the same snapshot and connection, independent of mutable settings.
+	 * To expose the canvas + control, also supply operations (it may return []).
+	 */
 	planConnection?(
 		snapshot: WorkflowSnapshot,
 		connection: Connection,

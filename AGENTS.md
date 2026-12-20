@@ -19,9 +19,12 @@ merged main. Include how to try it, the checks run and any limitations.
 
 Investigate every CI failure, including earlier failed attempts and
 intermittent failures that pass on retry. Read the failing logs, reproduce
-where possible, fix the cause and add regression coverage. Repeat affected
-tests under the failing conditions. A passing retry alone does not resolve
-a flaky test. Record the cause, evidence and any outstanding uncertainty.
+where possible and record the cause, evidence and any uncertainty.
+For repository defects, fix the cause, add regression coverage and repeat
+affected tests under the failing conditions. A passing retry alone does
+not resolve a flaky test. For a confirmed external outage with no
+repository fix, document the evidence and retry after recovery. Proceed
+once all required checks and reviews pass.
 
 ## Start a change
 
