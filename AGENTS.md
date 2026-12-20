@@ -91,18 +91,20 @@ reviews, so the agent must check Council completion separately.
 
 ## Check CodeRabbit separately
 
-- Read CodeRabbit's **Merge Risk** and the commit it covers. Require
-  **Minimal** or **Low** covering the latest substantive change.
+- Read CodeRabbit's latest **Merge Risk** and the commit it covers. Require
+  **Minimal** or **Low** for the PR.
   A passing check, walkthrough, lack of comments
   or rate-limit notice alone does not satisfy this requirement.
 - Verify inline and architecture findings even at Low or Minimal. Fix
   valid issues, rerun checks and Council on revisions, push and resolve
   addressed threads. Explain any accepted limitations in the PR body.
-- Once the change reaches Minimal or Low, retain that rating for follow-up
-  cleanup. Do not request another CodeRabbit review just for cleanup.
-  New scope or substantive behaviour changes need a covering review.
-  Council approval and required checks still apply after cleanup.
-- For Moderate or higher, address the findings and obtain a new rating.
+- While the latest rating is Minimal or Low, do not request or wait for
+  another CodeRabbit review. Retain the rating across later commits,
+  including behaviour changes, fixes and merges from main.
+  A processing or rate-limit notice does not invalidate the rating.
+  Council approvals and required checks still apply to revisions.
+- A newer rating supersedes the previous one, including automatic reviews.
+  If it is Moderate or higher, address the findings and obtain a new rating.
   Wait for automatic review first. On any open PR missing a qualifying
   rating, check for an active review, an unanswered request and a shared
   rate limit. If none applies, post exactly `@coderabbitai review`.
@@ -111,7 +113,8 @@ reviews, so the agent must check Council completion separately.
 - If rate-limited, check the latest reset notice across active PRs in
   this repository. Schedule one retry after the shared reset. At retry
   time recheck the PR state, rating, active review and latest limit.
-  Skip closed, covered or processing PRs. Defer the retry if the reset
+  Skip closed PRs, PRs rated Minimal or Low and reviews in progress.
+  Defer the retry if the reset
   moved. Prioritise dependencies and avoid duplicate requests.
 
 ## Land the change
