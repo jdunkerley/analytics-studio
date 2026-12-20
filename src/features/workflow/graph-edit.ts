@@ -41,24 +41,25 @@ export function singleOutput(graph: GraphSnapshot, nodeId: string): PortRef {
 
 // Only the submission that entered pending can advance this form after a failed
 // evaluation. A discard or any intervening edit must still invalidate it.
-async function submitForm(
+async function submitForm<T>(
 	session: WorkflowSession,
-	edit: GraphEdit,
+	baseRevision: number,
 	openedAt: { current: number },
+	send: () => Promise<T>,
 ) {
 	const original = session.read().snapshot;
-	const submission = submit(session, edit);
+	const submission = send();
 	const submitted = session.read();
 	try {
-		await submission;
+		return await submission;
 	} catch (error) {
 		const current = session.read();
 		if (
-			submitted.revision === edit.baseRevision + 1 &&
+			submitted.revision === baseRevision + 1 &&
 			current.status === "applied" &&
 			current.revision === submitted.revision &&
 			current.snapshot === original &&
-			openedAt.current === edit.baseRevision
+			openedAt.current === baseRevision
 		)
 			openedAt.current = submitted.revision;
 		throw error;
@@ -100,7 +101,9 @@ export async function changeStep(
 				primary?.binding.kind !== "connection" ||
 				primary.binding.source.nodeId !== stream.replacement
 			)
-				throw Error("Replacement changed. Start again.");
+				return submitForm(session, graph.revision, openedAt, () =>
+					session.change(edit),
+				);
 			commands.push({ kind: "bypass", nodeIds: [nodeId] });
 		}
 	} else if (reconnect) {
@@ -129,8 +132,13 @@ export async function changeStep(
 		if (value !== undefined && value !== node.expression)
 			commands.push({ kind: "setValue", nodeId, value });
 	}
-	if (commands.length)
-		await submitForm(session, request(graph, ...commands), openedAt);
+	if (commands.length) {
+		const committed = await submitForm(session, graph.revision, openedAt, () =>
+			submit(session, request(graph, ...commands)),
+		);
+		if (stream && !committed)
+			throw Error("Stream edit did not change the workflow.");
+	}
 }
 
 export async function appendStep(
@@ -149,11 +157,13 @@ export async function appendStep(
 	const producer = operation.producer
 		? singleOutput(graph, operation.producer)
 		: undefined;
-	await submitForm(
-		session,
-		request(graph, { kind: "create", operationId, producer, name, values }),
-		openedAt,
+	const created = await submitForm(session, graph.revision, openedAt, () =>
+		submit(
+			session,
+			request(graph, { kind: "create", operationId, producer, name, values }),
+		),
 	);
+	if (!created) throw Error("Step was not created.");
 }
 
 export function graphChoices(

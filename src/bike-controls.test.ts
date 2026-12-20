@@ -33,6 +33,16 @@ function setup(source = evaluateBikeTrips(200).source) {
 			logs: [],
 			steps: bikeSteps(parseBikeSource(text)).map((step) => ({
 				...step,
+				replacements: step.id === "busy" ? ["stations"] : undefined,
+				insert:
+					step.id === "total" && step.bindings[0]?.stepId === "stations"
+						? {
+								argument: "table",
+								label: "Insert filter",
+								defaultValue: "200",
+								component: bikeComponents.Filter,
+							}
+						: undefined,
 				result:
 					step.result.kind === "table" ? table : { kind: "scalar", value: 0 },
 			})),
@@ -249,3 +259,97 @@ it("keeps the typed card value for an in-place retry after evaluation fails", as
 	expect(screen.queryByLabelText("Value")).toBeNull();
 	expect(evaluate).toHaveBeenCalledTimes(2);
 });
+
+it("preserves an advertised non-primary replacement through the adapter patch", async () => {
+	const { session: original, evaluate } = setup();
+	const snapshot = original.read().snapshot;
+	const patch = vi.fn(() => snapshot.source.split("total =")[0] ?? "");
+	const session = new WorkflowSession(
+		{
+			...snapshot,
+			steps: snapshot.steps.map((step) =>
+				step.id === "total"
+					? { ...step, replacements: ["busy", "stations"] }
+					: step,
+			),
+		},
+		{
+			graph: (s) => bikeGraph("sample", s),
+			components: () => [],
+			planGraphEdit() {
+				throw Error("Unexpected bypass");
+			},
+			patch,
+			evaluate,
+			close() {},
+		},
+	);
+	const edit = {
+		id: "total",
+		name: "total",
+		stream: { kind: "remove" as const, replacement: "stations" },
+	};
+	await expect(changeStep(session, edit, { current: 1 })).rejects.toThrow(
+		/Workflow changed/,
+	);
+	expect(patch).not.toHaveBeenCalled();
+	const form = { current: 0 };
+	evaluate.mockRejectedValueOnce(Error("Query failed"));
+	await expect(changeStep(session, edit, form)).rejects.toThrow("Query failed");
+	await changeStep(session, edit, form);
+	expect(
+		session.read().snapshot.steps.some((step) => step.id === "total"),
+	).toBe(false);
+	expect(patch).toHaveBeenCalledWith(snapshot.source, edit);
+});
+
+it("rejects an unchanged creation so the form can retry", async () => {
+	const { session, evaluate } = setup("");
+	const operation = pickerOptions(session, session.operations ?? []).find(
+		(op) => op.component?.key === "bike.trips",
+	);
+	if (!operation) throw Error("Expected source");
+	const form = { current: 0 };
+	vi.spyOn(session, "commitGraphEdit").mockResolvedValueOnce({
+		status: "unchanged",
+	});
+	await expect(
+		appendStep(session, operation, "stations", [], form),
+	).rejects.toThrow(/not created/);
+	expect(evaluate).not.toHaveBeenCalled();
+	await appendStep(session, operation, "stations", [], form);
+	expect(session.read().snapshot.steps[0]?.name).toBe("stations");
+});
+
+it.each(["insert", "bypass"])(
+	"keeps an unchanged %s open for retry",
+	async (kind) => {
+		const insert = kind === "insert";
+		const { session, evaluate } = setup(
+			insert
+				? 'stations = sample("Bike trips")\ntotal = sum(stations, column="Trips")'
+				: undefined,
+		);
+		const id = insert ? "total" : "busy";
+		const edit = {
+			id,
+			name: id,
+			stream: insert
+				? { kind: "insert" as const, argument: "table", value: "200" }
+				: { kind: "remove" as const, replacement: "stations" },
+		};
+		const form = { current: 0 };
+		vi.spyOn(session, "commitGraphEdit").mockResolvedValueOnce({
+			status: "unchanged",
+		});
+		await expect(changeStep(session, edit, form)).rejects.toThrow(
+			/did not change/,
+		);
+		expect(evaluate).not.toHaveBeenCalled();
+		await changeStep(session, edit, form);
+		expect(
+			session.read().snapshot.steps.some((step) => step.id === "busy"),
+		).toBe(insert);
+		expect(evaluate).toHaveBeenCalledTimes(1);
+	},
+);
