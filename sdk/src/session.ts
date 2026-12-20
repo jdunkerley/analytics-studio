@@ -87,7 +87,7 @@ export interface EvaluationAdapter {
 		snapshot: WorkflowSnapshot,
 		commands: readonly GraphCommand[],
 	): EditSummary & { readonly source: string };
-	/** Project the applied document without executing it. Keep graphId stable for this session. */
+	/** Project the applied document without executing it. Keep graphId stable within a session and use a fresh ID when revisions restart. */
 	graph?(snapshot: WorkflowSnapshot): Omit<GraphSnapshot, "revision">;
 	/**
 	 * Validate without evaluating or mutating the workflow. Preview and

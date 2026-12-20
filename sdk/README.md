@@ -105,3 +105,8 @@ sessions and backends without result projection return `undefined`.
 Use `resultFor(graph, results, port)` to ignore a response from a different
 graph or revision. Undo and redo restore values under a new revision.
 A structured backend without execution needs no results interface.
+
+Adapters that project results must use a fresh graph ID whenever a new
+session restarts the revision counter. Keep that ID stable within the
+session. Reusing an ID and revision for a different evaluation would let
+a retained batch match the wrong graph. Bike generates a new ID on open.
