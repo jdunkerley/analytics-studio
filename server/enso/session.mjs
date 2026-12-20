@@ -55,12 +55,26 @@ export function waitForMain(events, id, signal) {
 		signal.addEventListener("abort", abort, { once: true });
 	});
 }
-export async function openSession({ engine, project }) {
+export async function duringStartup(pending, signal, execution) {
+	signal.throwIfAborted();
+	const interrupted = Promise.withResolvers();
+	const abort = () => interrupted.reject(signal.reason);
+	signal.addEventListener("abort", abort, { once: true });
+	execution?.catch(interrupted.reject);
+	try {
+		return await Promise.race([pending, interrupted.promise]);
+	} finally {
+		signal.removeEventListener("abort", abort);
+	}
+}
+export async function openSession({ engine, project, signal }) {
+	signal?.throwIfAborted();
 	const port = await freePort(),
 		rootId = randomUUID(),
 		clientId = randomUUID();
 	const { Doc, WebsocketProvider, YjsChannel } = await tooling();
 	const ydocPort = await freePort();
+	signal?.throwIfAborted();
 	const child = spawn(
 		engine,
 		[
@@ -89,6 +103,7 @@ export async function openSession({ engine, project }) {
 	);
 	const controller = new AbortController();
 	const startup = AbortSignal.any([
+		...(signal ? [signal] : []),
 		controller.signal,
 		AbortSignal.timeout(100000),
 	]);
@@ -100,6 +115,8 @@ export async function openSession({ engine, project }) {
 	child.stdin.on("error", () => {});
 	const pending = new Map(),
 		events = new EventEmitter();
+	let starting = true,
+		execution;
 	const exited = new Promise((resolve) => child.once("close", resolve));
 	function disconnect() {
 		if (closed) return;
@@ -147,7 +164,9 @@ export async function openSession({ engine, project }) {
 		pending.set(id, response);
 		try {
 			ws.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
-			return await response.promise;
+			return starting
+				? await duringStartup(response.promise, startup, execution)
+				: await response.promise;
 		} finally {
 			clearTimeout(timer);
 			pending.delete(id);
@@ -155,6 +174,7 @@ export async function openSession({ engine, project }) {
 	}
 	try {
 		await once(child, "spawn");
+		startup.throwIfAborted();
 		indexDoc = new Doc();
 		const params = {
 			ls: `gui-rpc-${randomUUID()}`,
@@ -213,6 +233,7 @@ export async function openSession({ engine, project }) {
 					if (u.type?.length) types.set(u.expressionId, u.type);
 		});
 		const executionComplete = waitForMain(events, contextId, startup);
+		execution = executionComplete;
 		executionComplete.catch(() => {});
 		const module = "local.Studio.Main";
 		await request("executionContext/push", {
@@ -266,6 +287,7 @@ export async function openSession({ engine, project }) {
 			await delay(100, undefined, { signal: startup });
 		}
 		stop();
+		starting = false;
 		const snapshot = { currentVersion, entries: [...entries.values()] };
 		return {
 			pid: child.pid,

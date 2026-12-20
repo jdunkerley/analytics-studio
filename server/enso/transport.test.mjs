@@ -67,3 +67,41 @@ test("local project routes isolate owners, cap bodies and never forward client p
 	}
 	assert.equal(closed, 1);
 });
+test("closing an opening project aborts startup and releases the owner", async (t) => {
+	const started = Promise.withResolvers();
+	const routes = projectRoutes(async (signal) => {
+		if (!started.signal) {
+			started.signal = true;
+			started.resolve();
+			await new Promise((_, reject) => {
+				signal?.addEventListener("abort", () => reject(signal.reason), {
+					once: true,
+				});
+				setTimeout(() => reject(Error("late")), 1500).unref();
+			});
+		}
+		return { read: () => ({ ok: true }), close() {} };
+	});
+	const server = createServer(routes).listen(0, "127.0.0.1");
+	await once(server, "listening");
+	t.after(() => server.close());
+	const origin = "http://127.0.0.1:" + server.address().port;
+	const send = (path, token) =>
+		fetch(origin + "/" + path, {
+			method: "POST",
+			headers: {
+				origin,
+				"x-studio-session": token,
+				"content-type": "application/json",
+			},
+			body: "{}",
+		});
+	const token = randomUUID();
+	const pending = send("open", token);
+	await started.promise;
+	assert.equal((await send("close", token)).status, 200);
+	assert.equal((await pending).status, 409);
+	const next = randomUUID();
+	assert.equal((await send("open", next)).status, 200);
+	await send("close", next);
+});

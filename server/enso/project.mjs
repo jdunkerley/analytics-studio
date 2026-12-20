@@ -6,9 +6,9 @@ import { openResults } from "./results.mjs";
 import { openSession } from "./session.mjs";
 import { projectRoutes } from "./transport.mjs";
 
-async function openProject() {
+async function openProject(signal) {
 	const engine = process.env.ENSO_BIN;
-	const fixture = await createFixture(engine);
+	const fixture = await createFixture(engine, signal);
 	let session, view;
 	async function close() {
 		try {
@@ -22,13 +22,15 @@ async function openProject() {
 		}
 	}
 	try {
-		session = await openSession({ engine, project: fixture.project });
+		session = await openSession({ engine, project: fixture.project, signal });
 		const graph = await projectGraph(session.file.content, {
 			graphId: randomUUID(),
 			revision: 0,
 			types: session.types,
 		});
 		view = await openResults(session);
+		signal.throwIfAborted();
+		signal.addEventListener("abort", () => view.close(), { once: true });
 		const results = projectResults(graph, await view.read(graph));
 		const previews = new Map(
 			results.outputs.map(({ output, preview }) => [output.nodeId, preview]),

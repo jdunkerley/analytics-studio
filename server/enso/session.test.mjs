@@ -62,3 +62,15 @@ test("execution failure ends startup promptly and ignores other contexts", async
 	await assert.rejects(ready, /execution failed/);
 	assert.deepEqual(events.eventNames(), []);
 });
+test("an execution failure and a deadline both interrupt a blocked startup RPC", async () => {
+	const { duringStartup } = await import("./session.mjs");
+	const pending = new Promise(() => {});
+	const controller = new AbortController();
+	const failed = Promise.withResolvers();
+	const push = duringStartup(pending, controller.signal, failed.promise);
+	failed.reject(Error("execution failed"));
+	await assert.rejects(push, /execution failed/);
+	const query = duringStartup(pending, controller.signal);
+	controller.abort(Error("expired"));
+	await assert.rejects(query, /expired/);
+});

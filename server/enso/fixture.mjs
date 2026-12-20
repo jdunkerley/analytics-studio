@@ -5,12 +5,13 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { trackSource } from "./graph.mjs";
 
-export async function createFixture(engine) {
+export async function createFixture(engine, signal) {
 	const dir = await mkdtemp(join(tmpdir(), "studio-project-"));
 	const project = join(dir, "Studio");
 	const close = () => rm(dir, { force: true, recursive: true, maxRetries: 4 });
 	try {
 		await promisify(execFile)(engine, ["--new", project], {
+			signal,
 			windowsHide: true,
 			timeout: 30000,
 		});

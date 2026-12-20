@@ -1,13 +1,17 @@
 // Local, opt-in, single owner. The trusted server provisions the fixture.
 export function projectRoutes(open) {
-	let owner, opening, timer, closing;
+	let owner, opening, timer, closing, controller;
 	// A pagehide keepalive can overtake an earlier open on another socket.
 	const cancelled = new Set();
 	function close() {
 		clearTimeout(timer);
 		if (!opening) return Promise.resolve();
+		controller.abort();
 		closing ??= opening
-			.then((project) => project.close())
+			.then(
+				(project) => project.close(),
+				() => {},
+			)
 			.finally(() => {
 				owner = undefined;
 				opening = undefined;
@@ -70,7 +74,8 @@ export function projectRoutes(open) {
 			if (!opening) {
 				if (req.url !== "/open") return send(409);
 				owner = token;
-				opening = Promise.resolve().then(open);
+				controller = new AbortController();
+				opening = Promise.resolve().then(() => open(controller.signal));
 			}
 			clearTimeout(timer);
 			timer = setTimeout(() => close().catch(() => {}), 15 * 60 * 1000);
@@ -81,7 +86,13 @@ export function projectRoutes(open) {
 			const snapshot = await project.read();
 			if (closing || active !== opening) return send(409);
 			return send(200, snapshot);
-		} catch {
+		} catch (error) {
+			if (cancelled.has(token)) return send(409);
+			console.error(
+				"Studio project request failed",
+				error.name,
+				error.code ?? "",
+			);
 			if (owner === token) await close().catch(() => {});
 			return send(503);
 		}
