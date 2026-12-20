@@ -70,6 +70,13 @@ test("browse compatible components and share favourites with wire insertion", as
 	await expect(button("Insert")).toBeInViewport({ ratio: 1 });
 	if (process.env.CAPTURE_BROWSER)
 		await page.screenshot({ path: ".playwright/components-wire.png" });
+	// Exercise overflow independently of font metrics on the host.
+	const constraint = await page.addStyleTag({
+		content: ".component-panel { max-height: 240px !important }",
+	});
+	await expect(button("Insert")).toBeInViewport({ ratio: 1 });
+	await expect(button("Cancel")).toBeInViewport({ ratio: 1 });
+	await constraint.evaluate((node) => node.parentNode?.removeChild(node));
 	await search.fill("unavailable");
 	await expect(button("Insert")).toBeHidden();
 	await expect(button("Cancel")).toBeVisible();

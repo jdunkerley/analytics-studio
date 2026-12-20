@@ -643,6 +643,16 @@ dialog :is(input, select),
 .component-panel::backdrop {
 	background: transparent;
 }
+.insertion-panel[open] {
+	display: flex;
+	flex-direction: column;
+}
+.insertion-panel .stream-content {
+	overflow-y: auto;
+	/* Leave room for the focus ring inside the scroll area. */
+	margin: -4px;
+	padding: 4px;
+}
 @media (max-width: 480px) {
 	.component-panel {
 		padding: 12px;
