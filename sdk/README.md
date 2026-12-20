@@ -93,3 +93,14 @@ sessions and backends without result projection return `undefined`.
 Use `resultFor(graph, results, port)` to ignore a response from a different
 graph or revision. Undo and redo restore values under a new revision.
 A structured backend without execution needs no results interface.
+
+For applied source workflows, the card and Inspector use the same result
+batch. Match each step ID to a graph node with one output. A missing output,
+invalid payload, kind mismatch or mismatched batch shows Result unavailable.
+The same applies when a projecting adapter disables execution. Read-only
+examples, adapters without both graph and results hooks, and Code drafts keep their embedded
+previews. Pending and invalid source edits keep the existing stale indicator.
+
+A results hook must return an array. Row IDs and column IDs must each be
+unique within a table. A malformed output invalidates the whole batch.
+The session leaves failed projections uncached so a later read can recover.

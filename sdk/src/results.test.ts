@@ -116,3 +116,75 @@ it("does not invoke a projection without execution or cache invalid output refer
 	expect(() => session.readResults()).toThrow(/Unknown/);
 	expect(session.readResults()?.outputs).toHaveLength(2);
 });
+
+it("rejects unsafe render values on valid ports without caching the failed projection", () => {
+	const { session, results } = setup();
+	const table = tablePreview(
+		[{ id: "n", label: "N" }],
+		[{ id: "r", cells: [1] }],
+	);
+	for (const preview of [
+		{ kind: "scalar", value: {} },
+		{ ...table, columns: [{ id: "n", label: {} }] },
+		{ ...table, rows: [{ id: "r", cells: [{}] }] },
+		{ ...table, profiles: [{ ...table.profiles[0], mean: {} }] },
+		{ ...table, rowCount: NaN },
+		{ ...table, kind: "invalid" },
+	]) {
+		results.mockReturnValueOnce([
+			{ output, preview } as unknown as OutputResult,
+		]);
+		expect(() => session.readResults()).toThrow(/Invalid result/);
+	}
+	expect(session.readResults()?.outputs).toHaveLength(2);
+});
+
+it("rejects non-array batches and duplicate table keys, then recovers at the same revision", () => {
+	const { session, results } = setup();
+	const column = { id: "n", label: "N" };
+	const row = { id: "r", cells: [1] };
+	results.mockReturnValueOnce({} as OutputResult[]);
+	expect(() => session.readResults()).toThrow(/Invalid result batch/);
+	for (const preview of [
+		tablePreview([column, column], [{ id: "r", cells: [1, 2] }]),
+		tablePreview([column], [row, row]),
+	]) {
+		results.mockReturnValueOnce([{ output: second, preview }]);
+		expect(() => session.readResults()).toThrow(/Invalid result preview/);
+	}
+	expect(session.readResults()?.outputs).toHaveLength(2);
+	expect(results).toHaveBeenCalledTimes(4);
+});
+
+it("rejects impossible profile counts and retries against the same full row count", () => {
+	const { session, results } = setup();
+	const table = tablePreview(
+		[{ id: "n", label: "N" }],
+		[
+			{ id: "1", cells: [1] },
+			{ id: "2", cells: [null] },
+		],
+	);
+	const profile = table.profiles[0];
+	if (!profile) throw Error("Missing profile");
+	// Counts describe the full table even if the adapter returns a partial preview.
+	const partial = { ...table, rows: table.rows.slice(0, 1) };
+	for (const counts of [
+		{ missing: 3, distinct: 0 },
+		{ missing: 1, distinct: 2 },
+	]) {
+		results.mockReturnValueOnce([
+			{
+				output: second,
+				preview: { ...partial, profiles: [{ ...profile, ...counts }] },
+			},
+		]);
+		expect(() => session.readResults()).toThrow(/Invalid result preview/);
+	}
+	results.mockReturnValueOnce([{ output: second, preview: partial }]);
+	const recovered = session.readResults();
+	expect(recovered?.outputs[0]?.preview).toEqual(partial);
+	expect(recovered?.revision).toBe(0);
+	expect(session.readResults()).toBe(recovered);
+	expect(results).toHaveBeenCalledTimes(3);
+});

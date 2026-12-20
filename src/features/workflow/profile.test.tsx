@@ -2,10 +2,11 @@ import {
 	type Row,
 	tablePreview,
 	type WorkflowClient,
+	WorkflowSession,
 } from "@analytics-studio/sdk";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { Workflow } from "./workflow";
 
 function adapter(values: (number | null)[]): WorkflowClient {
@@ -55,3 +56,109 @@ it("keeps missing cells distinct from zero", async () => {
 	expect(screen.getByText("Missing")).toBeDefined();
 	expect(screen.getByText("0")).toBeDefined();
 });
+
+it.each([
+	"current",
+	"missing",
+	"stale",
+	"different",
+	"invalid",
+	"disabled",
+	"legacy",
+	"multiple",
+	"kind",
+	"badCell",
+	"badScalar",
+])(
+	"shares %s graph output handling across the card and inspector",
+	async (mode) => {
+		const snapshot = await adapter([5]).readWorkflow();
+		const evaluate = vi.fn(async () => snapshot);
+		const session = new WorkflowSession(snapshot, {
+			graph: () => ({
+				graphId: "g",
+				capabilities: {
+					source: true,
+					history: true,
+					execution: mode !== "disabled" && mode !== "legacy",
+				},
+				nodes: snapshot.steps.map((step) => ({
+					id: step.id,
+					name: step.name,
+					inputs: [],
+					outputs: [
+						{ id: "out", type: step.result.kind },
+						...(mode === "multiple" ? [{ id: "other", type: "scalar" }] : []),
+					],
+				})),
+			}),
+			results:
+				mode === "legacy"
+					? undefined
+					: () =>
+							mode === "missing"
+								? []
+								: [
+										{
+											output: {
+												nodeId: mode === "badScalar" ? "sum" : "data",
+												portId: mode === "invalid" ? "unknown" : "out",
+											},
+											preview:
+												mode === "badScalar"
+													? { kind: "scalar", value: {} as unknown as number }
+													: mode === "kind"
+														? { kind: "scalar", value: 42 }
+														: tablePreview(
+																[{ id: "n", label: "Updated" }],
+																[
+																	{
+																		id: "1",
+																		cells: [
+																			mode === "badCell"
+																				? ({} as unknown as number)
+																				: 9876,
+																		],
+																	},
+																],
+															),
+										},
+									],
+			evaluate,
+			close() {},
+		});
+		if (mode === "stale" || mode === "different") {
+			const batch = session.readResults();
+			if (!batch) throw Error("Expected results");
+			vi.spyOn(session, "readResults").mockReturnValue({
+				...batch,
+				...(mode === "stale" ? { revision: 1 } : { graphId: "other" }),
+			});
+		}
+		render(
+			<Workflow
+				snapshot={snapshot}
+				editing={{ session, state: session.read() }}
+			/>,
+		);
+		await userEvent
+			.setup()
+			.click(screen.getByRole("button", { name: "Inspector" }));
+		const inspector = within(
+			screen.getByRole("complementary", { name: "Inspector" }),
+		);
+		if (mode === "legacy") {
+			expect(screen.getByRole("table")).toBeDefined();
+			expect(inspector.getByText("Trips")).toBeDefined();
+		} else if (mode === "current") {
+			expect(screen.getByText("9876")).toBeDefined();
+			expect(inspector.getByText("Updated")).toBeDefined();
+		} else {
+			expect(inspector.getByText("Result unavailable")).toBeDefined();
+			expect(screen.queryByRole("table")).toBeNull();
+			expect(screen.getAllByText("Result unavailable")).toHaveLength(3);
+		}
+		if (mode !== "legacy") expect(screen.queryByText("Trips")).toBeNull();
+		expect(evaluate).not.toHaveBeenCalled();
+	},
+);

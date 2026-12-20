@@ -1,4 +1,4 @@
-import type { Step, WorkflowSession } from "@analytics-studio/sdk";
+import type { Preview, Step, WorkflowSession } from "@analytics-studio/sdk";
 import { useId, useRef, useState } from "react";
 import { DataTable } from "@/components/data-table";
 import { DisclosureButton } from "@/ui/disclosure-button";
@@ -10,6 +10,7 @@ import { StreamAction } from "./stream-action";
 import { tone } from "./syntax";
 
 export function StepView({
+	preview,
 	appendSession,
 	position,
 	focusAdded,
@@ -24,6 +25,7 @@ export function StepView({
 	appendSession?: WorkflowSession;
 	position?: { gridRow: number; gridColumn: number };
 	step: Step;
+	preview: Preview | undefined;
 	steps?: readonly Step[];
 	stale?: boolean;
 	session?: WorkflowSession;
@@ -182,11 +184,13 @@ export function StepView({
 				)}
 			</div>
 			<div id={`${id}-result`} hidden={!result} className="step-result">
-				{step.result.kind === "table" ? (
-					<DataTable stale={stale} label={step.name} {...step.result} />
+				{!preview ? (
+					<p>Result unavailable</p>
+				) : preview.kind === "table" ? (
+					<DataTable stale={stale} label={step.name} {...preview} />
 				) : (
 					<p className="text-base font-semibold tracking-tight tabular-nums">
-						{step.result.value}
+						{preview.value}
 					</p>
 				)}
 			</div>

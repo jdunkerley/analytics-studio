@@ -32,9 +32,50 @@ export function resultFor(
 	)?.preview;
 }
 
+function scalar(value: unknown) {
+	return typeof value === "string" || Number.isFinite(value);
+}
+function count(value: number) {
+	return Number.isSafeInteger(value) && value >= 0;
+}
+function valid(preview: Preview) {
+	if (preview.kind === "scalar") return scalar(preview.value);
+	const { rowCount, columns, rows, profiles } = preview;
+	return (
+		count(rowCount) &&
+		new Set(columns.map((column) => column.id)).size === columns.length &&
+		new Set(rows.map((row) => row.id)).size === rows.length &&
+		rows.length <= rowCount &&
+		profiles.length === columns.length &&
+		columns.every(
+			({ id, label }) => typeof id === "string" && typeof label === "string",
+		) &&
+		rows.every(
+			({ id, cells }) =>
+				typeof id === "string" &&
+				cells.length === columns.length &&
+				cells.every((cell) => cell === null || scalar(cell)),
+		) &&
+		profiles.every(
+			({ missing, distinct, minimum, maximum, mean }) =>
+				count(missing) &&
+				count(distinct) &&
+				missing <= rowCount &&
+				distinct <= rowCount - missing &&
+				[minimum, maximum, mean].every((n) => n === null || Number.isFinite(n)),
+		)
+	);
+}
 function copy(preview: Preview): Preview {
 	if (preview.kind === "scalar")
 		return Object.freeze({ kind: "scalar", value: preview.value });
+	if (
+		preview.kind !== "table" ||
+		!Array.isArray(preview.columns) ||
+		!Array.isArray(preview.rows) ||
+		!Array.isArray(preview.profiles)
+	)
+		throw Error("Invalid result preview.");
 	return Object.freeze({
 		kind: "table",
 		rowCount: preview.rowCount,
@@ -44,9 +85,10 @@ function copy(preview: Preview): Preview {
 			),
 		),
 		rows: Object.freeze(
-			Array.from(preview.rows, ({ id, cells }) =>
-				Object.freeze({ id, cells: Object.freeze(Array.from(cells)) }),
-			),
+			Array.from(preview.rows, ({ id, cells }) => {
+				if (!Array.isArray(cells)) throw Error("Invalid result cells.");
+				return Object.freeze({ id, cells: Object.freeze(Array.from(cells)) });
+			}),
 		),
 		profiles: Object.freeze(
 			Array.from(
@@ -62,6 +104,7 @@ export function projectResults(
 	graph: GraphSnapshot,
 	entries: readonly OutputResult[],
 ): GraphResults {
+	if (!Array.isArray(entries)) throw Error("Invalid result batch.");
 	const available = new Map(
 		graph.nodes.map((n) => [n.id, new Set(n.outputs.map((p) => p.id))]),
 	);
@@ -70,9 +113,11 @@ export function projectResults(
 		({ output: { nodeId, portId }, preview }) => {
 			if (!available.get(nodeId)?.delete(portId))
 				throw Error("Unknown or duplicate result output.");
+			const detached = copy(preview);
+			if (!valid(detached)) throw Error("Invalid result preview.");
 			return Object.freeze({
 				output: Object.freeze({ nodeId, portId }),
-				preview: copy(preview),
+				preview: detached,
 			});
 		},
 	);
