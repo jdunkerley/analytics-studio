@@ -3,6 +3,7 @@ dist/
 coverage/
 .tanstack/
 .playwright/
+/docs/superpowers/plans/
 playwright-report/
 test-results/
 *.tsbuildinfo
