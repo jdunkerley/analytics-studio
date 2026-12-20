@@ -72,3 +72,23 @@ and reconnects all consumers to its input. Swaps require two connected
 inputs. Required inputs cannot be cleared. Other unsupported operations
 return a rejection. Number literals may use digit strings to keep leading
 zeroes. Code comments and line endings survive the edits.
+
+### Contextual discovery
+
+Implement `GraphDiscovery.discover` on the backend. Use `discoverGraph` with
+the current applied graph, its local planner and a pure descriptor provider.
+Supply source, append or insert context to list compatible components.
+Each descriptor key identifies the operation in that context. Pass the
+producer or target alongside the key when constructing an edit.
+
+A targets query returns every input with its command and preview in one
+response. Show unavailable reasons and submit only ready commands using
+the original request revision and graph ID. The backend checks again at
+commit. A move from a connected input previews an atomic swap.
+
+Use one `DiscoveryCursor` per interaction for asynchronous queries. Cancel
+outstanding requests with `cancel()` when the menu closes or the document changes. Newer
+queries supersede earlier ones even at the same revision. Results include
+the original graph ID and revision for later submission. Stale responses
+and errors are ignored. Current errors propagate to the caller. A current
+conflict signals that the client needs to refresh the graph before retrying.
