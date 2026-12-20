@@ -197,9 +197,16 @@ export function patchBikeSource(source: string, edit: StepEdit) {
 			const start = step.lineStart;
 			const tail = result.slice(step.range.to);
 			const lineEnd = /^[^\S\r\n]*(?:\r\n?|\n|$)/.exec(tail);
-			result = lineEnd
-				? result.slice(0, start) + tail.slice(lineEnd[0].length)
-				: result.slice(0, step.nameFrom) + tail.replace(/^[^\S\r\n]*/, "");
+			if (lineEnd) {
+				const head = result.slice(0, start);
+				const rest = tail.slice(lineEnd[0].length);
+				// Adjacent CR and LF would parse as one newline. Keep the blank
+				// line and both original terminators by separating them with a space.
+				const spacer = head.endsWith("\r") && rest.startsWith("\n") ? " " : "";
+				result = head + spacer + rest;
+			} else
+				result =
+					result.slice(0, step.nameFrom) + tail.replace(/^[^\S\r\n]*/, "");
 		}
 		parseBikeSource(result);
 		return result;
