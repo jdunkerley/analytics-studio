@@ -34,3 +34,29 @@ session's canUndo and canRedo properties for current history availability.
 Repeated reads of the same applied revision return the same frozen snapshot.
 The session copies only declared graph fields before caching them. Keep
 adapter-specific metadata outside this boundary.
+
+## Graph edits
+
+Send a graph ID, base revision and ordered commands to a GraphEditor. An empty
+batch or identical candidate leaves the revision and history unchanged.
+Preview returns a description and affected node IDs. Commit plans again and
+only publishes a validated candidate. Refresh on conflict, including when a
+draft, newer edit or closed session interrupts a commit.
+
+For source adapters, implement graph and planGraphEdit together. The planner
+must be pure, reject unsupported operations and validate the complete batch
+without executing it. A ready preview cannot predict evaluator failures.
+The session evaluates the final candidate once. Rejection after evaluation
+retains the previous document and history but advances the revision so late
+replies cannot apply. A successful batch creates one undo entry.
+
+The command vocabulary describes possible actions across adapters. A backend
+can reject unsupported commands. Existing card and wire methods remain
+available while adapters migrate.
+
+Use `serializeGraphEdit` before transport. Numbers must be finite.
+Negative zero is rejected because JSON would turn it into positive zero.
+A source candidate that moves a name between step IDs needs confirmation in
+Code. The first affected ID identifies the pending card when one exists.
+The optional third session constructor argument reports synchronous subscriber
+errors. Neither a listener nor its error reporter can veto a committed edit.

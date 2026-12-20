@@ -1,3 +1,13 @@
+import type {
+	EditFailure,
+	EditPreview,
+	EditResult,
+	EditSummary,
+	GraphCommand,
+	GraphEdit,
+	GraphEditor,
+} from "./edits";
+import { validateEditNumbers } from "./edits";
 import { type GraphBinding, type GraphSnapshot, graphEdges } from "./graph";
 import type {
 	Connection,
@@ -65,6 +75,11 @@ function immutableGraph(
 }
 
 export interface EvaluationAdapter {
+	/** Pure and deterministic. Validate the entire batch or throw. Never publish intermediate states. */
+	planGraphEdit?(
+		snapshot: WorkflowSnapshot,
+		commands: readonly GraphCommand[],
+	): EditSummary & { readonly source: string };
 	/** Project the applied document without executing it. Keep graphId stable for this session. */
 	graph?(snapshot: WorkflowSnapshot): Omit<GraphSnapshot, "revision">;
 	/**
@@ -115,7 +130,7 @@ function validateRanges(snapshot: WorkflowSnapshot, source: string) {
 }
 
 /** Each input supersedes every outstanding reply, including errors. */
-export class WorkflowSession {
+export class WorkflowSession implements GraphEditor {
 	get files() {
 		return this.adapter.files;
 	}
@@ -176,12 +191,13 @@ export class WorkflowSession {
 		return !!this.adapter.patch;
 	}
 	get ambiguousRenames() {
+		return this.reusedNames(this.state.snapshot);
+	}
+	private reusedNames(candidate: WorkflowSnapshot) {
 		const before = new Map(
 			this.applied.steps.map((step) => [step.id, step.name]),
 		);
-		const after = new Map(
-			this.state.snapshot.steps.map((step) => [step.id, step.name]),
-		);
+		const after = new Map(candidate.steps.map((step) => [step.id, step.name]));
 		const ids = new Set([...before.keys(), ...after.keys()]);
 		const changes = Array.from(ids, (id) => ({
 			from: before.get(id),
@@ -198,6 +214,7 @@ export class WorkflowSession {
 	constructor(
 		initial: WorkflowSnapshot,
 		private readonly adapter: EvaluationAdapter,
+		private readonly onSubscriberError?: (error: unknown) => void,
 	) {
 		validateRanges(initial, initial.source);
 		this.applied = initial;
@@ -226,6 +243,111 @@ export class WorkflowSession {
 		this.lastGraph = graph;
 		return graph;
 	}
+	private planEdit(
+		request: GraphEdit,
+	): EditFailure | { status: "ready"; source: string; summary: EditSummary } {
+		if (
+			this.closed ||
+			this.state.status !== "applied" ||
+			request.baseRevision !== this.state.revision
+		)
+			return { status: "conflict", revision: this.state.revision };
+		try {
+			const graph = this.readGraph();
+			if (!graph || !this.adapter.planGraphEdit)
+				return { status: "rejected", message: "Graph editing unavailable." };
+			if (graph.graphId !== request.graphId)
+				return { status: "conflict", revision: this.state.revision };
+			validateEditNumbers(request);
+			if (!request.commands.length) return { status: "unchanged" };
+			const { source, description, affected } = this.adapter.planGraphEdit(
+				this.applied,
+				request.commands,
+			);
+			if (source === this.applied.source) return { status: "unchanged" };
+			return {
+				status: "ready",
+				source,
+				summary: { description, affected: Array.from(affected) },
+			};
+		} catch (error) {
+			return {
+				status: "rejected",
+				message:
+					error instanceof Error && error.message.trim()
+						? error.message
+						: "Unable to plan edit.",
+			};
+		}
+	}
+	previewGraphEdit(request: GraphEdit): EditPreview {
+		const plan = this.planEdit(request);
+		return plan.status === "ready"
+			? { status: "ready", ...plan.summary }
+			: plan;
+	}
+	async commitGraphEdit(request: GraphEdit): Promise<EditResult> {
+		const plan = this.planEdit(request);
+		if (plan.status !== "ready") return plan;
+		const { source, summary } = plan;
+		const revision = this.state.revision + 1;
+		const graphId = request.graphId;
+		const superseded = () => this.closed || this.state.revision !== revision;
+		const conflict = () => ({
+			status: "conflict" as const,
+			revision: this.state.revision,
+		});
+		this.publish({
+			...this.state,
+			revision,
+			status: "pending",
+			pendingStepId: summary.affected[0] ?? "@graph",
+		});
+		if (superseded()) return conflict();
+		let next: WorkflowSnapshot;
+		let graph: GraphSnapshot;
+		try {
+			const result = await this.adapter.evaluate(source);
+			if (superseded()) return conflict();
+			next = { ...result, source };
+			validateRanges(next, source);
+			if (this.reusedNames(next).length)
+				throw Error("Confirm reused names in Code before applying this edit.");
+			if (!this.adapter.graph) throw Error("Graph editing unavailable.");
+			graph = immutableGraph(this.adapter.graph(next), revision);
+			if (graph.graphId !== graphId)
+				throw Error("Graph ID changed within the session.");
+			graphEdges(graph);
+		} catch (error) {
+			if (superseded()) return conflict();
+			const message =
+				error instanceof Error && error.message.trim()
+					? error.message
+					: "Unable to apply edit.";
+			this.publish({
+				status: "applied",
+				revision,
+				snapshot: this.applied,
+				source: this.applied.source,
+				logs: [`Revision ${revision} failed · ${message}`],
+			});
+			return { status: "rejected", message };
+		}
+		if (superseded()) return conflict();
+		this.past.push(this.applied);
+		this.future = [];
+		this.applied = next;
+		this.lastGraph = graph;
+		this.publish({
+			status: "applied",
+			revision,
+			snapshot: next,
+			source,
+			logs: next.logs,
+		});
+		return { status: "committed", revision, ...summary };
+	}
+
 	subscribe = (listener: () => void) => {
 		this.listeners.add(listener);
 		return () => {
@@ -234,7 +356,18 @@ export class WorkflowSession {
 	};
 	private publish(state: SessionState) {
 		this.state = state;
-		for (const listener of this.listeners) listener();
+		for (const listener of this.listeners) {
+			try {
+				listener();
+			} catch (error) {
+				// Observers cannot veto a state transition or starve later observers.
+				try {
+					this.onSubscriberError?.(error);
+				} catch {
+					/* Reporting is best effort. */
+				}
+			}
+		}
 	}
 	edit(source: string) {
 		return this.evaluate(source);
