@@ -39,9 +39,13 @@ export interface StepEdit {
 }
 /** Optional display metadata shared by append and insertion choices. */
 export interface ComponentInfo {
+	/** Stable favourites key shared across producers and insertion choices. */
 	readonly key: string;
+	/** Display name of the group in the component browser. */
 	readonly category: string;
+	/** Additional search terms for this component. */
 	readonly aliases: readonly string[];
+	/** Short description of the output shown before configuration. */
 	readonly result: string;
 }
 

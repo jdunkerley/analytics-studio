@@ -1,5 +1,11 @@
 import type { ComponentInfo } from "@analytics-studio/sdk";
-import { type RefObject, useLayoutEffect, useRef, useState } from "react";
+import {
+	type RefObject,
+	useId,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 
 export function useAnchor(
 	dialog: RefObject<HTMLDialogElement | null>,
@@ -9,28 +15,35 @@ export function useAnchor(
 	useLayoutEffect(() => {
 		const panel = dialog.current,
 			anchor = trigger.current;
-		if (typeof ResizeObserver === "undefined" || !active || !panel || !anchor)
-			return;
-		function place() {
-			if (!panel?.open || !anchor) return;
+		if (!active || !panel || !anchor) return;
+		panel.setAttribute("closedby", "any");
+		// Base placement on the trigger, never on the changing result count.
+		function place(event?: Event) {
+			if (
+				!panel?.open ||
+				!anchor ||
+				(event?.target instanceof Node && panel.contains(event.target))
+			)
+				return;
 			const rect = anchor.getBoundingClientRect();
-			const { offsetWidth: w, offsetHeight: h } = panel;
-			const below = rect.bottom + 10;
-			const y =
-				below + h <= innerHeight - 12 || rect.top < innerHeight - rect.bottom
-					? below
-					: rect.top - h - 10;
+			const above = Math.min(innerHeight - 24, rect.top - 22);
+			const below = Math.min(innerHeight - 24, innerHeight - rect.bottom - 22);
+			const space = Math.max(above, below);
+			panel.style.maxHeight = space + "px";
 			panel.style.left =
-				Math.max(12, Math.min(rect.left, innerWidth - w - 12)) + "px";
-			panel.style.top = Math.max(12, Math.min(y, innerHeight - h - 12)) + "px";
+				Math.max(12, Math.min(rect.left, innerWidth - panel.offsetWidth - 12)) +
+				"px";
+			// Reserve a stable height above the trigger so the search field stays put.
+			panel.style.height = above > below ? Math.min(space, 390) + "px" : "auto";
+			panel.style.top =
+				(above > below
+					? 12 + space - panel.offsetHeight
+					: innerHeight - 12 - space) + "px";
 		}
 		place();
-		const resize = new ResizeObserver(place);
-		resize.observe(panel);
 		window.addEventListener("resize", place);
 		window.addEventListener("scroll", place, true);
 		return () => {
-			resize.disconnect();
 			window.removeEventListener("resize", place);
 			window.removeEventListener("scroll", place, true);
 		};
@@ -55,14 +68,17 @@ function readStars(): string[] {
 
 export function ComponentBrowser({
 	entries,
-	inline = false,
+	disabled = false,
+	onMatch,
 }: {
 	entries: Entry[];
-	inline?: boolean;
+	disabled?: boolean;
+	onMatch?: (matched: boolean) => void;
 }) {
 	const [query, search] = useState("");
 	const [stars, setStars] = useState(readStars);
 	const [view, setView] = useState("Suggested");
+	const previewId = useId();
 	const list = useRef<HTMLDivElement>(null);
 	const term = query.trim().toLowerCase();
 	const key = (item: Entry) => item.component?.key ?? item.id;
@@ -77,6 +93,14 @@ export function ComponentBrowser({
 				? stars.includes(key(item))
 				: view === "Suggested" || category(item) === view,
 	);
+	if (!term && view === "Suggested") {
+		const rank = (entry: Entry) => Number(stars.includes(key(entry)));
+		matches.sort((a, b) => rank(b) - rank(a));
+	}
+	const matched = matches.length > 0;
+	useLayoutEffect(() => {
+		onMatch?.(matched);
+	}, [matched, onMatch]);
 	function toggle(id: string) {
 		const next = stars.includes(id)
 			? stars.filter((v) => v !== id)
@@ -87,12 +111,9 @@ export function ComponentBrowser({
 		} catch {}
 	}
 	return (
-		<div
-			className="catalogue"
-			ref={list}
-			data-empty={!matches.length || undefined}
-		>
+		<div className="catalogue" ref={list}>
 			<input
+				disabled={disabled}
 				type="search"
 				aria-label="Search operations"
 				placeholder="Search by name or alias"
@@ -120,6 +141,7 @@ export function ComponentBrowser({
 					{["Suggested", "Favourites", ...groups].map((group) => (
 						<button
 							className="category-choice"
+							disabled={disabled}
 							type="button"
 							key={group}
 							aria-pressed={group === view}
@@ -130,14 +152,16 @@ export function ComponentBrowser({
 					))}
 				</div>
 			)}
-			{matches.map((item) => {
+			{matches.map((item, index) => {
 				const starred = stars.includes(key(item));
 				return (
 					<div className="component-row" key={item.id}>
 						<button
 							className="component-choice"
+							disabled={disabled}
 							type="button"
 							aria-label={item.label}
+							aria-describedby={`${previewId}-${index}`}
 							onClick={item.select}
 							onKeyDown={(e) => {
 								if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
@@ -158,12 +182,13 @@ export function ComponentBrowser({
 							}}
 						>
 							<strong>{item.label}</strong>
-							<small>
+							<small id={`${previewId}-${index}`}>
 								{item.inputs || "No arguments"}
 								{item.component && " → " + item.component.result}
 							</small>
 						</button>
 						<button
+							disabled={disabled}
 							type="button"
 							className="component-star"
 							aria-pressed={starred}
@@ -179,9 +204,6 @@ export function ComponentBrowser({
 				<p role="status">
 					{term ? "No matching operations" : "Star a component to see it here."}
 				</p>
-			)}
-			{inline && matches.length > 0 && (
-				<p className="text-muted text-xs">Configure this connection below.</p>
 			)}
 		</div>
 	);

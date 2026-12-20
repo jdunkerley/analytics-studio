@@ -627,6 +627,7 @@ dialog :is(input, select),
 	}
 }
 .component-panel {
+	overflow-y: auto;
 	position: fixed;
 	inset: auto;
 	margin: 0;
@@ -642,13 +643,19 @@ dialog :is(input, select),
 .component-panel::backdrop {
 	background: transparent;
 }
+@media (max-width: 480px) {
+	.component-panel {
+		padding: 12px;
+	}
+	.component-panel h2 {
+		font-size: 16px;
+		margin-bottom: 6px;
+	}
+}
 .catalogue {
 	display: grid;
 	gap: 8px;
 	margin-bottom: 12px;
-}
-.catalogue[data-empty] + form > :not([type="button"]) {
-	display: none;
 }
 .catalogue input {
 	width: 100%;

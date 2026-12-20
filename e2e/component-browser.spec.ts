@@ -33,10 +33,30 @@ test("browse compatible components and share favourites with wire insertion", as
 	await search.fill("TOTAL");
 	await search.press("ArrowDown");
 	await expect(button("Sum · from stations")).toBeFocused();
+	await expect(button("Sum · from stations")).toHaveAccessibleDescription(
+		/Column.*Number/,
+	);
 	await page.keyboard.press("Enter");
 	await expect(page.getByLabel("Step name")).toBeFocused();
+	await button("Back").click();
+	await expect(search).toHaveValue("TOTAL");
+	await search.fill("");
+	await expect(button("Favourites")).toHaveAttribute("aria-pressed", "true");
+	await page.setViewportSize({ width: 720, height: 400 });
+	const bounds = await add.boundingBox();
+	const picker = await panel.boundingBox();
+	if (!bounds || !picker) throw Error("Expected visible picker and anchor");
+	expect(
+		picker.y + picker.height <= bounds.y ||
+			picker.y >= bounds.y + bounds.height,
+	).toBe(true);
+	await search.fill("where");
+	await expect.poll(async () => (await panel.boundingBox())?.y).toBe(picker.y);
 	await page.keyboard.press("Escape");
 	await expect(add).toBeFocused();
+	await add.click();
+	await page.mouse.click(704, 16);
+	await expect(panel).toBeHidden();
 	await page.getByLabel("Theme", { exact: true }).selectOption("dark");
 	await page.setViewportSize({ width: 390, height: 690 });
 	const wire = button("Insert filter between stations and total");
@@ -47,6 +67,7 @@ test("browse compatible components and share favourites with wire insertion", as
 		"true",
 	);
 	await expect(panel).toBeInViewport({ ratio: 1 });
+	await expect(button("Insert")).toBeInViewport({ ratio: 1 });
 	if (process.env.CAPTURE_BROWSER)
 		await page.screenshot({ path: ".playwright/components-wire.png" });
 	await search.fill("unavailable");
@@ -55,6 +76,12 @@ test("browse compatible components and share favourites with wire insertion", as
 	await search.fill("where");
 	await search.press("Enter");
 	await expect(page.getByLabel("Minimum trips")).toBeFocused();
+	await page.getByLabel("Minimum trips").fill("-1");
+	await button("Insert").click();
+	await expect(panel.getByRole("alert")).toContainText("non-negative");
+	await expect(search).toHaveValue("where");
+	await search.fill("unavailable");
+	await expect(panel.getByRole("alert")).toBeVisible();
 	await search.focus();
 	await page.keyboard.press("Escape");
 	await expect(wire).toBeFocused();

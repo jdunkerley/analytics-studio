@@ -101,8 +101,9 @@ export function AddStep({
 				</h2>
 				{editingCard ? (
 					<p id={hint}>Press Enter or Escape in the open field first.</p>
-				) : !choice ? (
-					open && (
+				) : null}
+				{open && !editingCard && (
+					<div hidden={!!choice}>
 						<ComponentBrowser
 							entries={options.map((op) => {
 								const parent = steps.find((s) => s.id === op.producer)?.name;
@@ -119,8 +120,9 @@ export function AddStep({
 								};
 							})}
 						/>
-					)
-				) : (
+					</div>
+				)}
+				{choice && (
 					<form
 						className="space-y-3"
 						onSubmit={async (e) => {

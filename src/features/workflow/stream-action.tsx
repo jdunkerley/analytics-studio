@@ -27,6 +27,7 @@ export function StreamAction({
 	const dialog = useRef<HTMLDialogElement>(null);
 	const [error, setError] = useState("");
 	const [pending, setPending] = useState(false);
+	const [matched, setMatched] = useState(true);
 	const [open, setOpen] = useState(false);
 	const [conflict, setConflict] = useState(false);
 	useLayoutEffect(() => {
@@ -110,15 +111,16 @@ export function StreamAction({
 							</>
 						) : (
 							<>
-								{insert && !pending && (
+								{insert && (
 									<ComponentBrowser
-										inline
+										disabled={pending}
+										onMatch={setMatched}
 										entries={[
 											{
 												id: insert.label,
 												label: insert.label,
 												component: insert.component,
-												inputs: source?.name ?? insert.argument,
+												inputs: `${source?.name ?? insert.argument} · Minimum trips`,
 												select: () =>
 													dialog.current
 														?.querySelector<HTMLInputElement>(
@@ -130,10 +132,10 @@ export function StreamAction({
 									/>
 								)}
 								<form
-									className="space-y-4"
+									className={insert ? "space-y-2" : "space-y-4"}
 									onSubmit={async (e) => {
 										e.preventDefault();
-										if (pending) return;
+										if (pending || !matched) return;
 										const value = String(
 											new FormData(e.currentTarget).get("value") ?? "",
 										);
@@ -168,7 +170,7 @@ export function StreamAction({
 									}}
 								>
 									{insert ? (
-										<label className="block">
+										<label hidden={!matched} className="block">
 											Minimum trips
 											<input
 												name="value"
@@ -176,7 +178,7 @@ export function StreamAction({
 												className="block mt-1 w-full rounded-md border border-line p-2"
 												required
 												defaultValue={insert.defaultValue}
-												disabled={pending}
+												disabled={pending || !matched}
 											/>
 										</label>
 									) : (
@@ -206,6 +208,7 @@ export function StreamAction({
 									{error && <p role="alert">{error}</p>}
 									<button
 										type="submit"
+										hidden={!matched}
 										disabled={pending}
 										className="rounded-md bg-brand px-4 py-2 text-white cursor-pointer"
 									>
