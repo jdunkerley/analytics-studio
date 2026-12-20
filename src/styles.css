@@ -776,3 +776,15 @@ button.output-slot:is(:hover, :focus-visible) .output-dot {
 	margin-block: 10px;
 	padding: 10px;
 }
+
+.structured-dialog {
+	inset: 0;
+	margin: auto;
+}
+.structured-dialog::backdrop {
+	background: rgb(12 23 38 / 30%);
+}
+.structured-dialog h2 {
+	font-weight: 600;
+	font-size: 16px;
+}

@@ -9,6 +9,18 @@ stays clear when you fold the expression or hide the result. Code uses
 the same colors as the cards for names, references, functions, arguments
 and literals.
 
+Choose **Structured graph** in the example selector to edit a graph without
+Code or execution. Add two tables with **+ Source**, add a Filter and Join
+with **+ Step**, then drag the second table output to the unbound right
+input. You can also activate the output with the keyboard and choose the
+input. Select an input to clear, swap or insert. The card menu offers
+rename, delete and, for filters, move and bypass. Moving a filter reconnects
+all its old consumers to the upstream table before inserting it on one wire.
+
+**Save graph** downloads a native JSON file. **Open graph** validates it
+before asking to replace the current graph. Switching examples keeps this
+in-memory graph. Reloading loses unsaved work. History is local to the page.
+
 The graph keeps each main stream anchored at the top. Secondary sources
 and their transformations sit just above their first use. Shared sources
 stay above every consumer, and independent sources start on the top row.

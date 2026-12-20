@@ -8,6 +8,7 @@ import {
 import { ChartNoAxesCombined, Monitor, Moon, Sun } from "@/ui/icons";
 export const ProjectSlot = createContext<HTMLDivElement | null>(null);
 export const StatusSlot = createContext<HTMLDivElement | null>(null);
+export const StructuredExample = createContext(false);
 export const EditableExample = createContext(false);
 
 function ThemeControl() {
@@ -62,7 +63,8 @@ function ThemeControl() {
 export function Shell({ children }: { children: ReactNode }) {
 	const [menu, setMenu] = useState<HTMLDivElement | null>(null);
 	const [slot, setSlot] = useState<HTMLDivElement | null>(null);
-	const [editable, setEditable] = useState(false);
+	const [example, setExample] = useState("original");
+	const editable = example === "filter";
 	return (
 		<div className="studio flex h-dvh flex-col">
 			<header className="studio-heading">
@@ -79,25 +81,30 @@ export function Shell({ children }: { children: ReactNode }) {
 				<select
 					aria-label="Example"
 					className="cursor-pointer"
-					value={editable ? "filter" : "original"}
-					onChange={(event) => setEditable(event.target.value === "filter")}
+					value={example}
+					onChange={(event) => setExample(event.target.value)}
 				>
 					<option value="original">Bike trips</option>
 					<option value="filter">Filtered bike trips</option>
+					<option value="structured">Structured graph</option>
 				</select>
 				<div
 					ref={setSlot}
 					className="flex items-center gap-2 text-muted text-sm"
 					role="status"
 				/>
-				{!editable && <span className="text-muted">Read-only</span>}
+				{example === "original" && (
+					<span className="text-muted">Read-only</span>
+				)}
 				<ThemeControl />
 			</header>
 			<main className="flex min-h-0 flex-1 flex-col">
 				<EditableExample.Provider value={editable}>
 					<ProjectSlot.Provider value={menu}>
 						<StatusSlot.Provider value={editable ? slot : null}>
-							{children}
+							<StructuredExample.Provider value={example === "structured"}>
+								{children}
+							</StructuredExample.Provider>
 						</StatusSlot.Provider>
 					</ProjectSlot.Provider>
 				</EditableExample.Provider>

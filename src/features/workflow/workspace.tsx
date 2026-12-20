@@ -11,8 +11,9 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
-import { ProjectSlot } from "@/features/shell/shell";
+import { ProjectSlot, StructuredExample } from "@/features/shell/shell";
 import { ProjectBar } from "./project-bar";
+import { StructuredCanvas } from "./structured-canvas";
 import { Workflow } from "./workflow";
 
 export function Live({ session }: { session: WorkflowSession }) {
@@ -30,6 +31,7 @@ export function Workspace({
 	client: WorkflowClient;
 }) {
 	const menu = useContext(ProjectSlot);
+	const structured = useContext(StructuredExample);
 	const [session, setSession] = useState<WorkflowSession>();
 	const [recovery, setRecovery] = useState<string>();
 	const stored = useRef<string | null>(null);
@@ -91,7 +93,12 @@ export function Workspace({
 	}, [client, attempt]);
 	return (
 		<>
-			<div className={editable ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
+			<StructuredCanvas active={structured} />
+			<div
+				className={
+					editable || structured ? "hidden" : "flex min-h-0 flex-1 flex-col"
+				}
+			>
 				<Workflow snapshot={original} />
 			</div>
 			<div className={editable ? "flex min-h-0 flex-1 flex-col" : "hidden"}>

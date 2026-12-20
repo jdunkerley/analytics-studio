@@ -13,7 +13,7 @@ test("build, inspect and reopen a workflow by keyboard", async ({
 		await p.screenshot({ path: ".playwright/readonly36.png", fullPage: true });
 	await p.keyboard.press("Tab");
 	await expect(p.getByRole("combobox", { name: "Example" })).toBeFocused();
-	await p.keyboard.press("End");
+	await p.keyboard.press("ArrowDown");
 	await p.keyboard.press("Enter");
 	const b = (name: string) => p.getByRole("button", { name, exact: true });
 	const card = (name: string) => p.getByRole("article", { name, exact: true });
