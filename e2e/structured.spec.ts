@@ -490,3 +490,65 @@ test("read-only Edit never exposes the hidden project's undo", async ({
 	await editAction(p, "Undo");
 	await expect(card).toBeVisible();
 });
+
+test("adding a source cannot steal focus from the next keyboard activation", async ({
+	page,
+}) => {
+	await page.goto("/");
+	await openExample(page, "structured");
+	const source = page.getByRole("button", { name: "Add source", exact: true });
+	for (let index = 0; index < 2; index++) {
+		await source.press("Enter");
+		await page
+			.getByRole("button", { name: "Table", exact: true })
+			.press("Enter");
+		const add = page.getByRole("button", { name: "Add", exact: true });
+		if (index === 0) {
+			await add.click();
+			await expect(
+				page.getByRole("article", { name: "table", exact: true }),
+			).toBeFocused();
+			continue;
+		}
+		// Put keyboard focus on the surviving trigger before the next paint.
+		await add.evaluate(async (button) => {
+			if (!(button instanceof HTMLButtonElement))
+				throw Error("Expected Add button");
+			const next = window.requestAnimationFrame.bind(window);
+			const callbacks: FrameRequestCallback[] = [];
+			window.requestAnimationFrame = (callback) => callbacks.push(callback);
+			try {
+				await new Promise<void>((resolve) => {
+					const observer = new MutationObserver(() => {
+						if (
+							!document.querySelector('[data-node][aria-label="table2"]') ||
+							button.closest("dialog")?.open
+						)
+							return;
+						observer.disconnect();
+						resolve();
+					});
+					observer.observe(document.body, {
+						subtree: true,
+						childList: true,
+						attributes: true,
+					});
+					button.click();
+				});
+				document
+					.querySelector<HTMLButtonElement>(
+						'.canvas button[aria-label="Add source"]',
+					)
+					?.focus();
+			} finally {
+				window.requestAnimationFrame = next;
+				for (const callback of callbacks) callback(performance.now());
+			}
+		});
+	}
+	await expect(source).toBeFocused({ timeout: 1000 });
+	await page.keyboard.press("Enter");
+	await expect(
+		page.getByRole("button", { name: "Number", exact: true }),
+	).toBeVisible();
+});

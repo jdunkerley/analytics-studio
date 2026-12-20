@@ -114,23 +114,17 @@ export function WorkflowCanvas({
 		onForm?.(form);
 		return () => onForm?.(null);
 	}, [form, onForm]);
-	function focusAdded(id: string) {
-		const previous = document.activeElement;
-		requestAnimationFrame(() => {
-			const active = document.activeElement;
-			if (
-				active !== document.body &&
-				!active?.closest("dialog:not([open])") &&
-				active !== addTrigger.current &&
-				active !== previous
-			)
-				return;
-			if (session && "read" in session && !addTrigger.current?.disabled) return;
-			canvas.current
-				?.querySelector<HTMLElement>('[data-node="' + CSS.escape(id) + '"]')
-				?.focus();
-		});
-	}
+	const [added, focusAdded] = useState<string>();
+	useLayoutEffect(() => {
+		if (!added) return;
+		focusAdded(undefined);
+		if (session && "read" in session && !addTrigger.current?.disabled) return;
+		// Move focus in the commit that renders the new card. A later frame
+		// could interrupt the user's next keyboard activation.
+		canvas.current
+			?.querySelector<HTMLElement>('[data-node="' + CSS.escape(added) + '"]')
+			?.focus();
+	}, [added, session, addTrigger]);
 	const add = session &&
 		(!count || "editor" in session || session.operations) && (
 			<AddStep
