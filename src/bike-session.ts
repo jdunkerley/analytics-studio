@@ -8,15 +8,12 @@ import { AsyncDuckDB, VoidLogger } from "@duckdb/duckdb-wasm";
 import worker from "@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url";
 import wasm from "@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url";
 import { planBikeConnection } from "./bike-connection";
+import { planBikeEdit } from "./bike-edits";
 import { bikeGraph } from "./bike-graph";
 import { bikeComponents, bikeOperations } from "./bike-operations";
-import {
-	bindings,
-	readBikeProject,
-	serializeBike,
-	type Table,
-} from "./bike-project";
+import { readBikeProject, serializeBike, type Table } from "./bike-project";
 import { declarations, parseBikeSource, patchBikeSource } from "./bike-source";
+import { bikeSteps } from "./bike-steps";
 import { parseTable } from "./import-table";
 
 function importTable(text: string, format: "csv" | "tsv", source?: string) {
@@ -77,7 +74,8 @@ export async function openBikeSession(
 		let fullTotal: number | undefined;
 		let count = 0;
 		async function run(source: string): Promise<WorkflowSnapshot> {
-			const { steps, minimum, threshold } = parseBikeSource(source, external);
+			const parsed = parseBikeSource(source, external);
+			const { steps, minimum, threshold } = parsed;
 
 			const direct = steps.some(
 				(s) =>
@@ -127,27 +125,8 @@ export async function openBikeSession(
 						: [steps.length ? "Inputs ready." : "Choose a source to begin."]),
 					...(direct ? ["All stations · total " + fullTotal] : []),
 				],
-				steps: steps.map(({ id, name, expression, range, references }) => {
-					const step = {
-						editableExpression: true,
-						id,
-						name,
-						expression,
-						range,
-						bindings: bindings(
-							references,
-							id === "busy" && threshold && !threshold.stepId
-								? threshold.token
-								: undefined,
-						).map((binding, i) => {
-							const ref = references[i];
-							return ref
-								? { ...binding, offset: ref.from - range.from }
-								: id === "busy" && threshold
-									? { ...binding, offset: threshold.from - range.from }
-									: binding;
-						}),
-					};
+				steps: bikeSteps(parsed).map((step) => {
+					const { id, expression, range } = step;
 					switch (id) {
 						case "stations":
 							return { ...step, replacements: [], result: stations };
@@ -170,7 +149,7 @@ export async function openBikeSession(
 								result: preview,
 							};
 						default: {
-							const raw = references[0]?.id === "stations";
+							const raw = step.bindings[0]?.stepId === "stations";
 							const value = raw ? fullTotal : total;
 							if (value === undefined) throw new Error("Missing total.");
 							return {
@@ -210,6 +189,8 @@ export async function openBikeSession(
 		let tail = Promise.resolve();
 		const graphId = crypto.getRandomValues(new Uint32Array(4)).join("-");
 		return new WorkflowSession(initial, {
+			planGraphEdit: (snapshot, commands) =>
+				planBikeEdit(snapshot, commands, numeric),
 			graph: (snapshot) => bikeGraph(graphId, snapshot),
 			planConnection: planBikeConnection,
 			operations: (snapshot) =>

@@ -1,5 +1,6 @@
 import type { Operation, WorkflowSnapshot } from "@analytics-studio/sdk";
 import { parseBikeSource } from "./bike-source";
+import type { BikePlanDocument } from "./bike-steps";
 
 export const bikeComponents = {
 	"Bike trips": {
@@ -31,7 +32,7 @@ export const bikeComponents = {
 export function bikeOperations({
 	source,
 	steps,
-}: WorkflowSnapshot): Operation[] {
+}: WorkflowSnapshot | BikePlanDocument): Operation[] {
 	const ops: Operation[] = [];
 	const table = steps.find((s) => s.id === "stations");
 	const filter = steps.find((s) => s.id === "busy");
