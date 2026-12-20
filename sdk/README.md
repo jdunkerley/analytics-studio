@@ -93,6 +93,24 @@ the original graph ID and revision for later submission. Stale responses
 and errors are ignored. Current errors propagate to the caller. A current
 conflict signals that the client needs to refresh the graph before retrying.
 
+### Revision-scoped results
+
+Execution is optional. A source adapter can project previously computed
+values with `results(snapshot)`. Each entry identifies an output port.
+The session validates those references, detaches the values and caches
+the frozen batch for that applied revision. An output can be absent.
+Reading results never starts an evaluation. Drafts, pending edits, closed
+sessions and backends without result projection return `undefined`.
+
+Use `resultFor(graph, results, port)` to ignore a response from a different
+graph or revision. Undo and redo restore values under a new revision.
+A structured backend without execution needs no results interface.
+
+Adapters that project results must use a fresh graph ID whenever a new
+session restarts the revision counter. Keep that ID stable within the
+session. Reusing an ID and revision for a different evaluation would let
+a retained batch match the wrong graph. Bike generates a new ID on open.
+
 ### Source-backed controls
 
 This bridge migrates existing WorkflowSession controls to graph commands.

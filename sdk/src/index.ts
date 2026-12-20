@@ -1,6 +1,12 @@
 export * from "./discovery";
 export * from "./edits";
 export * from "./graph";
+export {
+	type GraphExecution,
+	type GraphResults,
+	type OutputResult,
+	resultFor,
+} from "./results";
 
 import type { TablePreview } from "./table";
 
