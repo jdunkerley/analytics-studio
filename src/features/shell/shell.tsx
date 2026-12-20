@@ -77,7 +77,7 @@ export function Shell({ children }: { children: ReactNode }) {
 					</span>
 					<span className="brand-name">Analytics Studio</span>
 				</h1>
-				<div hidden={!editable} ref={setMenu} />
+				<div hidden={example === "original"} ref={setMenu} />
 				<select
 					aria-label="Example"
 					className="cursor-pointer"

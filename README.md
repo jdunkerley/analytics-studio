@@ -11,15 +11,18 @@ and literals.
 
 Choose **Structured graph** in the example selector to edit a graph without
 Code or execution. Add two tables with **+ Source**, add a Filter and Join
-with **+ Step**, then drag the second table output to the unbound right
-input. You can also activate the output with the keyboard and choose the
-input. Select an input to clear, swap or insert. The card menu offers
-rename, delete and, for filters, move and bypass. Moving a filter reconnects
+with the **+** on an output, then drag the second table output to the unbound right
+input and confirm the connection. You can also activate the output with the keyboard and choose the
+input. Select an input to clear, swap or insert. Select a name or number to edit it inline. The card menu offers
+delete and, for filters, move and bypass. Moving a filter reconnects
 all its old consumers to the upstream table before inserting it on one wire.
 
-**Save graph** downloads a native JSON file. **Open graph** validates it
-before asking to replace the current graph. Switching examples keeps this
-in-memory graph. Reloading loses unsaved work. History is local to the page.
+Edits, undo and redo save automatically in this browser, separately from Bike.
+Use the project menu to export or open native JSON. Opening a file requires
+confirmation. Reloading restores the current graph and clears undo history.
+If the saved graph is unreadable or storage is temporarily unavailable,
+export any new work. Once storage is available, open a valid project and
+confirm replacement to resume automatic saving.
 
 The graph keeps each main stream anchored at the top. Secondary sources
 and their transformations sit just above their first use. Shared sources

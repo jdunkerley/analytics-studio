@@ -7,22 +7,55 @@ import {
 	StructuredGraph,
 	type TargetChoice,
 } from "@analytics-studio/sdk";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ProjectSlot } from "@/features/shell/shell";
+import { FileText, Sigma, Table2 } from "@/ui/icons";
+import { AddStep } from "./add-step";
+import { CardForm } from "./card-form";
 import { ComponentBrowser } from "./component-browser";
 import { Graph, streamLayout } from "./graph";
 import { request, singleOutput, submit } from "./graph-edit";
+import { Outputs } from "./outputs";
+import { StepEdit } from "./step-edit";
 
+type InsertContext = Extract<ComponentContext, { kind: "insert" }>;
 type Panel =
 	| {
 			kind: "add";
-			context: ComponentContext;
+			context: InsertContext;
 			items: readonly ComponentDescriptor[];
 	  }
-	| { kind: "configure"; context: ComponentContext; item: ComponentDescriptor }
+	| { kind: "configure"; context: InsertContext; item: ComponentDescriptor }
 	| { kind: "node"; node: GraphNode }
 	| { kind: "input"; target: PortRef }
 	| { kind: "connect"; choices: readonly TargetChoice[] }
-	| { kind: "open"; next: StructuredGraph };
+	| { kind: "open"; next: StructuredGraph; baseline?: string | null };
+const storageKey = "studio.structured";
+function restore() {
+	let text: string | null | undefined;
+	try {
+		text = localStorage.getItem(storageKey);
+		return {
+			text,
+			failed: false,
+			editor:
+				text === null
+					? StructuredGraph.create(
+							crypto.getRandomValues(new Uint32Array(4)).join("-"),
+						)
+					: StructuredGraph.open(text),
+		};
+	} catch {
+		return {
+			text,
+			failed: true,
+			editor: StructuredGraph.create(
+				crypto.getRandomValues(new Uint32Array(4)).join("-"),
+			),
+		};
+	}
+}
 const field = "mt-1 w-full rounded-md border border-line bg-white p-2";
 const button = "disclosure disabled:opacity-50";
 function label(node: GraphNode) {
@@ -31,27 +64,50 @@ function label(node: GraphNode) {
 	return node.outputs[0]?.type === "number" ? "Number" : "Table";
 }
 export function StructuredCanvas({ active }: { active: boolean }) {
-	const [editor, replace] = useState(() =>
-		StructuredGraph.create(
-			crypto.getRandomValues(new Uint32Array(4)).join("-"),
-		),
+	const menuSlot = useContext(ProjectSlot);
+	const menu = useRef<HTMLDetailsElement>(null);
+	const [initial] = useState(restore);
+	const stored = useRef(initial.text);
+	// A confirmed import can seed a recovery attempt, but only a successful
+	// write establishes the saved baseline for subsequent imports.
+	const recovery = useRef<string | null | undefined>(undefined);
+	const latestWrite = useRef(0);
+	const unsaved = useRef(false);
+	useLayoutEffect(() => {
+		function protect(event: BeforeUnloadEvent) {
+			if (unsaved.current) {
+				event.preventDefault();
+				event.returnValue = true;
+			}
+		}
+		window.addEventListener("beforeunload", protect);
+		return () => window.removeEventListener("beforeunload", protect);
+	}, []);
+	const [warning, warn] = useState(
+		initial.text === undefined
+			? "Local storage is unavailable. Export your work before reloading. Once storage returns, open a project to resume saving."
+			: initial.failed
+				? "Could not restore the local graph. Changes are unsaved. Open a valid project and confirm replacement to resume saving."
+				: "",
 	);
+	const [editor, replace] = useState(initial.editor);
+	const [cardForm, register] = useState<HTMLFormElement | null>(null);
+	const trigger = useRef<HTMLButtonElement>(null);
 	const [graph, refresh] = useState(editor.readGraph);
 	const [panel, show] = useState<Panel>();
 	const [error, report] = useState("");
 	const dialog = useRef<HTMLDialogElement>(null);
-	const saveButton = useRef<HTMLButtonElement>(null);
+
 	const cancelButton = useRef<HTMLButtonElement>(null);
 	const file = useRef<HTMLInputElement>(null);
-	const dragGraph = useRef(graph);
-	const drag = useRef<readonly TargetChoice[]>([]);
 	const [loading, load] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const locked = loading || busy;
 	useLayoutEffect(() => {
 		if (!active) {
+			report("");
 			show(undefined);
-			drag.current = [];
+
 			return;
 		}
 		if (panel) {
@@ -64,7 +120,7 @@ export function StructuredCanvas({ active }: { active: boolean }) {
 		} else if (dialog.current?.open) {
 			dialog.current.close();
 			// The invoking control may have disappeared during the edit.
-			if (document.activeElement === document.body) saveButton.current?.focus();
+			if (document.activeElement === document.body) trigger.current?.focus();
 		}
 	}, [active, panel]);
 
@@ -73,6 +129,7 @@ export function StructuredCanvas({ active }: { active: boolean }) {
 	const names = new Map(nodes.map((n) => [n.id, n.name]));
 	const steps = nodes.map((n) => ({
 		id: n.id,
+		name: n.name,
 		bindings: n.inputs.flatMap((p) =>
 			p.binding.kind === "connection"
 				? [
@@ -89,11 +146,56 @@ export function StructuredCanvas({ active }: { active: boolean }) {
 		),
 	}));
 	const positions = streamLayout(steps);
+	function changed(next = editor) {
+		report("");
+		unsaved.current = true;
+		refresh(next.readGraph());
+		// Preserve unreadable data until the user confirms a replacement.
+		if (initial.failed && next === initial.editor) return;
+		const write = ++latestWrite.current;
+		async function persist() {
+			try {
+				await navigator.locks.request(storageKey, () => {
+					if (write !== latestWrite.current) return;
+					const expected =
+						stored.current === undefined ? recovery.current : stored.current;
+					if (localStorage.getItem(storageKey) !== expected) throw Error();
+					const text = next.save();
+					localStorage.setItem(storageKey, text);
+					stored.current = text;
+					recovery.current = undefined;
+					unsaved.current = false;
+					warn("");
+				});
+			} catch {
+				warn(
+					"Graph not saved. Storage is unavailable or another tab changed the graph. Export your work before reloading.",
+				);
+			}
+		}
+		void persist();
+	}
+	const controls = { editor, changed, locked };
+	function focusAdded(id: string) {
+		const previous = document.activeElement;
+		requestAnimationFrame(
+			() =>
+				(document.activeElement === previous ||
+					document.activeElement === document.body) &&
+				document
+					.querySelector<HTMLElement>(
+						'[aria-label="Structured workflow"] [data-node="' +
+							CSS.escape(id) +
+							'"]',
+					)
+					?.focus(),
+		);
+	}
 	function open(next: Panel) {
 		if (next.kind !== "connect" || next.choices.length) report("");
 		show(next);
 	}
-	function pick(context: ComponentContext) {
+	function pick(context: InsertContext) {
 		const result = editor.discover({ graphId, revision, context });
 		if (result.kind === "components")
 			open({ kind: "add", context, items: result.components });
@@ -123,7 +225,7 @@ export function StructuredCanvas({ active }: { active: boolean }) {
 		setBusy(true);
 		try {
 			await submit(editor, request(graph, command));
-			refresh(editor.readGraph());
+			changed();
 			show(undefined);
 			report("");
 		} catch (e) {
@@ -169,16 +271,23 @@ export function StructuredCanvas({ active }: { active: boolean }) {
 				return (
 					<>
 						<h2>Replace structured graph?</h2>
+						{typeof view.baseline === "string" && (
+							<p>
+								A saved graph was found in this browser. Replacing the graph
+								will overwrite that saved copy too.
+							</p>
+						)}
 						<p>
 							Opening this file replaces the current graph and clears its undo
-							history. Save first to keep your work.
+							history. Export first to keep a copy.
 						</p>
 						<button
 							className={button}
 							type="button"
 							onClick={() => {
+								recovery.current = view.baseline;
 								replace(view.next);
-								refresh(view.next.readGraph());
+								changed(view.next);
 								show(undefined);
 							}}
 						>
@@ -218,39 +327,16 @@ export function StructuredCanvas({ active }: { active: boolean }) {
 								String(data.get(String(i))),
 							);
 							const operationId = item.key;
-							void commit(
-								context.kind === "insert"
-									? {
-											kind: "insert",
-											target: context.target,
-											operationId,
-											values,
-										}
-									: {
-											kind: "create",
-											operationId,
-											producer:
-												context.kind === "append"
-													? context.producer
-													: undefined,
-											name: String(data.get("name")),
-											values,
-										},
-							);
+							void commit({
+								kind: "insert",
+								target: context.target,
+								operationId,
+								values,
+							});
 						}}
 					>
 						<h2>{item.label}</h2>
-						{context.kind !== "insert" && (
-							<label>
-								Step name
-								<input
-									className={field}
-									name="name"
-									required
-									defaultValue={item.name}
-								/>
-							</label>
-						)}
+
 						{item.arguments.map((a, i) => (
 							<label key={a.label}>
 								{a.label}
@@ -266,7 +352,7 @@ export function StructuredCanvas({ active }: { active: boolean }) {
 							</label>
 						))}
 						<button className={button} disabled={locked} type="submit">
-							{context.kind === "insert" ? "Insert" : "Add"}
+							Insert
 						</button>
 					</form>
 				);
@@ -284,30 +370,7 @@ export function StructuredCanvas({ active }: { active: boolean }) {
 				const nodeId = node.id;
 				return (
 					<>
-						<form
-							className="grid gap-2"
-							onSubmit={(e) => {
-								e.preventDefault();
-								void commit({
-									kind: "rename",
-									nodeId,
-									name: String(new FormData(e.currentTarget).get("name")),
-								});
-							}}
-						>
-							<label>
-								Step name
-								<input
-									required
-									name="name"
-									defaultValue={node.name}
-									className={field}
-								/>
-							</label>
-							<button type="submit" disabled={locked} className={button}>
-								Rename
-							</button>
-						</form>
+						<h2>{node.name}</h2>
 						{label(node) === "Filter" && (
 							<>
 								{action("Bypass", { kind: "bypass", nodeIds: [nodeId] })}
@@ -434,29 +497,23 @@ export function StructuredCanvas({ active }: { active: boolean }) {
 	}
 
 	const add = (
-		<button
-			type="button"
-			className={button}
-			disabled={locked}
-			onClick={() => pick({ kind: "source" })}
-		>
-			+ Source
-		</button>
+		<AddStep
+			trigger={trigger}
+			session={controls}
+			focusAdded={focusAdded}
+			disabled={locked || !!cardForm}
+		/>
 	);
 	return (
-		<>
-			<div className="flex flex-wrap items-center gap-2 pb-3">
-				<strong>Structured graph</strong>
-				<span className="mr-auto text-muted">
-					Revision {revision} · In memory
-				</span>
+		<CardForm.Provider value={{ open: !!cardForm, register }}>
+			<div className="history-tools">
 				<button
 					className={button}
 					type="button"
-					disabled={locked || !editor.canUndo}
+					disabled={locked || !!cardForm || !editor.canUndo}
 					onClick={() => {
 						editor.undo();
-						refresh(editor.readGraph());
+						changed();
 						report("");
 					}}
 				>
@@ -465,31 +522,14 @@ export function StructuredCanvas({ active }: { active: boolean }) {
 				<button
 					className={button}
 					type="button"
-					disabled={locked || !editor.canRedo}
+					disabled={locked || !!cardForm || !editor.canRedo}
 					onClick={() => {
 						editor.redo();
-						refresh(editor.readGraph());
+						changed();
 						report("");
 					}}
 				>
 					Redo
-				</button>
-				<button
-					className={button}
-					type="button"
-					disabled={locked}
-					ref={saveButton}
-					onClick={save}
-				>
-					Save graph
-				</button>
-				<button
-					className={button}
-					type="button"
-					disabled={locked}
-					onClick={() => file.current?.click()}
-				>
-					Open graph
 				</button>
 				<input
 					hidden
@@ -504,7 +544,17 @@ export function StructuredCanvas({ active }: { active: boolean }) {
 						load(true);
 						try {
 							const next = StructuredGraph.open(await selected.text());
-							open({ kind: "open", next });
+							// Snapshot recovered storage before confirmation, then compare under the lock.
+							let baseline: string | null | undefined;
+							if (stored.current === undefined) {
+								try {
+									baseline = localStorage.getItem(storageKey);
+								} catch {
+									// A file can still be opened without persistence.
+									baseline = undefined;
+								}
+							}
+							open({ kind: "open", next, baseline });
 						} catch {
 							report("Invalid graph file. Your graph is unchanged.");
 						} finally {
@@ -513,6 +563,42 @@ export function StructuredCanvas({ active }: { active: boolean }) {
 					}}
 				/>
 			</div>
+			{menuSlot &&
+				createPortal(
+					<div className="project-bar flex items-center gap-2 text-sm">
+						<details ref={menu}>
+							<summary aria-label="Project menu" title="Project menu">
+								☰
+							</summary>
+							<div className="project-menu">
+								<button
+									className={button}
+									type="button"
+									disabled={locked}
+									onClick={() => {
+										menu.current?.removeAttribute("open");
+										save();
+									}}
+								>
+									Export project
+								</button>
+								<button
+									className={button}
+									type="button"
+									disabled={locked || !!cardForm}
+									onClick={() => {
+										menu.current?.removeAttribute("open");
+										file.current?.click();
+									}}
+								>
+									Open Project
+								</button>
+							</div>
+						</details>
+					</div>,
+					menuSlot,
+				)}
+			{warning && <p role="alert">{warning}</p>}
 			{!panel && error && <p role="alert">{error}</p>}
 			<section
 				className="canvas min-h-0 flex-1 overflow-auto"
@@ -520,27 +606,24 @@ export function StructuredCanvas({ active }: { active: boolean }) {
 				aria-label="Structured workflow"
 			>
 				{!nodes.length ? (
-					<div className="mx-auto mt-16 max-w-md rounded-xl border border-line bg-white p-8 shadow-sm">
-						<h2 className="text-lg font-semibold">Start a structured graph</h2>
+					<div className="mx-auto mt-16 max-w-md rounded-xl border border-line bg-white p-8 text-center shadow-sm">
+						<h2 className="text-lg font-semibold">Start a workflow</h2>
 						<p className="my-3 text-muted">
 							Add a table or number to build a workflow without running queries.
-							Save a copy before leaving this page.
+							{!warning && " Changes save in this browser."}
 						</p>
 						{add}
 					</div>
 				) : (
 					<Graph steps={steps} addSource={add}>
 						{nodes.map((node) => {
-							const producer = singleOutput(graph, node.id);
-							const canAppend = node.outputs[0]?.type === "table";
-							const slots = node.inputs.length + Number(canAppend);
-							const uses = steps.flatMap((s) =>
-								s.bindings
-									.filter((b) => b.stepId === node.id)
-									.map((b) => ({ id: s.id, argument: b.argument })),
+							const slots = node.inputs.length;
+							const primary = node.inputs.find(
+								(p) => p.role === "primary" && p.binding.kind === "connection",
 							);
 							return (
 								<article
+									tabIndex={-1}
 									className="step"
 									data-tone={node.outputs[0]?.type}
 									aria-label={node.name}
@@ -548,22 +631,47 @@ export function StructuredCanvas({ active }: { active: boolean }) {
 									data-node={node.id}
 									style={positions.get(node.id)}
 								>
-									<div className="step-heading flex items-center">
-										<strong
-											className="mr-auto truncate text-accent"
-											title={node.name}
+									{primary && (
+										<button
+											className="wire-insert"
+											disabled={locked || !!cardForm}
+											type="button"
+											data-insert={primary.id}
+											aria-label={"Insert before " + node.name}
+											onClick={() =>
+												pick({
+													kind: "insert",
+													target: { nodeId: node.id, portId: primary.id },
+												})
+											}
 										>
-											{node.name}
-										</strong>
-										<span className="text-muted">{label(node)}</span>
+											+
+										</button>
+									)}
+									<div className="step-heading flex flex-wrap items-center gap-2">
 										<button
 											type="button"
-											className={button}
+											className="disclosure text-accent"
+											disabled={locked || !!cardForm}
 											aria-label={"Actions for " + node.name}
 											onClick={() => open({ kind: "node", node })}
 										>
-											•••
+											{label(node) === "Number" ? (
+												<Sigma size={17} />
+											) : label(node) === "Table" ? (
+												<FileText size={17} />
+											) : (
+												<Table2 size={17} />
+											)}
 										</button>
+										<div className="mr-auto min-w-0 text-sm font-medium italic text-accent font-mono">
+											<StepEdit
+												field="name"
+												step={{ id: node.id, name: node.name, value: "" }}
+												session={controls}
+											/>
+										</div>
+										<span className="text-muted">{label(node)}</span>
 									</div>
 									<div className="grid grid-flow-col auto-cols-fr gap-2 py-2">
 										{node.inputs.map((p, i) => {
@@ -577,44 +685,28 @@ export function StructuredCanvas({ active }: { active: boolean }) {
 													? String(p.binding.value)
 													: "Unbound";
 											const target = { nodeId: node.id, portId: p.id };
+											if (p.id === "value")
+												return (
+													<StepEdit
+														key={p.id}
+														field="value"
+														step={{
+															id: node.id,
+															name: node.name,
+															value: value ?? "",
+														}}
+														session={controls}
+													/>
+												);
 											return (
 												<button
 													type="button"
 													key={p.id}
 													className="disclosure max-w-full truncate"
+													disabled={locked || !!cardForm}
 													title={value}
 													data-argument={p.id}
 													onClick={() => open({ kind: "input", target })}
-													onDragOver={(e) => {
-														if (
-															dragGraph.current === graph &&
-															drag.current.some(
-																(c) =>
-																	c.target.nodeId === node.id &&
-																	c.target.portId === p.id &&
-																	c.preview.status === "ready",
-															)
-														)
-															e.preventDefault();
-													}}
-													onDrop={(e) => {
-														e.preventDefault();
-														if (
-															!e.dataTransfer.types.includes(
-																"application/x-studio-node",
-															)
-														)
-															return;
-														if (dragGraph.current !== graph) return;
-														const choice = drag.current.find(
-															(c) =>
-																c.target.nodeId === node.id &&
-																c.target.portId === p.id,
-														);
-														drag.current = [];
-														if (choice?.preview.status === "ready")
-															open({ kind: "connect", choices: [choice] });
-													}}
 												>
 													{source && (
 														<span
@@ -633,48 +725,13 @@ export function StructuredCanvas({ active }: { active: boolean }) {
 												</button>
 											);
 										})}
-										{canAppend && (
-											<button
-												type="button"
-												className={button}
-												onClick={() => pick({ kind: "append", producer })}
-											>
-												+ Step
-											</button>
-										)}
 									</div>
-									<div className="outputs">
-										{uses.map((use) => (
-											<span
-												className="output-slot"
-												key={use.id + "." + use.argument}
-											>
-												<span className="output-dot" />
-											</span>
-										))}
-										<button
-											type="button"
-											draggable
-											className="output-add"
-											aria-label={"Connect from " + node.name}
-											onDragStart={(e) => {
-												e.dataTransfer.setData(
-													"application/x-studio-node",
-													node.id,
-												);
-												dragGraph.current = graph;
-												drag.current = targets(producer);
-											}}
-											onDragEnd={() => {
-												drag.current = [];
-											}}
-											onClick={() =>
-												open({ kind: "connect", choices: targets(producer) })
-											}
-										>
-											+
-										</button>
-									</div>
+									<Outputs
+										step={node}
+										steps={steps}
+										session={controls}
+										focusAdded={focusAdded}
+									/>
 								</article>
 							);
 						})}
@@ -703,6 +760,6 @@ export function StructuredCanvas({ active }: { active: boolean }) {
 					</button>
 				</div>
 			</dialog>
-		</>
+		</CardForm.Provider>
 	);
 }

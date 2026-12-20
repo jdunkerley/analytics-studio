@@ -8,6 +8,7 @@ import type {
 	Operation,
 	PortRef,
 	StepEdit,
+	StructuredGraph,
 	WorkflowSession,
 } from "@analytics-studio/sdk";
 
@@ -156,8 +157,13 @@ export async function appendStep(
 	);
 }
 
+export type CanvasEditor = {
+	editor: StructuredGraph;
+	changed: () => void;
+	locked: boolean;
+};
 export function graphChoices(
-	session: WorkflowSession,
+	session: WorkflowSession | StructuredGraph,
 	start: Pick<Connection, "producer" | "from">,
 ) {
 	const graph = session.readGraph();
@@ -184,11 +190,13 @@ export function graphChoices(
 			to: { stepId: target.nodeId, argument: target.portId },
 		};
 		const description =
-			preview.status === "ready"
-				? preview.description
-				: preview.status === "rejected"
-					? preview.message
-					: "Input unavailable.";
+			preview.status === "ready" && !("graphControls" in session)
+				? name
+				: preview.status === "ready"
+					? preview.description
+					: preview.status === "rejected"
+						? preview.message
+						: "Input unavailable.";
 		return {
 			name,
 			connection,
@@ -201,7 +209,7 @@ export function graphChoices(
 }
 
 export function components(
-	session: WorkflowSession,
+	session: WorkflowSession | StructuredGraph,
 	graph: GraphSnapshot,
 	context: ComponentContext,
 ) {

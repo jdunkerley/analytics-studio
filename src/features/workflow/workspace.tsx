@@ -107,14 +107,16 @@ export function Workspace({
 						{session.files &&
 							menu &&
 							createPortal(
-								<ProjectBar
-									session={session}
-									files={session.files}
-									recovery={recovery}
-									stored={stored}
-									replaced={generation > 0}
-									replace={replace}
-								/>,
+								<div hidden={structured}>
+									<ProjectBar
+										session={session}
+										files={session.files}
+										recovery={recovery}
+										stored={stored}
+										replaced={generation > 0}
+										replace={replace}
+									/>
+								</div>,
 								menu,
 							)}
 						{recovery === undefined ? (

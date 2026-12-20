@@ -143,6 +143,8 @@ body {
 	white-space: nowrap;
 }
 .theme-control {
+	margin-left: auto;
+	flex: none;
 	position: relative;
 	display: grid;
 	place-items: center;
@@ -189,7 +191,7 @@ body {
 	height: 33px;
 }
 .history-tools {
-	right: 3.8vw;
+	right: calc(3.8vw + 42px);
 }
 .project-bar {
 	position: relative;

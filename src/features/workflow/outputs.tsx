@@ -14,10 +14,14 @@ import {
 import { createPortal } from "react-dom";
 import { AddStep } from "./add-step";
 import { CardForm } from "./card-form";
-import { graphChoices, submit } from "./graph-edit";
+import { type CanvasEditor, graphChoices, submit } from "./graph-edit";
 
 type Start = Pick<Connection, "producer" | "from">;
-function choices(session: WorkflowSession, start: Start): Choice[] {
+function discoverChoices(
+	session: WorkflowSession | CanvasEditor,
+	start: Start,
+): Choice[] {
+	if ("editor" in session) return graphChoices(session.editor, start);
 	let unavailable: string | undefined;
 	if (session.graphControls) {
 		try {
@@ -135,9 +139,9 @@ export function Outputs({
 	session,
 	focusAdded,
 }: {
-	step: Step;
-	steps: readonly Step[];
-	session?: WorkflowSession;
+	step: Pick<Step, "id" | "name">;
+	steps: readonly Pick<Step, "id" | "name" | "bindings">[];
+	session?: WorkflowSession | CanvasEditor;
 	focusAdded?: (id: string) => void;
 }) {
 	const add = useRef<HTMLButtonElement>(null);
@@ -149,10 +153,25 @@ export function Outputs({
 	const [menu, show] = useState<Choice[]>();
 	const [error, report] = useState("");
 	const [pending, setPending] = useState(false);
-	const state = session?.read();
+	const native = session && "editor" in session ? session : undefined;
+	const state = native
+		? {
+				status: native.locked ? "pending" : "applied",
+				revision: native.editor.readGraph().revision,
+			}
+		: session && "read" in session
+			? session.read()
+			: undefined;
+	const canConnect = !!session && ("editor" in session || session.canConnect);
+	function revisionNow() {
+		return (
+			session &&
+			("editor" in session ? session.editor.readGraph() : session.read())
+				.revision
+		);
+	}
 	const card = useContext(CardForm);
-	const enabled =
-		session?.canConnect && state?.status === "applied" && !card.open;
+	const enabled = canConnect && state?.status === "applied" && !card.open;
 	const cancel = useCallback(() => {
 		const g = gesture.current;
 		gesture.current = null;
@@ -189,7 +208,17 @@ export function Outputs({
 			add.current?.focus();
 		}
 	}, [menu]);
-	function open(options: Choice[]) {
+	function choices(source: WorkflowSession | CanvasEditor, start: Start) {
+		try {
+			return discoverChoices(source, start);
+		} catch (reason) {
+			report(reason instanceof Error ? reason.message : "Input unavailable.");
+			show([]);
+			return undefined;
+		}
+	}
+	function open(options: Choice[] | undefined) {
+		if (!options) return;
 		report("");
 		show(options);
 	}
@@ -224,7 +253,7 @@ export function Outputs({
 					root,
 					options: [],
 					start,
-					revision: session.read().revision,
+					revision: state?.revision ?? -1,
 					id: e.pointerId,
 					downX: e.clientX,
 					downY: e.clientY,
@@ -239,12 +268,18 @@ export function Outputs({
 					y = e.clientY;
 				if (!g.dragged) {
 					if (Math.hypot(x - g.downX, y - g.downY) < 5) return;
-					if (!session || g.revision !== session.read().revision) {
+					if (!session || g.revision !== revisionNow()) {
 						suppress.current = true;
 						cancel();
 						return;
 					}
-					g.options = choices(session, g.start);
+					const options = choices(session, g.start);
+					if (!options) {
+						suppress.current = true;
+						cancel();
+						return;
+					}
+					g.options = options;
 					g.dragged = true;
 					suppress.current = true;
 					for (const port of g.root.querySelectorAll<HTMLElement>(
@@ -291,9 +326,9 @@ export function Outputs({
 					!under.closest(".step,button,input,select,form")
 				) {
 					// Let the pointer click finish before opening a light-dismiss dialog.
-					const revision = session?.read().revision;
+					const revision = revisionNow();
 					requestAnimationFrame(() => {
-						if (session?.read().revision === revision) add.current?.click();
+						if (revisionNow() === revision) add.current?.click();
 					});
 				}
 			}}
@@ -307,7 +342,7 @@ export function Outputs({
 		>
 			{slots.map(({ consumer, argument }, i) => {
 				const key = JSON.stringify([consumer.id, argument]);
-				return session?.canConnect ? (
+				return session && canConnect ? (
 					<button
 						type="button"
 						key={key}
@@ -338,11 +373,9 @@ export function Outputs({
 					producer={producer}
 					focusAdded={focusAdded}
 					session={session}
-					disabled={state?.status !== "applied"}
+					disabled={state?.status !== "applied" || (!!native && card.open)}
 					connect={
-						session.canConnect
-							? () => open(choices(session, { producer }))
-							: undefined
+						canConnect ? () => open(choices(session, { producer })) : undefined
 					}
 				/>
 			)}
@@ -387,7 +420,7 @@ export function Outputs({
 						}}
 					>
 						<h2 className="text-lg font-semibold">Connect {step.name}</h2>
-						{!menu.length && <p>No inputs available yet.</p>}
+						{!error && !menu.length && <p>No inputs available yet.</p>}
 						{menu.map((item) =>
 							item.valid ? (
 								<button
@@ -398,7 +431,11 @@ export function Outputs({
 									onClick={async () => {
 										setPending(true);
 										try {
-											if (item.edit) await submit(session, item.edit);
+											if ("editor" in session) {
+												if (!item.edit) throw Error("Input unavailable.");
+												await submit(session.editor, item.edit);
+												session.changed();
+											} else if (item.edit) await submit(session, item.edit);
 											else
 												await session.connect(item.connection, item.revision);
 											focusAfterSwap.current = !!item.connection.from;
