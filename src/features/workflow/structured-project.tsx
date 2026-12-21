@@ -68,16 +68,17 @@ export function StructuredProject({ active }: { active: boolean }) {
 	const recovery = useRef<string | null | undefined>(undefined);
 	const latestWrite = useRef(0);
 	const unsaved = useRef(false);
+	const [cardForm, register] = useState<HTMLFormElement | null>(null);
 	useLayoutEffect(() => {
 		function protect(event: BeforeUnloadEvent) {
-			if (unsaved.current) {
+			if (unsaved.current || cardForm) {
 				event.preventDefault();
 				event.returnValue = true;
 			}
 		}
 		window.addEventListener("beforeunload", protect);
 		return () => window.removeEventListener("beforeunload", protect);
-	}, []);
+	}, [cardForm]);
 	const [warning, warn] = useState(
 		initial.text === undefined
 			? "Local storage is unavailable. Export your work before reloading. Once storage returns, open a project to resume saving."
@@ -86,7 +87,7 @@ export function StructuredProject({ active }: { active: boolean }) {
 				: "",
 	);
 	const [editor, replace] = useState(initial.editor);
-	const [cardForm, register] = useState<HTMLFormElement | null>(null);
+
 	const trigger = useRef<HTMLButtonElement>(null);
 	const [graph, refresh] = useState(editor.readGraph);
 	const [panel, show] = useState<Panel>();

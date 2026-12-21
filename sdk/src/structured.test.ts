@@ -334,6 +334,7 @@ it("keeps required gaps and resets optional ports across deletion, reload and re
 	const session = await example();
 	const original = session.readGraph();
 	await commit(session, { kind: "delete", nodeIds: ["n1", "n3"] });
+	const deleted = session.readGraph().nodes;
 	const reopened = StructuredGraph.open(session.save());
 	expect(
 		reopened
@@ -341,14 +342,13 @@ it("keeps required gaps and resets optional ports across deletion, reload and re
 			.nodes.find((n) => n.id === "n4")
 			?.inputs.map((p) => p.binding.kind),
 	).toEqual(["missing", "unbound"]);
+	expect(reopened.readGraph().nodes).toEqual(deleted);
 	await commit(reopened, connect(port("n4", "table"), "n2"));
 	expect(graphEdges(reopened.readGraph())).toHaveLength(3);
 	session.undo();
 	expect(session.readGraph().nodes).toEqual(original.nodes);
 	session.redo();
-	expect(session.readGraph().nodes).toEqual(
-		StructuredGraph.open(session.save()).readGraph().nodes,
-	);
+	expect(session.readGraph().nodes).toEqual(deleted);
 });
 
 it("does not treat a missing table as a wire for insertion, move or bypass", async () => {

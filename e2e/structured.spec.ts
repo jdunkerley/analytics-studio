@@ -552,3 +552,24 @@ test("adding a source cannot steal focus from the next keyboard activation", asy
 		page.getByRole("button", { name: "Number", exact: true }),
 	).toBeVisible();
 });
+
+test("protects an unsubmitted structured rename from reload", async ({
+	page: p,
+}) => {
+	await p.goto("/");
+	await openExample(p, "structured");
+	const canLeave = () =>
+		p.evaluate(() =>
+			window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+		);
+	for (const name of ["Add source", "Table", "Add", "Rename table"])
+		await p.getByRole("button", { name, exact: true }).click();
+	await p.getByLabel("Name", { exact: true }).fill("draft");
+	await p.evaluate(() =>
+		navigator.locks.request("studio.structured", () => {}),
+	);
+	expect(await canLeave()).toBe(false);
+	await p.keyboard.press("Escape");
+	await expect(p.getByRole("button", { name: "Rename table" })).toBeVisible();
+	expect(await canLeave()).toBe(true);
+});
