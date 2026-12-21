@@ -111,8 +111,8 @@ once all required checks and reviews pass.
 
 ## Run Council for every change
 
-Start the first Council round before opening the PR. Use the Council
-skill to run independent, read-only
+Start the first Council round before opening the PR. Use the
+[Council skill](.agents/skills/council/SKILL.md) to run independent, read-only
 reviews by Claude Opus and GPT Sol in parallel, each in a fresh context
 at high reasoning effort. Give both the same goal, acceptance criteria,
 diff and actual check results. Ask for findings, an explicit verdict and
