@@ -54,6 +54,11 @@ function mean(rows: readonly Row[], index: number, count: number) {
 	const result = Number(significand) * 2 ** (shift - 1074);
 	return sum < 0n ? -result : result;
 }
+function previewCell(value: Cell): Cell {
+	return typeof value === "number" && !Number.isFinite(value)
+		? String(value)
+		: value;
+}
 function profile(rows: readonly Row[], index: number): ColumnProfile {
 	const values = new Set<Cell>();
 	let missing = 0;
@@ -62,7 +67,7 @@ function profile(rows: readonly Row[], index: number): ColumnProfile {
 	let minimum = Infinity;
 	let maximum = -Infinity;
 	for (const row of rows) {
-		const value = row.cells[index];
+		const value = previewCell(row.cells[index] ?? null);
 		if (value == null) {
 			missing++;
 			continue;
@@ -95,6 +100,6 @@ export function tablePreview(
 		profiles: columns.map((_, index) => profile(rows, index)),
 		rows: rows
 			.slice(0, 100)
-			.map(({ id, cells }) => ({ id, cells: [...cells] })),
+			.map(({ id, cells }) => ({ id, cells: cells.map(previewCell) })),
 	};
 }
