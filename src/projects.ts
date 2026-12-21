@@ -5,6 +5,7 @@ import type {
 	WorkflowClient,
 	WorkflowSnapshot,
 } from "@analytics-studio/sdk";
+import { ensoInteger } from "./enso-integer";
 export interface Project extends WorkflowClient, GraphEditor {
 	snapshot(): WorkflowSnapshot;
 	readonly canUndo: boolean;
@@ -112,14 +113,7 @@ function localProject(): Project {
 				return { status: "rejected", message: "Choose a method and receiver." };
 			if (!command.name.trim())
 				return { status: "rejected", message: "Enter a step name." };
-			if (
-				command.values.some(
-					(v) =>
-						v !== "" &&
-						(!/^-?(0|[1-9][0-9]*)$/.test(v) ||
-							!Number.isSafeInteger(Number(v))),
-				)
-			)
+			if (command.values.some((v) => v !== "" && ensoInteger(v) === undefined))
 				return {
 					status: "rejected",
 					message: "This project supports whole numbers or the Enso default.",

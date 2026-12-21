@@ -1,5 +1,6 @@
 import {
 	DiscoveryCursor,
+	type DiscoveryResult,
 	type GraphDiscovery,
 	type GraphEditor,
 	type GraphSnapshot,
@@ -40,6 +41,43 @@ export const AsyncComponents = createContext<RemotePicker | undefined>(
 	undefined,
 );
 
+type Choice = Operation | Omit<Operation, "append">;
+function choicesFor(
+	result: DiscoveryResult,
+	graph: GraphSnapshot,
+	producer: string | undefined,
+	writer?: GraphEditor,
+): readonly Choice[] {
+	if (result.kind !== "components")
+		throw Error(
+			result.kind === "unavailable"
+				? result.message
+				: "Workflow changed. Try again.",
+		);
+	return result.components.map((d) => ({
+		...d,
+		id: d.key,
+		producer,
+		component: d,
+		validate: (name, values) => {
+			if (!writer) return "This project is read-only.";
+			const preview = writer.previewGraphEdit(
+				request(graph, {
+					kind: "create",
+					operationId: d.key,
+					name,
+					values,
+					producer: producer ? singleOutput(graph, producer) : undefined,
+				}),
+			);
+			return preview.status === "ready"
+				? undefined
+				: preview.status === "rejected"
+					? preview.message
+					: "Workflow changed. Choose again.";
+		},
+	}));
+}
 export function AddStep({
 	session,
 	trigger,
@@ -75,7 +113,7 @@ export function AddStep({
 	const [editingCard, setEditingCard] = useState(false);
 	const [pending, setPending] = useState(false);
 	const [menu, setMenu] = useState<readonly Choice[]>();
-	type Choice = Operation | Omit<Operation, "append">;
+
 	function available(): readonly Choice[] | undefined {
 		if ("editor" in session && graph) {
 			const result = session.editor.discover({
@@ -85,30 +123,7 @@ export function AddStep({
 					? { kind: "append", producer: singleOutput(graph, producer) }
 					: { kind: "source" },
 			});
-			if (result.kind !== "components")
-				throw Error(
-					result.kind === "unavailable"
-						? result.message
-						: "Workflow changed. Try again.",
-				);
-			return result.components.map((d) => ({
-				...d,
-				id: d.key,
-				producer,
-				component: d,
-				validate: (name, values) => {
-					const result = session.editor.previewGraphEdit(
-						request(graph, {
-							kind: "create",
-							operationId: d.key,
-							producer: producer ? singleOutput(graph, producer) : undefined,
-							name,
-							values,
-						}),
-					);
-					return result.status === "rejected" ? result.message : undefined;
-				},
-			}));
+			return choicesFor(result, graph, producer, session.editor);
 		}
 		return "operations" in session
 			? session.operations?.filter(
@@ -126,37 +141,7 @@ export function AddStep({
 					producer: singleOutput(target.graph, id),
 				});
 				if (!result) return;
-				if (result.kind !== "components")
-					throw Error(
-						result.kind === "unavailable"
-							? result.message
-							: "Workflow changed. Try again.",
-					);
-				setMenu(
-					result.components.map((d) => ({
-						...d,
-						id: d.key,
-						producer: id,
-						component: d,
-						validate: (name, values) => {
-							if (!target.writer) return "This project is read-only.";
-							const preview = target.writer.previewGraphEdit(
-								request(target.graph, {
-									kind: "create",
-									operationId: d.key,
-									name,
-									values,
-									producer: singleOutput(target.graph, id),
-								}),
-							);
-							return preview.status === "ready"
-								? undefined
-								: preview.status === "rejected"
-									? preview.message
-									: "Workflow changed. Choose again.";
-						},
-					})),
-				);
+				setMenu(choicesFor(result, target.graph, id, target.writer));
 			} catch (reason) {
 				if (active)
 					report(

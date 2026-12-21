@@ -1,3 +1,4 @@
+import { ensoInteger } from "../../src/enso-integer.ts";
 import { loadTooling } from "./graph.mjs";
 
 export function identifier(name) {
@@ -35,14 +36,9 @@ export function argumentsFor(parameters, values) {
 		}
 		if (args.length !== i)
 			throw Error("Only trailing defaults may be omitted.");
-		if (
-			typeof value === "string" &&
-			/^-?(0|[1-9][0-9]*)$/.test(value) &&
-			Number.isSafeInteger(Number(value))
-		)
-			args.push(Number(value));
-		else if (Number.isSafeInteger(value)) args.push(value);
-		else throw Error("Expected a safe integer.");
+		const parsed = ensoInteger(value);
+		if (parsed === undefined) throw Error("Expected a safe integer.");
+		args.push(parsed);
 	}
 	return args;
 }
