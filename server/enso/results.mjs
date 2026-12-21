@@ -29,18 +29,24 @@ export async function openResults(session) {
 	if (!doc) throw Error("Enso visualizations are unavailable.");
 	const provider = session.attach(doc, doc.guid);
 	const vis = new Visualizations(doc);
-	let closed = false;
+	let closed = false,
+		destroyed = false;
 	let active;
-	function close() {
+	function invalidate() {
 		if (closed) return;
 		closed = true;
 		active?.reject(Error("Enso visualization session closed."));
-		provider.off("connection-close", close);
+		provider.off("connection-close", invalidate);
 		unsubscribe();
-		provider.destroy();
 	}
-	const unsubscribe = session.on("closed", close);
-	provider.on("connection-close", close);
+	function close() {
+		invalidate();
+		if (destroyed) return;
+		provider.destroy();
+		destroyed = true;
+	}
+	const unsubscribe = session.on("closed", invalidate);
+	provider.on("connection-close", invalidate);
 	async function read(graph, signal) {
 		signal?.throwIfAborted();
 		if (closed || project.visualizationsDoc !== doc)

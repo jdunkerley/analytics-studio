@@ -149,8 +149,7 @@ export async function openSession({ engine, project, signal }) {
 	let ws,
 		provider,
 		indexDoc,
-		closed = false,
-		closing;
+		closed = false;
 	child.stdin.on("error", () => {});
 	const pending = new Map(),
 		events = new EventEmitter();
@@ -166,28 +165,12 @@ export async function openSession({ engine, project, signal }) {
 		events.emit("closed");
 	}
 	child.once("close", disconnect);
-	function close() {
-		closing ??= shutdown();
-		return closing;
-	}
-	async function shutdown() {
-		disconnect();
-		ws?.close();
-		provider?.destroy();
-		indexDoc?.destroy();
-		if (child.exitCode === null && !child.signalCode && child.pid) {
-			child.stdin.end("\n");
-			const timer = setTimeout(() => {
-				if (process.platform === "win32")
-					execFile("taskkill", ["/T", "/F", "/PID", String(child.pid)], {
-						windowsHide: true,
-					});
-				else child.kill("SIGKILL");
-			}, 6000);
-			await exited;
-			clearTimeout(timer);
-		}
-	}
+	const close = sessionCloser(child, exited, [
+		disconnect,
+		() => ws?.close(),
+		() => provider?.destroy(),
+		() => indexDoc?.destroy(),
+	]);
 	const on = (method, listener) => {
 		events.on(method, listener);
 		return () => events.off(method, listener);
@@ -330,7 +313,65 @@ export async function openSession({ engine, project, signal }) {
 			attach,
 		};
 	} catch (error) {
-		await close();
-		throw error;
+		return failStartup(error, close);
 	}
+}
+
+export function sessionCloser(child, exited, releases) {
+	const remaining = new Set(releases);
+	let closing;
+	function close() {
+		closing ??= Promise.resolve()
+			.then(shutdown)
+			.catch((error) => {
+				closing = undefined;
+				throw error;
+			});
+		return closing;
+	}
+	async function shutdown() {
+		const failures = [];
+		for (const release of remaining) {
+			try {
+				await release();
+				remaining.delete(release);
+			} catch (error) {
+				failures.push(error);
+			}
+		}
+		if (child.exitCode === null && !child.signalCode && child.pid) {
+			child.stdin.end("\n");
+			const timer = setTimeout(() => {
+				if (process.platform === "win32")
+					execFile("taskkill", ["/T", "/F", "/PID", String(child.pid)], {
+						windowsHide: true,
+					});
+				else child.kill("SIGKILL");
+			}, 6000);
+			await exited;
+			clearTimeout(timer);
+		}
+		if (failures.length)
+			throw new AggregateError(failures, "Enso session cleanup failed.");
+	}
+	return close;
+}
+
+// Startup may fail before the caller receives a handle. Keep each layer
+// responsible for its resources, including failures from inner layers.
+export async function failStartup(error, close) {
+	try {
+		await close();
+	} catch (cleanupError) {
+		throw Object.assign(
+			new AggregateError([error, cleanupError], "Enso startup cleanup failed."),
+			{
+				async retryCleanup() {
+					await error?.retryCleanup?.();
+					await close();
+				},
+			},
+		);
+	}
+	throw error;
 }

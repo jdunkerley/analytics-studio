@@ -248,8 +248,14 @@ tab at a time and does not open arbitrary files.
 Studio sends same-origin JSON POST requests to `/api/studio/open`,
 `/read` and `/close` under the same prefix. A per-tab token identifies the
 owner. Another owner receives HTTP 409 until teardown finishes. Idle
-sessions expire after 15 minutes. The example only accepts complete
-primitive tables so that partial rows cannot distort profiles. The shared
+sessions expire after 15 minutes. Use Vite’s q command to stop Studio.
+The development and preview close hooks await cleanup. Ctrl+C and abrupt
+termination can bypass those hooks. Failed cleanup is retried before another
+project opens. A persistent failure can interrupt a Vite restart. Check the
+server console for the temporary directory and remove it only after its
+engine has exited.
+
+The example only accepts complete primitive tables so that partial rows cannot distort profiles. The shared
 Inspector now works even when a project has no undo history.
 
 Run `pnpm test:server` and `pnpm exec playwright test e2e/enso.spec.ts`

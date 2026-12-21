@@ -1,16 +1,36 @@
 // Local, opt-in, single owner. The trusted server provisions the fixture.
 export function projectRoutes(open) {
-	let owner, opening, timer, closing, controller;
+	let owner, opening, timer, closing, controller, pendingCleanup;
+	let stopped = false;
+	let cleaning;
+	function finishCleanup() {
+		if (!pendingCleanup) return Promise.resolve();
+		cleaning ??= Promise.resolve()
+			.then(pendingCleanup)
+			.then(() => {
+				pendingCleanup = undefined;
+			})
+			.finally(() => {
+				cleaning = undefined;
+			});
+		return cleaning;
+	}
 	// A pagehide keepalive can overtake an earlier open on another socket.
 	const cancelled = new Set();
 	function close() {
 		clearTimeout(timer);
-		if (!opening) return Promise.resolve();
+		if (!opening) return finishCleanup();
 		controller.abort();
 		closing ??= opening
 			.then(
-				(project) => project.close(),
+				(project) => {
+					pendingCleanup = () => project.close();
+					return finishCleanup();
+				},
 				(error) => {
+					// A failed retry can carry a narrower fixture-only callback.
+					if (typeof error?.retryCleanup === "function")
+						pendingCleanup ??= error.retryCleanup;
 					if (
 						error !== controller.signal.reason &&
 						error?.name !== "AbortError"
@@ -65,6 +85,7 @@ export function projectRoutes(open) {
 		} catch {
 			return send(400);
 		}
+		if (stopped) return send(503);
 		if (req.url === "/close") {
 			cancelled.add(token);
 			if (cancelled.size > 1024)
@@ -81,10 +102,23 @@ export function projectRoutes(open) {
 				if (req.url !== "/open") return send(409);
 				owner = token;
 				controller = new AbortController();
-				opening = Promise.resolve().then(() => open(controller.signal));
+				const { signal } = controller;
+				opening = finishCleanup().then(() => {
+					signal.throwIfAborted();
+					return open(signal);
+				});
 			}
 			clearTimeout(timer);
-			timer = setTimeout(() => close().catch(() => {}), 15 * 60 * 1000);
+			timer = setTimeout(
+				() =>
+					close().catch((error) =>
+						console.error(
+							"Studio idle cleanup failed",
+							error.code ?? error.name,
+						),
+					),
+				15 * 60 * 1000,
+			);
 			timer.unref();
 			const active = opening;
 			const project = await active;
@@ -103,5 +137,10 @@ export function projectRoutes(open) {
 			return send(503);
 		}
 	}
-	return Object.assign(handle, { close });
+	return Object.assign(handle, {
+		close() {
+			stopped = true;
+			return close();
+		},
+	});
 }

@@ -3,7 +3,7 @@ import { projectResults } from "../../sdk/src/results.ts";
 import { createFixture } from "./fixture.mjs";
 import { loadTooling, projectGraph } from "./graph.mjs";
 import { openResults } from "./results.mjs";
-import { openSession } from "./session.mjs";
+import { failStartup, openSession } from "./session.mjs";
 import { projectRoutes } from "./transport.mjs";
 
 async function openProject(signal) {
@@ -56,8 +56,7 @@ async function openProject(signal) {
 		});
 		return { read: () => ({ source, steps, logs: [] }), close };
 	} catch (error) {
-		await close();
-		throw error;
+		return failStartup(error, close);
 	}
 }
 export function routes() {

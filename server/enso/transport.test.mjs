@@ -71,6 +71,7 @@ for (const failed of [false, true])
 	test(`closing during startup releases the owner (cleanup failure: ${failed})`, async (t) => {
 		const started = Promise.withResolvers();
 		let aborted = false;
+		let retries = 0;
 		const routes = projectRoutes(async (signal) => {
 			if (!started.signal) {
 				started.signal = true;
@@ -82,7 +83,12 @@ for (const failed of [false, true])
 							aborted = signal.aborted;
 							reject(
 								failed
-									? Object.assign(Error("busy"), { code: "EBUSY" })
+									? Object.assign(Error("busy"), {
+											code: "EBUSY",
+											retryCleanup: async () => {
+												retries++;
+											},
+										})
 									: signal.reason,
 							);
 						},
@@ -95,20 +101,7 @@ for (const failed of [false, true])
 			}
 			return { read: () => ({ ok: true }), close() {} };
 		});
-		const server = createServer(routes).listen(0, "127.0.0.1");
-		await once(server, "listening");
-		t.after(() => server.close());
-		const origin = "http://127.0.0.1:" + server.address().port;
-		const send = (path, token) =>
-			fetch(origin + "/" + path, {
-				method: "POST",
-				headers: {
-					origin,
-					"x-studio-session": token,
-					"content-type": "application/json",
-				},
-				body: "{}",
-			});
+		const send = await serve(t, routes);
 		const token = randomUUID();
 		const pending = send("open", token);
 		await started.promise;
@@ -117,5 +110,152 @@ for (const failed of [false, true])
 		assert.equal(aborted, true);
 		const next = randomUUID();
 		assert.equal((await send("open", next)).status, 200);
+		assert.equal(retries, failed ? 1 : 0);
 		await send("close", next);
 	});
+
+test("a replacement must finish failed cleanup before starting another project", async (t) => {
+	let opens = 0,
+		attempts = 0;
+	const routes = projectRoutes(async () => {
+		opens++;
+		return {
+			read: () => ({}),
+			async close() {
+				if (++attempts < 3)
+					throw Object.assign(Error("busy"), { code: "EBUSY" });
+			},
+		};
+	});
+	const send = await serve(t, routes);
+	const token = randomUUID();
+	assert.equal((await send("open", token)).status, 200);
+	assert.equal((await send("close", token)).status, 503);
+	assert.equal((await send("open", randomUUID())).status, 503);
+	assert.equal(opens, 1);
+	assert.equal((await send("open", randomUUID())).status, 200);
+	assert.equal(attempts, 3);
+	assert.equal(opens, 2);
+	await routes.close();
+	assert.equal((await send("open", randomUUID())).status, 503);
+});
+
+async function serve(t, routes) {
+	const server = createServer(routes).listen(0, "127.0.0.1");
+	await once(server, "listening");
+	t.after(() => server.close());
+	const origin = "http://127.0.0.1:" + server.address().port;
+	const send = (path, token) =>
+		fetch(origin + "/" + path, {
+			method: "POST",
+			headers: {
+				origin,
+				"x-studio-session": token,
+				"content-type": "application/json",
+			},
+			body: "{}",
+		});
+	return send;
+}
+
+test("provider failure still stops the engine and permits replacement", async (t) => {
+	const { spawn } = await import("node:child_process");
+	const { sessionCloser } = await import("./session.mjs");
+	const child = spawn(process.execPath, ["-e", "process.stdin.resume()"], {
+		windowsHide: true,
+		stdio: ["pipe", "ignore", "ignore"],
+	});
+	t.after(() => {
+		if (child.exitCode === null) child.kill();
+	});
+	const exited = once(child, "close");
+	await once(child, "spawn");
+	let attempts = 0;
+	let destroyed = 0;
+	const close = sessionCloser(child, exited, [
+		() => {
+			if (++attempts === 1) throw Error("provider failed");
+		},
+		() => {
+			destroyed++;
+		},
+	]);
+	let first = true;
+	const routes = projectRoutes(async () => {
+		const cleanup = first ? close : async () => {};
+		first = false;
+		return { read: () => ({}), close: cleanup };
+	});
+	const send = await serve(t, routes);
+	const token = randomUUID();
+	assert.equal((await send("open", token)).status, 200);
+	assert.equal((await send("close", token)).status, 503);
+	assert.equal(child.exitCode, 0);
+	assert.equal(destroyed, 1);
+	assert.equal((await send("open", randomUUID())).status, 200);
+	assert.equal(attempts, 2);
+	assert.equal(destroyed, 1);
+	await routes.close();
+});
+
+test("failed startup preserves both session and fixture cleanup before replacement", async (t) => {
+	const { failStartup } = await import("./session.mjs");
+	let opens = 0,
+		session = 0,
+		fixture = 0;
+	const routes = projectRoutes(async () => {
+		if (++opens > 1) return { read: () => ({}), close() {} };
+		try {
+			await failStartup(Error("startup"), async () => {
+				if (++session < 3) throw Error("provider");
+			});
+		} catch (error) {
+			await failStartup(error, async () => {
+				if (++fixture === 1) throw Error("busy");
+			});
+		}
+	});
+	const send = await serve(t, routes);
+	assert.equal((await send("open", randomUUID())).status, 503);
+	assert.equal((await send("open", randomUUID())).status, 503);
+	assert.equal(opens, 1);
+	assert.equal((await send("open", randomUUID())).status, 200);
+	assert.equal(session, 3);
+	assert.equal(fixture, 2);
+	await routes.close();
+});
+
+test("a fixture-only retry cannot replace outstanding project cleanup", async (t) => {
+	let opens = 0,
+		provider = 0,
+		fixture = 0;
+	async function removeFixture() {
+		if (++fixture <= 2)
+			throw Object.assign(Error("busy"), { retryCleanup: removeFixture });
+	}
+	const routes = projectRoutes(async () => {
+		if (++opens > 1) return { read: () => ({}), close() {} };
+		return {
+			read: () => ({}),
+			async close() {
+				try {
+					if (++provider <= 3) throw Error("provider");
+				} finally {
+					await removeFixture();
+				}
+			},
+		};
+	});
+	const send = await serve(t, routes);
+	const token = randomUUID();
+	assert.equal((await send("open", token)).status, 200);
+	assert.equal((await send("close", token)).status, 503);
+	assert.equal((await send("open", randomUUID())).status, 503);
+	assert.equal((await send("open", randomUUID())).status, 503);
+	assert.equal(opens, 1);
+	assert.equal((await send("open", randomUUID())).status, 200);
+	assert.equal(provider, 4);
+	assert.equal(fixture, 4);
+	assert.equal(opens, 2);
+	await routes.close();
+});

@@ -258,3 +258,21 @@ test(
 		}
 	},
 );
+
+test(
+	"a disconnected visualization retries failed destruction until it succeeds",
+	upstream,
+	async (t) => {
+		const { view, nodes, provider } = await createView(t);
+		let attempts = 0;
+		provider.destroy = () => {
+			if (++attempts === 1) throw Error("busy");
+		};
+		provider.emit("connection-close");
+		await assert.rejects(view.read({ nodes }), /session closed/);
+		assert.throws(() => view.close(), /busy/);
+		view.close();
+		view.close();
+		assert.equal(attempts, 2);
+	},
+);
