@@ -307,7 +307,17 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 	await expect(page.getByLabel("Inspector", { exact: true })).toContainText(
 		"4 rows",
 	);
-	await button("Add step from trips").click({ timeout: 5000 });
+	const edge = button("Add step from trips");
+	await edge.scrollIntoViewIfNeeded();
+	const rect = await edge.boundingBox();
+	if (!rect) throw Error("Missing output");
+	const x = rect.x + rect.width / 2,
+		y = rect.y + rect.height / 2;
+	await page.mouse.move(x, y);
+	await page.mouse.down();
+	await page.mouse.move(x + 90, y + 38, { steps: 6 });
+	await expect(page.locator(".connection-drag")).toBeVisible();
+	await page.mouse.up();
 	const dialog = page.getByRole("dialog");
 	await dialog.getByRole("searchbox").fill("take", { timeout: 7000 });
 	const take = button("take · from trips");
