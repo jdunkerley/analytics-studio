@@ -284,10 +284,21 @@ module for an unsent or rejected change. It cannot cancel running code. If the e
 draft and try again. Both views share **Edit → Undo** and **Redo**.
 
 Keep imports followed by a single argumentless `main` block with named
-assignments and a final result. Cards support a direct receiver or alias.
+assignments and a final result. Cards support direct receivers, aliases and direct argument connections.
 Studio rejects dependencies it cannot represent. Keep results to the
-sample's supported tables and integers. The source picker offers
-`Table.new` with the sample's unaliased import. Changing to an alias
+sample's supported tables and integers. The picker uses live methods and constructors in scope.
+Choose **zip** from the output **+** on **trips**. Its card appears
+with the receiver connected and **right** empty. Add **drop** from **trips**,
+then drag the output **+** on **drop** onto **right** or choose it from
+the input list. The card runs when its required inputs are complete.
+Incomplete cards stay local until then. Undo or Delete removes one.
+
+Use the **+** on the card to reveal an optional argument such as
+**right_prefix**. Edit it in place and press Enter or leave the field.
+Removing the argument restores its default. Multiline expressions stay in
+Code. Password binding is unavailable without a secure credential provider.
+Date and time fields use local values. Explicit zones and higher precision
+stay in expressions. Use the sample's unaliased imports for **+ Source**. Changing to an alias
 requires writing the constructor in Code. Reopening runs the confirmed
 module again, including any external effects. Studio never automatically
 recomputes a slow saved module at startup. If that module no longer runs,

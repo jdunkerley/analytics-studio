@@ -194,6 +194,31 @@ export function project(doc: Document): GraphSnapshot {
 			),
 			outputs: [{ id: "result", type: spec.type }],
 		};
+
+		if (item.operation === "filter") {
+			const minimum = item.values[1];
+			if (typeof minimum !== "string")
+				Object.assign(node, {
+					parameters: {
+						key: item.operation,
+						name: item.name,
+						label: spec.label,
+						category: "Transform",
+						result: spec.type,
+						aliases: [],
+						arguments: [
+							{
+								label: "minimum",
+								optional: true,
+								widget: "float",
+								literal: true,
+								choices: [],
+							},
+						],
+						defaults: [minimum == null ? "" : String(minimum)],
+					},
+				});
+		}
 		const entry = { index, node };
 		let count = 0;
 		for (const input of node.inputs)

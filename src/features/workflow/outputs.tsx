@@ -13,6 +13,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { AddStep, AsyncComponents } from "./add-step";
+import { Calls } from "./calls";
 import { CardForm } from "./card-form";
 import { type CanvasEditor, graphChoices, submit } from "./graph-edit";
 
@@ -66,6 +67,7 @@ type Choice = {
 	description: string;
 	valid: boolean;
 	edit?: GraphEdit;
+	accept?: () => void;
 };
 
 function nearest(root: HTMLElement, options: Choice[], x: number, y: number) {
@@ -144,6 +146,7 @@ export function Outputs({
 	session?: WorkflowSession | CanvasEditor;
 	focusAdded?: (id: string) => void;
 }) {
+	const calls = useContext(Calls);
 	const add = useRef<HTMLButtonElement>(null);
 	const remote = useContext(AsyncComponents);
 	const picker = session ?? remote;
@@ -254,6 +257,7 @@ export function Outputs({
 					(button !== add.current && !canConnect)
 				)
 					return;
+				report("");
 				const slot = slots[Number(button.dataset.slot)];
 				const start = slot
 					? {
@@ -293,7 +297,10 @@ export function Outputs({
 						cancel();
 						return;
 					}
-					g.options = options;
+					g.options = [
+						...(g.start.from ? [] : (calls?.targets(producer) ?? [])),
+						...options,
+					];
 					g.dragged = true;
 					suppress.current = true;
 					for (const port of g.root.querySelectorAll<HTMLElement>(
@@ -330,7 +337,10 @@ export function Outputs({
 				if (!g.dragged || g.revision !== revisionNow()) return;
 				const hit = nearest(g.root, g.options, e.clientX, e.clientY);
 				if (hit) {
-					open([hit.choice]);
+					if (hit.choice.accept && !hit.choice.valid)
+						report(hit.choice.description);
+					else if (hit.choice.accept) hit.choice.accept();
+					else open([hit.choice]);
 					return;
 				}
 				const under = document.elementFromPoint(e.clientX, e.clientY);
@@ -385,7 +395,6 @@ export function Outputs({
 				<AddStep
 					trigger={add}
 					producer={producer}
-					focusAdded={focusAdded}
 					session={picker}
 					disabled={
 						session
@@ -399,6 +408,7 @@ export function Outputs({
 					}
 				/>
 			)}
+			{error && !menu && <span role="alert">{error}</span>}
 			{line &&
 				createPortal(
 					<div className="connection-drag">

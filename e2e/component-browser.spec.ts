@@ -37,11 +37,13 @@ test("browse compatible components and share favourites with wire insertion", as
 	await expect(button("Sum · from stations")).toHaveAccessibleDescription(
 		/Column.*Number/,
 	);
-	await page.keyboard.press("Enter");
-	await expect(page.getByLabel("Step name")).toBeFocused();
-	await button("Back").click();
+	await page.keyboard.press("Escape");
+	await expect(panel).toBeHidden();
+	await add.click();
+	await search.fill("TOTAL");
 	await expect(search).toHaveValue("TOTAL");
 	await search.fill("");
+	await button("Favourites").click();
 	await expect(button("Favourites")).toHaveAttribute("aria-pressed", "true");
 	await page.setViewportSize({ width: 720, height: 400 });
 	// Resize handlers run on the next browser frame. Read both rectangles together.

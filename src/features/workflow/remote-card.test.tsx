@@ -260,3 +260,151 @@ it("keeps a rejected name focused and blocks stale or disconnected retries", asy
 	expect(screen.queryByLabelText("Name")).toBeNull();
 	expect(button("Rename trips").disabled).toBe(true);
 });
+
+it("places zip immediately and waits for right on the card", async () => {
+	const { source, remote, writer } = fixture();
+	let options = ["trips"];
+	const discover = async () => ({
+		kind: "components" as const,
+		components: [
+			{
+				name: "zip",
+				key: "zip",
+				category: "Table",
+				result: "Table",
+				label: "zip",
+				aliases: [],
+				arguments: [
+					{ label: "right", editor: "feed" as const, choices: options },
+					{
+						label: "prefix",
+						optional: true,
+						editor: "text" as const,
+						choices: [],
+					},
+				],
+				defaults: ["", ""],
+			},
+		],
+	});
+	const view = (revision: number) => (
+		<AsyncComponents.Provider
+			value={{
+				...remote,
+				graph: { ...remote.graph, revision },
+				discovery: { discover },
+			}}
+		>
+			<WorkflowCanvas
+				nodes={[{ ...source, source, kind: "table" }]}
+				addTrigger={createRef()}
+			/>
+		</AsyncComponents.Provider>
+	);
+	const { rerender } = render(view(2));
+	for (const d of document.querySelectorAll("dialog")) {
+		d.showModal = () => {
+			d.open = true;
+		};
+		d.close = () => {
+			d.open = false;
+			fireEvent(d, new Event("close"));
+		};
+	}
+	fireEvent.click(button("Add step from trips"));
+	fireEvent.click(
+		await screen.findByRole("button", { name: /^zip .*from trips/ }),
+	);
+	expect(screen.queryByRole("dialog")).toBeNull();
+	expect(screen.getByRole("article", { name: "zip" })).toBeTruthy();
+	expect(button("Trace zip self to trips").dataset.receiver).toBe("true");
+	expect(writer.commitGraphEdit).not.toHaveBeenCalled();
+	const zip = screen.getByRole("article", { name: "zip" });
+	fireEvent.focus(zip);
+	fireEvent.keyDown(zip, { key: "Delete" });
+	expect(screen.queryByRole("article", { name: "zip" })).toBeNull();
+	fireEvent.click(button("Redo"));
+	expect(button("Trace zip self to trips")).toBeTruthy();
+	fireEvent.click(button("Add argument to zip"));
+	fireEvent.click(button("prefix"));
+	const initial = screen.getByRole("textbox", { name: "prefix" });
+	fireEvent.keyDown(initial, { key: "Escape" });
+	expect(screen.queryByLabelText("prefix")).toBeNull();
+	expect(document.activeElement).toBe(button("Add argument to zip"));
+	fireEvent.click(button("Add argument to zip"));
+	fireEvent.click(button("prefix"));
+	const prefix = screen.getByRole("textbox", { name: "prefix" });
+	fireEvent.change(prefix, { target: { value: "Other " } });
+	fireEvent.blur(prefix);
+	expect(writer.commitGraphEdit).not.toHaveBeenCalled();
+	options = ["trips", "later"];
+	rerender(view(3));
+	await screen.findByRole("option", { name: "later" });
+	fireEvent.change(screen.getByRole("combobox", { name: "right" }), {
+		target: { value: "trips" },
+	});
+	await waitFor(() =>
+		expect(writer.commitGraphEdit).toHaveBeenCalledWith(
+			expect.objectContaining({
+				commands: [
+					expect.objectContaining({
+						name: "zip",
+						values: ["trips", JSON.stringify("Other ")],
+					}),
+				],
+			}),
+		),
+	);
+});
+
+it("keeps optional controls on multiline cards without flattening block text", async () => {
+	const code = '"""\n    first\n    second';
+	const { remote, source, writer } = fixture("Table.new " + code);
+	const parameters = {
+		key: "new",
+		name: "new",
+		label: "new",
+		aliases: [],
+		category: "Table",
+		result: "Table",
+		arguments: [
+			{ label: "columns", editor: "expression" as const, choices: [] },
+			{ label: "prefix", editor: "text" as const, optional: true, choices: [] },
+		],
+		defaults: [code, ""],
+	};
+	render(
+		<AsyncComponents.Provider
+			value={{
+				...remote,
+				graph: {
+					...remote.graph,
+					nodes: remote.graph.nodes.map((n) => ({ ...n, parameters })),
+				},
+			}}
+		>
+			<WorkflowCanvas
+				nodes={[{ ...source, source, kind: "table" }]}
+				addTrigger={createRef()}
+			/>
+		</AsyncComponents.Provider>,
+	);
+	expect(screen.queryByLabelText("columns")).toBeNull();
+	fireEvent.click(button("Add argument to trips"));
+	fireEvent.click(button("prefix"));
+	const input = screen.getByLabelText("prefix");
+	fireEvent.change(input, { target: { value: "test" } });
+	fireEvent.blur(input);
+	await waitFor(() =>
+		expect(writer.commitGraphEdit).toHaveBeenCalledWith(
+			expect.objectContaining({
+				commands: [
+					expect.objectContaining({
+						kind: "configure",
+						values: [code, '"test"'],
+					}),
+				],
+			}),
+		),
+	);
+});

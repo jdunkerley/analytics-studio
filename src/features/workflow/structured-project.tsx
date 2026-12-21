@@ -9,7 +9,7 @@ import {
 } from "@analytics-studio/sdk";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { FileSlot } from "@/features/shell/shell";
+import { FileSlot, LeaveGuard } from "@/features/shell/shell";
 import { projectLimit } from "@/import-table";
 import { ComponentBrowser } from "./component-browser";
 import { request, singleOutput, submit } from "./graph-edit";
@@ -69,17 +69,28 @@ export function StructuredProject({ active }: { active: boolean }) {
 	const recovery = useRef<string | null | undefined>(undefined);
 	const latestWrite = useRef(0);
 	const unsaved = useRef(false);
+	const [callStatus, onCalls] = useState<"idle" | "draft" | "pending">("idle");
+	const guard = useContext(LeaveGuard);
+	useLayoutEffect(() => {
+		if (!active || !guard || callStatus === "idle") return;
+		guard.current = () =>
+			callStatus !== "pending" &&
+			window.confirm("Discard the unsaved card edit and switch projects?");
+		return () => {
+			guard.current = null;
+		};
+	}, [active, guard, callStatus]);
 	const [cardForm, register] = useState<HTMLFormElement | null>(null);
 	useLayoutEffect(() => {
 		function protect(event: BeforeUnloadEvent) {
-			if (unsaved.current || cardForm) {
+			if (unsaved.current || cardForm || callStatus !== "idle") {
 				event.preventDefault();
 				event.returnValue = true;
 			}
 		}
 		window.addEventListener("beforeunload", protect);
 		return () => window.removeEventListener("beforeunload", protect);
-	}, [cardForm]);
+	}, [cardForm, callStatus]);
 	const [warning, warn] = useState(
 		initial.text === undefined
 			? "Local storage is unavailable. Export your work before reloading. Once storage returns, open a project to resume saving."
@@ -381,17 +392,19 @@ export function StructuredProject({ active }: { active: boolean }) {
 			}
 			case "input": {
 				const { target } = view;
-				const port = nodes
-					.find((n) => n.id === target.nodeId)
-					?.inputs.find((p) => p.id === target.portId);
+				const node = nodes.find((n) => n.id === target.nodeId);
+				const port = node?.inputs.find((p) => p.id === target.portId);
 				if (!port) return null;
 				const { binding } = port;
+				const inline = node?.parameters?.arguments.some(
+					(a) => a.label === port.id,
+				);
 				return (
 					<>
 						<h2>
 							{names.get(target.nodeId)} · {port.id}
 						</h2>
-						{port.type === "number" && (
+						{!inline && port.type === "number" && (
 							<form
 								className="grid gap-2"
 								onSubmit={(e) => {
@@ -449,7 +462,8 @@ export function StructuredProject({ active }: { active: boolean }) {
 								Swap inputs
 							</button>
 						)}
-						{!port.required &&
+						{!inline &&
+							!port.required &&
 							action("Clear input", {
 								kind: "setInput",
 								target,
@@ -458,6 +472,9 @@ export function StructuredProject({ active }: { active: boolean }) {
 						{port.id !== "value" && (
 							<>
 								<h2>Connect from</h2>
+								{!nodes.some((n) => n.outputs[0]?.type === port.type) && (
+									<p>No compatible outputs available.</p>
+								)}
 								{nodes
 									.filter((n) => n.outputs[0]?.type === port.type)
 									.map((n) =>
@@ -531,7 +548,7 @@ export function StructuredProject({ active }: { active: boolean }) {
 						<button
 							className={button}
 							type="button"
-							disabled={locked || !!cardForm}
+							disabled={locked || !!cardForm || callStatus !== "idle"}
 							onClick={() => {
 								file.current?.click();
 							}}
@@ -547,6 +564,7 @@ export function StructuredProject({ active }: { active: boolean }) {
 				session={controls}
 				addTrigger={trigger}
 				onForm={register}
+				onCalls={onCalls}
 				nodes={nodes.map((node) => ({
 					...projectNode(node),
 					kind: node.outputs[0]?.type === "table" ? "table" : "scalar",

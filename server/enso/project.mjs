@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { projectResults } from "../../sdk/src/results.ts";
 import { appendMethod } from "./append.mjs";
-import { plan, supported } from "./commands.mjs";
+import { plan, restrictedTake, supported } from "./commands.mjs";
 import { discoverMethods } from "./discovery.mjs";
 import { replaceSource } from "./edit.mjs";
 import { createFixture, reportRetained } from "./fixture.mjs";
@@ -17,20 +17,20 @@ import { openResults } from "./results.mjs";
 import { failStartup, openSession } from "./session.mjs";
 import { projectRoutes } from "./transport.mjs";
 
-export async function prepareEdit(previous, command, descriptor) {
+export async function prepareEdit(previous, command, check, editable) {
 	const { name, producer, values } = command;
 
 	let content;
 	try {
 		content =
-			command.kind === "create" && producer
+			!editable && command.kind === "create" && producer
 				? await appendMethod(previous, {
 						producerId: producer.nodeId,
-						descriptor,
+						descriptor: check.descriptor,
 						name,
 						values,
 					})
-				: await editSource(previous, command);
+				: await editSource(previous, command, check);
 		if (content === previous) return { status: "unchanged" };
 		return { status: "ready", content: await executionSource(content) };
 	} catch (error) {
@@ -56,6 +56,7 @@ async function openProject(signal, saved, save, editable) {
 				revision,
 				types: session.types,
 			});
+
 			if (editable)
 				Object.assign(graph.capabilities, {
 					rename: true,
@@ -63,6 +64,29 @@ async function openProject(signal, saved, save, editable) {
 					createSource: true,
 					editSource: true,
 				});
+			for (const node of graph.nodes) {
+				if (!node.call) continue;
+				const producer = node.inputs.find((input) => input.id === "self")
+					?.binding.source;
+				if (!editable && !producer) continue;
+				const result = discoverMethods(session, graph, {
+					graphId,
+					revision,
+					context: {
+						...(producer ? { kind: "append", producer } : { kind: "source" }),
+						configureNodeId: node.id,
+					},
+				});
+				const descriptor = editable
+					? result.components?.[0]
+					: restrictedTake(
+							node,
+							graph.nodes.find((n) => n.id === producer.nodeId),
+							result.components?.find((d) => supported(d) && d.name === "take"),
+						);
+				if (descriptor?.arguments.length && !descriptor.unavailable)
+					node.parameters = descriptor;
+			}
 			const results = projectResults(graph, await view.read(graph, signal));
 			const previews = new Map(
 				results.outputs.map(({ output, preview }) => [output.nodeId, preview]),
@@ -84,7 +108,7 @@ async function openProject(signal, saved, save, editable) {
 							const stepId = input.binding.source.nodeId;
 							return {
 								argument: input.id,
-								offset: 0,
+								offset: input.offset ?? 0,
 								stepId,
 								kind: previews.get(stepId).kind,
 							};
@@ -151,7 +175,7 @@ async function openProject(signal, saved, save, editable) {
 			discover(query) {
 				const result = discoverMethods(session, state.graph, query);
 				for (const d of result.components ?? []) {
-					if (!supported(d, query.context.kind === "source"))
+					if (!editable && !supported(d, query.context.kind === "source"))
 						d.unavailable =
 							"This method can be inspected but cannot run in this project.";
 				}
@@ -170,7 +194,8 @@ async function openProject(signal, saved, save, editable) {
 					const prepared = await prepareEdit(
 						previous,
 						command,
-						check.descriptor,
+						check,
+						editable,
 					);
 					if (prepared.status !== "ready") return prepared;
 					await apply(prepared.content);

@@ -294,7 +294,7 @@ it.each(["move only", "old first", "new first"])(
 		).toBe("true");
 	},
 );
-it("retains the producer dialog and attempted name after a delayed append failure", async () => {
+it("retains the new card and attempted name after a delayed append failure", async () => {
 	let reject!: (error: Error) => void;
 	const session = new WorkflowSession(snapshot("n <-  160"), {
 		operations: () => [
@@ -321,17 +321,20 @@ it("retains the producer dialog and attempted name after a delayed append failur
 		'dialog[aria-label="Add step"]',
 	);
 	if (!dialog) throw new Error("Missing add dialog");
+	dialog.close = () => {
+		dialog.open = false;
+		dialog.dispatchEvent(new Event("close"));
+	};
 	await user.click(add);
 	await user.click(screen.getByRole("button", { name: "Copy · from n" }));
-	const field = screen.getByLabelText<HTMLInputElement>("Step name");
-	await user.type(field, "2");
-	await user.click(screen.getByRole("button", { name: "Add" }));
+	const field = screen.getByLabelText<HTMLInputElement>("Name for copy");
+	expect(dialog.open).toBe(false);
 	expect(field.disabled).toBe(true);
 	await act(async () => reject(new Error("Failed to copy")));
 	expect((await screen.findByRole("alert")).textContent).toContain(
 		"Failed to copy",
 	);
-	expect(field.value).toBe("copy2");
+	expect(field.value).toBe("copy");
 	expect(field.disabled).toBe(false);
 });
 it.each(['sample("a\\"b")', 'unfinished("text'])(

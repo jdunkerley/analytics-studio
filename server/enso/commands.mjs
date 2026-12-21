@@ -1,5 +1,10 @@
-import { validateAppend } from "../../src/enso-append.ts";
+import {
+	argumentsFor,
+	identifier,
+	validateAppend,
+} from "../../src/enso-append.ts";
 import { discoverMethods } from "./discovery.mjs";
+import { validateLiteral } from "./literals.mjs";
 
 export function supported(d, source = false) {
 	return (
@@ -11,6 +16,34 @@ export function supported(d, source = false) {
 				d.arguments[0].label === "columns"
 			: ["take", "row_count"].includes(d.name))
 	);
+}
+// The restricted sample can only change the integer on an existing take call.
+export function restrictedTake(node, receiver, d) {
+	if (
+		!receiver ||
+		!d ||
+		!supported(d) ||
+		d.name !== "take" ||
+		d.arguments.length !== 1 ||
+		node?.call?.callee !== receiver.name + ".take" ||
+		node.call.args.length > 1
+	)
+		return;
+	const raw = node.call.args[0]?.code ?? "";
+	const value =
+		raw.startsWith("(-") && raw.endsWith(")") ? raw.slice(1, -1) : raw;
+	try {
+		argumentsFor(d.arguments, [value]);
+	} catch {
+		return;
+	}
+	return {
+		...d,
+		arguments: [
+			{ ...d.arguments[0], choices: [], widget: "integer", literal: true },
+		],
+		defaults: [value],
+	};
 }
 export function plan(session, graph, edit) {
 	if (edit.graphId !== graph.graphId || edit.baseRevision !== graph.revision)
@@ -49,8 +82,47 @@ export function plan(session, graph, edit) {
 				affected: [command.nodeId],
 			};
 	}
+	if (command?.kind === "configure" && !capabilities?.editSource) {
+		const node = graph.nodes.find((n) => n.id === command.nodeId);
+		const source = node?.inputs?.find((i) => i.id === "self")?.binding.source;
+		const receiver = graph.nodes.find((n) => n.id === source?.nodeId);
+		if (
+			source &&
+			source.nodeId === command.producer?.nodeId &&
+			source.portId === command.producer?.portId
+		) {
+			const result = discoverMethods(session, graph, {
+				graphId: graph.graphId,
+				revision: graph.revision,
+				context: { kind: "append", producer: source },
+			});
+			const descriptor = restrictedTake(
+				node,
+				receiver,
+				result.components?.find((d) => d.key === command.operationId),
+			);
+			if (descriptor) {
+				try {
+					argumentsFor(descriptor.arguments, command.values);
+					if (command.values.some((v) => typeof v !== "string"))
+						throw Error("Expected an integer.");
+					return {
+						status: "ready",
+						description: "Update take",
+						affected: [node.id],
+						descriptor,
+						callee: node.call.callee,
+					};
+				} catch (error) {
+					return { status: "rejected", message: error.message };
+				}
+			}
+		}
+		return { status: "rejected", message: "Choose an existing take call." };
+	}
 	if (
-		command?.kind !== "create" ||
+		(command?.kind !== "create" &&
+			!(command?.kind === "configure" && capabilities?.editSource)) ||
 		(!command.producer && !capabilities?.createSource)
 	)
 		return { status: "rejected", message: "Choose one method and a receiver." };
@@ -58,12 +130,65 @@ export function plan(session, graph, edit) {
 	const current = discoverMethods(session, graph, {
 		graphId: graph.graphId,
 		revision: graph.revision,
-		context: producer ? { kind: "append", producer } : { kind: "source" },
+		context: {
+			...(producer ? { kind: "append", producer } : { kind: "source" }),
+			configureNodeId:
+				command.kind === "configure" ? command.nodeId : undefined,
+		},
 	});
 	const descriptor = current.components?.find((d) => d.key === operationId);
-	if (!descriptor || !supported(descriptor, !producer))
+	if (
+		!descriptor ||
+		descriptor.unavailable ||
+		(!capabilities?.editSource && !supported(descriptor, !producer))
+	)
 		return { status: "rejected", message: "This method cannot be run here." };
 	try {
+		if (graph.capabilities?.editSource) {
+			const existing =
+				command.kind === "configure"
+					? graph.nodes.find((n) => n.id === command.nodeId)
+					: undefined;
+			if (command.kind === "configure" && !existing)
+				throw Error("Unknown card.");
+			if (!existing) {
+				identifier(name);
+				if (graph.nodes.some((n) => n.name === name))
+					throw Error("Name already exists.");
+			}
+			if (!Array.isArray(values) || values.length > descriptor.arguments.length)
+				throw Error("Unexpected arguments.");
+			for (const [i, arg] of descriptor.arguments.entries()) {
+				const value = values[i] ?? "";
+				if (typeof value !== "string") throw Error("Invalid argument.");
+				if (value === "") {
+					if (!arg.optional) throw Error("Enter " + arg.label + ".");
+					continue;
+				}
+				if (arg.editor === "feed" && !arg.choices.includes(value))
+					throw Error("Choose a compatible input for " + arg.label + ".");
+				validateLiteral(arg, value);
+				if (arg.widget === "password")
+					throw Error("Secure binding unavailable.");
+				if (
+					arg.editor === "text" &&
+					!arg.feeds?.includes(value) &&
+					typeof JSON.parse(value) !== "string"
+				)
+					throw Error("Expected text.");
+			}
+			return {
+				status: "ready",
+				description: existing ? "Update arguments" : "Add " + descriptor.label,
+				affected: existing ? [existing.id] : [],
+				descriptor,
+				callee: producer
+					? graph.nodes.find((n) => n.id === producer.nodeId).name +
+						"." +
+						descriptor.name
+					: descriptor.label,
+			};
+		}
 		validateAppend(graph.nodes, name, descriptor.arguments, values, !producer);
 	} catch (error) {
 		return { status: "rejected", message: error.message };

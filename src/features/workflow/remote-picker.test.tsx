@@ -1,8 +1,17 @@
 import type { DiscoveryResult } from "@analytics-studio/sdk";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+	act,
+	fireEvent,
+	render,
+	renderHook,
+	screen,
+} from "@testing-library/react";
 import { createRef } from "react";
 import { expect, it, vi } from "vitest";
-import { AddStep } from "./add-step";
+import { AddStep, AsyncComponents, type RemotePicker } from "./add-step";
+import { CardArguments } from "./arguments";
+import { Calls, useCalls } from "./calls";
+import { WorkflowCanvas } from "./workflow-canvas";
 
 it("resolves remote operations in the shared picker and explains unsupported arguments", async () => {
 	let answer: (d: DiscoveryResult) => void = () => {
@@ -36,7 +45,6 @@ it("resolves remote operations in the shared picker and explains unsupported arg
 			producer="a"
 			session={session}
 			disabled={false}
-			focusAdded={() => {}}
 		/>,
 	);
 	const dialog = document.querySelector("dialog");
@@ -58,6 +66,7 @@ it("resolves remote operations in the shared picker and explains unsupported arg
 				name: "choose",
 				key: "A.choose",
 				qualifiedName: "A.choose",
+				documentation: "Choose a column.",
 				category: "A",
 				label: "choose",
 				unavailable: "Column editor unavailable.",
@@ -78,16 +87,15 @@ it("resolves remote operations in the shared picker and explains unsupported arg
 		name: "choose · from table",
 	});
 	expect(option.textContent).toContain("A.choose");
+	expect(option.textContent).toContain("Choose a column.");
 	fireEvent.click(option);
 	expect(screen.getByText("Ascending, Descending")).toBeDefined();
 	expect(screen.queryByRole("combobox")).toBeNull();
+	expect(screen.getByRole("heading", { name: "Documentation" })).toBeTruthy();
+	expect(screen.getAllByText("Choose a column.")).toHaveLength(2);
 	expect(screen.getByText("Column editor unavailable.")).toBeDefined();
-	expect(screen.getByLabelText("Step name").hasAttribute("readOnly")).toBe(
-		true,
-	);
-	expect(
-		screen.getByRole("button", { name: "Add" }).hasAttribute("disabled"),
-	).toBe(true);
+	expect(screen.queryByLabelText("Step name")).toBeNull();
+	expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
 });
 it("drops a late response on project change and shows typed overloads before selection", async () => {
 	let finish: (result: DiscoveryResult) => void = () => {
@@ -205,7 +213,6 @@ it("shows typed overloads and defaults from synchronous discovery", async () => 
 			trigger={createRef()}
 			session={{ editor, changed: () => {}, locked: false }}
 			disabled={false}
-			focusAdded={() => {}}
 		/>,
 	);
 	const dialog = document.querySelector("dialog");
@@ -278,7 +285,6 @@ it("starts fresh discovery when reopened before the queued close event", async (
 			producer="a"
 			disabled={false}
 			trigger={createRef()}
-			focusAdded={() => {}}
 		/>,
 	);
 	const dialog = document.querySelector("dialog");
@@ -303,6 +309,34 @@ it("starts fresh discovery when reopened before the queued close event", async (
 	reopen();
 	await screen.findByText("Third request");
 });
+function canvas(session: RemotePicker) {
+	render(
+		<AsyncComponents.Provider value={session}>
+			<WorkflowCanvas
+				addTrigger={createRef()}
+				nodes={session.graph.nodes.map((n) => ({
+					...n,
+					kind: "table",
+					source: {
+						id: n.id,
+						name: n.name,
+						expression: "data",
+						result: { kind: "scalar", value: 1 },
+					},
+				}))}
+			/>
+		</AsyncComponents.Provider>,
+	);
+	for (const d of document.querySelectorAll("dialog")) {
+		d.showModal = () => {
+			d.open = true;
+		};
+		d.close = () => {
+			d.open = false;
+			fireEvent(d, new Event("close"));
+		};
+	}
+}
 it("allows a writable provider to validate a non-numeric choice through SDK preview", async () => {
 	const previewGraphEdit = vi.fn(() => ({
 		status: "ready" as const,
@@ -348,20 +382,7 @@ it("allows a writable provider to validate a non-numeric choice through SDK prev
 		graph,
 		writer: { previewGraphEdit, commitGraphEdit },
 	};
-	render(
-		<AddStep
-			trigger={createRef()}
-			producer="a"
-			session={session}
-			disabled={false}
-			focusAdded={() => {}}
-		/>,
-	);
-	const dialog = document.querySelector("dialog");
-	if (!dialog) throw Error("Missing picker");
-	dialog.showModal = () => {
-		dialog.open = true;
-	};
+	canvas(session);
 	fireEvent.click(screen.getByRole("button", { name: "Add step from table" }));
 	fireEvent.click(
 		await screen.findByRole("button", { name: "Sort · from table" }),
@@ -375,7 +396,7 @@ it("allows a writable provider to validate a non-numeric choice through SDK prev
 			commands: [expect.objectContaining({ values: ["Descending"] })],
 		}),
 	);
-	fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
 	expect((await screen.findByRole("alert")).textContent).toBe("Retain draft");
 	expect(commitGraphEdit).toHaveBeenCalledOnce();
 });
@@ -424,19 +445,7 @@ it("discovers independent sources and submits free text without a receiver", asy
 			commitGraphEdit,
 		},
 	};
-	render(
-		<AddStep
-			trigger={createRef()}
-			session={session}
-			disabled={false}
-			focusAdded={() => {}}
-		/>,
-	);
-	const dialog = document.querySelector("dialog");
-	if (!dialog) throw Error("Missing picker");
-	dialog.showModal = () => {
-		dialog.open = true;
-	};
+	canvas(session);
 	fireEvent.click(screen.getByRole("button", { name: "Add source" }));
 	expect(discover).toHaveBeenCalledWith({
 		graphId: "g",
@@ -445,9 +454,9 @@ it("discovers independent sources and submits free text without a receiver", asy
 	});
 	fireEvent.click(await screen.findByRole("button", { name: "New table" }));
 	const columns = screen.getByLabelText("columns");
-	expect(columns.getAttribute("inputmode")).toBe("text");
+	expect(columns.getAttribute("type")).toBe("text");
 	fireEvent.change(columns, { target: { value: "[column]" } });
-	fireEvent.click(screen.getByRole("button", { name: "Add" }));
+	fireEvent.blur(columns);
 	expect((await screen.findByRole("alert")).textContent).toBe(
 		"Invalid columns",
 	);
@@ -463,5 +472,337 @@ it("discovers independent sources and submits free text without a receiver", asy
 			},
 		],
 	});
-	expect(screen.getByDisplayValue("[column]")).toBe(columns);
+	expect(screen.getByDisplayValue("[column]")).toBeTruthy();
+});
+it("edits a discovered call with required feeds and removable named options", async () => {
+	const discover = vi.fn(
+		async (): Promise<DiscoveryResult> => ({
+			kind: "components",
+			components: [
+				{
+					key: "combine",
+					label: "combine",
+					name: "combine",
+					result: "Table",
+					aliases: [],
+					category: "Table",
+					arguments: [
+						{
+							label: "right",
+							type: "Table",
+							choices: ["second"],
+							editor: "feed",
+						},
+						{
+							label: "flag",
+							type: "Boolean",
+							optional: true,
+							choices: ["True", "False"],
+							editor: "expression",
+							literal: true,
+						},
+						{
+							label: "prefix",
+							type: "Text",
+							optional: true,
+							choices: [],
+							literal: true,
+							editor: "text",
+						},
+					],
+					defaults: ["second", "", ""],
+				},
+			],
+		}),
+	);
+	const graph = {
+		graphId: "g",
+		revision: 1,
+		capabilities: {
+			history: true,
+			execution: true,
+			source: true,
+			editSource: true,
+		},
+		nodes: ["first", "second", "pair"].map((name) => ({
+			id: name,
+			name,
+			inputs: [],
+			outputs: [{ id: "result", type: "Table" }],
+		})),
+	};
+	const previewGraphEdit = vi.fn(() => ({
+		status: "ready" as const,
+		description: "update",
+		affected: ["pair"],
+	}));
+	const commitGraphEdit = vi.fn(async () => ({
+		status: "rejected" as const,
+		message: "test rejection",
+	}));
+	const r = await discover();
+	if (r.kind !== "components") throw Error();
+	canvas({
+		graph: {
+			...graph,
+			nodes: graph.nodes.map((n) =>
+				n.id === "pair" ? { ...n, parameters: r.components[0] } : n,
+			),
+		},
+		discovery: { discover },
+		writer: { previewGraphEdit, commitGraphEdit },
+	});
+	const button = (name: string) => screen.getByRole("button", { name });
+
+	expect(
+		((await screen.findByLabelText("right")) as HTMLSelectElement).value,
+	).toBe("second");
+	expect(screen.queryByLabelText("prefix")).toBeNull();
+	fireEvent.click(button("Add argument to pair"));
+	fireEvent.click(button("prefix"));
+	expect(previewGraphEdit).not.toHaveBeenCalled();
+	fireEvent.change(screen.getByLabelText("prefix"), {
+		target: { value: "New " },
+	});
+	fireEvent.click(button("Remove prefix"));
+	fireEvent.click(button("Add argument to pair"));
+	fireEvent.click(button("flag"));
+	fireEvent.change(screen.getByRole("combobox", { name: "flag" }), {
+		target: { value: "False" },
+	});
+
+	expect(await screen.findByText("test rejection")).toBeTruthy();
+	expect(commitGraphEdit).toHaveBeenCalledWith(
+		expect.objectContaining({
+			commands: [
+				expect.objectContaining({
+					kind: "configure",
+					nodeId: "pair",
+					values: ["second", "False", ""],
+				}),
+			],
+		}),
+	);
+});
+
+it.each([
+	"waiting",
+	"complete",
+	"lost required",
+	"lost optional",
+	"during refresh",
+	"during mixed",
+	"during reuse",
+	"during typed reuse",
+	"during widget reuse",
+	"during widget removal",
+	"during widget replacement",
+	"during widget focus",
+])("handles delayed feed rediscovery: %s", async (scenario) => {
+	const focused = scenario === "during widget focus";
+	const replacing = focused || scenario === "during widget replacement";
+	const complete = scenario !== "waiting" && !replacing;
+	const lost = scenario.startsWith("lost");
+	const during = scenario.startsWith("during");
+	const widget = scenario.startsWith("during widget");
+	const removed = scenario === "during widget removal";
+	const typed = widget || scenario === "during typed reuse";
+	const mixed = typed || scenario === "during mixed";
+	const reuse = typed || scenario === "during reuse";
+	const commitGraphEdit = vi.fn(async () => ({
+		status: "committed" as const,
+		revision: 3,
+		description: "Add",
+		affected: ["added"],
+	}));
+
+	let resolve!: (r: DiscoveryResult) => void;
+	const promise = new Promise<DiscoveryResult>((done) => {
+		resolve = done;
+	});
+	const component = {
+		key: "combine",
+		name: "combine",
+		label: "combine",
+		result: "Table",
+		category: "Table",
+		aliases: [],
+		defaults: ["", "", ""],
+		arguments: [
+			{
+				label: "right",
+				literal: mixed,
+				editor: mixed ? ("expression" as const) : ("feed" as const),
+				feeds: ["old"],
+				choices: ["old"],
+				optional: scenario === "lost optional",
+			},
+			{ label: "n", choices: [] },
+			{ label: "missing", choices: [] },
+		],
+	};
+	const remote = {
+		graph: {
+			graphId: "g",
+			revision: 1,
+			capabilities: { history: true, execution: true, source: true },
+			nodes: [
+				{
+					id: "id",
+					name: "old",
+					inputs: [],
+					outputs: [{ id: "out", type: "Table" }],
+				},
+			],
+		},
+		discovery: { discover: () => promise },
+		writer: {
+			previewGraphEdit: () => ({
+				status: "ready" as const,
+				description: "Add",
+				affected: [],
+			}),
+			commitGraphEdit,
+		},
+	};
+	const hook = renderHook(
+		(r: RemotePicker) =>
+			useCalls(
+				r.graph.nodes.map((n) => ({
+					id: n.id,
+					name: n.name,
+					kind: "table" as const,
+					bindings: [],
+				})),
+				undefined,
+				r,
+				false,
+				() => {},
+			),
+		{ initialProps: remote },
+	);
+	const calls = () => hook.result.current;
+	act(() =>
+		calls().start({
+			...component,
+			id: "combine",
+			component,
+			validate: () => undefined,
+		}),
+	);
+	function set(i: number, v: string) {
+		const c = calls().drafts[0];
+		if (!c) throw Error();
+		act(() => calls().change(c, i, v));
+	}
+	if (!during || replacing) set(0, "old");
+	hook.rerender({
+		...remote,
+		graph: {
+			...remote.graph,
+			revision: 2,
+			nodes: remote.graph.nodes.flatMap((n) => [
+				...(removed ? [] : [{ ...n, name: "renamed" }]),
+				...(reuse ? [{ ...n, id: "different" }] : []),
+			]),
+		},
+	});
+	set(1, "2");
+	if (complete) set(2, "3");
+	const card = () => (
+		<Calls.Provider value={calls()}>
+			<CardArguments id={calls().drafts[0]?.id ?? ""} />
+		</Calls.Provider>
+	);
+	const view = widget ? render(card()) : undefined;
+	if (widget) {
+		if (replacing)
+			fireEvent.change(screen.getByLabelText("right"), {
+				target: { value: "" },
+			});
+		const input = screen.getByLabelText("right expression");
+		input.focus();
+		if (!focused)
+			fireEvent.change(input, {
+				target: { value: replacing ? "1 + 2" : " old " },
+			});
+	} else if (during) set(0, typed ? " old " : "old");
+	if (!widget)
+		expect(calls().nodes.at(-1)?.bindings).toMatchObject([
+			{ argument: "right", stepId: "id" },
+		]);
+	const choices = removed
+		? ["old"]
+		: lost
+			? []
+			: reuse
+				? ["renamed", "old"]
+				: ["renamed"];
+	expect(commitGraphEdit).not.toHaveBeenCalled();
+	await act(async () =>
+		resolve({
+			kind: "components",
+			components: [
+				{
+					...component,
+					arguments: component.arguments.map((a, i) =>
+						i ? a : { ...a, choices, feeds: choices },
+					),
+				},
+			],
+		}),
+	);
+	if (view) {
+		view.rerender(card());
+		if (focused) {
+			const field = screen.getByLabelText("right expression");
+			expect(document.activeElement).toBe(field);
+			fireEvent.keyDown(field, { key: "Escape" });
+			expect(document.activeElement).toBe(screen.getByLabelText("right"));
+			expect((screen.getByLabelText("right") as HTMLSelectElement).value).toBe(
+				"renamed",
+			);
+			expect(commitGraphEdit).not.toHaveBeenCalled();
+			return;
+		}
+		if (replacing) {
+			expect(document.activeElement).toBe(screen.getByDisplayValue("1 + 2"));
+		}
+		const input = screen.getByLabelText("right expression");
+		await act(async () => {
+			fireEvent.keyDown(input, { key: "Enter" });
+		});
+		if (replacing) {
+			expect(calls().drafts[0]?.values).toEqual(["1 + 2", "2", ""]);
+			expect(commitGraphEdit).not.toHaveBeenCalled();
+			return;
+		}
+		if (removed) {
+			expect(commitGraphEdit).not.toHaveBeenCalled();
+			expect(screen.getByRole("alert").textContent).toMatch(/connection lost/i);
+			return;
+		}
+	}
+	if (lost) {
+		expect(commitGraphEdit).not.toHaveBeenCalled();
+		expect(calls().drafts[0]?.values).toEqual(["", "2", "3"]);
+		expect(calls().drafts[0]?.error).toContain("right");
+	} else if (complete) {
+		expect(commitGraphEdit).toHaveBeenCalledTimes(1);
+		expect(commitGraphEdit).toHaveBeenCalledWith(
+			expect.objectContaining({
+				baseRevision: 2,
+				commands: [
+					expect.objectContaining({
+						kind: "create",
+						values: ["renamed", "2", "3"],
+					}),
+				],
+			}),
+		);
+		expect(calls().drafts).toHaveLength(0);
+	} else {
+		expect(commitGraphEdit).not.toHaveBeenCalled();
+		expect(calls().drafts[0]?.values).toEqual(["renamed", "2", ""]);
+	}
 });

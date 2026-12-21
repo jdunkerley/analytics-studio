@@ -134,3 +134,434 @@ test("validates SDK create against current runtime methods and refuses arbitrary
 		"rejected",
 	);
 });
+test("editable discovery accepts general functions, required feeds and omitted arguments", () => {
+	const right = { ...graph.nodes[0], id: "b", name: "other" };
+	const editable = {
+		...graph,
+		capabilities: { editSource: true },
+		nodes: [...graph.nodes, right],
+	};
+	const session = {
+		snapshot: {
+			entries: [
+				{
+					suggestion: {
+						...suggestion,
+						name: "combine",
+						arguments: [
+							{
+								name: "right",
+								reprType: type,
+								hasDefault: true,
+								defaultValue: 'Missing_Argument."right".throw',
+							},
+							{
+								name: "flag",
+								reprType: "Standard.Base.Data.Boolean.Boolean",
+								hasDefault: true,
+								defaultValue: "False",
+							},
+							{
+								name: "prefix",
+								reprType: "Standard.Base.Data.Text.Text",
+								hasDefault: true,
+								defaultValue: '"Right "',
+							},
+						],
+					},
+				},
+			],
+		},
+	};
+	const context = { kind: "append", producer };
+	const [d] = discoverMethods(session, editable, {
+		...graph,
+		context,
+	}).components;
+	assert.equal(d.arguments[0].optional, false);
+	assert.deepEqual(d.arguments[0].choices, ["trips", "other"]);
+	const make = (values, target = editable) =>
+		adapter.plan(session, target, {
+			...edit,
+			commands: [{ ...command, operationId: d.key, values }],
+		});
+	assert.equal(make(["other", "", JSON.stringify("test")]).status, "ready");
+	assert.equal(make([""]).status, "rejected");
+	assert.equal(make(["absent"]).status, "rejected");
+	assert.equal(
+		make(["other"], { ...editable, capabilities: {} }).status,
+		"rejected",
+	);
+});
+
+test("ambiguous receiver calls cannot run through either descriptor", () => {
+	const current = {
+		...graph,
+		imports: ["Project.Main"],
+		capabilities: { editSource: true },
+	};
+	const db = {
+		snapshot: {
+			entries: [
+				{ suggestion },
+				{ suggestion: { ...suggestion, module: "Project.Main" } },
+			],
+		},
+	};
+	const choices = discoverMethods(db, current, {
+		...graph,
+		context: { kind: "append", producer },
+	}).components;
+	assert.equal(choices.length, 2);
+	for (const d of choices) {
+		assert.match(d.unavailable ?? "", /ambiguous/i);
+		assert.equal(
+			adapter.plan(db, current, {
+				...edit,
+				commands: [{ ...command, operationId: d.key }],
+			}).status,
+			"rejected",
+		);
+	}
+});
+test("an existing non-card feed remains a visible expression", () => {
+	const current = {
+		...graph,
+		capabilities: { editSource: true },
+		nodes: [
+			...graph.nodes,
+			{
+				id: "t",
+				name: "t",
+				call: {
+					callee: "trips.combine",
+					args: [{ name: "right", code: "(Table.new [])" }],
+				},
+			},
+		],
+	};
+	const db = {
+		snapshot: {
+			entries: [
+				{
+					suggestion: {
+						...suggestion,
+						name: "combine",
+						arguments: [{ name: "right", reprType: type }],
+					},
+				},
+			],
+		},
+	};
+	const [d] = discoverMethods(db, current, {
+		...graph,
+		context: { kind: "append", producer, configureNodeId: "t" },
+	}).components;
+	assert.equal(d.arguments[0].editor, "expression");
+	assert.deepEqual(d.defaults, ["(Table.new [])"]);
+	assert.equal(
+		adapter.plan(db, current, {
+			...edit,
+			commands: [
+				{
+					kind: "configure",
+					nodeId: "t",
+					producer,
+					operationId: d.key,
+					values: d.defaults,
+				},
+			],
+		}).status,
+		"ready",
+	);
+});
+
+test("receiver overrides shadow inherited methods without hiding distinct names", () => {
+	const current = { ...graph, capabilities: { editSource: true } };
+	const parent = "Standard.Table.Table.Parent";
+	const db = {
+		snapshot: {
+			entries: [
+				{
+					suggestion: {
+						type: "type",
+						module: "Standard.Table.Table",
+						name: "Table",
+						parentType: parent,
+					},
+				},
+				{ suggestion },
+				{ suggestion: { ...suggestion, selfType: parent } },
+				{ suggestion: { ...suggestion, selfType: parent, name: "other" } },
+			],
+		},
+	};
+	const choices = discoverMethods(db, current, {
+		...graph,
+		context: { kind: "append", producer },
+	}).components;
+	assert.deepEqual(
+		choices.map((d) => [d.name, d.receiverType, d.unavailable]),
+		[
+			["take", type, undefined],
+			["other", parent, undefined],
+		],
+	);
+});
+
+test("feed choices and validation include inherited and secondary runtime types", () => {
+	const current = {
+		...graph,
+		capabilities: { editSource: true },
+		nodes: [
+			...graph.nodes,
+			...["Demo.Child", "Demo.Scalar"].map((t, i) => ({
+				id: "n" + i,
+				name: "other" + i,
+				outputs: [{ id: "result", type: t }],
+				receiverTypes: i ? [t, type] : [t],
+			})),
+		],
+	};
+	const db = {
+		snapshot: {
+			entries: [
+				{
+					suggestion: {
+						type: "type",
+						module: "Demo",
+						name: "Child",
+						parentType: type,
+					},
+				},
+				{
+					suggestion: {
+						...suggestion,
+						name: "combine",
+						arguments: [{ name: "right", reprType: type }],
+					},
+				},
+			],
+		},
+	};
+	const [d] = discoverMethods(db, current, {
+		...graph,
+		context: { kind: "append", producer },
+	}).components;
+	assert.deepEqual(d.arguments[0].choices, ["trips", "other0", "other1"]);
+	assert.equal(
+		adapter.plan(db, current, {
+			...edit,
+			commands: [{ ...command, operationId: d.key, values: ["other0"] }],
+		}).status,
+		"ready",
+	);
+});
+
+test("a multiline text argument keeps the original block", () => {
+	const current = {
+		...graph,
+		capabilities: { editSource: true },
+		nodes: [
+			...graph.nodes,
+			{
+				id: "t",
+				name: "t",
+				call: {
+					callee: "trips.combine",
+					args: [
+						{
+							name: "right",
+							text: "first\nsecond",
+							code: '"""\n    first\n    second',
+						},
+					],
+				},
+			},
+		],
+	};
+	const db = {
+		snapshot: {
+			entries: [
+				{
+					suggestion: {
+						...suggestion,
+						name: "combine",
+						arguments: [
+							{ name: "right", reprType: "Standard.Base.Data.Text.Text" },
+						],
+					},
+				},
+			],
+		},
+	};
+	const [d] = discoverMethods(db, current, {
+		...graph,
+		context: { kind: "append", producer, configureNodeId: "t" },
+	}).components;
+	assert.equal(d.arguments[0].editor, "expression");
+	assert.deepEqual(d.defaults, ['"""\n    first\n    second']);
+	assert.equal(
+		adapter.plan(db, current, {
+			...edit,
+			commands: [
+				{
+					kind: "configure",
+					nodeId: "t",
+					producer,
+					operationId: d.key,
+					values: d.defaults,
+				},
+			],
+		}).status,
+		"ready",
+	);
+});
+
+test("maps concrete suggestions to inline controls without guessing union literals", () => {
+	const types = [
+		"Numbers.Integer",
+		"Numbers.Float",
+		"Boolean.Boolean",
+		"Time.Date.Date",
+		"Time.Time_Of_Day.Time_Of_Day",
+		"Time.Date_Time.Date_Time",
+		"Text.Text",
+		"Text.Text",
+	];
+	const db = {
+		snapshot: {
+			entries: [
+				{
+					suggestion: {
+						...suggestion,
+						arguments: types.map((t, i) => ({
+							name: i === 7 ? "password" : "arg" + i,
+							reprType: "Standard.Base.Data." + t,
+						})),
+					},
+				},
+			],
+		},
+	};
+	const [d] = discoverMethods(
+		db,
+		{ ...graph, capabilities: { editSource: true } },
+		{ ...graph, context: { kind: "append", producer } },
+	).components;
+	assert.deepEqual(
+		d.arguments.map((a) => a.widget),
+		[
+			"integer",
+			"float",
+			"boolean",
+			"date",
+			"time",
+			"datetime",
+			"string",
+			"password",
+		],
+	);
+});
+
+import { displayValue } from "./literals.mjs";
+
+test("password defaults never reach descriptor keys or hints", () => {
+	const args = [
+		{
+			name: "db_password",
+			reprType: "Standard.Base.Data.Text.Text",
+			hasDefault: true,
+			defaultValue: "private-fixture-marker",
+		},
+	];
+	const snapshot = {
+		entries: [{ suggestion: { ...suggestion, arguments: args } }],
+	};
+	const ds = methods(snapshot, {
+		receivers: [type],
+		modules: [suggestion.module],
+	});
+	assert.equal(ds.length, 1);
+	assert.equal(JSON.stringify(ds).includes("private-fixture-marker"), false);
+});
+test("integer controls reject fractional values before execution", () => {
+	const current = { ...graph, capabilities: { editSource: true } };
+	const result = adapter.plan(session, current, {
+		...edit,
+		commands: [{ ...command, values: ["1.5"] }],
+	});
+	assert.equal(result.status, "rejected");
+});
+for (const [widget, value] of [
+	["integer", "-2"],
+	["float", "-2.25"],
+])
+	test("preserves signed " + widget + " controls", () => {
+		const a = { widget, feeds: [] };
+		assert.equal(displayValue(a, value), value);
+		assert.equal(a.widget, widget);
+	});
+
+test("restricted take can configure only its own integer or default", () => {
+	const node = {
+		id: "t",
+		name: "taken",
+		call: { callee: "trips.take", args: [] },
+		inputs: [{ id: "self", binding: { kind: "connection", source: producer } }],
+		outputs: [],
+	};
+	const g = { ...graph, nodes: [...graph.nodes, node] };
+	const configure = (values, nodeId = "t") =>
+		adapter.plan(session, g, {
+			...edit,
+			commands: [{ ...command, kind: "configure", nodeId, values }],
+		});
+	for (const values of [["2"], [""], ["-1"]])
+		assert.equal(configure(values).status, "ready");
+	for (const values of [["trips"], ["1.2"], ["2", "1"], [2]])
+		assert.equal(configure(values).status, "rejected");
+	assert.equal(configure(["1"], "trips").status, "rejected");
+});
+test("tagged Boolean uses the inline Boolean widget", () => {
+	const snapshot = {
+		entries: [
+			{
+				suggestion: {
+					...suggestion,
+					arguments: [
+						{
+							name: "flag",
+							reprType: "Standard.Base.Data.Boolean.Boolean",
+							tagValues: ["True", "False"],
+						},
+					],
+				},
+			},
+		],
+	};
+	const result = discoverMethods(
+		{ snapshot },
+		{ ...graph, capabilities: { editSource: true } },
+		{ ...graph, context: { kind: "append", producer } },
+	);
+	assert.equal(result.components[0].arguments[0].widget, "boolean");
+});
+test("reject exponent spellings that are not Enso numeric literals", async () => {
+	const { validateLiteral } = await import("./literals.mjs");
+	for (const value of ["1e5", "1.5E-3"])
+		assert.throws(() => validateLiteral({ widget: "float" }, value), /float/);
+});
+
+test("Boolean literal tags and like-named connections round-trip independently", async () => {
+	const { literalCode } = await import("./literals.mjs");
+	const a = { widget: "boolean", feeds: ["false", "true"] };
+	for (const name of a.feeds) {
+		const token = "boolean:" + name;
+		const code = name === "false" ? "False" : "True";
+		assert.equal(literalCode(a, token), code);
+		assert.equal(displayValue(a, code), token);
+		assert.equal(literalCode(a, name), name);
+		assert.equal(displayValue(a, name), name);
+	}
+});

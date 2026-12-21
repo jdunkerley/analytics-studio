@@ -288,6 +288,51 @@ it("previews only methods discovered for the current output and validates names 
 		vi.unstubAllEnvs();
 	}
 });
+it("previews restricted take configuration with the same integer limit as creation", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	vi.stubGlobal("fetch", async () =>
+		Response.json({
+			graph: {
+				graphId: "g",
+				revision: 1,
+				capabilities: {},
+				nodes: [{ id: "t", parameters: { key: "take" } }],
+			},
+			snapshot: { steps: [], logs: [], source: "" },
+		}),
+	);
+	try {
+		const { providers } = await import("./projects");
+		const p = providers.enso?.connect();
+		if (!p) throw Error("Missing provider");
+		try {
+			await p.readWorkflow();
+			const preview = (value: string) =>
+				p.previewGraphEdit({
+					graphId: "g",
+					baseRevision: 1,
+					commands: [
+						{
+							kind: "configure",
+							operationId: "take",
+							nodeId: "t",
+							producer: { nodeId: "trips", portId: "result" },
+							values: [value],
+						},
+					],
+				}).status;
+			expect(preview("9007199254740992")).toBe("rejected");
+			expect(preview("1.5")).toBe("rejected");
+			expect(preview("")).toBe("ready");
+			expect(preview("-2")).toBe("ready");
+		} finally {
+			p.close();
+		}
+	} finally {
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	}
+});
 
 it.each(["undo", "redo", "commit"] as const)(
 	"ends a disconnected %s session and prevents retries",

@@ -48,10 +48,10 @@ test("build, inspect and reopen a workflow by keyboard", async ({
 		await p.keyboard.press("Tab");
 		await expect(b(button)).toBeFocused();
 		await p.keyboard.press("Enter");
-		await expect(p.getByLabel("Step name")).toBeFocused();
+		await expect(p.getByRole("dialog")).toHaveCount(0);
 	}
 	await pick("bike", "Bike trips");
-	await enter("Add");
+
 	await expect(card("stations")).toContainText("Riverside");
 	await expect(b("Add source")).toBeFocused();
 	const slot = p.locator(".canvas .source-slot");
@@ -62,32 +62,23 @@ test("build, inspect and reopen a workflow by keyboard", async ({
 	await expect(b("Add source")).toBeInViewport();
 	await p.setViewportSize({ width: 1280, height: 900 });
 	await pick("num", "Number");
-	await expect(b("Add")).toBeDisabled();
-	await p.keyboard.press("Tab");
-	await p.keyboard.type("200");
-	await enter("Add");
+
 	await expect(card("minimum")).toContainText("200");
 	await expect(card("minimum")).toHaveCSS("grid-column-start", "2");
 	await expect(slot).toHaveCSS("grid-column-start", "3");
 	await pick("fil", "Filter · from stations");
-	await expect(p.getByRole("combobox", { name: "at_least" })).toHaveValue(
-		"minimum",
-	);
-	if (process.env.CAPTURE_WORKFLOW)
-		await p.screenshot({ path: ".playwright/filter12.png" });
-	await p.keyboard.press("Tab");
-	await p.keyboard.press("Tab");
-	await expect(p.getByRole("combobox", { name: "at_least" })).toBeFocused();
-	await p.keyboard.press("End");
-	await expect(b("Add")).toBeDisabled();
-	await p.keyboard.press("Tab");
+	const input = card("busy").getByRole("spinbutton", { name: /at_least/ });
+	await input.focus();
 	await p.keyboard.type("300");
-	await enter("Add");
+	await p.keyboard.press("Enter");
 	await expect(card("busy")).toContainText("1 of 1 row");
 	await p.getByLabel("Edit", { exact: true }).press("Enter");
 	await enter("Undo");
 	await pick("filter", "Filter · from stations");
-	await enter("Add");
+	await card("busy")
+		.getByRole("combobox", { name: "at_least" })
+		.selectOption("minimum");
+
 	await expect(card("busy")).toContainText("2 of 2 rows");
 	await enter("Logs");
 	await expect(p.getByText(/^Evaluation \d+ · DuckDB-Wasm/)).toContainText(
@@ -98,7 +89,7 @@ test("build, inspect and reopen a workflow by keyboard", async ({
 	);
 	await enter("Code");
 	await pick("sum", "Sum · from busy");
-	await enter("Add");
+
 	await expect(card("total")).toContainText("596");
 	await expect(b("Add source")).toBeFocused();
 	await enter("Profile for busy");

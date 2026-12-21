@@ -58,10 +58,26 @@ export function immutableGraph(
 ): GraphSnapshot {
 	const nodes = Array.from(
 		graph.nodes,
-		({ id, name, expression, inputs, outputs }) =>
+		({ id, name, expression, inputs, outputs, parameters }) =>
 			Object.freeze({
 				id,
 				name,
+				...(parameters && {
+					parameters: Object.freeze({
+						...parameters,
+						aliases: Object.freeze([...parameters.aliases]),
+						defaults: Object.freeze([...parameters.defaults]),
+						arguments: Object.freeze(
+							parameters.arguments.map((a) =>
+								Object.freeze({
+									...a,
+									choices: Object.freeze([...a.choices]),
+									...(a.feeds && { feeds: Object.freeze([...a.feeds]) }),
+								}),
+							),
+						),
+					}),
+				}),
 				...(expression === undefined ? {} : { expression }),
 				inputs: Object.freeze(
 					Array.from(inputs, ({ id, type, role, required, binding }) =>
