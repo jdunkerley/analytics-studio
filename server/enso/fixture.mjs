@@ -1,8 +1,7 @@
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { trackSource } from "./graph.mjs";
 
 export async function createFixture(engine, signal, remove = rm) {
@@ -21,11 +20,25 @@ export async function createFixture(engine, signal, remove = rm) {
 		}
 	}
 	try {
-		await promisify(execFile)(engine, ["--new", project], {
-			signal,
+		signal?.throwIfAborted();
+		const deadline = AbortSignal.timeout(30000);
+		const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
+		// Helpers must not keep the launcher's output pipes open after exit.
+		const child = spawn(engine, ["--new", project], {
+			signal: stop,
+			killSignal: "SIGKILL",
+			stdio: "ignore",
 			windowsHide: true,
-			timeout: 30000,
 		});
+		// An abort can emit error before the process has actually closed.
+		let failure;
+		child.on("error", (error) => {
+			failure ??= error;
+		});
+		const code = await new Promise((resolve) => child.once("close", resolve));
+		stop.throwIfAborted();
+		if (failure) throw failure;
+		if (code !== 0) throw new Error("Enso project creation failed.");
 		await writeFile(
 			join(project, "src", "Main.enso"),
 			await trackSource(`from Standard.Base import all

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { constants } from "node:os";
 import { test } from "node:test";
 
 process.env.ENSO_BIN = process.env.ENSO_IDE_ROOT = "test";
@@ -69,4 +70,77 @@ test("Vite reports cleanup failures without logging private engine messages", as
 	assert.equal(log.mock.callCount(), 1);
 	assert.match(log.mock.calls[0].arguments.join(" "), /cleanup failed/);
 	assert.doesNotMatch(log.mock.calls[0].arguments.join(" "), /private detail/);
+});
+
+for (const reason of ["abort", "timeout"]) {
+	test(`project creation ${reason} forces child close before removal`, async (t) => {
+		const deadline = new AbortController();
+		if (reason === "timeout")
+			t.mock.method(AbortSignal, "timeout", (ms) => {
+				assert.equal(ms, 30000);
+				return deadline.signal;
+			});
+		const { createFixture } = await import("./fixture.mjs");
+		const { ChildProcess } = await import("node:child_process");
+		const { rm } = await import("node:fs/promises");
+		const controller = new AbortController();
+		const events = [];
+		const spawn = ChildProcess.prototype.spawn;
+		t.mock.method(
+			ChildProcess.prototype,
+			"spawn",
+			function (options) {
+				const kill = this.kill.bind(this);
+				this.kill = (signal) => {
+					// Simulate a POSIX child ignoring the initial termination request.
+					if (signal !== "SIGKILL" && signal !== constants.signals.SIGKILL)
+						return true;
+					events.push("force");
+					return kill(signal);
+				};
+				this.once("spawn", () => {
+					if (reason === "abort") controller.abort();
+					else deadline.abort();
+				});
+				this.once("close", () => events.push("close"));
+				return spawn.call(this, options);
+			},
+			{ times: 1 },
+		);
+		await assert.rejects(
+			createFixture(
+				process.execPath,
+				controller.signal,
+				async (dir, options) => {
+					events.push("remove");
+					await rm(dir, options);
+				},
+			),
+			{ name: "AbortError" },
+		);
+		assert.deepEqual(events, ["force", "close", "remove"]);
+	});
+}
+
+test("project creation has no pipes for helpers to hold after launcher exit", async (t) => {
+	const { createFixture } = await import("./fixture.mjs");
+	const { ChildProcess } = await import("node:child_process");
+	const deadline = new AbortController();
+	t.mock.method(AbortSignal, "timeout", () => deadline.signal);
+	const spawn = ChildProcess.prototype.spawn;
+	let pipes;
+	t.mock.method(
+		ChildProcess.prototype,
+		"spawn",
+		function (options) {
+			this.once("exit", () => deadline.abort());
+			const result = spawn.call(this, options);
+			pipes = this.stdio.map(Boolean);
+			return result;
+		},
+		{ times: 1 },
+	);
+	const error = await createFixture(process.execPath).catch((error) => error);
+	assert.deepEqual(pipes, [false, false, false]);
+	assert.equal(error, deadline.signal.reason);
 });
