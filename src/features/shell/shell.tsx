@@ -5,8 +5,8 @@ import {
 	useRef,
 	useState,
 } from "react";
-
 import { ChartNoAxesCombined, Monitor, Moon, Sun } from "@/ui/icons";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "@/ui/select";
 export const ProjectSlot = createContext<HTMLDivElement | null>(null);
 export const StatusSlot = createContext<HTMLDivElement | null>(null);
 export const StructuredExample = createContext(false);
@@ -63,8 +63,11 @@ function Menu({ name, children }: { name: string; children: ReactNode }) {
 		</details>
 	);
 }
+const themes = ["system", "light", "dark"] as const;
+const themeIcons = { system: Monitor, light: Sun, dark: Moon };
+const themeLabels = { system: "System", light: "Light", dark: "Dark" };
 function ThemeControl() {
-	const [theme, setTheme] = useState(() => {
+	const [theme, setTheme] = useState<(typeof themes)[number]>(() => {
 		try {
 			const saved = localStorage.getItem("studio.theme");
 			if (saved === "light" || saved === "dark") return saved;
@@ -87,29 +90,45 @@ function ThemeControl() {
 			delete root.dataset.theme;
 		};
 	}, [theme]);
-	const Icon = theme === "system" ? Monitor : theme === "light" ? Sun : Moon;
+	const Icon = themeIcons[theme];
 	return (
-		<label className="theme-control" title={"Theme · " + theme}>
-			<Icon size={16} aria-hidden />
-			<select
+		<Select
+			value={theme}
+			modal={false}
+			onValueChange={(next) => {
+				if (next === null) return;
+				setTheme(next);
+				try {
+					if (next === "system") localStorage.removeItem("studio.theme");
+					else localStorage.setItem("studio.theme", next);
+				} catch {
+					/* The current tab can still switch themes. */
+				}
+			}}
+		>
+			<SelectTrigger
+				className="theme-control"
 				aria-label="Theme"
-				value={theme}
-				onChange={(e) => {
-					const next = e.target.value;
-					setTheme(next);
-					try {
-						if (next === "system") localStorage.removeItem("studio.theme");
-						else localStorage.setItem("studio.theme", next);
-					} catch {
-						/* The current tab can still switch themes. */
-					}
-				}}
+				aria-description={themeLabels[theme]}
+				title={`Theme · ${themeLabels[theme]}`}
 			>
-				<option value="system">System</option>
-				<option value="light">Light</option>
-				<option value="dark">Dark</option>
-			</select>
-		</label>
+				<Icon size={16} aria-hidden />
+			</SelectTrigger>
+			<SelectContent label="Theme">
+				{themes.map((value) => {
+					const OptionIcon = themeIcons[value];
+					return (
+						<SelectItem
+							key={value}
+							value={value}
+							icon={<OptionIcon size={16} aria-hidden />}
+						>
+							{themeLabels[value]}
+						</SelectItem>
+					);
+				})}
+			</SelectContent>
+		</Select>
 	);
 }
 export function Shell({ children }: { children: ReactNode }) {
