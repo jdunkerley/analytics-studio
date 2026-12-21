@@ -371,6 +371,9 @@ export function AddStep({
 						{choice.component?.qualifiedName && (
 							<p className="break-all">{choice.component.qualifiedName}</p>
 						)}
+						{choice.component?.receiverType && (
+							<p className="break-all">On {choice.component.receiverType}</p>
+						)}
 						{choice.component?.documentation && (
 							<details>
 								<summary>Documentation</summary>

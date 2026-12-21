@@ -63,6 +63,7 @@ export interface StepEdit {
 export interface ComponentInfo {
 	/** Display identity for equally named components. Use key for commands. */
 	readonly qualifiedName?: string;
+	readonly receiverType?: string;
 	/** Plain text. Never interpret adapter documentation as HTML. */
 	readonly documentation?: string;
 	/** Explain why a discoverable operation cannot currently be configured. */

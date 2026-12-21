@@ -126,13 +126,20 @@ it("drops a late response on project change and shows typed overloads before sel
 	const entry = (type: string) => ({
 		name: "choose",
 		key: type,
+		receiverType: "A." + type,
 		qualifiedName: "A.choose",
 		category: "A",
 		label: "choose",
 		result: "Table",
 		aliases: [],
 		arguments: [
-			{ label: "value", type, choices: [], defaultExpression: "Zero" },
+			{
+				label: "value",
+				type,
+				optional: true,
+				choices: [],
+				defaultExpression: "Zero",
+			},
 		],
 		defaults: [""],
 	});
@@ -150,5 +157,12 @@ it("drops a late response on project change and shows typed overloads before sel
 		screen.getAllByRole("button", { name: "choose · from table" }),
 	).toHaveLength(2);
 	expect(rows[0]?.textContent).toContain("value: Text = Zero");
+	const stars = screen.getAllByRole("button", {
+		name: "Favourite choose · from table",
+	});
+	expect(stars[0]?.getAttribute("aria-describedby")).toBe(
+		rows[0]?.getAttribute("aria-describedby"),
+	);
+	expect(rows[1]?.textContent).toContain("A.Integer");
 	expect(rows[1]?.textContent).toContain("value: Integer = Zero");
 });

@@ -159,6 +159,7 @@ export function ComponentBrowser({
 			{matches.map((item, index) => {
 				const starred = stars.includes(key(item));
 				const fullName = item.component?.qualifiedName;
+				const receiver = item.component?.receiverType;
 				const choice = (
 					<button
 						className="component-choice"
@@ -188,6 +189,9 @@ export function ComponentBrowser({
 						<strong>{item.label}</strong>
 						<small id={`${previewId}-${index}`}>
 							{fullName && <span className="block truncate">{fullName}</span>}
+							{receiver && (
+								<span className="block break-all">On {receiver}</span>
+							)}
 							{item.inputs || "No arguments"}
 							{item.component && " → " + item.component.result}
 						</small>
@@ -199,7 +203,7 @@ export function ComponentBrowser({
 							<Tooltip>
 								<TooltipTrigger render={choice} />
 								<TooltipContent container={list}>
-									{fullName} {item.inputs}
+									{fullName} {receiver} {item.inputs}
 								</TooltipContent>
 							</Tooltip>
 						) : (
@@ -209,6 +213,7 @@ export function ComponentBrowser({
 							disabled={disabled}
 							type="button"
 							className="component-star"
+							aria-describedby={`${previewId}-${index}`}
 							aria-pressed={starred}
 							aria-label={"Favourite " + item.label}
 							onClick={() => toggle(key(item))}

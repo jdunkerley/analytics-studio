@@ -36,6 +36,7 @@ export function methods(snapshot, { receivers, modules }) {
 		seen.add(key);
 		choices.push({
 			key,
+			receiverType: s.selfType,
 			qualifiedName: `${s.module}.${s.name}`,
 			name: s.name,
 			label: s.name,
