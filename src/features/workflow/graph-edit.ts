@@ -11,6 +11,7 @@ import type {
 	StructuredGraph,
 	WorkflowSession,
 } from "@analytics-studio/sdk";
+import type { RemotePicker } from "./add-step";
 
 // Preserve graph identity and revision from the gesture that produced the command.
 export function request(
@@ -269,4 +270,47 @@ export function pickerOptions(
 			},
 		];
 	});
+}
+
+export type CallAdapter = {
+	history?: WorkflowSession | StructuredGraph;
+	locked?: boolean;
+	graph?: GraphSnapshot;
+	writer?: GraphEditor;
+	changed?: () => void;
+	local?: WorkflowSession;
+	discovery?:
+		| RemotePicker["discovery"]
+		| WorkflowSession
+		| CanvasEditor["editor"];
+	immediate?: boolean;
+};
+export function callAdapter(
+	session?: WorkflowSession | CanvasEditor,
+	remote?: RemotePicker,
+): CallAdapter {
+	if (!session)
+		return {
+			discovery: remote?.discovery,
+			graph: remote?.graph,
+			writer: remote?.writer,
+			changed: remote?.changed,
+		};
+	if ("editor" in session)
+		return {
+			history: session.editor,
+			locked: session.locked,
+			immediate: true,
+			discovery: session.editor,
+			graph: session.editor.readGraph(),
+			writer: session.editor,
+			changed: session.changed,
+		};
+	return {
+		graph: session.readGraph?.(),
+		writer: session.graphControls ? session : undefined,
+		discovery: session,
+		history: session,
+		local: session,
+	};
 }

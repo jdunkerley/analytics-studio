@@ -29,6 +29,7 @@ import {
 	type OutputResult,
 	projectResults,
 } from "./results";
+import { notifySubscribers } from "./subscribers";
 
 // Project only declared fields. Adapter metadata can contain mutable state
 // or cycles and must never enter the serialisable graph or be frozen here.
@@ -428,18 +429,7 @@ export class WorkflowSession implements GraphEditor, ObservableEditor {
 	};
 	private publish(state: SessionState) {
 		this.state = state;
-		for (const listener of this.listeners) {
-			try {
-				listener();
-			} catch (error) {
-				// Observers cannot veto a state transition or starve later observers.
-				try {
-					this.onSubscriberError?.(error);
-				} catch {
-					/* Reporting is best effort. */
-				}
-			}
-		}
+		notifySubscribers(this.listeners, this.onSubscriberError);
 	}
 	edit(source: string) {
 		return this.evaluate(source);

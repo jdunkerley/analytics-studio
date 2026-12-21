@@ -11,6 +11,7 @@ import { expect, it, vi } from "vitest";
 import { AddStep, AsyncComponents, type RemotePicker } from "./add-step";
 import { CardArguments } from "./arguments";
 import { Calls, useCalls } from "./calls";
+import { callAdapter } from "./graph-edit";
 import { WorkflowCanvas } from "./workflow-canvas";
 
 it("resolves remote operations in the shared picker and explains unsupported arguments", async () => {
@@ -674,8 +675,7 @@ it.each([
 					kind: "table" as const,
 					bindings: [],
 				})),
-				undefined,
-				r,
+				callAdapter(undefined, r),
 				false,
 				() => {},
 			),

@@ -378,7 +378,7 @@ export function CardArguments({ id }: { id: string }) {
 				<button
 					type="button"
 					className="disclosure"
-					disabled={!!actions.pending}
+					disabled={actions.pending}
 					aria-label={"Discard " + c.name}
 					onClick={() => actions.discard(c)}
 				>
@@ -386,7 +386,7 @@ export function CardArguments({ id }: { id: string }) {
 				</button>
 			)}
 			{c.error && <p role="alert">{c.error}</p>}
-			{actions.pending === id ? (
+			{actions.pendingId === id ? (
 				<span>Updating…</span>
 			) : (
 				missingArguments(c.op, c.values).length > 0 && (

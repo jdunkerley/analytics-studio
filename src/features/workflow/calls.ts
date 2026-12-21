@@ -1,13 +1,13 @@
-import type { WorkflowSession } from "@analytics-studio/sdk";
 import {
 	argumentTargets,
 	bindArgument,
+	type CallDraft as Call,
+	CallSession,
+	type CallChoice as Choice,
 	feedPort,
-	type GraphEditor,
 	type GraphSnapshot,
 	missingArguments,
 	type Operation,
-	type PortRef,
 	refreshFeed,
 	startCall,
 } from "@analytics-studio/sdk";
@@ -15,76 +15,33 @@ import {
 	createContext,
 	useEffect,
 	useEffectEvent,
-	useRef,
+	useLayoutEffect,
 	useState,
+	useSyncExternalStore,
 } from "react";
-import type { RemotePicker } from "./add-step";
 import {
 	appendStep,
-	type CanvasEditor,
+	type CallAdapter,
 	request,
 	singleOutput,
 	submit,
 } from "./graph-edit";
 import type { CanvasNode } from "./workflow-canvas";
-export type Choice = Omit<Operation, "append"> &
-	Partial<Pick<Operation, "append">>;
-type Call = {
-	id: string;
-	op: Choice;
-	name: string;
-	values: readonly string[];
-	// Resolve each visible feed label against the revision that supplied its choices.
-	choiceGraph?: GraphSnapshot;
-	ports?: readonly (PortRef | undefined)[];
-	existing?: boolean;
-	revision?: number;
-	stale?: boolean;
-	submitAfterRefresh?: boolean;
-	graphId?: string;
-	error?: string;
-};
-type Bridge = {
-	graph?: GraphSnapshot;
-	writer?: GraphEditor;
-	changed?: () => void;
-	local?: WorkflowSession;
-};
-function bridge(
-	session?: WorkflowSession | CanvasEditor,
-	remote?: RemotePicker,
-): Bridge {
-	if (!session)
-		return {
-			graph: remote?.graph,
-			writer: remote?.writer,
-			changed: remote?.changed,
-		};
-	if ("editor" in session)
-		return {
-			graph: session.editor.readGraph(),
-			writer: session.editor,
-			changed: session.changed,
-		};
-	return {
-		graph: session.readGraph?.(),
-		writer: session.graphControls ? session : undefined,
-		local: session,
-	};
-}
 export function useCalls(
 	confirmed: readonly CanvasNode[],
-	session: WorkflowSession | CanvasEditor | undefined,
-	remote: RemotePicker | undefined,
+	adapter: CallAdapter,
 	locked: boolean,
 	focus: (id: string) => void,
 ) {
-	const { graph, writer, changed, local } = bridge(session, remote);
-	const [pending, setPending] = useState<string>();
-	const guard = useRef(false);
-	const [drafts, set] = useState<Call[]>([]);
-	const [removed, redo] = useState<Call[]>([]);
-
+	const { graph, writer, changed, local, discovery, immediate } = adapter;
+	const [store] = useState(() => new CallSession(graph));
+	const {
+		pending: pendingId,
+		drafts,
+		removed,
+	} = useSyncExternalStore(store.subscribe, store.read);
+	const pending = pendingId !== undefined;
+	useLayoutEffect(() => store.sync(graph), [graph, store]);
 	useEffect(() => {
 		if (!graph || pending) return;
 		let active = true;
@@ -93,9 +50,6 @@ export function useCalls(
 				if (c.graphId !== g.graphId || c.existing)
 					throw Error("Workflow changed. Discard and edit this card again.");
 				const producer = c.op.producer;
-				const discovery =
-					remote?.discovery ??
-					(session && "editor" in session ? session.editor : local);
 				if (!discovery?.discover)
 					throw Error("Component discovery unavailable.");
 				const r = await discovery.discover({
@@ -135,23 +89,14 @@ export function useCalls(
 							". Check this input before continuing.",
 					}),
 				};
-				set((prev) => prev.map((x) => (x === c ? refreshed : x)));
+				store.refresh(g, c, refreshed);
 			} catch (e) {
 				if (active)
-					set((prev) =>
-						prev.map((x) =>
-							x === c
-								? {
-										...c,
-										error:
-											e instanceof Error
-												? e.message
-												: "Could not refresh inputs.",
-										stale: true,
-									}
-								: x,
-						),
-					);
+					store.refresh(g, c, {
+						...c,
+						error: e instanceof Error ? e.message : "Could not refresh inputs.",
+						stale: true,
+					});
 			}
 		}
 		for (const c of drafts)
@@ -163,7 +108,7 @@ export function useCalls(
 		return () => {
 			active = false;
 		};
-	}, [drafts, graph, local, pending, remote, session]);
+	}, [drafts, graph, discovery, pending, store]);
 	const existing: Call[] = (graph?.nodes ?? []).flatMap((node) => {
 		const d = node.parameters;
 		if (!d) return [];
@@ -193,80 +138,51 @@ export function useCalls(
 		...existing.filter((e) => !drafts.some((d) => d.id === e.id)),
 		...drafts,
 	];
-	const blocked = locked || !!pending;
-	function drop(id: string) {
-		set((prev) => prev.filter((c) => c.id !== id));
-	}
-	function save(c: Call) {
-		set((prev) =>
-			prev.some((x) => x.id === c.id)
-				? prev.map((x) => (x.id === c.id ? c : x))
-				: [...prev, c],
-		);
-	}
-	async function update(c: Call) {
-		if (guard.current || locked) return;
-		redo([]);
-		if (missingArguments(c.op, c.values).length) {
-			save({ ...c, submitAfterRefresh: false });
-			return;
-		}
-		// Finishing a new card while its inputs refresh is still one user submission.
-		if (
-			graph &&
-			c.graphId === graph.graphId &&
-			!c.existing &&
-			c.revision !== graph.revision
-		) {
-			save({ ...c, submitAfterRefresh: true });
-			return;
-		}
-		if (!session || !("editor" in session)) save(c);
-		guard.current = true;
-		setPending(c.id);
-		try {
-			const op = c.op;
-			if (graph && writer) {
-				if (c.graphId !== graph.graphId || c.revision !== graph.revision)
-					throw Error("Workflow changed. Check the inputs and try again.");
-				const args = {
-					operationId: op.component?.key ?? op.id,
-					producer: op.producer ? singleOutput(graph, op.producer) : undefined,
-					values: c.values,
-				};
-				const edit = request(
-					graph,
-					c.existing
-						? { kind: "configure", nodeId: c.id, ...args }
-						: { kind: "create", name: c.name, ...args },
-				);
-				const preview = writer.previewGraphEdit(edit);
-				if (preview.status === "unchanged") {
-					drop(c.id);
-					return;
-				}
-				if (preview.status !== "ready")
-					throw Error(
-						preview.status === "rejected"
-							? preview.message
-							: "Workflow changed. Try again.",
+	const blocked = locked || pending;
+	function update(c: Call) {
+		if (locked) return;
+		return store.update(
+			c,
+			async () => {
+				const op = c.op;
+				if (graph && writer) {
+					if (c.graphId !== graph.graphId || c.revision !== graph.revision)
+						throw Error("Workflow changed. Check the inputs and try again.");
+					const args = {
+						operationId: op.component?.key ?? op.id,
+						producer: op.producer
+							? singleOutput(graph, op.producer)
+							: undefined,
+						values: c.values,
+					};
+					const edit = request(
+						graph,
+						c.existing
+							? { kind: "configure", nodeId: c.id, ...args }
+							: { kind: "create", name: c.name, ...args },
 					);
-				const result = await submit(writer, edit);
-				changed?.();
-				if (!c.existing && result?.affected[0] && !local)
-					focus(result.affected[0]);
-			} else if (local && op.append) {
-				await appendStep(local, op as Operation, c.name, c.values, {
-					current: local.read().revision,
-				});
-			} else throw Error("This project is read-only.");
-			drop(c.id);
-		} catch (e) {
-			save({ ...c, error: e instanceof Error ? e.message : "Unable to save." });
-		} finally {
-			guard.current = false;
-			setPending(undefined);
-		}
+					const preview = writer.previewGraphEdit(edit);
+					if (preview.status === "unchanged") {
+						return;
+					}
+					if (preview.status !== "ready")
+						throw Error(
+							preview.status === "rejected"
+								? preview.message
+								: "Workflow changed. Try again.",
+						);
+					const result = await submit(writer, edit);
+					changed?.();
+					if (!c.existing && result?.affected[0] && !local)
+						focus(result.affected[0]);
+				} else if (local && op.append) {
+					await appendStep(local, op as Operation, c.name, c.values, {
+						current: local.read().revision,
+					});
+				} else throw Error("This project is read-only.");
+			},
+			!immediate,
+		);
 	}
 	const resume = useEffectEvent((c: Call) => {
 		void update({ ...c, submitAfterRefresh: false });
@@ -317,28 +233,14 @@ export function useCalls(
 			values,
 		});
 	}
-	function discard(c: Call) {
-		drop(c.id);
-		redo((prev) => [...prev, c]);
-	}
-	function undo() {
-		const c = drafts.at(-1);
-		if (c) discard(c);
-	}
-	function restore() {
-		const c = removed.at(-1);
-		if (c) {
-			save(c);
-			redo((prev) => prev.slice(0, -1));
-		}
-	}
+	const { discard, undo, restore } = store;
 	const nodes: readonly CanvasNode[] = [
 		...confirmed,
 		...drafts
 			.filter(
 				(c) =>
 					!c.existing &&
-					!(pending === c.id && confirmed.some((n) => n.name === c.name)),
+					!(pendingId === c.id && confirmed.some((n) => n.name === c.name)),
 			)
 			.map((c) => {
 				const self = confirmed.find((n) => n.id === c.op.producer);
@@ -399,6 +301,7 @@ export function useCalls(
 		list,
 		blocked,
 		pending,
+		pendingId,
 		change,
 		discard,
 		nodes,
