@@ -21,7 +21,8 @@ export interface Provider {
 }
 
 // Project identity survives File switches, while each connection has its own owner.
-let closing: Promise<unknown> = Promise.resolve();
+let closing: Promise<void> = Promise.resolve();
+let retryClose: (() => Promise<void>) | undefined;
 let projectKey: string | undefined;
 function localProject(onLost?: () => void): Project {
 	let stale = false;
@@ -51,13 +52,8 @@ function localProject(onLost?: () => void): Project {
 			keepalive: method === "close",
 			signal: method === "status" ? AbortSignal.timeout(5000) : undefined,
 		});
-		if (
-			method === "discover" &&
-			(response.status === 409 || response.status === 503)
-		)
-			throw Error(
-				"The local project session ended. Switch projects and reopen Enso tables from File.",
-			);
+		// A different owner means this token no longer holds the project.
+		if (method === "close" && response.status === 409) return;
 		if (!response.ok)
 			throw Error(
 				response.status === 409
@@ -104,7 +100,15 @@ function localProject(onLost?: () => void): Project {
 		closed = true;
 		clearTimeout(timer);
 		window.removeEventListener("pagehide", close);
-		if (opening) closing = send("close").catch(() => {});
+		if (opening) {
+			const release = async () => {
+				await send("close");
+				retryClose = undefined;
+			};
+			closing = release().catch(() => {
+				retryClose = release;
+			});
+		}
 	}
 	window.addEventListener("pagehide", close);
 	let graph: GraphSnapshot;
@@ -122,6 +126,7 @@ function localProject(onLost?: () => void): Project {
 	return {
 		async readWorkflow() {
 			await closing;
+			if (!closed && retryClose) await retryClose();
 			if (closed) throw Error("Project closed.");
 			opening = true;
 			const data = await send("open");
