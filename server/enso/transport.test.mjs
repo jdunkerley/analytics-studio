@@ -69,14 +69,22 @@ test("local project routes isolate owners, cap bodies and never forward client p
 });
 test("closing an opening project aborts startup and releases the owner", async (t) => {
 	const started = Promise.withResolvers();
+	let aborted = false;
 	const routes = projectRoutes(async (signal) => {
 		if (!started.signal) {
 			started.signal = true;
 			started.resolve();
 			await new Promise((_, reject) => {
-				signal?.addEventListener("abort", () => reject(signal.reason), {
-					once: true,
-				});
+				signal?.addEventListener(
+					"abort",
+					() => {
+						aborted = signal.aborted;
+						reject(signal.reason);
+					},
+					{
+						once: true,
+					},
+				);
 				setTimeout(() => reject(Error("late")), 1500).unref();
 			});
 		}
@@ -101,6 +109,7 @@ test("closing an opening project aborts startup and releases the owner", async (
 	await started.promise;
 	assert.equal((await send("close", token)).status, 200);
 	assert.equal((await pending).status, 409);
+	assert.equal(aborted, true);
 	const next = randomUUID();
 	assert.equal((await send("open", next)).status, 200);
 	await send("close", next);

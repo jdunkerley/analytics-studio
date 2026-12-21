@@ -87,7 +87,7 @@ export function projectRoutes(open) {
 			if (closing || active !== opening) return send(409);
 			return send(200, snapshot);
 		} catch (error) {
-			if (cancelled.has(token)) return send(409);
+			if (req.url !== "/close" && cancelled.has(token)) return send(409);
 			console.error(
 				"Studio project request failed",
 				error.name,

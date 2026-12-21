@@ -55,7 +55,7 @@ export function waitForMain(events, id, signal) {
 		signal.addEventListener("abort", abort, { once: true });
 	});
 }
-export async function duringStartup(pending, signal, execution) {
+async function duringStartup(pending, signal, execution) {
 	signal.throwIfAborted();
 	const interrupted = Promise.withResolvers();
 	const abort = () => interrupted.reject(signal.reason);
@@ -66,6 +66,45 @@ export async function duringStartup(pending, signal, execution) {
 	} finally {
 		signal.removeEventListener("abort", abort);
 	}
+}
+export async function sendRpc(ws, pending, method, params, startup, execution) {
+	const id = randomUUID();
+	const response = Promise.withResolvers();
+	const timer = setTimeout(
+		() => response.reject(Error(`Enso request timed out: ${method}`)),
+		30000,
+	);
+	pending.set(id, response);
+	try {
+		ws.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+		return startup
+			? await duringStartup(response.promise, startup, execution)
+			: await response.promise;
+	} finally {
+		clearTimeout(timer);
+		pending.delete(id);
+	}
+}
+export function initialSuggestions(initial, buffered) {
+	const entries = new Map();
+	let currentVersion = 0;
+	function merge(batch) {
+		if (batch.currentVersion < currentVersion) return;
+		currentVersion = batch.currentVersion;
+		for (const { id, suggestion, type } of batch.entries ?? batch.updates) {
+			if (type === "Remove") entries.delete(id);
+			else if (suggestion) entries.set(id, { id, suggestion });
+		}
+	}
+	merge(initial);
+	for (const batch of buffered) merge(batch);
+	return {
+		entries,
+		merge,
+		get currentVersion() {
+			return currentVersion;
+		},
+	};
 }
 export async function openSession({ engine, project, signal }) {
 	signal?.throwIfAborted();
@@ -155,22 +194,14 @@ export async function openSession({ engine, project, signal }) {
 	};
 	async function request(method, params = {}) {
 		if (closed) throw Error("Enso session closed.");
-		const id = randomUUID();
-		const response = Promise.withResolvers();
-		const timer = setTimeout(
-			() => response.reject(Error(`Enso request timed out: ${method}`)),
-			30000,
+		return sendRpc(
+			ws,
+			pending,
+			method,
+			params,
+			starting ? startup : undefined,
+			execution,
 		);
-		pending.set(id, response);
-		try {
-			ws.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
-			return starting
-				? await duringStartup(response.promise, startup, execution)
-				: await response.promise;
-		} finally {
-			clearTimeout(timer);
-			pending.delete(id);
-		}
 	}
 	try {
 		await once(child, "spawn");
@@ -258,20 +289,10 @@ export async function openSession({ engine, project, signal }) {
 		await executionComplete;
 		// Request the snapshot only after imports have executed. This engine
 		// invalidates its index and delivers library entries as notifications.
-		updates.length = 0;
 		const initial = await request("search/getSuggestionsDatabase");
-		const entries = new Map();
-		let currentVersion = 0;
-		function merge(batch) {
-			if (batch.currentVersion < currentVersion) return;
-			currentVersion = batch.currentVersion;
-			for (const { id, suggestion, type } of batch.entries ?? batch.updates) {
-				if (type === "Remove") entries.delete(id);
-				else if (suggestion) entries.set(id, { id, suggestion });
-			}
-		}
-		merge(initial);
-		let processed = 0;
+		const index = initialSuggestions(initial, updates);
+		const { entries, merge } = index;
+		let processed = updates.length;
 		while (true) {
 			startup.throwIfAborted();
 			while (processed < updates.length) merge(updates[processed++]);
@@ -288,7 +309,10 @@ export async function openSession({ engine, project, signal }) {
 		}
 		stop();
 		starting = false;
-		const snapshot = { currentVersion, entries: [...entries.values()] };
+		const snapshot = {
+			currentVersion: index.currentVersion,
+			entries: [...entries.values()],
+		};
 		return {
 			pid: child.pid,
 			request,
