@@ -10,6 +10,7 @@ import {
 import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { FileSlot } from "@/features/shell/shell";
+import { projectLimit } from "@/import-table";
 import { ComponentBrowser } from "./component-browser";
 import { request, singleOutput, submit } from "./graph-edit";
 import { WorkflowCanvas } from "./workflow-canvas";
@@ -489,6 +490,10 @@ export function StructuredProject({ active }: { active: boolean }) {
 					const selected = e.currentTarget.files?.[0];
 					e.currentTarget.value = "";
 					if (!selected) return;
+					if (selected.size > projectLimit) {
+						report("Project file too large. Your graph is unchanged.");
+						return;
+					}
 					load(true);
 					try {
 						const next = StructuredGraph.open(await selected.text());

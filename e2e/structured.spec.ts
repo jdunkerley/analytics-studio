@@ -573,3 +573,23 @@ test("protects an unsubmitted structured rename from reload", async ({
 	await expect(p.getByRole("button", { name: "Rename table" })).toBeVisible();
 	expect(await canLeave()).toBe(true);
 });
+
+test("rejects oversized graphs before reading the file", async ({
+	page: p,
+}) => {
+	await p.goto("/");
+	await openExample(p, "structured");
+	const input = p.getByLabel("Graph file");
+	await input.evaluate((element) => {
+		const file = new File(["{}"], "too-big.json");
+		Object.defineProperty(file, "size", { value: 2 ** 30 });
+		Object.defineProperty(file, "text", {
+			value: () => {
+				throw Error("Unexpected read");
+			},
+		});
+		Object.defineProperty(element, "files", { value: [file] });
+		element.dispatchEvent(new Event("change", { bubbles: true }));
+	});
+	await expect(p.getByRole("alert")).toContainText("Project file too large.");
+});
