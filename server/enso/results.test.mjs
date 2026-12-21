@@ -21,7 +21,10 @@ async function createView(t) {
 	const indexDoc = new Doc(),
 		doc = new Doc();
 	new DistributedProject(indexDoc).adoptVisualizationsDoc(doc);
-	const provider = Object.assign(new EventEmitter(), { destroy() {} });
+	const provider = Object.assign(new EventEmitter(), {
+		synced: true,
+		destroy() {},
+	});
 	const view = await openResults({
 		indexDoc,
 		contextId: crypto.randomUUID(),
@@ -268,11 +271,40 @@ test(
 		provider.destroy = () => {
 			if (++attempts === 1) throw Error("busy");
 		};
+		const pending = view.read({ nodes });
 		provider.emit("connection-close");
+		await assert.rejects(pending, /session closed/);
 		await assert.rejects(view.read({ nodes }), /session closed/);
 		assert.throws(() => view.close(), /busy/);
 		view.close();
 		view.close();
 		assert.equal(attempts, 2);
+	},
+);
+test(
+	"a transient connection failure before the first sync cannot publish partial slots",
+	upstream,
+	async (t) => {
+		const { view, nodes, provider, vis } = await createView(t);
+		provider.synced = false;
+		const controller = new AbortController();
+		const pending = view.read({ nodes }, controller.signal);
+		pending.catch(() => {});
+		try {
+			assert.equal(vis.slots.size, 0);
+			provider.emit("connection-close");
+			provider.synced = true;
+			provider.emit("sync", true);
+			await new Promise((resolve) => setImmediate(resolve));
+			assert.equal(vis.slots.size, 2);
+			controller.abort();
+			await assert.rejects(
+				pending,
+				(error) => error === controller.signal.reason,
+			);
+			assert.equal(vis.slots.size, 0);
+		} finally {
+			controller.abort();
+		}
 	},
 );

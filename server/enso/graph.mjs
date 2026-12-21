@@ -121,7 +121,7 @@ export async function projectGraph(
 	return {
 		graphId,
 		revision,
-		capabilities: { source: true, execution: true, history: false },
+		capabilities: { source: true, execution: true, history: true },
 		nodes: [...assignments.values()],
 	};
 }

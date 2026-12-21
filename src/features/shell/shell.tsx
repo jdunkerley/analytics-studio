@@ -156,7 +156,7 @@ export function Shell({ children }: { children: ReactNode }) {
 				</Menu>
 				<Menu name="Edit">
 					<div ref={setEdit} />
-					{(example === "original" || provider) && (
+					{example === "original" && (
 						<span className="text-muted text-sm">Read-only workflow</span>
 					)}
 				</Menu>
@@ -166,9 +166,10 @@ export function Shell({ children }: { children: ReactNode }) {
 					className="flex items-center gap-2 text-muted text-sm"
 					role="status"
 				/>
-				{(example === "original" || provider) && (
+				{example === "original" && (
 					<span className="text-muted">Read-only</span>
 				)}
+				{provider && <span className="text-muted">Temporary project</span>}
 				<ThemeControl />
 			</header>
 			<main className="flex min-h-0 flex-1 flex-col">

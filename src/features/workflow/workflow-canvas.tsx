@@ -20,7 +20,7 @@ import {
 	EditSlot,
 	StructuredExample,
 } from "@/features/shell/shell";
-import { AddStep } from "./add-step";
+import { AddStep, AsyncComponents } from "./add-step";
 import { CardForm } from "./card-form";
 import { Graph, streamLayout } from "./graph";
 import { type CanvasEditor, request, submit } from "./graph-edit";
@@ -138,7 +138,10 @@ export function WorkflowCanvas({
 				}
 			/>
 		);
-	const commands = history && (
+	const remote = useContext(AsyncComponents);
+	const actions = history ?? remote?.history;
+	const [moving, move] = useState(false);
+	const commands = actions && (
 		<>
 			{(["undo", "redo"] as const).map((action) => (
 				<button
@@ -149,10 +152,19 @@ export function WorkflowCanvas({
 					disabled={
 						locked ||
 						!!form ||
-						!(action === "undo" ? history.canUndo : history.canRedo)
+						moving ||
+						!(action === "undo" ? actions.canUndo : actions.canRedo)
 					}
 					onClick={() => {
-						history[action]();
+						if (remote?.history) {
+							move(true);
+							report("");
+							void remote.history[action]()
+								.catch(() => report("History failed. Reopen the project."))
+								.finally(() => move(false));
+							return;
+						}
+						history?.[action]();
 						if (session && "editor" in session) session.changed();
 					}}
 				>
@@ -164,8 +176,8 @@ export function WorkflowCanvas({
 	return (
 		<CardForm.Provider value={{ open: !!form, register }}>
 			{editSlot
-				? session &&
-					("editor" in session ? structured : filtered) &&
+				? (remote?.history ||
+						(session && ("editor" in session ? structured : filtered))) &&
 					createPortal(commands, editSlot)
 				: commands}
 			{tools && <div className="history-tools">{tools}</div>}

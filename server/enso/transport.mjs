@@ -84,7 +84,17 @@ export function projectRoutes(open) {
 			!/^[a-f0-9-]{36}$/.test(token)
 		)
 			return send(403);
-		if (!["/open", "/close", "/read", "/discover"].includes(req.url))
+		if (
+			![
+				"/open",
+				"/close",
+				"/read",
+				"/discover",
+				"/commit",
+				"/undo",
+				"/redo",
+			].includes(req.url)
+		)
 			return send(404);
 		let data;
 		let size = 0;
@@ -104,7 +114,16 @@ export function projectRoutes(open) {
 					? Object.keys(data).some(
 							(key) => !["graphId", "revision", "context"].includes(key),
 						) || data.context?.kind !== "append"
-					: Object.keys(data).length)
+					: req.url === "/undo" || req.url === "/redo"
+						? Object.keys(data).some(
+								(k) => !["graphId", "baseRevision"].includes(k),
+							)
+						: req.url === "/commit"
+							? Object.keys(data).some(
+									(key) =>
+										!["graphId", "baseRevision", "commands"].includes(key),
+								) || !Array.isArray(data.commands)
+							: Object.keys(data).length)
 			)
 				return send(400);
 		} catch {
@@ -155,7 +174,11 @@ export function projectRoutes(open) {
 			const snapshot =
 				req.url === "/discover"
 					? await project.discover(data)
-					: await project.read();
+					: req.url === "/commit"
+						? await project.commit(data)
+						: req.url === "/undo" || req.url === "/redo"
+							? await project.history(req.url.slice(1), data)
+							: await project.read();
 			if (closing || active !== opening) return send(409);
 			if (project.disconnected) {
 				await close();

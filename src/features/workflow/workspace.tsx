@@ -41,14 +41,31 @@ function ProjectView({ provider }: { provider: Provider }) {
 			if (disposed) return;
 			try {
 				project = provider.connect();
-				const next = await project.readWorkflow();
-				if (!disposed) {
+				const current = project;
+				await current.readWorkflow();
+				function refresh() {
+					if (disposed) return;
 					setPicker({
-						graph: project.readGraph(),
-						discovery: project.discovery,
+						graph: current.readGraph(),
+						discovery: current.discovery,
+						writer: current,
+						history: {
+							canUndo: current.canUndo,
+							canRedo: current.canRedo,
+							undo: async () => {
+								await current.history("undo");
+								refresh();
+							},
+							redo: async () => {
+								await current.history("redo");
+								refresh();
+							},
+						},
+						changed: refresh,
 					});
-					setSnapshot(next);
+					setSnapshot(current.snapshot());
 				}
+				refresh();
 			} catch (error) {
 				if (!disposed)
 					setError(

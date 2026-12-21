@@ -244,11 +244,22 @@ the same canvas as Bike trips. Select a card and open **Inspector** to
 inspect the result. Click **+** on an output to browse methods for its type.
 Search for **take** on the trips table and select it to inspect its arguments
 and defaults. Switching away closes the session and removes the
-temporary project. This first integration is read-only. It supports one
+temporary project. This example supports one
 tab at a time and does not open arbitrary files.
 
+On the edge of **trips**, choose **+**, search for **take** and enter
+`2` as the range. Leave the range blank to use Enso's default. Add
+**row_count** to the resulting table to see its size. Use **Edit → Undo**
+and **Edit → Redo** to replay these edits. Enso saves to the disposable
+project only. Closing it discards edits and history.
+
+Studio lists direct receiver methods from the initial Enso suggestions
+for this fixture's imports. Other methods are available for inspection.
+Only the two table operations above accept edits, with integer arguments
+or omitted defaults. Changes to the library index require reopening.
+
 Studio sends same-origin JSON POST requests to `/api/studio/open`,
-`/read`, `/discover` and `/close` under the same prefix. A per-tab token identifies the
+`/read`, `/discover`, `/commit`, `/undo`, `/redo` and `/close` under the same prefix. A per-tab token identifies the
 owner. Another owner receives HTTP 409 until teardown finishes. Idle
 sessions expire after 15 minutes. Use Vite’s q command to stop Studio.
 The development and preview close hooks await cleanup. Ctrl+C and abrupt

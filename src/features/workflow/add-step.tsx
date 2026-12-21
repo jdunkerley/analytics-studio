@@ -1,6 +1,7 @@
 import {
 	DiscoveryCursor,
 	type GraphDiscovery,
+	type GraphEditor,
 	type GraphSnapshot,
 	type Operation,
 	type WorkflowSession,
@@ -23,7 +24,18 @@ import {
 	singleOutput,
 	submit,
 } from "./graph-edit";
-export type RemotePicker = { discovery: GraphDiscovery; graph: GraphSnapshot };
+export type RemotePicker = {
+	discovery: GraphDiscovery;
+	graph: GraphSnapshot;
+	writer?: Pick<GraphEditor, "commitGraphEdit">;
+	changed?: () => void;
+	history?: {
+		canUndo: boolean;
+		canRedo: boolean;
+		undo(): Promise<void>;
+		redo(): Promise<void>;
+	};
+};
 export const AsyncComponents = createContext<RemotePicker | undefined>(
 	undefined,
 );
@@ -126,7 +138,20 @@ export function AddStep({
 						id: d.key,
 						producer: id,
 						component: d,
-						validate: () => d.unavailable ?? "This project is read-only.",
+						validate: (name, values) => {
+							if (!target.writer) return "This project is read-only.";
+							if (!name.trim()) return "Enter a step name.";
+							if (
+								values.some((value, i) =>
+									value === ""
+										? !d.arguments[i]?.optional
+										: !Number.isSafeInteger(Number(value)) ||
+											!/^-?(0|[1-9][0-9]*)$/.test(value),
+								)
+							)
+								return "Enter a whole number or use the default.";
+							return undefined;
+						},
 					})),
 				);
 			} catch (reason) {
@@ -173,7 +198,8 @@ export function AddStep({
 	const issue =
 		choice?.component?.unavailable ?? choice?.validate(name, values);
 	const valid = choice && !issue;
-	const inspectOnly = !!remote;
+	const inspectOnly =
+		!!remote && (!remote.writer || !!choice?.component?.unavailable);
 	const field = "block w-full mt-1 p-2 rounded-md border border-line bg-white";
 	return (
 		<>
@@ -325,17 +351,20 @@ export function AddStep({
 						className="space-y-3"
 						onSubmit={async (e) => {
 							e.preventDefault();
-							if (!valid || pending || "discovery" in session) return;
+							if (!valid || pending) return;
 							setPending(true);
 							report("");
 							try {
-								if ("editor" in session) {
+								if ("editor" in session || "discovery" in session) {
+									const writer =
+										"editor" in session ? session.editor : session.writer;
+									if (!writer) return;
 									if (!graph || graph.revision !== openedAt.current)
 										throw Error(
 											"Workflow changed. Choose the component again.",
 										);
-									await submit(
-										session.editor,
+									const result = await submit(
+										writer,
 										request(graph, {
 											kind: "create",
 											operationId: choice.id,
@@ -346,14 +375,22 @@ export function AddStep({
 												: undefined,
 										}),
 									);
-									session.changed();
+									if (!result) throw Error("Step was not created.");
+									session.changed?.();
+									if ("discovery" in session) {
+										dialog.current?.close();
+										if (result.affected[0]) focusAdded(result.affected[0]);
+										return;
+									}
 								} else if ("append" in choice)
 									await appendStep(session, choice, name, values, openedAt);
 								dialog.current?.close();
 								const added = (
 									"editor" in session
 										? session.editor.readGraph().nodes
-										: session.read().snapshot.steps
+										: "read" in session
+											? session.read().snapshot.steps
+											: []
 								).find((step) => step.name === name);
 								if (added) focusAdded(added.id);
 							} catch (reason) {

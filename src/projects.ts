@@ -1,9 +1,17 @@
 import type {
 	GraphDiscovery,
+	GraphEditor,
 	GraphSnapshot,
 	WorkflowClient,
+	WorkflowSnapshot,
 } from "@analytics-studio/sdk";
-export interface Project extends WorkflowClient {
+export interface Project
+	extends WorkflowClient,
+		Pick<GraphEditor, "commitGraphEdit"> {
+	snapshot(): WorkflowSnapshot;
+	readonly canUndo: boolean;
+	readonly canRedo: boolean;
+	history(action: "undo" | "redo"): Promise<void>;
 	discovery: GraphDiscovery;
 	readGraph(): GraphSnapshot;
 	close(): void;
@@ -16,7 +24,7 @@ export interface Provider {
 function localProject(): Project {
 	const token = crypto.randomUUID();
 	async function send(
-		method: "open" | "close" | "discover",
+		method: "open" | "close" | "discover" | "commit" | "undo" | "redo",
 		body: unknown = {},
 	) {
 		const response = await fetch("/api/studio/" + method, {
@@ -56,13 +64,47 @@ function localProject(): Project {
 	}
 	window.addEventListener("pagehide", close);
 	let graph: GraphSnapshot;
+	let snapshot: WorkflowSnapshot;
+	let canUndo = false,
+		canRedo = false;
+	function update(data: {
+		graph: GraphSnapshot;
+		snapshot: WorkflowSnapshot;
+		canUndo: boolean;
+		canRedo: boolean;
+	}) {
+		({ graph, snapshot, canUndo, canRedo } = data);
+	}
 	return {
 		async readWorkflow() {
 			const data = await send("open");
-			graph = data.graph;
-			return data.snapshot;
+			update(data);
+			return snapshot;
 		},
 		readGraph: () => graph,
+		get canUndo() {
+			return canUndo;
+		},
+		get canRedo() {
+			return canRedo;
+		},
+		async history(action) {
+			const data = await send(action, {
+				graphId: graph.graphId,
+				baseRevision: graph.revision,
+			});
+			if (data.status !== "committed")
+				throw Error("Workflow changed. Try again.");
+			update(data);
+		},
+		snapshot: () => snapshot,
+		async commitGraphEdit(edit) {
+			const data = await send("commit", edit);
+			if (data.status === "committed") {
+				update(data);
+			}
+			return data;
+		},
 		discovery: { discover: (query) => send("discover", query) },
 		close,
 	};

@@ -32,11 +32,15 @@ export async function openResults(session) {
 	let closed = false,
 		destroyed = false;
 	let active;
+	let initialized = false;
+	function disconnected() {
+		if (initialized) invalidate();
+	}
 	function invalidate() {
 		if (closed) return;
 		closed = true;
 		active?.reject(Error("Enso visualization session closed."));
-		provider.off("connection-close", invalidate);
+		provider.off("connection-close", disconnected);
 		unsubscribe();
 	}
 	function close() {
@@ -46,7 +50,7 @@ export async function openResults(session) {
 		destroyed = true;
 	}
 	const unsubscribe = session.on("closed", invalidate);
-	provider.on("connection-close", invalidate);
+	provider.on("connection-close", disconnected);
 	async function read(graph, signal) {
 		signal?.throwIfAborted();
 		if (closed || project.visualizationsDoc !== doc)
@@ -74,6 +78,24 @@ export async function openResults(session) {
 			30000,
 		);
 		try {
+			// Yjs reconnects during the initial handshake. No slots or results are
+			// valid until the visualization subdocument has synchronized.
+			if (!provider.synced) {
+				const ready = Promise.withResolvers();
+				const sync = (ok) => {
+					if (ok) ready.resolve();
+				};
+				provider.on("sync", sync);
+				try {
+					await Promise.race([ready.promise, pending.promise]);
+				} finally {
+					provider.off("sync", sync);
+				}
+				signal?.throwIfAborted();
+				if (closed || !provider.synced || project.visualizationsDoc !== doc)
+					throw Error("Enso visualization session closed.");
+			}
+			initialized = true;
 			for (const node of graph.nodes) {
 				ids.push(
 					vis.createSlot({

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { editAction } from "./menus";
 
 test("live project opens in the shared Studio workspace", async ({ page }) => {
 	test.skip(
@@ -10,11 +11,16 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 	const button = (name: string) =>
 		page.getByRole("button", { name, exact: true });
 	await page.getByLabel("File", { exact: true }).click({ timeout: 5000 });
+	const opened = page.waitForResponse(
+		(r) => r.url().endsWith("/api/studio/open"),
+		{ timeout: 120000 },
+	);
 	await button("Enso tables").click({ timeout: 3000 });
 	const trips = page.getByRole("article", { name: "trips", exact: true });
 	await expect(trips.or(page.getByRole("alert"))).toBeVisible({
 		timeout: 120000,
 	});
+	expect((await (await opened).json()).graph.capabilities.history).toBe(true);
 	await expect(trips.getByRole("table")).toContainText("North");
 	await expect(
 		page.getByRole("article", { name: "count", exact: true }),
@@ -33,7 +39,49 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 	await expect(take).toContainText("Standard.Table.Table.take");
 	await take.click();
 	await expect(dialog).toContainText("Default · First");
-	await page.keyboard.press("Escape");
+	await dialog.getByLabel("Step name").fill("first");
+	await dialog.getByRole("textbox", { name: /whole number/ }).fill("2");
+	await dialog.getByLabel("Step name").fill("trips");
+	await button("Add").click();
+	await expect(dialog.getByRole("alert")).toContainText("Name already exists.");
+	await expect(
+		dialog.getByRole("textbox", { name: /whole number/ }),
+	).toHaveValue("2");
+	await dialog.getByLabel("Step name").fill("first");
+	await expect(button("Add")).toBeEnabled();
+	await button("Add").click();
+	const first = page.getByRole("article", { name: "first", exact: true });
+	await expect(first.getByRole("table")).toContainText("East", {
+		timeout: 40000,
+	});
+	await expect(first.getByRole("table")).not.toContainText("West");
+	await button("Add step from first").click({ timeout: 5000 });
+	await dialog.getByRole("searchbox").fill("row_count");
+	await button("row_count · from first").click({ timeout: 5000 });
+	await dialog.getByLabel("Step name").fill("size");
+	await button("Add").click();
+	await expect(
+		page.getByRole("article", { name: "size", exact: true }),
+	).toContainText("2", { timeout: 40000 });
+	const size = page.getByRole("article", { name: "size", exact: true });
+	await expect(page.getByText("Read-only", { exact: true })).toHaveCount(0);
+	await editAction(page, "Undo");
+	await expect(size).toHaveCount(0, { timeout: 30000 });
+	await expect(first).toBeVisible();
+	await editAction(page, "Redo");
+	await expect(size).toContainText("2", { timeout: 30000 });
+	await button("Add step from trips").click({ timeout: 5000 });
+	await dialog.getByRole("searchbox").fill("take");
+	await take.click();
+	await dialog.getByLabel("Step name").fill("default_take");
+	await button("Add").click({ timeout: 5000 });
+	const defaultTake = page.getByRole("article", {
+		name: "default_take",
+		exact: true,
+	});
+	await expect(defaultTake.getByRole("table")).toContainText("North", {
+		timeout: 35000,
+	});
 	await button("Add step from count").click({ timeout: 5000 });
 	await expect(dialog.getByRole("searchbox")).toBeVisible();
 	await expect(dialog.locator(".component-choice").first()).toBeVisible();
