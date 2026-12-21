@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { editAction, openExample } from "./menus";
 
 test("trace inputs and rewire only the threshold", async ({ page: p }) => {
 	await p.goto("/");
-	await p.getByRole("combobox", { name: "Example" }).selectOption("filter");
+	await openExample(p, "filter");
 	const button = (name: string) => p.getByRole("button", { name, exact: true });
 	const card = (name: string) => p.getByRole("article", { name, exact: true });
 	const editor = p.getByRole("textbox", { name: "Workflow source" });
@@ -200,7 +201,7 @@ test("trace inputs and rewire only the threshold", async ({ page: p }) => {
 		["higher", "384"],
 		["minimum", "596"],
 	] as const) {
-		await button("Undo").click();
+		await editAction(p, "Undo");
 		await expect(editor).toContainText(
 			`stations.filter(column="Trips", at_least=${token})`,
 		);

@@ -1,5 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
+import { editAction, openExample } from "./menus";
 
 const data = "Station\tTrips\nNorth\t1\nEast\t\nWest\t1\nSouth\t4";
 const csv =
@@ -17,11 +18,11 @@ const total = (p: Page) =>
 	p.getByRole("article", { name: "total" }).locator(".step-result");
 async function start(p: Page) {
 	await p.goto("/");
-	await p.getByLabel("Example", { exact: true }).selectOption("filter");
+	await openExample(p, "filter");
 	await expect(total(p)).toHaveText("596", { timeout: 15000 });
 }
 async function menu(p: Page, name: string) {
-	await p.getByLabel("Project menu").click();
+	await p.getByLabel("File", { exact: true }).click();
 	await button(p, name).click();
 }
 async function preview(p: Page, text: string) {
@@ -165,9 +166,9 @@ test("paste, profile, filter, reopen and reconnect", async ({
 	await button(p, "Connect stations to an input…").click();
 	await button(p, "Connect · total.table: busy → stations").click();
 	await expect(total(p)).toHaveText("6");
-	await button(p, "Undo").click();
+	await editAction(p, "Undo");
 	await expect(total(p)).toHaveText("4");
-	await button(p, "Redo").click();
+	await editAction(p, "Redo");
 	await expect(total(p)).toHaveText("6");
 	const plain = await save(p, false);
 	expect(plain).not.toContain("North");

@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
+import { editAction, openExample } from "./menus";
 
 test("links graph edits, Code and document history by stable identity", async ({
 	page,
 }) => {
 	await page.goto("/");
-	await page.getByRole("combobox", { name: "Example" }).selectOption("filter");
+	await openExample(page, "filter");
 	const button = (name: string) =>
 		page.getByRole("button", { name, exact: true });
 	const editor = page.getByRole("textbox", { name: "Workflow source" });
@@ -64,11 +65,11 @@ test("links graph edits, Code and document history by stable identity", async ({
 		"false",
 	);
 	await button("Result for busy").click();
-	await button("Undo").click();
+	await editAction(page, "Undo");
 	await expect(total).toContainText("757");
 	await expect(editor).toContainText("limit = 160");
 	await selected("160");
-	await button("Redo").click();
+	await editAction(page, "Redo");
 	await selected("300");
 	await expect(total).toContainText("384");
 	const lines = await editor.locator(".cm-line").allTextContents();
@@ -99,7 +100,7 @@ test("links graph edits, Code and document history by stable identity", async ({
 	await button("Show in Code").click();
 	await editor.press("ControlOrMeta+End");
 	await page.keyboard.insertText(" # temporary");
-	await button("Undo").click();
+	await editAction(page, "Undo");
 	await expect(total).toHaveAttribute("data-selected", "true");
 	await selected('sum(busy, column="Trips")');
 });

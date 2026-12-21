@@ -69,7 +69,11 @@ evaluated. Create uses the component key (for example `bike.sum`) and an
 optional producer on the `result` output. Insert uses `bike.filter` with
 one threshold string on a sum’s `table` input. Bypass removes the filter
 and reconnects all consumers to its input. Swaps require two connected
-inputs. Required inputs cannot be cleared. Other unsupported operations
+inputs. Deleting a producer writes `missing()` for required tables and
+resets connected thresholds to 200. Blocked steps have no projected output.
+Version 6 files use assignment annotations `:alternate` and `:secondTotal` to retain
+surviving slot identities. A standalone @bike:external directive retains
+an imported dataset after deleting its source. Comments never set IDs. Other unsupported operations
 return a rejection. Number literals may use digit strings to keep leading
 zeroes. Code comments and line endings survive the edits.
 
@@ -135,11 +139,12 @@ right input. It has no Code view or evaluator. Use discovery to obtain
 component keys, arguments and defaults. Use `readGraph()` after committing
 or restoring history.
 
-Set an optional input to `unbound` to clear it. Delete leaves connections
-for the batch to repair. Bypass replaces every use of a filter with its
+Set an optional input to `unbound` to clear it. Delete resets optional inputs
+and marks required table inputs as `missing` until repaired. Native files
+encode that state as `missing()`. Bypass replaces every use of a filter with its
 upstream table. Move bypasses that filter then inserts it on a connected
 table input, keeping its ID and minimum. Only the final batch must be a
-valid acyclic graph. Disconnected required inputs and incompatible types
+valid acyclic graph. Explicitly clearing required inputs and incompatible types
 are rejected. Undo and redo advance revision and never recycle IDs.
 
 `save()` returns native JSON. `StructuredGraph.open(text)` validates the

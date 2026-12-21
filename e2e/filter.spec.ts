@@ -1,5 +1,6 @@
 import { evaluateBikeTrips } from "@analytics-studio/sdk/example";
 import { expect, test } from "@playwright/test";
+import { editAction, openExample } from "./menus";
 
 test("edits a filtered draft in DuckDB independently of the original", async ({
 	page,
@@ -7,10 +8,10 @@ test("edits a filtered draft in DuckDB independently of the original", async ({
 	const workers: string[] = [];
 	page.on("worker", (worker) => workers.push(worker.url()));
 	await page.goto("/");
-	const examples = page.getByRole("combobox", { name: "Example" });
+
 	await expect(page.getByText("855", { exact: true })).toBeVisible();
 	expect(workers).toHaveLength(0);
-	await examples.selectOption("filter");
+	await openExample(page, "filter");
 	const total = page.getByRole("article", { name: "total" });
 	await expect(total).toContainText("596", { timeout: 15000 });
 	const editor = page.getByRole("textbox", { name: "Workflow source" });
@@ -19,14 +20,14 @@ test("edits a filtered draft in DuckDB independently of the original", async ({
 		await page.keyboard.press("ControlOrMeta+a");
 		await page.keyboard.insertText(text);
 	};
-	const undo = page.getByRole("button", { name: "Undo", exact: true });
+	const undo = page.locator('[data-history="undo"]');
 	const rows = page.getByRole("table", { name: "busy" }).getByRole("row");
 	const source = evaluateBikeTrips(160).source;
 	await replace(source);
 	await expect(total).toContainText("757");
 	await expect(rows).toHaveCount(4);
 	await expect(rows.last()).toContainText("South Park");
-	await undo.click();
+	await editAction(page, "Undo");
 	await expect(total).toContainText("596");
 	await page.getByRole("button", { name: "Logs" }).click();
 	await expect(page.getByText(/Restored from document history/)).toBeVisible();
@@ -42,9 +43,9 @@ test("edits a filtered draft in DuckDB independently of the original", async ({
 	await expect(page.getByText(/Revision .* failed/)).toContainText("Line 2");
 	await page.getByRole("button", { name: "Code" }).click();
 	await expect(total).toContainText("757");
-	await examples.selectOption("original");
+	await openExample(page, "original");
 	await expect(page.getByText("855", { exact: true })).toBeVisible();
-	await examples.selectOption("filter");
+	await openExample(page, "filter");
 	await expect(page.getByRole("alert")).toBeVisible();
 	await editor.press("Escape");
 	await expect(editor).toContainText("minimum = 160");
@@ -60,7 +61,7 @@ test("edits a filtered draft in DuckDB independently of the original", async ({
 	await editor.press("ControlOrMeta+z");
 	await expect(editor).not.toContainText("# retain this");
 	await expect(editor).toContainText("minimum = 160");
-	await undo.click();
+	await editAction(page, "Undo");
 	await expect(editor).toContainText("# retain this");
 	for (const [minimum, value, count] of [
 		[212, 596, 2],
@@ -71,7 +72,7 @@ test("edits a filtered draft in DuckDB independently of the original", async ({
 		await expect(total.getByText(String(value), { exact: true })).toBeVisible();
 		await expect(rows).toHaveCount(count + 1);
 	}
-	for (let i = 0; i < 3; i++) await undo.click();
+	for (let i = 0; i < 3; i++) await editAction(page, "Undo");
 	await expect(total).toContainText("757");
 	await expect(editor).toContainText("# retain this");
 	expect(workers.filter((url) => url.includes("duckdb"))).toHaveLength(1);
@@ -82,12 +83,12 @@ test("a failed editor download leaves the original workflow available", async ({
 }) => {
 	await page.route("**/source-editor-*.js", (route) => route.abort());
 	await page.goto("/");
-	const examples = page.getByRole("combobox", { name: "Example" });
-	await examples.selectOption("filter");
+
+	await openExample(page, "filter");
 	await expect(page.getByRole("alert")).toContainText(
 		"Could not load the editor",
 		{ timeout: 15000 },
 	);
-	await examples.selectOption("original");
+	await openExample(page, "original");
 	await expect(page.getByText("855", { exact: true })).toBeVisible();
 });

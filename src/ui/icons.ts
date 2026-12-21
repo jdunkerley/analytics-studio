@@ -10,5 +10,6 @@ export {
 	Sun,
 	Table2,
 	Terminal,
+	Trash2,
 	Unplug,
 } from "lucide-react";

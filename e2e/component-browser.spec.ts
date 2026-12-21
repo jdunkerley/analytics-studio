@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
+import { openExample } from "./menus";
 
 test("browse compatible components and share favourites with wire insertion", async ({
 	page,
 }) => {
 	await page.goto("/");
-	await page.getByRole("combobox", { name: "Example" }).selectOption("filter");
+	await openExample(page, "filter");
 	const button = (name: string) =>
 		page.getByRole("button", { name, exact: true });
 	const total = page.getByRole("article", { name: "total", exact: true });

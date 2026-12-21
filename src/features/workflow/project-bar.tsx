@@ -7,7 +7,8 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
-import { EditableExample } from "@/features/shell/shell";
+import { createPortal } from "react-dom";
+import { EditableExample, FileSlot } from "@/features/shell/shell";
 import { projectLimit } from "@/import-table";
 import { ImportTable } from "./import-table";
 
@@ -65,7 +66,7 @@ export function ProjectBar({
 }) {
 	const state = useSyncExternalStore(session.subscribe, session.read);
 	const [storageError, setStorageError] = useState("");
-	const menu = useRef<HTMLDetailsElement>(null);
+	const menu = useContext(FileSlot);
 	const [mode, setMode] = useState<"save" | "open" | "new">("open");
 	const [project, setProject] = useState<
 		ReturnType<ProjectFiles["prepare"]> | undefined
@@ -155,7 +156,7 @@ export function ProjectBar({
 		);
 		setInput(undefined);
 		setInclude(false);
-		if (menu.current) menu.current.open = false;
+
 		setError("");
 		setBusy(false);
 	}
@@ -165,7 +166,7 @@ export function ProjectBar({
 		setMode("open");
 		operation.current++;
 		dialog.current?.close();
-		menu.current?.querySelector("summary")?.focus();
+		menu?.closest("details")?.querySelector("summary")?.focus();
 	}
 	async function run(action: (id: number) => Promise<void>) {
 		const id = ++operation.current;
@@ -217,39 +218,39 @@ export function ProjectBar({
 	return (
 		<div className="project-bar flex items-center gap-2 text-sm">
 			{storageError && <span role="alert">{storageError}</span>}
-			<details ref={menu}>
-				<summary aria-label="Project menu" title="Project menu">
-					☰
-				</summary>
-				<div className="project-menu">
-					{files.create && (
+			{menu &&
+				visible &&
+				createPortal(
+					<>
+						{files.create && (
+							<button
+								type="button"
+								className="disclosure disabled:opacity-50"
+								disabled={blocked}
+								onClick={() => show("new")}
+							>
+								New Project
+							</button>
+						)}
 						<button
 							type="button"
-							className="disclosure disabled:opacity-50"
 							disabled={blocked}
-							onClick={() => show("new")}
+							className="disclosure disabled:opacity-50"
+							onClick={() => show("open")}
 						>
-							New Project
+							Open Project
 						</button>
-					)}
-					<button
-						type="button"
-						disabled={blocked}
-						className="disclosure disabled:opacity-50"
-						onClick={() => show("open")}
-					>
-						Open Project
-					</button>
-					<button
-						type="button"
-						disabled={blocked}
-						className="disclosure disabled:opacity-50"
-						onClick={() => show("save")}
-					>
-						Export project
-					</button>
-				</div>
-			</details>
+						<button
+							type="button"
+							disabled={blocked}
+							className="disclosure disabled:opacity-50"
+							onClick={() => show("save")}
+						>
+							Export project
+						</button>
+					</>,
+					menu,
+				)}
 			<dialog
 				ref={dialog}
 				aria-label={

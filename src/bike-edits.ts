@@ -5,7 +5,11 @@ import type {
 } from "@analytics-studio/sdk";
 import { planBikeConnection } from "./bike-connection";
 import { bikeComponents, bikeOperations } from "./bike-operations";
-import { parseBikeSource, patchBikeSource } from "./bike-source";
+import {
+	deleteBikeSteps,
+	parseBikeSource,
+	patchBikeSource,
+} from "./bike-source";
 import { bikeSteps } from "./bike-steps";
 
 const target = ({ nodeId, portId }: PortRef) => ({
@@ -56,7 +60,9 @@ export function planBikeEdit(
 					throw Error("Sum and Filter require a numeric Trips column.");
 				if (!op) throw Error("Operation unavailable for this input.");
 				source = op.append(cmd.name, cmd.values);
-				const created = parseBikeSource(source, external).steps.at(-1);
+				const created = parseBikeSource(source, external).steps.find(
+					(s) => s.name === cmd.name,
+				);
 				if (!created) throw Error("No step created.");
 				affected.add(created.id);
 				descriptions.push("Add " + created.name);
@@ -138,6 +144,15 @@ export function planBikeEdit(
 				});
 				affected.add("busy");
 				descriptions.push("Insert filter before " + name);
+				break;
+			}
+			case "delete": {
+				const ids = new Set(cmd.nodeIds);
+				for (const id of ids) {
+					descriptions.push("Delete " + find(id).name);
+					removed.add(id);
+				}
+				source = deleteBikeSteps(source, ids);
 				break;
 			}
 			case "bypass": {

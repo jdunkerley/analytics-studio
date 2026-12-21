@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
+import { editAction, openExample } from "./menus";
 
 function button(p: Page, name: string) {
 	return p.getByRole("button", { name, exact: true });
@@ -9,11 +10,11 @@ function total(p: Page) {
 }
 async function start(p: Page) {
 	await p.goto("/");
-	await p.getByRole("combobox", { name: "Example" }).selectOption("filter");
+	await openExample(p, "filter");
 	await expect(total(p)).toContainText("596", { timeout: 15000 });
 }
 async function save(p: Page, include = false) {
-	await p.getByLabel("Project menu").click();
+	await p.getByLabel("File", { exact: true }).click();
 	await button(p, "Export project").click();
 	await expect(
 		p.getByRole("dialog", { name: "Export project" }).getByRole("checkbox"),
@@ -21,7 +22,7 @@ async function save(p: Page, include = false) {
 	if (include) await p.getByLabel(/Include data/).check();
 	const download = p.waitForEvent("download");
 	await button(p, "Download project").click();
-	await expect(p.getByLabel("Project menu")).toBeFocused();
+	await expect(p.getByLabel("File", { exact: true })).toBeFocused();
 	const text = await readFile(await (await download).path(), "utf8");
 
 	return text;
@@ -34,7 +35,7 @@ function file(text: string) {
 	};
 }
 async function choose(p: Page, text: string) {
-	await p.getByLabel("Project menu").click();
+	await p.getByLabel("File", { exact: true }).click();
 	await button(p, "Open Project").click();
 	await expect(
 		p.getByRole("dialog", { name: "Open Project" }).getByLabel("Workflow file"),
@@ -73,7 +74,7 @@ test("open a saved workflow in a fresh context, select its expression, edit and 
 		await expect(
 			p.getByRole("table", { name: "busy" }).getByRole("row"),
 		).toHaveCount(4);
-		await expect(button(p, "Undo")).toBeDisabled();
+		await expect(p.locator('[data-history="undo"]')).toBeDisabled();
 		await button(p, "Actions for busy").click();
 		await button(p, "Show in Code").click();
 		await expect
@@ -83,7 +84,7 @@ test("open a saved workflow in a fresh context, select its expression, edit and 
 		await p.getByLabel("Value").fill("300");
 		await p.keyboard.press("Enter");
 		await expect(total(p)).toContainText("384");
-		await button(p, "Undo").click();
+		await editAction(p, "Undo");
 		await expect(total(p)).toContainText("757");
 	} finally {
 		await fresh.close();
@@ -109,7 +110,7 @@ test("protects unsaved work on cancel and invalid files", async ({
 
 	await button(p, "Cancel").click();
 	await expect(total(p)).toContainText("757");
-	await expect(button(p, "Undo")).toBeEnabled();
+	await expect(p.locator('[data-history="undo"]')).toBeEnabled();
 	await choose(p, text);
 	await button(p, "Open workflow").click();
 	await expect(total(p)).toContainText("596");
@@ -144,13 +145,13 @@ test("external data travels only by opt-in and can be reconnected explicitly", a
 	const embedded = await save(p, true);
 	expect(JSON.parse(embedded).rows).toEqual(rows);
 	await p.reload();
-	const example = p.getByRole("combobox", { name: "Example" });
-	await example.selectOption("filter");
-	await example.selectOption("original");
+	const example = p.getByLabel("File", { exact: true });
+	await openExample(p, "filter");
+	await openExample(p, "original");
 	await expect(p.locator(".project-bar")).toBeAttached();
 	await example.focus();
 	await expect(example).toBeFocused();
-	await example.selectOption("filter");
+	await openExample(p, "filter");
 	await expect(p.getByText("Missing input · Stations")).toBeVisible();
 	expect(
 		await p.evaluate(() => localStorage.getItem("studio.current")),
@@ -158,17 +159,17 @@ test("external data travels only by opt-in and can be reconnected explicitly", a
 	if (process.env.CAPTURE_WORKFLOW)
 		await p.screenshot({ path: ".playwright/recovery13.png" });
 	await p.keyboard.press("Escape");
-	await expect(p.getByLabel("Project menu")).toBeFocused();
+	await expect(p.getByLabel("File", { exact: true })).toBeFocused();
 	await expect(p.getByText(/Use Open Project to reconnect/)).toBeVisible();
 	await expect(p.getByRole("textbox", { name: "Workflow source" })).toHaveCount(
 		0,
 	);
-	await p.getByLabel("Project menu").click();
+	await p.getByLabel("File", { exact: true }).click();
 	await button(p, "Export project").click();
 	await expect(p.getByRole("checkbox")).toHaveCount(0);
 	const download = p.waitForEvent("download");
 	await button(p, "Download stored workflow").click();
-	await expect(p.getByLabel("Project menu")).toBeFocused();
+	await expect(p.getByLabel("File", { exact: true })).toBeFocused();
 	expect(await readFile(await (await download).path(), "utf8")).toBe(plain);
 	expect(await p.evaluate(() => localStorage.getItem("studio.current"))).toBe(
 		plain,
@@ -195,7 +196,7 @@ test("live card expressions, recovery and reload", async ({ page: p }) => {
 	await expect(p.getByRole("alert")).toBeVisible();
 	await input.press("Escape");
 	await p.reload();
-	await p.getByRole("combobox", { name: "Example" }).selectOption("filter");
+	await openExample(p, "filter");
 	await expect(total(p)).toContainText("384");
 	await button(p, "Inspector").click();
 	await expect(
@@ -232,7 +233,7 @@ test("a competing tab cannot overwrite a project during replacement", async ({
 				);
 			}),
 	);
-	await p.getByLabel("Project menu").click();
+	await p.getByLabel("File", { exact: true }).click();
 	await button(p, "New Project").click();
 	await button(p, "Start empty").click();
 	await expect(

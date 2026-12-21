@@ -1,37 +1,57 @@
-import type { Preview, Step, WorkflowSession } from "@analytics-studio/sdk";
-import { useId, useRef, useState } from "react";
+import type { Step, WorkflowSession } from "@analytics-studio/sdk";
+import { useContext, useId, useRef, useState } from "react";
 import { DataTable } from "@/components/data-table";
 import { DisclosureButton } from "@/ui/disclosure-button";
-import { ChartColumn, CodeXml, FileText, Sigma, Table2 } from "@/ui/icons";
+import {
+	ChartColumn,
+	CodeXml,
+	FileText,
+	Sigma,
+	Table2,
+	Trash2,
+} from "@/ui/icons";
+import { CardForm } from "./card-form";
 import { Ports } from "./graph";
+import type { CanvasEditor } from "./graph-edit";
 import { Outputs } from "./outputs";
 import { Expression, StepEdit } from "./step-edit";
 import { StreamAction } from "./stream-action";
 import { tone } from "./syntax";
+import type { CanvasNode } from "./workflow-canvas";
 
 export function StepView({
-	preview,
 	appendSession,
 	position,
 	focusAdded,
 	steps,
-	step,
+	node,
+	nodes,
 	stale,
 	session,
 	selected,
+	remove,
 	select,
 }: {
 	focusAdded?: (id: string) => void;
-	appendSession?: WorkflowSession;
+	appendSession?: WorkflowSession | CanvasEditor;
 	position?: { gridRow: number; gridColumn: number };
-	step: Step;
-	preview: Preview | undefined;
+	node: CanvasNode;
+	nodes: readonly CanvasNode[];
 	steps?: readonly Step[];
 	stale?: boolean;
 	session?: WorkflowSession;
 	selected?: boolean;
+	remove?: () => void;
 	select?: () => void;
 }) {
+	const step = node.source;
+	const native =
+		appendSession && "editor" in appendSession ? appendSession : undefined;
+	const card = useContext(CardForm);
+	const blocked = !!native && (native.locked || card.open);
+	const primary = node.inputs?.find(
+		(p) => p.role === "primary" && p.binding.kind === "connection",
+	);
 	const id = useId();
 	const [actions, showActions] = useState(false);
 
@@ -39,9 +59,9 @@ export function StepView({
 	const trigger = useRef<HTMLButtonElement>(null);
 	const canEdit = session?.canPatch;
 	const icon =
-		step.result.kind === "table" && !step.bindings?.length ? (
+		node.kind === "table" && !node.bindings?.length ? (
 			<FileText size={17} />
-		) : step.result.kind === "table" ? (
+		) : node.kind === "table" ? (
 			<Table2 size={17} />
 		) : (
 			<Sigma size={17} />
@@ -51,16 +71,38 @@ export function StepView({
 
 	return (
 		<article
-			data-node={step.id}
+			data-node={node.id}
 			style={position}
 			tabIndex={-1}
-			aria-label={step.name}
+			aria-label={node.name}
 			className="step"
 			data-selected={selected}
-			data-kind={step.result.kind}
-			data-tone={tone(step)}
+			data-kind={node.kind}
+			data-tone={
+				step
+					? tone(step)
+					: node.kind === "scalar"
+						? "number"
+						: node.bindings?.length
+							? "table"
+							: "source"
+			}
 		>
-			{step.insert && steps && appendSession && (
+			{primary && (
+				<button
+					className="wire-insert"
+					disabled={blocked}
+					type="button"
+					data-insert={primary.id}
+					aria-label={"Insert before " + node.name}
+					onClick={() =>
+						node.onInsert?.({ nodeId: node.id, portId: primary.id })
+					}
+				>
+					+
+				</button>
+			)}
+			{step?.insert && steps && appendSession && "read" in appendSession && (
 				<StreamAction
 					onWire
 					trigger={insertTrigger}
@@ -69,11 +111,11 @@ export function StepView({
 					session={appendSession}
 				/>
 			)}
-			{steps && !!step.bindings?.length && (
+			{step && steps && !!step.bindings?.length && (
 				<Ports step={step} steps={steps} session={session} />
 			)}
 			<div className="step-heading flex flex-wrap items-center gap-2">
-				{select || canEdit ? (
+				{select || canEdit || node.onActions ? (
 					<fieldset
 						aria-label="Step controls"
 						className="relative"
@@ -92,10 +134,13 @@ export function StepView({
 							type="button"
 							ref={trigger}
 							className="disclosure text-accent"
-							aria-expanded={actions}
-							aria-label={"Actions for " + step.name}
+							aria-expanded={node.onActions ? undefined : actions}
+							disabled={blocked}
+							aria-label={"Actions for " + node.name}
 							title="Step actions"
-							onClick={() => showActions(!actions)}
+							onClick={() =>
+								node.onActions ? node.onActions() : showActions(!actions)
+							}
 						>
 							{icon}
 						</button>
@@ -115,7 +160,7 @@ export function StepView({
 									Show in Code
 								</button>
 							)}
-							{session && steps && (
+							{step && session && steps && (
 								<StreamAction
 									trigger={trigger}
 									step={step}
@@ -129,74 +174,172 @@ export function StepView({
 					icon
 				)}
 				<div className="mr-auto min-w-0 text-sm font-medium italic text-accent font-mono">
-					{canEdit ? (
+					{native ? (
+						<StepEdit
+							field="name"
+							step={{ id: node.id, name: node.name, value: "" }}
+							session={native}
+						/>
+					) : step && canEdit ? (
 						<StepEdit field="name" step={step} session={session} />
 					) : (
-						step.name
+						node.name
 					)}
 				</div>
-				{step.bindings?.map(
-					(b) =>
-						b.stepId &&
-						b.argument !== step.member?.argument && (
-							<span
-								key={b.argument}
-								className="parameter heading-anchor"
-								data-anchor={b.argument}
-								aria-hidden
+				{remove && (
+					<button
+						type="button"
+						className="disclosure delete-node"
+						title="Delete node (Delete)"
+						aria-label={"Delete " + node.name}
+						onClick={remove}
+					>
+						<Trash2 size={16} />
+					</button>
+				)}
+				{node.label && <span className="text-muted">{node.label}</span>}
+				{step && (
+					<>
+						{step.bindings?.map(
+							(b) =>
+								b.stepId &&
+								b.argument !== step.member?.argument && (
+									<span
+										key={b.argument}
+										className="parameter heading-anchor"
+										data-anchor={b.argument}
+										aria-hidden
+									>
+										{steps?.find((item) => item.id === b.stepId)?.name}
+									</span>
+								),
+						)}
+						<DisclosureButton
+							label={`Expression for ${node.name}`}
+							controls={`${id}-code`}
+							expanded={code}
+							onToggle={() => {
+								const field = document
+									.getElementById(id + "-code")
+									?.querySelector("input");
+								if (field) field.focus();
+								else setCode(!code);
+							}}
+						>
+							<CodeXml size={16} />
+						</DisclosureButton>
+						<DisclosureButton
+							label={`Result for ${node.name}`}
+							controls={`${id}-result`}
+							expanded={result}
+							onToggle={() => setResult(!result)}
+						>
+							<ChartColumn size={16} />
+						</DisclosureButton>
+					</>
+				)}
+			</div>
+			{native && (
+				<div className="grid grid-flow-col auto-cols-fr gap-2 py-2">
+					{node.inputs?.map((p, i) => {
+						const source =
+							p.binding.kind === "connection"
+								? p.binding.source.nodeId
+								: undefined;
+						const value = source
+							? nodes.find((n) => n.id === source)?.name
+							: p.binding.kind === "literal"
+								? String(p.binding.value)
+								: p.binding.kind === "missing"
+									? "Missing"
+									: "Unbound";
+						const target = { nodeId: node.id, portId: p.id };
+						if (p.id === "value")
+							return (
+								<StepEdit
+									key={p.id}
+									field="value"
+									step={{
+										id: node.id,
+										name: node.name,
+										value: value ?? "",
+									}}
+									session={native}
+								/>
+							);
+						return (
+							<button
+								type="button"
+								key={p.id}
+								className="disclosure max-w-full truncate"
+								disabled={blocked}
+								data-missing={p.binding.kind === "missing"}
+								title={value}
+								data-argument={p.id}
+								onClick={() => node.onInput?.(target)}
 							>
-								{steps?.find((item) => item.id === b.stepId)?.name}
-							</span>
-						),
-				)}
-				<DisclosureButton
-					label={`Expression for ${step.name}`}
-					controls={`${id}-code`}
-					expanded={code}
-					onToggle={() => {
-						const field = document
-							.getElementById(id + "-code")
-							?.querySelector("input");
-						if (field) field.focus();
-						else setCode(!code);
-					}}
-				>
-					<CodeXml size={16} />
-				</DisclosureButton>
-				<DisclosureButton
-					label={`Result for ${step.name}`}
-					controls={`${id}-result`}
-					expanded={result}
-					onToggle={() => setResult(!result)}
-				>
-					<ChartColumn size={16} />
-				</DisclosureButton>
-			</div>
-			<div
-				id={id + "-code"}
-				hidden={!code}
-				className="expression font-mono overflow-auto"
-			>
-				{canEdit && (step.editableExpression || step.editableValue) ? (
-					<StepEdit field="expression" step={step} session={session} />
-				) : (
-					<Expression step={step} steps={steps} />
-				)}
-			</div>
-			<div id={`${id}-result`} hidden={!result} className="step-result">
-				{!preview ? (
-					<p>Result unavailable</p>
-				) : preview.kind === "table" ? (
-					<DataTable stale={stale} label={step.name} {...preview} />
-				) : (
-					<p className="text-base font-semibold tracking-tight tabular-nums">
-						{preview.value}
-					</p>
-				)}
-			</div>
+								{source && (
+									<span
+										aria-hidden="true"
+										data-receiver="true"
+										data-source={source}
+										data-argument={p.id}
+										className="absolute -top-1 h-2 w-2 rounded-full"
+										style={{
+											left:
+												((i + 0.5) * 100) / (node.inputs?.length || 1) + "%",
+											background: "var(--wire)",
+										}}
+									/>
+								)}
+								{p.id} · {value}
+							</button>
+						);
+					})}
+				</div>
+			)}
+			{step && (
+				<>
+					<div
+						id={id + "-code"}
+						hidden={!code}
+						className="expression font-mono overflow-auto"
+					>
+						{canEdit && (step.editableExpression || step.editableValue) ? (
+							<StepEdit field="expression" step={step} session={session} />
+						) : (
+							<Expression step={step} steps={steps} />
+						)}
+					</div>
+					<div id={`${id}-result`} hidden={!result} className="step-result">
+						{step.blocked ? (
+							<p
+								data-missing="true"
+								data-argument={
+									step.bindings?.some((b) => b.literal === "missing()")
+										? "table"
+										: undefined
+								}
+							>
+								{step.bindings?.some((b) => b.literal === "missing()")
+									? "Missing table"
+									: "Missing upstream input"}
+							</p>
+						) : !node.preview ? (
+							<p>Result unavailable</p>
+						) : node.preview.kind === "table" ? (
+							<DataTable stale={stale} label={node.name} {...node.preview} />
+						) : (
+							<p className="text-base font-semibold tracking-tight tabular-nums">
+								{node.preview.value}
+							</p>
+						)}
+					</div>
+				</>
+			)}
 			<Outputs
-				step={step}
-				steps={steps ?? []}
+				step={node}
+				steps={nodes}
 				session={appendSession}
 				focusAdded={focusAdded}
 			/>

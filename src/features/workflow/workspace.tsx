@@ -11,8 +11,9 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
-import { ProjectSlot } from "@/features/shell/shell";
+import { ProjectSlot, StructuredExample } from "@/features/shell/shell";
 import { ProjectBar } from "./project-bar";
+import { StructuredProject } from "./structured-project";
 import { Workflow } from "./workflow";
 
 export function Live({ session }: { session: WorkflowSession }) {
@@ -30,6 +31,11 @@ export function Workspace({
 	client: WorkflowClient;
 }) {
 	const menu = useContext(ProjectSlot);
+	const structured = useContext(StructuredExample);
+	const [opened, setOpened] = useState(structured);
+	useEffect(() => {
+		if (structured) setOpened(true);
+	}, [structured]);
 	const [session, setSession] = useState<WorkflowSession>();
 	const [recovery, setRecovery] = useState<string>();
 	const stored = useRef<string | null>(null);
@@ -91,7 +97,12 @@ export function Workspace({
 	}, [client, attempt]);
 	return (
 		<>
-			<div className={editable ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
+			{(structured || opened) && <StructuredProject active={structured} />}
+			<div
+				className={
+					editable || structured ? "hidden" : "flex min-h-0 flex-1 flex-col"
+				}
+			>
 				<Workflow snapshot={original} />
 			</div>
 			<div className={editable ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
@@ -100,14 +111,16 @@ export function Workspace({
 						{session.files &&
 							menu &&
 							createPortal(
-								<ProjectBar
-									session={session}
-									files={session.files}
-									recovery={recovery}
-									stored={stored}
-									replaced={generation > 0}
-									replace={replace}
-								/>,
+								<div hidden={structured}>
+									<ProjectBar
+										session={session}
+										files={session.files}
+										recovery={recovery}
+										stored={stored}
+										replaced={generation > 0}
+										replace={replace}
+									/>
+								</div>,
 								menu,
 							)}
 						{recovery === undefined ? (
