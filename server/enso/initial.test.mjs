@@ -162,3 +162,35 @@ test("a malformed live argument edit invalidates discovery", async () => {
 	});
 	assert.equal(db.snapshot, undefined);
 });
+test("malformed notifications and argument additions fail closed", async () => {
+	for (const updates of [
+		undefined,
+		[{ type: "Bogus" }],
+		[{ type: "Modify", id: 1, arguments: [{ type: "Add", index: 0 }] }],
+	]) {
+		const db = session.liveSuggestions(
+			session.initialSuggestions(
+				{
+					currentVersion: 6,
+					entries: [{ id: 1, suggestion: { arguments: [] } }],
+				},
+				[],
+			),
+			() => {
+				throw Error("offline");
+			},
+		);
+		await db.receive({ currentVersion: 7, updates });
+		assert.equal(db.snapshot, undefined);
+	}
+});
+test("initial buffering rejects uncovered version gaps", () => {
+	const initial = {
+		currentVersion: 6,
+		entries: [{ id: 1, suggestion: { arguments: [] } }],
+	};
+	const db = session.initialSuggestions(initial, [
+		{ currentVersion: 20, updates: [{ type: "Remove", id: 1 }] },
+	]);
+	assert.equal(db.invalid, true);
+});

@@ -95,13 +95,16 @@ function patchFields(source, changes) {
 }
 function modify(source, changes) {
 	const next = patchFields(source, changes);
+	if (changes.arguments != null && !Array.isArray(changes.arguments)) return;
 	if (changes.arguments?.length) {
 		const args = [...(source.arguments ?? [])];
 		for (const change of changes.arguments) {
-			const i = change.index;
+			const i = change?.index;
 			if (!Number.isInteger(i) || i < 0 || i > args.length) return;
-			if (change.type === "Add") args.splice(i, 0, change.argument);
-			else if (!args[i]) return;
+			if (change.type === "Add") {
+				if (typeof change.argument?.name !== "string") return;
+				args.splice(i, 0, change.argument);
+			} else if (!args[i]) return;
 			else if (change.type === "Remove") args.splice(i, 1);
 			else if (change.type === "Modify") args[i] = patchFields(args[i], change);
 			else return;
@@ -110,17 +113,34 @@ function modify(source, changes) {
 	}
 	return next;
 }
+// The version may advance once per change, or once for a whole batch.
+function gap(current, batch) {
+	return (
+		!Number.isSafeInteger(batch?.currentVersion) ||
+		!Array.isArray(batch.updates) ||
+		batch.currentVersion > current + Math.max(1, batch.updates.length)
+	);
+}
 export function initialSuggestions(initial, buffered) {
 	const entries = new Map();
 	let currentVersion = 0,
 		invalid = false;
 	function merge(batch) {
+		if (batch !== initial && gap(currentVersion, batch)) {
+			invalid = true;
+			return;
+		}
 		if (batch.currentVersion < currentVersion) return;
 		currentVersion = batch.currentVersion;
 		for (const change of batch.entries ?? batch.updates) {
+			if (!Number.isSafeInteger(change?.id)) {
+				invalid = true;
+				return;
+			}
 			const { id, suggestion, type } = change;
 			if (type === "Remove") entries.delete(id);
-			else if (suggestion) entries.set(id, { id, suggestion });
+			else if ((batch === initial || type === "Add") && suggestion)
+				entries.set(id, { id, suggestion });
 			else if (type === "Modify") {
 				if (!entries.has(id)) {
 					invalid = true;
@@ -129,7 +149,7 @@ export function initialSuggestions(initial, buffered) {
 				const updated = modify(entries.get(id).suggestion, change);
 				if (updated) entries.set(id, { id, suggestion: updated });
 				else invalid = true;
-			}
+			} else invalid = true;
 		}
 	}
 	merge(initial);
@@ -158,17 +178,20 @@ export function initialSuggestions(initial, buffered) {
 export function liveSuggestions(index, load) {
 	let queued,
 		failed = false;
-	// Enso may advance once per change in a batched notification.
-	const gap = (batch) =>
-		batch.currentVersion >
-		index.currentVersion + Math.max(1, batch.updates.length);
 	async function receive(batch) {
+		if (
+			!Number.isSafeInteger(batch?.currentVersion) ||
+			!Array.isArray(batch.updates)
+		) {
+			failed = true;
+			return;
+		}
 		if (failed) return;
 		if (queued) {
 			queued.push(batch);
 			return;
 		}
-		if (!gap(batch)) {
+		if (!gap(index.currentVersion, batch)) {
 			index.merge(batch);
 			return;
 		}
@@ -180,7 +203,8 @@ export function liveSuggestions(index, load) {
 			index = initialSuggestions(fresh, []);
 			for (const update of queued) {
 				if (update.currentVersion <= fresh.currentVersion) continue;
-				if (gap(update)) throw Error("Suggestion stream interrupted");
+				if (gap(index.currentVersion, update))
+					throw Error("Suggestion stream interrupted");
 				index.merge(update);
 			}
 		} catch {
@@ -373,6 +397,7 @@ export async function openSession({ engine, project, signal }) {
 		while (true) {
 			startup.throwIfAborted();
 			while (processed < updates.length) merge(updates[processed++]);
+			if (index.invalid) throw Error("Incomplete initial suggestion stream.");
 			if (
 				nodes.every((n) => types.has(n.id)) &&
 				[...entries.values()].some(
