@@ -254,7 +254,12 @@ termination can bypass those hooks. Failed cleanup is retried before another
 project opens. Studio allows six seconds for normal engine shutdown and
 six more for forced termination. Project creation has a 30-second deadline
 and skips the grace period on cancellation. If termination fails, Studio
-keeps the directory and retries cleanup on the next open or shutdown.
+keeps the directory. While Studio is running, a failed project close
+(including idle expiry) schedules one automatic retry after ten seconds.
+A new open or shutdown also retries pending cleanup. A replacement project
+cannot start until cleanup succeeds. After switching away or leaving the
+page, check the server console for failures. The closed view cannot show
+a cleanup notification.
 A persistent failure can interrupt a Vite restart. Check the
 server console for the temporary directory and remove it only after its
 engine has exited.

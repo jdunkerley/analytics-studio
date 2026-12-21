@@ -140,6 +140,93 @@ test("a replacement must finish failed cleanup before starting another project",
 	assert.equal((await send("open", randomUUID())).status, 503);
 });
 
+test("reopening during the idle retry cannot rearm it", async (t) => {
+	const retry = Promise.withResolvers();
+	const joined = Promise.withResolvers();
+	let attempts = 0;
+	const routes = projectRoutes(async () => ({
+		read: () => ({}),
+		async close() {
+			if (++attempts === 1) throw Error("busy");
+			if (attempts === 2) await retry.promise;
+		},
+	}));
+	const replacement = randomUUID();
+	const send = await serve(t, (req, res) => {
+		if (req.headers["x-studio-session"] === replacement)
+			req.once("end", () => setImmediate(joined.resolve));
+		return routes(req, res);
+	});
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	assert.equal((await send("open", randomUUID())).status, 200);
+	t.mock.timers.tick(15 * 60 * 1000);
+	await new Promise((resolve) => setImmediate(resolve));
+	t.mock.timers.tick(10000);
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(attempts, 2);
+	const reopening = send("open", replacement);
+	await joined.promise;
+	retry.reject(Error("still busy"));
+	assert.equal((await reopening).status, 503);
+	t.mock.timers.tick(60000);
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(attempts, 2);
+	await routes.close();
+	assert.equal(attempts, 3);
+});
+
+for (const persistent of [false, true])
+	test(`background cleanup retries once without a new open (persistent: ${persistent})`, async (t) => {
+		let attempts = 0;
+		const routes = projectRoutes(async () => ({
+			read: () => ({}),
+			async close() {
+				if (++attempts === 1 || (persistent && attempts === 2))
+					throw Error("busy");
+			},
+		}));
+		const send = await serve(t, routes);
+		const token = randomUUID();
+		assert.equal((await send("open", token)).status, 200);
+		t.mock.timers.enable({ apis: ["setTimeout"] });
+		assert.equal((await send("close", token)).status, 503);
+		assert.equal(attempts, 1);
+		t.mock.timers.tick(10000);
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.equal(attempts, 2);
+		t.mock.timers.tick(60000);
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.equal(attempts, 2);
+		await routes.close();
+		assert.equal(attempts, persistent ? 3 : 2);
+	});
+
+test("idle background cleanup retries after the owner leaves and never closes a replacement", async (t) => {
+	const attempts = [0, 0];
+	let next = 0;
+	const routes = projectRoutes(async () => {
+		const id = next++;
+		return {
+			read: () => ({}),
+			async close() {
+				if (++attempts[id] === 1 && id === 0) throw Error("busy");
+			},
+		};
+	});
+	const send = await serve(t, routes);
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	assert.equal((await send("open", randomUUID())).status, 200);
+	t.mock.timers.tick(15 * 60 * 1000);
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.deepEqual(attempts, [1, 0]);
+	assert.equal((await send("open", randomUUID())).status, 200);
+	t.mock.timers.tick(10000);
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.deepEqual(attempts, [2, 0]);
+	await routes.close();
+	assert.deepEqual(attempts, [2, 1]);
+});
+
 async function serve(t, routes) {
 	const server = createServer(routes).listen(0, "127.0.0.1");
 	await once(server, "listening");

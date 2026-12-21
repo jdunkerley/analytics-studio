@@ -2,13 +2,31 @@
 export function projectRoutes(open) {
 	let owner, opening, timer, closing, controller, pendingCleanup;
 	let stopped = false;
-	let cleaning;
+	let cleaning, retryTimer;
+	function scheduleRetry() {
+		if (!pendingCleanup || stopped || retryTimer) return;
+		// Retry once even when the tab has gone away. A concurrent open or
+		// shutdown shares the same cleanup promise and cannot skip it.
+		retryTimer = setTimeout(() => {
+			// Keep the spent timer until cleanup succeeds. A joined open may
+			// fail with this same cleanup and must not schedule another retry.
+			finishCleanup().catch((error) =>
+				console.error(
+					"Studio background cleanup failed",
+					error.code ?? error.name,
+				),
+			);
+		}, 10000);
+		retryTimer.unref();
+	}
 	function finishCleanup() {
 		if (!pendingCleanup) return Promise.resolve();
 		cleaning ??= Promise.resolve()
 			.then(pendingCleanup)
 			.then(() => {
 				pendingCleanup = undefined;
+				clearTimeout(retryTimer);
+				retryTimer = undefined;
 			})
 			.finally(() => {
 				cleaning = undefined;
@@ -42,6 +60,7 @@ export function projectRoutes(open) {
 				owner = undefined;
 				opening = undefined;
 				closing = undefined;
+				scheduleRetry();
 			});
 		return closing;
 	}
@@ -140,6 +159,7 @@ export function projectRoutes(open) {
 	return Object.assign(handle, {
 		close() {
 			stopped = true;
+			clearTimeout(retryTimer);
 			return close();
 		},
 	});
