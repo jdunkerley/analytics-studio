@@ -150,11 +150,14 @@ test(
 			}
 			return rpc(name, params);
 		};
-		await assert.rejects(replaceSource(session, content), /evaluation failed/);
+		await assert.rejects(replaceSource(session, content), {
+			code: "ENSO_EDIT_REVERTED",
+		});
 		assert.equal(edits.length, 2);
 		assert.equal(edits[1].oldVersion, edits[0].newVersion);
 		assert.equal(edits[1].newVersion, edits[0].oldVersion);
 		assert.equal(session.file.content, original);
+		assert.equal(await replaceSource(session, content), content);
 		assert.deepEqual(events.eventNames(), []);
 	},
 );

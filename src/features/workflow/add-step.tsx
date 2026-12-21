@@ -27,7 +27,7 @@ import {
 export type RemotePicker = {
 	discovery: GraphDiscovery;
 	graph: GraphSnapshot;
-	writer?: Pick<GraphEditor, "commitGraphEdit">;
+	writer?: GraphEditor;
 	changed?: () => void;
 	history?: {
 		canUndo: boolean;
@@ -140,17 +140,20 @@ export function AddStep({
 						component: d,
 						validate: (name, values) => {
 							if (!target.writer) return "This project is read-only.";
-							if (!name.trim()) return "Enter a step name.";
-							if (
-								values.some((value, i) =>
-									value === ""
-										? !d.arguments[i]?.optional
-										: !Number.isSafeInteger(Number(value)) ||
-											!/^-?(0|[1-9][0-9]*)$/.test(value),
-								)
-							)
-								return "Enter a whole number or use the default.";
-							return undefined;
+							const preview = target.writer.previewGraphEdit(
+								request(target.graph, {
+									kind: "create",
+									operationId: d.key,
+									name,
+									values,
+									producer: singleOutput(target.graph, id),
+								}),
+							);
+							return preview.status === "ready"
+								? undefined
+								: preview.status === "rejected"
+									? preview.message
+									: "Workflow changed. Choose again.";
 						},
 					})),
 				);

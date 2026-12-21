@@ -5,9 +5,7 @@ import type {
 	WorkflowClient,
 	WorkflowSnapshot,
 } from "@analytics-studio/sdk";
-export interface Project
-	extends WorkflowClient,
-		Pick<GraphEditor, "commitGraphEdit"> {
+export interface Project extends WorkflowClient, GraphEditor {
 	snapshot(): WorkflowSnapshot;
 	readonly canUndo: boolean;
 	readonly canRedo: boolean;
@@ -49,9 +47,9 @@ function localProject(): Project {
 					? "The local project is busy or closing. Retry after it closes."
 					: response.status === 403
 						? "Open Studio on http://127.0.0.1 using the port printed by Vite."
-						: method === "discover"
-							? "Could not load components. Check the engine and try again."
-							: "Could not open the local project. Check the engine and try again.",
+						: method === "discover" ? "Could not load components. Check the engine and try again." : method === "open"
+							? "Could not open the local project. Check the engine and try again."
+							: "Connection lost. Reopen the local project.",
 			);
 		return response.json();
 	}
@@ -93,11 +91,45 @@ function localProject(): Project {
 				graphId: graph.graphId,
 				baseRevision: graph.revision,
 			});
+			if (data.status === "rejected") throw Error(data.message);
 			if (data.status !== "committed")
 				throw Error("Workflow changed. Try again.");
 			update(data);
 		},
 		snapshot: () => snapshot,
+		previewGraphEdit(edit) {
+			if (
+				edit.graphId !== graph.graphId ||
+				edit.baseRevision !== graph.revision
+			)
+				return { status: "conflict", revision: graph.revision };
+			const command = edit.commands[0];
+			if (
+				edit.commands.length !== 1 ||
+				command?.kind !== "create" ||
+				!command.producer
+			)
+				return { status: "rejected", message: "Choose a method and receiver." };
+			if (!command.name.trim())
+				return { status: "rejected", message: "Enter a step name." };
+			if (
+				command.values.some(
+					(v) =>
+						v !== "" &&
+						(!/^-?(0|[1-9][0-9]*)$/.test(v) ||
+							!Number.isSafeInteger(Number(v))),
+				)
+			)
+				return {
+					status: "rejected",
+					message: "This project supports whole numbers or the Enso default.",
+				};
+			return {
+				status: "ready",
+				description: "Add " + command.name,
+				affected: [],
+			};
+		},
 		async commitGraphEdit(edit) {
 			const data = await send("commit", edit);
 			if (data.status === "committed") {

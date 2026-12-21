@@ -160,7 +160,13 @@ export function WorkflowCanvas({
 							move(true);
 							report("");
 							void remote.history[action]()
-								.catch(() => report("History failed. Reopen the project."))
+								.catch((error) =>
+									report(
+										error instanceof Error
+											? error.message
+											: "History failed. Reopen the project.",
+									),
+								)
 								.finally(() => move(false));
 							return;
 						}

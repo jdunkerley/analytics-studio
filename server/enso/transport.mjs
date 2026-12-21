@@ -187,6 +187,15 @@ export function projectRoutes(open) {
 			return send(200, snapshot);
 		} catch (error) {
 			if (req.url !== "/close" && cancelled.has(token)) return send(409);
+			if (
+				error.code === "ENSO_EDIT_REVERTED" &&
+				["/commit", "/undo", "/redo"].includes(req.url)
+			)
+				return send(200, {
+					status: "rejected",
+					message:
+						"Enso could not evaluate this change. The previous source was restored.",
+				});
 			console.error(
 				"Studio project request failed",
 				error.name,

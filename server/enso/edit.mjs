@@ -64,7 +64,7 @@ export async function replaceSource(session, content) {
 	writing.add(session);
 	const path = { rootId: session.rootId, segments: ["src", "Main.enso"] };
 	let opened;
-	let closeError;
+	let closeError, reverted;
 	try {
 		opened = await session.request("text/openFile", { path });
 		if (opened.content !== session.file.content) throw resync();
@@ -140,9 +140,9 @@ export async function replaceSource(session, content) {
 			} catch (cause) {
 				throw resync(cause);
 			}
-			throw error;
+			reverted = Object.assign(error, { code: "ENSO_EDIT_REVERTED" });
 		}
-		session.file.content = content;
+		if (!reverted) session.file.content = content;
 	} finally {
 		try {
 			if (opened) await session.request("text/closeFile", { path });
@@ -153,5 +153,6 @@ export async function replaceSource(session, content) {
 		}
 	}
 	if (closeError) throw closeError;
+	if (reverted) throw reverted;
 	return content;
 }

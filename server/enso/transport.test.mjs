@@ -8,12 +8,23 @@ import { projectRoutes } from "./transport.mjs";
 test("local project routes isolate owners, cap bodies and never forward client paths", async (t) => {
 	const release = Promise.withResolvers();
 	const closing = Promise.withResolvers();
+	let edits = 0;
 	let opened = 0,
 		closed = 0;
 	const routes = projectRoutes(async () => {
 		opened++;
 		return {
 			read: () => ({ revision: 1 }),
+			commit() {
+				if (!edits++)
+					throw Object.assign(Error("restored"), {
+						code: "ENSO_EDIT_REVERTED",
+					});
+				return { status: "committed" };
+			},
+			history() {
+				return { status: "committed" };
+			},
 			discover: (request) => ({
 				kind: "components",
 				components: [request.context.producer.nodeId],
@@ -21,6 +32,7 @@ test("local project routes isolate owners, cap bodies and never forward client p
 			async close() {
 				closed++;
 				closing.resolve();
+				if (edits === 1) return;
 				await release.promise;
 			},
 		};
@@ -55,6 +67,21 @@ test("local project routes isolate owners, cap bodies and never forward client p
 	assert.equal((await send("open", {}, cancelled)).status, 409);
 	assert.equal(opened, 0);
 	assert.deepEqual(await (await send("open")).json(), { revision: 1 });
+	const edit = { graphId: "g", baseRevision: 1, commands: [] };
+	assert.equal((await send("commit", { ...edit, path: "bad" })).status, 400);
+	assert.equal((await send("commit", { ...edit, commands: null })).status, 400);
+	assert.equal((await send("undo", edit)).status, 400);
+	assert.equal((await send("redo", edit)).status, 400);
+	const failed = await send("commit", edit);
+	if (failed.status !== 200) release.resolve();
+	assert.equal((await failed.json()).status, "rejected");
+	assert.equal(closed, 0);
+	assert.equal((await (await send("commit", edit)).json()).status, "committed");
+	assert.equal(
+		(await (await send("undo", { graphId: "g", baseRevision: 2 })).json())
+			.status,
+		"committed",
+	);
 	const query = {
 		graphId: "g",
 		revision: 1,
