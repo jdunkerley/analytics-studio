@@ -7,6 +7,7 @@ test("startup keeps streamed suggestions before an empty reply and reconciles ve
 		type: "method",
 		module: "Standard.Table.Table",
 		name: "take",
+		arguments: [],
 	};
 	const early = { id: 1, type: "Add", suggestion: table };
 	const buffered = [{ currentVersion: 6, updates: [early] }];
@@ -193,4 +194,46 @@ test("initial buffering rejects uncovered version gaps", () => {
 		{ currentVersion: 20, updates: [{ type: "Remove", id: 1 }] },
 	]);
 	assert.equal(db.invalid, true);
+});
+test("an empty refresh rebuilds from streamed entries without stale results", async () => {
+	const old = {
+		currentVersion: 6,
+		entries: [{ id: 1, suggestion: { name: "old" } }],
+	};
+	const db = session.liveSuggestions(
+		session.initialSuggestions(old, []),
+		async () => ({ currentVersion: 0, entries: [] }),
+	);
+	await db.receive({ currentVersion: 20, updates: [] });
+	assert.equal(db.snapshot, undefined);
+	await db.receive({
+		currentVersion: 1,
+		updates: [{ id: 2, type: "Add", suggestion: { name: "new" } }],
+	});
+	assert.deepEqual(db.snapshot?.entries, [
+		{ id: 2, suggestion: { name: "new" } },
+	]);
+});
+test("invalid snapshot versions and non-text parameter types cannot enter discovery", async () => {
+	const entries = [{ id: 1, suggestion: { arguments: [] } }];
+	assert.equal(session.initialSuggestions({ entries }, []).invalid, true);
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ entries, currentVersion: 1 }, []),
+		async () => {
+			throw Error("no refresh");
+		},
+	);
+	await db.receive({
+		currentVersion: 2,
+		updates: [
+			{
+				type: "Modify",
+				id: 1,
+				arguments: [
+					{ type: "Add", index: 0, argument: { name: "count", reprType: 2 } },
+				],
+			},
+		],
+	});
+	assert.equal(db.snapshot, undefined);
 });

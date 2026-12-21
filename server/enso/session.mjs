@@ -121,11 +121,31 @@ function gap(current, batch) {
 		batch.currentVersion > current + Math.max(1, batch.updates.length)
 	);
 }
+function validFields(s) {
+	return (
+		(!s.arguments ||
+			(Array.isArray(s.arguments) &&
+				s.arguments.every(
+					(a) =>
+						typeof a?.name === "string" &&
+						(a.reprType === undefined || typeof a.reprType === "string") &&
+						(a.defaultValue == null || typeof a.defaultValue === "string") &&
+						(a.tagValues == null ||
+							(Array.isArray(a.tagValues) &&
+								a.tagValues.every((v) => typeof v === "string"))),
+				))) &&
+		(s.type !== "method" || Array.isArray(s.arguments))
+	);
+}
 export function initialSuggestions(initial, buffered) {
 	const entries = new Map();
 	let currentVersion = 0,
-		invalid = false;
+		invalid =
+			!Number.isSafeInteger(initial.currentVersion) ||
+			initial.currentVersion < 0 ||
+			!Array.isArray(initial.entries);
 	function merge(batch) {
+		if (invalid) return;
 		if (batch !== initial && gap(currentVersion, batch)) {
 			invalid = true;
 			return;
@@ -139,7 +159,11 @@ export function initialSuggestions(initial, buffered) {
 			}
 			const { id, suggestion, type } = change;
 			if (type === "Remove") entries.delete(id);
-			else if ((batch === initial || type === "Add") && suggestion)
+			else if (
+				(batch === initial || type === "Add") &&
+				suggestion &&
+				validFields(suggestion)
+			)
 				entries.set(id, { id, suggestion });
 			else if (type === "Modify") {
 				if (!entries.has(id)) {
@@ -147,7 +171,8 @@ export function initialSuggestions(initial, buffered) {
 					continue;
 				}
 				const updated = modify(entries.get(id).suggestion, change);
-				if (updated) entries.set(id, { id, suggestion: updated });
+				if (updated && validFields(updated))
+					entries.set(id, { id, suggestion: updated });
 				else invalid = true;
 			} else invalid = true;
 		}
@@ -198,11 +223,15 @@ export function liveSuggestions(index, load) {
 		queued = [];
 		try {
 			const fresh = await load();
-			if (!fresh.entries.length || fresh.currentVersion < batch.currentVersion)
+			if (fresh.entries.length && fresh.currentVersion < batch.currentVersion)
 				throw Error("Incomplete suggestion snapshot");
 			index = initialSuggestions(fresh, []);
 			for (const update of queued) {
-				if (update.currentVersion <= fresh.currentVersion) continue;
+				if (
+					fresh.entries.length &&
+					update.currentVersion <= fresh.currentVersion
+				)
+					continue;
 				if (gap(index.currentVersion, update))
 					throw Error("Suggestion stream interrupted");
 				index.merge(update);
@@ -216,7 +245,8 @@ export function liveSuggestions(index, load) {
 	return {
 		receive,
 		get snapshot() {
-			if (failed || queued || index.invalid) return undefined;
+			if (failed || queued || index.invalid || !index.entries.size)
+				return undefined;
 			return {
 				currentVersion: index.currentVersion,
 				entries: [...index.entries.values()],
