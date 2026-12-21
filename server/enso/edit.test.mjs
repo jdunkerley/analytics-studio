@@ -34,6 +34,16 @@ test("apply live AST edits and read actual take and row_count values in the same
 			types: session.types,
 		});
 	const start = await project();
+	// Force a real runtime failure through the internal AST writer only.
+	const invalid = await appendMethod(session.file.content, {
+		producerId: start.nodes[0].id,
+		descriptor: { name: "studio_nonexistent_method", arguments: [] },
+		name: "invalid",
+	});
+	await assert.rejects(replaceSource(session, invalid), {
+		code: "ENSO_EDIT_REVERTED",
+	});
+	assert.deepEqual(await project(), start);
 	for (const [name, method, values] of [
 		["first", "take", [2]],
 		["n", "row_count", []],
@@ -139,8 +149,26 @@ test(
 	async () => {
 		const { session, content, events, original } = await simulated();
 		const rpc = session.request;
+		const restored = await projectGraph(original, {
+			graphId: "test",
+			revision: 0,
+		});
 		const edits = [];
 		session.request = async (name, params) => {
+			if (name === "executionContext/recompute") {
+				events.emit("executionContext/expressionUpdates", {
+					contextId: "ctx",
+					updates: [
+						{
+							expressionId: restored.nodes[0].id,
+							type: ["Integer"],
+							payload: { type: "Value" },
+						},
+					],
+				});
+				events.emit("executionContext/executionComplete", { contextId: "ctx" });
+				return;
+			}
 			if (name === "text/applyEdit") {
 				edits.push(params.edit);
 				if (edits.length === 1) {
@@ -161,3 +189,65 @@ test(
 		assert.deepEqual(events.eventNames(), []);
 	},
 );
+test("an unchanged buffer still reports close failure", upstream, async () => {
+	const { session, original } = await simulated();
+	const rpc = session.request;
+	session.request = async (name) => {
+		if (name === "text/closeFile") throw Error("close failed");
+		return rpc(name);
+	};
+	await assert.rejects(replaceSource(session, original), {
+		code: "ENSO_RESYNC_REQUIRED",
+	});
+});
+for (const broken of [true, false])
+	test(
+		"rollback drains candidate completion and checks restored values: " +
+			broken,
+		upstream,
+		async () => {
+			const { session, original, content, events } = await simulated();
+			const id = async (source) =>
+				(await projectGraph(source, { graphId: "test", revision: 0 })).nodes[0]
+					.id;
+			const before = await id(original),
+				after = await id(content);
+			const rpc = session.request;
+			const emit = (name, data = {}) =>
+				events.emit(`executionContext/${name}`, { contextId: "ctx", ...data });
+			const value = (expressionId, type) =>
+				emit("expressionUpdates", {
+					updates: [{ expressionId, type: ["Integer"], payload: { type } }],
+				});
+			let edits = 0,
+				finished = false,
+				early = false;
+			session.request = async (name, params) => {
+				if (name === "text/applyEdit") {
+					if (++edits === 1) {
+						value(after, "Panic");
+						setImmediate(() => {
+							finished = true;
+							emit("executionComplete");
+						});
+					} else {
+						early = !finished;
+						value(before, broken ? "DataflowError" : "Value");
+						emit("executionComplete");
+					}
+					return;
+				}
+				if (name === "executionContext/recompute") {
+					value(before, broken ? "DataflowError" : "Value");
+					emit("executionComplete");
+					return;
+				}
+				return rpc(name, params);
+			};
+			await assert.rejects(replaceSource(session, content), {
+				code: broken ? "ENSO_RESYNC_REQUIRED" : "ENSO_EDIT_REVERTED",
+			});
+			assert.equal(early, false);
+			assert.equal(edits, 2);
+		},
+	);

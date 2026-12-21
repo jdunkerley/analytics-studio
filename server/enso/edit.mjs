@@ -12,10 +12,12 @@ function resync(cause) {
 
 // Execution completion and the final expression type notifications may arrive
 // in either order. Ignore updates belonging to another runtime context.
-async function evaluate(session, params, needed) {
+async function evaluate(session, params, needed, watched = new Set(needed)) {
+	let invalid = false;
 	const done = Promise.withResolvers();
 	let complete = false;
 	const ready = () => {
+		if (complete && invalid) return failed();
 		if (complete && !needed.size) done.resolve();
 	};
 	const listen = (method, f) =>
@@ -33,10 +35,11 @@ async function evaluate(session, params, needed) {
 		}),
 		listen("expressionUpdates", ({ updates }) => {
 			for (const u of updates) {
-				if (!needed.has(u.expressionId)) continue;
+				if (!watched.has(u.expressionId)) continue;
 				if (u.payload?.type === "Panic" || u.payload?.type === "DataflowError")
-					return failed();
-				if (u.type?.length) needed.delete(u.expressionId);
+					invalid = true;
+				else if (u.type?.length && (params || u.payload?.type === "Value"))
+					needed.delete(u.expressionId);
 			}
 			ready();
 		}),
@@ -49,7 +52,12 @@ async function evaluate(session, params, needed) {
 		// A failed evaluation may be reported before the edit acknowledgement.
 		// Wait for acknowledgement before attempting any reversal.
 		done.promise.catch(() => {});
-		await session.request("text/applyEdit", params);
+		if (params) await session.request("text/applyEdit", params);
+		else
+			await session.request("executionContext/recompute", {
+				contextId: session.contextId,
+				invalidatedExpressions: "all",
+			});
 		await done.promise;
 	} finally {
 		clearTimeout(timeout);
@@ -64,85 +72,95 @@ export async function replaceSource(session, content) {
 	writing.add(session);
 	const path = { rootId: session.rootId, segments: ["src", "Main.enso"] };
 	let opened;
-	let closeError, reverted;
+	let reverted, closeError;
 	try {
 		opened = await session.request("text/openFile", { path });
 		if (opened.content !== session.file.content) throw resync();
-		if (opened.content === content) return content;
-		const acquire = () =>
-			session.request("capability/acquire", {
-				method: "text/canEdit",
-				registerOptions: { path },
-			});
-		if (!opened.writeCapability) await acquire();
-		const { file, ids } = await loadTooling();
-		const { applyDiffAsTextEdits, computeTextChecksum } = await withTooling(
-			async (app) => ({
-				...(await import(`${app}ydoc-server/dist/edits.js`)),
-				...(await import(`${app}ydoc-shared/dist/languageServer.js`)),
-			}),
-		);
-		const idMap = (source) =>
-			ids.idMapToArray(
-				ids.deserializeIdMap(file.splitFileContents(source).idMapJson),
+		if (opened.content !== content) {
+			const acquire = () =>
+				session.request("capability/acquire", {
+					method: "text/canEdit",
+					registerOptions: { path },
+				});
+			if (!opened.writeCapability) await acquire();
+			const { file, ids } = await loadTooling();
+			const { applyDiffAsTextEdits, computeTextChecksum } = await withTooling(
+				async (app) => ({
+					...(await import(`${app}ydoc-server/dist/edits.js`)),
+					...(await import(`${app}ydoc-shared/dist/languageServer.js`)),
+				}),
 			);
-		const edit = {
-			path,
-			edits: applyDiffAsTextEdits(0, opened.content, content),
-			oldVersion: opened.currentVersion,
-			newVersion: computeTextChecksum(content),
-		};
-		const { nodes } = await projectGraph(content, {
-			graphId: session.rootId,
-			revision: 0,
-		});
-		const needed = new Set(
-			nodes.map((n) => n.id).filter((id) => !session.types.has(id)),
-		);
-		const params = { edit, execute: true, idMap: idMap(content) };
-		try {
-			try {
-				await evaluate(session, params, needed);
-			} catch (error) {
-				// An existing collaborative buffer with no lock holder advertises
-				// writeCapability on reopen without assigning the lock. Retry only
-				// an explicit denial, with the original version precondition.
-				if (!opened.writeCapability || error.message !== "Write denied")
-					throw error;
-				await acquire();
-				await evaluate(session, params, needed);
-			}
-			await session.request("text/save", {
-				path,
-				currentVersion: edit.newVersion,
-			});
-		} catch (error) {
-			if (!(error instanceof EvaluationFailed)) throw resync(error);
-			try {
-				await evaluate(
-					session,
-					{
-						edit: {
-							path,
-							edits: applyDiffAsTextEdits(0, content, opened.content),
-							oldVersion: edit.newVersion,
-							newVersion: edit.oldVersion,
-						},
-						execute: true,
-						idMap: idMap(opened.content),
-					},
-					new Set(),
+			const idMap = (source) =>
+				ids.idMapToArray(
+					ids.deserializeIdMap(file.splitFileContents(source).idMapJson),
 				);
+			const edit = {
+				path,
+				edits: applyDiffAsTextEdits(0, opened.content, content),
+				oldVersion: opened.currentVersion,
+				newVersion: computeTextChecksum(content),
+			};
+			const { nodes } = await projectGraph(content, {
+				graphId: session.rootId,
+				revision: 0,
+			});
+			const needed = new Set(
+				nodes.map((n) => n.id).filter((id) => !session.types.has(id)),
+			);
+			const params = { edit, execute: true, idMap: idMap(content) };
+			try {
+				try {
+					await evaluate(session, params, needed);
+				} catch (error) {
+					// An existing collaborative buffer with no lock holder advertises
+					// writeCapability on reopen without assigning the lock. Retry only
+					// an explicit denial, with the original version precondition.
+					if (!opened.writeCapability || error.message !== "Write denied")
+						throw error;
+					await acquire();
+					await evaluate(session, params, needed);
+				}
 				await session.request("text/save", {
 					path,
-					currentVersion: edit.oldVersion,
+					currentVersion: edit.newVersion,
 				});
-			} catch (cause) {
-				throw resync(cause);
+			} catch (error) {
+				if (!(error instanceof EvaluationFailed)) throw resync(error);
+				try {
+					// The candidate has reached its terminal event. Check errors on
+					// surviving expressions, then require fresh values even for cached nodes.
+					const restored = await projectGraph(opened.content, {
+						graphId: session.rootId,
+						revision: 0,
+					});
+					const expected = new Set(restored.nodes.map((n) => n.id));
+					await evaluate(
+						session,
+						{
+							edit: {
+								path,
+								edits: applyDiffAsTextEdits(0, content, opened.content),
+								oldVersion: edit.newVersion,
+								newVersion: edit.oldVersion,
+							},
+							execute: true,
+							idMap: idMap(opened.content),
+						},
+						new Set(),
+						expected,
+					);
+					await evaluate(session, null, expected);
+					await session.request("text/save", {
+						path,
+						currentVersion: edit.oldVersion,
+					});
+				} catch (cause) {
+					throw resync(cause);
+				}
+				reverted = Object.assign(error, { code: "ENSO_EDIT_REVERTED" });
 			}
-			reverted = Object.assign(error, { code: "ENSO_EDIT_REVERTED" });
+			if (!reverted) session.file.content = content;
 		}
-		if (!reverted) session.file.content = content;
 	} finally {
 		try {
 			if (opened) await session.request("text/closeFile", { path });
