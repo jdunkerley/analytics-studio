@@ -30,7 +30,6 @@ async function openProject(signal) {
 		});
 		view = await openResults(session);
 		signal.throwIfAborted();
-		signal.addEventListener("abort", () => view.close(), { once: true });
 		const results = projectResults(graph, await view.read(graph, signal));
 		const previews = new Map(
 			results.outputs.map(({ output, preview }) => [output.nodeId, preview]),

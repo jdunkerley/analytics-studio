@@ -230,3 +230,31 @@ test(
 		assert.equal(vis.slots.size, 0);
 	},
 );
+test(
+	"abort interrupts a pending read before awaited teardown reports provider failure",
+	upstream,
+	async (t) => {
+		const { view, nodes, provider } = await createView(t);
+		const controller = new AbortController();
+		provider.destroy = () => {
+			throw Error("provider teardown failed");
+		};
+		const read = view.read({ nodes }, controller.signal);
+		controller.abort();
+		try {
+			await assert.rejects(
+				Promise.race([
+					read,
+					new Promise((_, reject) =>
+						setTimeout(() => reject(Error("still pending")), 200),
+					),
+				]),
+				(error) => error === controller.signal.reason,
+			);
+			assert.throws(() => view.close(), /provider teardown failed/);
+		} finally {
+			provider.destroy = () => {};
+			view.close();
+		}
+	},
+);

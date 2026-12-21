@@ -36,8 +36,8 @@ export async function openResults(session) {
 		closed = true;
 		active?.reject(Error("Enso visualization session closed."));
 		provider.off("connection-close", close);
-		provider.destroy();
 		unsubscribe();
+		provider.destroy();
 	}
 	const unsubscribe = session.on("closed", close);
 	provider.on("connection-close", close);
@@ -48,6 +48,8 @@ export async function openResults(session) {
 		if (active) throw Error("Enso result read in progress.");
 		const pending = Promise.withResolvers();
 		active = pending;
+		const abort = () => pending.reject(signal.reason);
+		signal?.addEventListener("abort", abort, { once: true });
 		const ids = [];
 		function check() {
 			let ready = true;
@@ -97,6 +99,7 @@ export async function openResults(session) {
 				return { output: { nodeId: node.id, portId: port.id }, preview };
 			});
 		} finally {
+			signal?.removeEventListener("abort", abort);
 			active = undefined;
 			clearTimeout(timer);
 			vis.slots.unobserveDeep(check);
