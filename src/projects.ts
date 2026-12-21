@@ -13,12 +13,14 @@ import type {
 import { SourceConflict } from "@analytics-studio/sdk";
 import { ensoInteger, validateAppend } from "./enso-append";
 import { ensoRequestLimit } from "./enso-transport";
+import { planWire } from "./enso-wires";
 export interface Project
 	extends WorkflowClient,
 		GraphEditor,
 		Pick<ObservableEditor, "read" | "subscribe">,
 		SourceDraftEditor {
 	snapshot(): WorkflowSnapshot;
+	readonly historyPosition?: number;
 	readonly canUndo: boolean;
 	readonly canRedo: boolean;
 	history(action: "undo" | "redo"): Promise<void>;
@@ -152,6 +154,7 @@ function localProject(onLost?: () => void): Project {
 	}
 	let graph: GraphSnapshot;
 	let snapshot: WorkflowSnapshot;
+	let historyPosition = 0;
 	let canUndo = false,
 		canRedo = false;
 	const listeners = new Set<() => void>();
@@ -159,11 +162,12 @@ function localProject(onLost?: () => void): Project {
 	function update(data: {
 		graph: GraphSnapshot;
 		snapshot: WorkflowSnapshot;
+		historyPosition?: number;
 		canUndo: boolean;
 		canRedo: boolean;
 	}) {
 		menus.clear();
-		({ graph, snapshot, canUndo, canRedo } = data);
+		({ graph, snapshot, canUndo, canRedo, historyPosition = 0 } = data);
 		state = {
 			snapshot,
 			source: snapshot.source,
@@ -227,6 +231,9 @@ function localProject(onLost?: () => void): Project {
 			return snapshot;
 		},
 		readGraph: () => graph,
+		get historyPosition() {
+			return historyPosition;
+		},
 		get canUndo() {
 			return canUndo;
 		},
@@ -251,6 +258,11 @@ function localProject(onLost?: () => void): Project {
 			)
 				return { status: "conflict", revision: graph.revision };
 			const command = edit.commands[0];
+			if (
+				edit.commands.length === 1 &&
+				(command?.kind === "setInput" || command?.kind === "swapInputs")
+			)
+				return planWire(graph, command);
 			if (
 				command &&
 				edit.commands.length === 1 &&

@@ -115,6 +115,42 @@ const zipDraft = {
 	values: ["", ""],
 };
 
+it("orders draft undo and redo around confirmed wire edits despite rediscovery", async () => {
+	const graph = {
+		graphId: "g",
+		revision: 1,
+		nodes: [],
+		capabilities: { history: true, execution: true, source: true },
+	};
+	const session = new CallSession(graph, 2);
+	const first = { ...zipDraft, graphId: "g", revision: 1 };
+	const never = async () => {
+		throw Error("Incomplete draft ran");
+	};
+	await session.update(first, never);
+	const swapped = { ...graph, revision: 2 };
+	session.sync(swapped, 3);
+	const refreshed = { ...first, revision: 2 };
+	session.refresh(swapped, first, refreshed);
+	expect(session.undo()).toBe(false);
+	expect(session.read().drafts).toEqual([refreshed]);
+	const last = { ...refreshed, id: "last" };
+	await session.update(last, never);
+	expect(session.undo()).toBe(true);
+	expect(session.undo()).toBe(false);
+	session.sync({ ...graph, revision: 3 }, 2);
+	expect(session.restore()).toBe(false);
+	expect(session.undo()).toBe(true);
+	expect(session.restore()).toBe(true);
+	expect(session.restore()).toBe(false);
+	session.sync({ ...graph, revision: 4 }, 3);
+	expect(session.restore()).toBe(true);
+	expect(session.read().drafts).toEqual([refreshed, last]);
+	expect(session.undo()).toBe(true);
+	session.sync({ ...graph, revision: 5 }, 4);
+	expect(session.read().removed).toEqual([]);
+	expect(session.restore()).toBe(false);
+});
 it("observes incomplete cards, local history and one pending write through a conflict", async () => {
 	const graph = {
 		graphId: "g",

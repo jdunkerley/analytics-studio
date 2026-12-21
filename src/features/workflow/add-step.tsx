@@ -26,6 +26,7 @@ export type RemotePicker = {
 	writer?: GraphEditor;
 	changed?: () => void;
 	history?: {
+		historyPosition?: number;
 		canUndo: boolean;
 		canRedo: boolean;
 		undo(): Promise<void>;

@@ -12,10 +12,15 @@ import {
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { AddStep, AsyncComponents } from "./add-step";
+import { AddStep, AsyncComponents, Disconnected } from "./add-step";
 import { Calls } from "./calls";
 import { CardForm } from "./card-form";
-import { type CanvasEditor, graphChoices, submit } from "./graph-edit";
+import {
+	type CanvasEditor,
+	callAdapter,
+	graphChoices,
+	submit,
+} from "./graph-edit";
 
 type Start = Pick<Connection, "producer" | "from">;
 function discoverChoices(
@@ -167,7 +172,9 @@ export function Outputs({
 		: session && "read" in session
 			? session.read()
 			: remote && { status: "applied", revision: remote.graph.revision };
-	const canConnect = !!session && ("editor" in session || session.canConnect);
+	const canConnect = session
+		? "editor" in session || session.canConnect
+		: !!remote?.writer && remote.graph.capabilities.connect === true;
 	const currentRevision = useRef(state?.revision);
 	useLayoutEffect(() => {
 		currentRevision.current = state?.revision;
@@ -179,7 +186,9 @@ export function Outputs({
 			: currentRevision.current;
 	}
 	const card = useContext(CardForm);
-	const enabled = !!picker && state?.status === "applied" && !card.open;
+	const disconnected = useContext(Disconnected);
+	const enabled =
+		!disconnected && !!picker && state?.status === "applied" && !card.open;
 	const cancel = useCallback(() => {
 		const g = gesture.current;
 		gesture.current = null;
@@ -216,9 +225,10 @@ export function Outputs({
 			add.current?.focus();
 		}
 	}, [menu]);
-	function choices(source: WorkflowSession | CanvasEditor, start: Start) {
+	function choices(start: Start) {
 		try {
-			return discoverChoices(source, start);
+			if (session) return discoverChoices(session, start);
+			return remote && canConnect ? graphChoices(remote, start) : [];
 		} catch (reason) {
 			report(reason instanceof Error ? reason.message : "Input unavailable.");
 			show([]);
@@ -245,7 +255,7 @@ export function Outputs({
 				suppress.current = false;
 				if (!enabled || !(e.target instanceof Element)) return;
 				const button = e.target.closest<HTMLButtonElement>(
-					".output-add,.output-slot",
+					"button.output-add,button.output-slot",
 				);
 				const root = button?.closest<HTMLElement>(".canvas");
 				if (
@@ -290,16 +300,16 @@ export function Outputs({
 						cancel();
 						return;
 					}
-					const options =
-						session && canConnect ? choices(session, g.start) : [];
+					const options = canConnect ? choices(g.start) : [];
 					if (!options) {
 						suppress.current = true;
 						cancel();
 						return;
 					}
 					g.options = [
-						...(g.start.from ? [] : (calls?.targets(producer) ?? [])),
+						// A confirmed port uses the same preview and edit as keyboard Connect.
 						...options,
+						...(g.start.from ? [] : (calls?.targets(producer) ?? [])),
 					];
 					g.dragged = true;
 					suppress.current = true;
@@ -366,7 +376,17 @@ export function Outputs({
 		>
 			{slots.map(({ consumer, argument }, i) => {
 				const key = JSON.stringify([consumer.id, argument]);
-				return session && canConnect ? (
+				const connected =
+					session ||
+					remote?.graph.nodes
+						.find((n) => n.id === consumer.id)
+						?.inputs.some(
+							(p) =>
+								p.id === argument &&
+								p.binding.kind === "connection" &&
+								p.binding.source.nodeId === producer,
+						);
+				return connected && canConnect ? (
 					<button
 						type="button"
 						key={key}
@@ -376,7 +396,7 @@ export function Outputs({
 						aria-label={`Move ${step.name} connection to ${consumer.name} ${argument}`}
 						onClick={() =>
 							open(
-								choices(session, {
+								choices({
 									producer,
 									from: { stepId: consumer.id, argument },
 								}),
@@ -402,8 +422,8 @@ export function Outputs({
 							: card.open
 					}
 					connect={
-						session && canConnect
-							? () => open(choices(session, { producer }))
+						canConnect && !disconnected
+							? () => open(choices({ producer }))
 							: undefined
 					}
 				/>
@@ -437,7 +457,7 @@ export function Outputs({
 					document.body,
 				)}
 			{menu &&
-				session &&
+				picker &&
 				createPortal(
 					<dialog
 						className="connection-menu"
@@ -452,24 +472,41 @@ export function Outputs({
 						}}
 					>
 						<h2 className="text-lg font-semibold">Connect {step.name}</h2>
+						{disconnected && (
+							<p role="alert">
+								Disconnected. Reopen the project to change connections.
+							</p>
+						)}
 						{!error && !menu.length && <p>No inputs available yet.</p>}
 						{menu.map((item) =>
 							item.valid ? (
 								<button
 									type="button"
 									className="connection-option"
-									disabled={pending}
+									disabled={pending || !enabled}
 									key={item.name}
 									onClick={async () => {
 										setPending(true);
 										try {
-											if ("editor" in session) {
-												if (!item.edit) throw Error("Input unavailable.");
-												await submit(session.editor, item.edit);
-												session.changed();
-											} else if (item.edit) await submit(session, item.edit);
-											else
+											if (!enabled) throw Error("Input unavailable.");
+											if (item.edit) {
+												const { graph, writer, changed } = callAdapter(
+													session,
+													remote,
+												);
+												if (!writer) throw Error("Input unavailable.");
+												if (
+													graph?.graphId !== item.edit.graphId ||
+													graph.revision !== item.edit.baseRevision
+												)
+													throw Error(
+														"Workflow changed. Start the connection again.",
+													);
+												await submit(writer, item.edit);
+												changed?.();
+											} else if (session && "read" in session)
 												await session.connect(item.connection, item.revision);
+											else throw Error("Input unavailable.");
 											focusAfterSwap.current = !!item.connection.from;
 											dialog.current?.close();
 										} catch (reason) {

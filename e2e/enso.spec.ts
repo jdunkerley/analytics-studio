@@ -1,6 +1,32 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { editAction } from "./menus";
 
+async function duringWrite(
+	page: Page,
+	action: string,
+	start: () => Promise<void>,
+	check: () => Promise<void>,
+) {
+	const path = "**/api/studio/" + action;
+	let release!: () => void;
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	await page.route(
+		path,
+		async (route) => {
+			await gate;
+			await route.continue();
+		},
+		{ times: 1 },
+	);
+	try {
+		await Promise.all([page.waitForRequest(path), start()]);
+		await check();
+	} finally {
+		release();
+	}
+}
 const editing =
 	process.env.STUDIO_ENSO_EDIT === "1" &&
 	!!process.env.ENSO_BIN &&
@@ -30,26 +56,10 @@ test("live editing keeps member links, source, previews and history together", a
 		action: string,
 		start: () => Promise<void>,
 	) {
-		const path = "**/api/studio/" + action;
-		let release!: () => void;
-		const gate = new Promise<void>((resolve) => {
-			release = resolve;
-		});
-		await page.route(
-			path,
-			async (route) => {
-				await gate;
-				await route.continue();
-			},
-			{ times: 1 },
-		);
-		try {
-			await Promise.all([page.waitForRequest(path), start()]);
+		await duringWrite(page, action, start, async () => {
 			await switchTo("Bike trips");
 			await expect(card("count")).toBeVisible();
-		} finally {
-			release();
-		}
+		});
 	}
 	await expect(button("Rename trips")).toBeVisible({ timeout: 120000 });
 	await button("Code").click();
@@ -518,6 +528,113 @@ test("live editing functions with feeds and optional arguments", async ({
 	});
 	await card("zip").scrollIntoViewIfNeeded();
 	await page.screenshot({ path: test.info().outputPath("enso-arguments.png") });
+	const zipLine = page.locator(".cm-line").filter({ hasText: "trips.zip" });
+	await button("Code").click();
+	const beforeMove = await zipLine.innerText();
+	expect(beforeMove).toContain("right=drop");
+	await button("Code").click();
+	await button("Add step from trips").dragTo(button("Trace zip right to drop"));
+	const confirmMove = dialog.getByRole("button", {
+		name: /Connect .*trips → zip.right/,
+	});
+	await expect(confirmMove).toBeVisible();
+	await expect(button("Trace zip right to drop")).toBeAttached();
+	const request = page.waitForRequest("**/api/studio/commit");
+	await confirmMove.click();
+	expect((await request).postDataJSON().commands[0].kind).toBe("setInput");
+	await expect(button("Trace zip right to trips")).toBeVisible({
+		timeout: 40000,
+	});
+	await button("Code").click();
+	await expect(zipLine).toHaveText(
+		beforeMove.replace("right=drop", "right=trips"),
+	);
+	await button("Code").click();
+	await editAction(page, "Undo");
+	await expect(button("Trace zip right to drop")).toBeVisible({
+		timeout: 40000,
+	});
+	await choose("zip");
+	await expect(card("zip2")).toContainText("Missing right");
+	const dot = button("Move trips connection to zip self");
+	await expect(dot).toBeVisible();
+	await dot.dragTo(button("Trace zip right to drop"));
+	await expect(
+		dialog.getByRole("button", { name: /Swap inputs.*zip.right/ }),
+	).toBeVisible();
+	await page.keyboard.press("Escape");
+	await dot.dragTo(button("Trace zip right to drop"));
+	await dialog.getByRole("button", { name: /Swap inputs.*zip.right/ }).click();
+	await expect(button("Trace zip right to trips")).toBeVisible({
+		timeout: 40000,
+	});
+	await expect(button("Trace zip self to drop")).toBeVisible();
+	const waiting = card("zip2").getByRole("combobox", {
+		name: "right",
+		exact: true,
+	});
+	await duringWrite(
+		page,
+		"undo",
+		() => editAction(page, "Undo"),
+		async () => {
+			await expect(waiting).toBeDisabled();
+			await expect(button("Discard zip2")).toBeDisabled();
+			await card("zip2").press("Delete");
+			await expect(card("zip2")).toContainText("Missing right");
+			await expect(button("Delete zip2")).toHaveCount(0);
+		},
+	);
+	await expect(waiting).toBeEnabled({ timeout: 40000 });
+	await expect(button("Trace zip self to trips")).toBeVisible({
+		timeout: 40000,
+	});
+	await expect(button("Trace zip right to drop")).toBeVisible();
+	await expect(card("zip2")).toContainText("Missing right");
+	await editAction(page, "Redo");
+	await expect(button("Trace zip right to trips")).toBeVisible({
+		timeout: 40000,
+	});
+	await expect(card("zip2")).toContainText("Missing right");
+	await editAction(page, "Undo");
+	await expect(button("Trace zip right to drop")).toBeVisible({
+		timeout: 40000,
+	});
+	await editAction(page, "Undo");
+	await expect(card("zip2")).toHaveCount(0);
+	await dot.press("Enter");
+	await dialog
+		.getByRole("button", { name: /Swap inputs.*zip.right/ })
+		.press("Enter");
+	await expect(button("Trace zip right to trips")).toBeVisible({
+		timeout: 40000,
+	});
+	await expect(button("Trace zip self to drop")).toBeVisible();
+	await expect(card("zip")).toContainText("keep_unmatched=False");
+	await expect(card("zip")).toContainText("Other Station");
+	await editAction(page, "Undo");
+	await expect(button("Trace zip self to trips")).toBeVisible({
+		timeout: 40000,
+	});
+	await expect(button("Trace zip right to drop")).toBeVisible();
+	await button("Add step from drop").click();
+	await button("Connect drop to an input…").click();
+	await dialog
+		.getByRole("button", { name: /Connect .*drop → zip.self/ })
+		.click();
+	await expect(button("Trace zip self to drop")).toBeVisible({
+		timeout: 40000,
+	});
+	await expect(button("Trace zip right to drop")).toBeVisible();
+	await button("Code").click();
+	await expect(
+		page.getByRole("textbox", { name: "Workflow source" }),
+	).toContainText("drop.zip right=drop");
+	await button("Code").click();
+	await editAction(page, "Undo");
+	await expect(button("Trace zip self to trips")).toBeVisible({
+		timeout: 40000,
+	});
 	await button("Remove right_prefix").click();
 	await expect(card("zip")).toContainText("Right Station", { timeout: 40000 });
 	await editAction(page, "Undo");

@@ -293,6 +293,12 @@ then drag the output **+** on **drop** onto **right** or choose it from
 the input list. The card runs when its required inputs are complete.
 Incomplete cards stay local until then. Undo or Delete removes one.
 
+To swap existing wires, drag the dot for **trips** → **zip.self** onto
+**zip.right** and choose **Swap inputs**. You can also focus the dot and
+press Enter to choose the other input. To replace just one connection,
+use the producer’s **+** and choose **Connect**. A replacement must come
+from a compatible earlier step. Undo restores both sides of a swap together.
+
 Use the **+** on the card to reveal an optional argument such as
 **right_prefix**. Edit it in place and press Enter or leave the field.
 Removing the argument restores its default. Multiline expressions stay in

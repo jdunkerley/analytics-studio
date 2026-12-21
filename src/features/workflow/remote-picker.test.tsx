@@ -8,10 +8,16 @@ import {
 } from "@testing-library/react";
 import { createRef } from "react";
 import { expect, it, vi } from "vitest";
-import { AddStep, AsyncComponents, type RemotePicker } from "./add-step";
+import {
+	AddStep,
+	AsyncComponents,
+	Disconnected,
+	type RemotePicker,
+} from "./add-step";
 import { CardArguments } from "./arguments";
 import { Calls, useCalls } from "./calls";
 import { callAdapter } from "./graph-edit";
+import { Outputs } from "./outputs";
 import { WorkflowCanvas } from "./workflow-canvas";
 
 it("resolves remote operations in the shared picker and explains unsupported arguments", async () => {
@@ -806,3 +812,149 @@ it.each([
 		expect(calls().drafts[0]?.values).toEqual(["renamed", "2", ""]);
 	}
 });
+
+it.each(["revision", "disconnect"])("blocks wire on %s", (change) => {
+	const commitGraphEdit = vi.fn(async () => ({ status: "unchanged" as const }));
+	const a = {
+		id: "a",
+		name: "a",
+		inputs: [],
+		outputs: [{ id: "result", type: "Table" }],
+	};
+	const b = { ...a, id: "b", name: "b" };
+	const use = (id: string, source: string) => ({
+		...a,
+		id,
+		name: id,
+		bindings: [{ stepId: source, argument: "self", kind: "table" as const }],
+		inputs: [
+			{
+				id: "self",
+				type: "Table",
+				required: true,
+				role: "primary" as const,
+				binding: {
+					kind: "connection" as const,
+					source: { nodeId: source, portId: "result" },
+				},
+			},
+		],
+	});
+	const nodes = [a, b, use("c", "a"), use("d", "b")];
+	const renderAt = (revision: number, lost = false) => (
+		<Disconnected.Provider value={lost}>
+			<AsyncComponents.Provider
+				value={{
+					graph: {
+						graphId: "g",
+						revision,
+						nodes,
+						capabilities: {
+							history: true,
+							source: true,
+							execution: true,
+							connect: true,
+						},
+					},
+					discovery: { discover: () => ({ kind: "conflict" }) },
+					writer: {
+						commitGraphEdit,
+						previewGraphEdit: (edit) =>
+							edit.commands[0]?.kind === "swapInputs" &&
+							edit.commands[0].second.nodeId === "d"
+								? {
+										status: "ready",
+										description: "swap c and d",
+										affected: ["c", "d"],
+									}
+								: { status: "unchanged" },
+					},
+				}}
+			>
+				<Outputs step={a} steps={nodes} />
+			</AsyncComponents.Provider>
+		</Disconnected.Provider>
+	);
+	const show = HTMLDialogElement.prototype.showModal;
+	HTMLDialogElement.prototype.showModal = function () {
+		this.open = true;
+	};
+	try {
+		const { rerender } = render(renderAt(1));
+		fireEvent.click(
+			screen.getByRole("button", { name: "Move a connection to c self" }),
+		);
+		if (change === "disconnect") {
+			rerender(renderAt(1, true));
+			const swap = screen.getByRole("button", {
+				name: /Swap inputs/,
+			}) as HTMLButtonElement;
+			fireEvent.click(swap);
+			expect(commitGraphEdit).not.toHaveBeenCalled();
+			expect(swap.disabled).toBe(true);
+			expect(
+				(
+					screen.getByRole("button", {
+						name: /Move a connection/,
+					}) as HTMLButtonElement
+				).disabled,
+			).toBe(true);
+			return;
+		}
+		rerender(renderAt(2));
+		fireEvent.click(screen.getByRole("button", { name: /Swap inputs/ }));
+		expect(commitGraphEdit).not.toHaveBeenCalled();
+		expect(screen.getByRole("alert").textContent).toContain("Workflow changed");
+	} finally {
+		HTMLDialogElement.prototype.showModal = show;
+	}
+});
+
+it.each([true, false])(
+	"ignores pointer gestures on a non-interactive dot (connect=%s)",
+	(connect) => {
+		const step = {
+			id: "a",
+			name: "a",
+			inputs: [],
+			outputs: [{ id: "result", type: "Table" }],
+		};
+		const draft = {
+			id: "draft",
+			name: "draft",
+			bindings: [{ stepId: "a", argument: "self", kind: "table" as const }],
+		};
+		const { container } = render(
+			<AsyncComponents.Provider
+				value={{
+					graph: {
+						graphId: "g",
+						revision: 1,
+						nodes: [step],
+						capabilities: {
+							history: true,
+							source: true,
+							execution: true,
+							connect,
+						},
+					},
+					discovery: { discover: () => ({ kind: "conflict" }) },
+					writer: { commitGraphEdit: vi.fn(), previewGraphEdit: vi.fn() },
+				}}
+			>
+				<div className="canvas">
+					<Outputs step={step} steps={[step, draft]} />
+				</div>
+			</AsyncComponents.Provider>,
+		);
+		const slot = container.querySelector<HTMLElement>("span.output-slot");
+		if (!slot) throw Error("Missing draft dot");
+		expect(
+			screen.queryByRole("button", { name: /Move a connection/ }),
+		).toBeNull();
+		slot.setPointerCapture = vi.fn();
+		slot.hasPointerCapture = () => false;
+		fireEvent.pointerDown(slot, { button: 0, pointerId: 1, isPrimary: true });
+		expect(slot.setPointerCapture).not.toHaveBeenCalled();
+	},
+);

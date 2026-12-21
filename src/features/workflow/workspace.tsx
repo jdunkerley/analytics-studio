@@ -45,6 +45,7 @@ function Connected({
 			discovery: project.discovery,
 			writer: project,
 			history: {
+				historyPosition: project.historyPosition,
 				canUndo: project.canUndo,
 				canRedo: project.canRedo,
 				undo: () => project.history("undo"),

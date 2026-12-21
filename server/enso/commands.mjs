@@ -3,7 +3,9 @@ import {
 	identifier,
 	validateAppend,
 } from "../../src/enso-append.ts";
-import { discoverMethods } from "./discovery.mjs";
+import { planWire } from "../../src/enso-wires.ts";
+
+import { callChoices, discoverMethods, wireSources } from "./discovery.mjs";
 import { validateLiteral } from "./literals.mjs";
 
 export function supported(d, source = false) {
@@ -52,6 +54,34 @@ export function plan(session, graph, edit) {
 		Array.isArray(edit.commands) && edit.commands.length === 1
 			? edit.commands[0]
 			: undefined;
+	if (command?.kind === "setInput" || command?.kind === "swapInputs") {
+		const preview = planWire(graph, command);
+		if (preview.status !== "ready") return preview;
+		// Suggestions can change without a new graph revision. Re-resolve only
+		// the targeted calls, leaving the confirmed projection untouched.
+		const snapshot = session.snapshot;
+		const current = {
+			...graph,
+			nodes: graph.nodes.map((node) => {
+				if (!node.call || !preview.affected.includes(node.id)) return node;
+				return {
+					...node,
+					inputs: node.inputs.map((input) => ({
+						...input,
+						compatibleSources: input.compatibleSources ? [] : undefined,
+					})),
+				};
+			}),
+		};
+		if (snapshot) {
+			const project = wireSources(snapshot, current);
+			for (const node of current.nodes) {
+				if (node.call && preview.affected.includes(node.id))
+					project(node, callChoices({ snapshot }, current, node)?.[0]);
+			}
+		}
+		return planWire(current, command);
+	}
 	const capabilities = graph.capabilities;
 	const nonempty = (s) => typeof s === "string" && s.trim().length > 0;
 	if (

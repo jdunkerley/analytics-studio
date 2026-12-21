@@ -196,6 +196,9 @@ export class WorkflowSession implements GraphEditor, ObservableEditor {
 	private applied: WorkflowSnapshot;
 	private past: WorkflowSnapshot[] = [];
 	private future: WorkflowSnapshot[] = [];
+	get historyPosition() {
+		return this.past.length;
+	}
 	get canUndo() {
 		return this.state.status === "applied" && this.past.length > 0;
 	}

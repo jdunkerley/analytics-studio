@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { projectResults } from "../../sdk/src/results.ts";
 import { appendMethod } from "./append.mjs";
 import { plan, restrictedTake, supported } from "./commands.mjs";
-import { discoverMethods } from "./discovery.mjs";
+import { callChoices, discoverMethods, wireSources } from "./discovery.mjs";
 import { replaceSource } from "./edit.mjs";
 import { createFixture, reportRetained } from "./fixture.mjs";
 import {
@@ -63,27 +63,26 @@ async function openProject(signal, saved, save, editable) {
 					setExpression: true,
 					createSource: true,
 					editSource: true,
+					connect: true,
 				});
+			const projectSources =
+				editable && session.snapshot
+					? wireSources(session.snapshot, graph)
+					: undefined;
 			for (const node of graph.nodes) {
 				if (!node.call) continue;
 				const producer = node.inputs.find((input) => input.id === "self")
 					?.binding.source;
 				if (!editable && !producer) continue;
-				const result = discoverMethods(session, graph, {
-					graphId,
-					revision,
-					context: {
-						...(producer ? { kind: "append", producer } : { kind: "source" }),
-						configureNodeId: node.id,
-					},
-				});
+				const choices = callChoices(session, graph, node);
 				const descriptor = editable
-					? result.components?.[0]
+					? choices?.[0]
 					: restrictedTake(
 							node,
 							graph.nodes.find((n) => n.id === producer.nodeId),
-							result.components?.find((d) => supported(d) && d.name === "take"),
+							choices?.find((d) => supported(d) && d.name === "take"),
 						);
+				projectSources?.(node, descriptor);
 				if (descriptor?.arguments.length && !descriptor.unavailable)
 					node.parameters = descriptor;
 			}
@@ -137,7 +136,11 @@ async function openProject(signal, saved, save, editable) {
 			save(content);
 		}
 		function history() {
-			return { canUndo: past.length > 0, canRedo: future.length > 0 };
+			return {
+				historyPosition: past.length,
+				canUndo: past.length > 0,
+				canRedo: future.length > 0,
+			};
 		}
 		let busy = false;
 		return {

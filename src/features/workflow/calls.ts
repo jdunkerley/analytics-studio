@@ -34,14 +34,15 @@ export function useCalls(
 	focus: (id: string) => void,
 ) {
 	const { graph, writer, changed, local, discovery, immediate } = adapter;
-	const [store] = useState(() => new CallSession(graph));
+	const position = adapter.historyPosition ?? 0;
+	const [store] = useState(() => new CallSession(graph, position));
 	const {
 		pending: pendingId,
 		drafts,
 		removed,
 	} = useSyncExternalStore(store.subscribe, store.read);
 	const pending = pendingId !== undefined;
-	useLayoutEffect(() => store.sync(graph), [graph, store]);
+	useLayoutEffect(() => store.sync(graph, position), [graph, position, store]);
 	useEffect(() => {
 		if (!graph || pending) return;
 		let active = true;
@@ -309,6 +310,7 @@ export function useCalls(
 		removed,
 		undo,
 		restore,
+		cancelRedo: store.cancelRedo,
 		rename: (c: Call, name: string) => update({ ...c, name }),
 	};
 }

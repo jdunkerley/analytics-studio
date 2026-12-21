@@ -343,6 +343,9 @@ export class StructuredGraph implements GraphEditor, GraphDiscovery {
 	private get canAdvance() {
 		return this.doc.revision < Number.MAX_SAFE_INTEGER;
 	}
+	get historyPosition() {
+		return this.past.length;
+	}
 	get canUndo() {
 		return this.canAdvance && !!this.past.length;
 	}

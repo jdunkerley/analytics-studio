@@ -1,6 +1,7 @@
 import type {
 	ComponentContext,
 	Connection,
+	DiscoveryResult,
 	GraphCommand,
 	GraphEdit,
 	GraphEditor,
@@ -11,6 +12,7 @@ import type {
 	StructuredGraph,
 	WorkflowSession,
 } from "@analytics-studio/sdk";
+import { discoverGraph } from "@analytics-studio/sdk";
 import type { RemotePicker } from "./add-step";
 
 // Preserve graph identity and revision from the gesture that produced the command.
@@ -177,21 +179,27 @@ export type CanvasEditor = {
 	locked: boolean;
 };
 export function graphChoices(
-	session: WorkflowSession | StructuredGraph,
+	session: WorkflowSession | StructuredGraph | RemotePicker,
 	start: Pick<Connection, "producer" | "from">,
 ) {
-	const graph = session.readGraph();
+	const graph = "readGraph" in session ? session.readGraph() : session.graph;
 	if (!graph) throw Error("Workflow changed. Start the edit again.");
 	const producer = singleOutput(graph, start.producer);
 	const from = start.from && {
 		nodeId: start.from.stepId,
 		portId: start.from.argument,
 	};
-	const result = session.discover({
+	const query = {
 		graphId: graph.graphId,
 		revision: graph.revision,
-		context: { kind: "targets", producer, from },
-	});
+		context: { kind: "targets" as const, producer, from },
+	};
+	let result: DiscoveryResult;
+	if ("readGraph" in session) result = session.discover(query);
+	else {
+		if (!session.writer) throw Error("This project is read-only.");
+		result = discoverGraph(graph, query, session.writer, () => []);
+	}
 	if (result.kind !== "targets")
 		throw Error(
 			result.kind === "unavailable"
@@ -204,7 +212,9 @@ export function graphChoices(
 			to: { stepId: target.nodeId, argument: target.portId },
 		};
 		const description =
-			preview.status === "ready" && !("graphControls" in session)
+			preview.status === "ready" &&
+			!("graphControls" in session) &&
+			"readGraph" in session
 				? name
 				: preview.status === "ready"
 					? preview.description
@@ -273,6 +283,7 @@ export function pickerOptions(
 }
 
 export type CallAdapter = {
+	historyPosition?: number;
 	history?: WorkflowSession | StructuredGraph;
 	locked?: boolean;
 	graph?: GraphSnapshot;
@@ -291,6 +302,7 @@ export function callAdapter(
 ): CallAdapter {
 	if (!session)
 		return {
+			historyPosition: remote?.history?.historyPosition,
 			discovery: remote?.discovery,
 			graph: remote?.graph,
 			writer: remote?.writer,
@@ -298,6 +310,7 @@ export function callAdapter(
 		};
 	if ("editor" in session)
 		return {
+			historyPosition: session.editor.historyPosition,
 			history: session.editor,
 			locked: session.locked,
 			immediate: true,
@@ -310,6 +323,7 @@ export function callAdapter(
 		graph: session.readGraph?.(),
 		writer: session.graphControls ? session : undefined,
 		discovery: session,
+		historyPosition: session.historyPosition,
 		history: session,
 		local: session,
 	};

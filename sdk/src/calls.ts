@@ -37,7 +37,13 @@ function upsert(cards: readonly CallDraft[], card: CallDraft) {
 export class CallSession {
 	private state: CallState;
 	private listeners = new Set<() => void>();
-	constructor(graph?: GraphSnapshot) {
+	// Graph revisions advance on Undo too. Anchor drafts to the confirmed
+	// history cursor so refreshing a draft never changes its undo order.
+	private positions = new Map<string, number>();
+	private position: number;
+	private redoRequested = false;
+	constructor(graph?: GraphSnapshot, position = 0) {
+		this.position = position;
 		this.state = { graph, drafts: [], removed: [] };
 	}
 	read = () => this.state;
@@ -49,14 +55,26 @@ export class CallSession {
 	};
 	private publish(patch: Partial<CallState>) {
 		const snapshot = { ...this.state, ...patch };
+		if (patch.drafts || patch.removed) {
+			const positions = new Map<string, number>();
+			for (const card of [...snapshot.drafts, ...snapshot.removed])
+				positions.set(card.id, this.positions.get(card.id) ?? this.position);
+			this.positions = positions;
+		}
 		this.state = snapshot;
 		notifySubscribers(this.listeners);
 		return snapshot;
 	}
-	sync(graph?: GraphSnapshot) {
+	sync(graph?: GraphSnapshot, position = this.position) {
 		const prev = this.state.graph;
-		if (sameRevision(prev, graph)) return;
-		this.publish({ graph });
+		if (sameRevision(prev, graph) && this.position === position) return;
+		const branched = position > this.position && !this.redoRequested;
+		this.position = position;
+		this.redoRequested = false;
+		this.publish({
+			graph,
+			...(branched && this.state.removed.length ? { removed: [] } : {}),
+		});
 	}
 	refresh(target: GraphSnapshot, before: CallDraft, after: CallDraft) {
 		const { drafts, pending, graph } = this.state;
@@ -72,18 +90,32 @@ export class CallSession {
 				removed: [...removed, card],
 			});
 	};
+	/** Return false to route this step to confirmed history. */
 	undo = () => {
 		const card = this.state.drafts.at(-1);
-		if (card) this.discard(card);
+		if (!card || (this.positions.get(card.id) ?? this.position) < this.position)
+			return false;
+		this.discard(card);
+		return true;
 	};
+	cancelRedo = () => {
+		this.redoRequested = false;
+	};
+	/** A later draft becomes eligible after its preceding confirmed Redo. */
 	restore = () => {
 		const { drafts, removed, pending } = this.state;
 		const card = removed.at(-1);
-		if (card && pending === undefined)
+		if (!card) return false;
+		if ((this.positions.get(card.id) ?? this.position) > this.position) {
+			this.redoRequested = true;
+			return false;
+		}
+		if (pending === undefined)
 			this.publish({
 				drafts: upsert(drafts, card),
 				removed: removed.slice(0, -1),
 			});
+		return true;
 	};
 	private markStale(card: CallDraft) {
 		this.publish({

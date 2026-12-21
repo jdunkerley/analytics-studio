@@ -61,6 +61,7 @@ export async function openResults(session) {
 		const abort = () => pending.reject(signal.reason);
 		signal?.addEventListener("abort", abort, { once: true });
 		const ids = [];
+		let retry;
 		function check() {
 			let ready = true;
 			for (const id of ids) {
@@ -95,16 +96,43 @@ export async function openResults(session) {
 				if (closed || !provider.synced || project.visualizationsDoc !== doc)
 					throw Error("Enso visualization session closed.");
 			}
+			function attachSlots() {
+				for (const node of graph.nodes) {
+					ids.push(
+						vis.createSlot({
+							visualizationId: crypto.randomUUID(),
+							contextId: session.contextId,
+							nodeExternalId: node.id,
+							request: preprocessor(node.outputs[0].type),
+						}),
+					);
+				}
+			}
+			const initial = !initialized;
 			initialized = true;
-			for (const node of graph.nodes) {
-				ids.push(
-					vis.createSlot({
-						visualizationId: crypto.randomUUID(),
-						contextId: session.contextId,
-						nodeExternalId: node.id,
-						request: preprocessor(node.outputs[0].type),
-					}),
-				);
+			attachSlots();
+			// The initial subdocument can synchronize without any slot receiving
+			// a response. Reattach once with fresh IDs under the original deadline.
+			if (initial) {
+				retry = setTimeout(() => {
+					if (
+						closed ||
+						signal?.aborted ||
+						!provider.synced ||
+						project.visualizationsDoc !== doc ||
+						!ids.every((id) => vis.getSlot(id)?.status === "pending")
+					)
+						return;
+					try {
+						doc.transact(() => {
+							for (const id of ids) vis.removeSlot(id);
+							ids.length = 0;
+							attachSlots();
+						});
+					} catch (error) {
+						pending.reject(error);
+					}
+				}, 10000);
 			}
 			vis.slots.observeDeep(check);
 			check();
@@ -130,6 +158,7 @@ export async function openResults(session) {
 			signal?.removeEventListener("abort", abort);
 			active = undefined;
 			clearTimeout(timer);
+			clearTimeout(retry);
 			vis.slots.unobserveDeep(check);
 			doc.transact(() => {
 				for (const id of ids) vis.removeSlot(id);

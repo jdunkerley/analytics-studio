@@ -83,6 +83,9 @@ export async function trackSource(content) {
 	});
 }
 
+export function argumentPort(label, index) {
+	return label ?? "#" + (index + 1);
+}
 function callParts(ast, expression) {
 	const args = [];
 	let method = expression;
@@ -139,7 +142,7 @@ export async function projectGraph(
 		for (const [index, { name: label, value }] of args.entries()) {
 			const feed = value instanceof ast.Ident && assignments.get(value.code());
 			if (!feed) continue;
-			const port = label ?? "#" + (index + 1);
+			const port = argumentPort(label, index);
 			if (inputs.some((i) => i.id === port)) throw Error("Duplicate input.");
 			inputs.push({
 				id: port,
@@ -394,6 +397,29 @@ export async function editSource(content, command, plan) {
 	for (const s of bindings.values())
 		if (!known.delete(s.expression.externalId))
 			throw Error("Missing or duplicate expression identity.");
+	if (command.kind === "setInput" || command.kind === "swapInputs") {
+		for (const { target, before, after } of plan.replacements) {
+			const step = [...bindings.values()].find(
+				(s) => s.expression.externalId === target.nodeId,
+			);
+			if (!step) throw Error("Unknown binding.");
+			const { receiver, args } = callParts(ast, step.expression);
+			const token =
+				target.portId === "self"
+					? receiver
+					: args.find(({ name }, i) => argumentPort(name, i) === target.portId)
+							?.value;
+			if (
+				!(token instanceof ast.Ident) ||
+				token.code() !== before ||
+				!bindings.has(after)
+			)
+				throw Error("Connection changed. Try again.");
+			token.setToken(after);
+		}
+		editableBlock(state);
+		return serialize(state);
+	}
 	if (command.kind === "setSource") {
 		const { source } = command;
 		if (typeof source !== "string" || source.includes("#### METADATA ####"))

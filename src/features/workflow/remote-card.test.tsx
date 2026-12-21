@@ -278,7 +278,7 @@ it("keeps a rejected name focused and blocks stale or disconnected retries", asy
 	expect(button("Rename trips").disabled).toBe(true);
 });
 
-it("places zip immediately and waits for right on the card", async () => {
+async function placeZip() {
 	const { source, remote, writer } = fixture();
 	let options = ["trips"];
 	const discover = async () => ({
@@ -309,6 +309,7 @@ it("places zip immediately and waits for right on the card", async () => {
 			value={{
 				...remote,
 				graph: { ...remote.graph, revision },
+				history: { ...remote.history, historyPosition: revision },
 				discovery: { discover },
 			}}
 		>
@@ -336,6 +337,46 @@ it("places zip immediately and waits for right on the card", async () => {
 	expect(screen.getByRole("article", { name: "zip" })).toBeTruthy();
 	expect(button("Trace zip self to trips").dataset.receiver).toBe("true");
 	expect(writer.commitGraphEdit).not.toHaveBeenCalled();
+	return {
+		writer,
+		history: remote.history,
+		advance: () => {
+			options = ["trips", "later"];
+			rerender(view(3));
+		},
+	};
+}
+it("locks draft removal and inputs until confirmed Undo settles", async () => {
+	const { history, advance, writer } = await placeZip();
+	let release!: () => void;
+	history.undo.mockReturnValue(
+		new Promise<void>((resolve) => {
+			release = resolve;
+		}),
+	);
+	advance();
+	await screen.findByRole("option", { name: "later" });
+	fireEvent.click(button("Undo"));
+	expect(history.undo).toHaveBeenCalledOnce();
+	const right = screen.getByRole("combobox", {
+		name: "right",
+	}) as HTMLSelectElement;
+	expect(right.disabled).toBe(true);
+	expect(button("Discard zip").disabled).toBe(true);
+	const zip = screen.getByRole("article", { name: "zip" });
+	fireEvent.focus(zip);
+	fireEvent.keyDown(zip, { key: "Delete" });
+	expect(zip.isConnected).toBe(true);
+	expect(screen.queryByRole("button", { name: "Delete zip" })).toBeNull();
+	release();
+	await waitFor(() => expect(right.disabled).toBe(false));
+	expect(button("Discard zip").disabled).toBe(false);
+	fireEvent.click(button("Delete zip"));
+	expect(zip.isConnected).toBe(false);
+	expect(writer.commitGraphEdit).not.toHaveBeenCalled();
+});
+it("places zip immediately and waits for right on the card", async () => {
+	const { writer, advance } = await placeZip();
 	const zip = screen.getByRole("article", { name: "zip" });
 	fireEvent.focus(zip);
 	fireEvent.keyDown(zip, { key: "Delete" });
@@ -354,8 +395,7 @@ it("places zip immediately and waits for right on the card", async () => {
 	fireEvent.change(prefix, { target: { value: "Other " } });
 	fireEvent.blur(prefix);
 	expect(writer.commitGraphEdit).not.toHaveBeenCalled();
-	options = ["trips", "later"];
-	rerender(view(3));
+	advance();
 	await screen.findByRole("option", { name: "later" });
 	fireEvent.change(screen.getByRole("combobox", { name: "right" }), {
 		target: { value: "trips" },

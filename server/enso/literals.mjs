@@ -1,4 +1,5 @@
 import { booleanArgument } from "../../sdk/src/graph.ts";
+import { isPasswordArgument } from "../../src/enso-wires.ts";
 
 const widgets = new Map(
 	[
@@ -12,7 +13,7 @@ const widgets = new Map(
 	].map(([name, kind]) => ["Standard.Base.Data." + name, kind]),
 );
 export function widgetFor(a) {
-	if (/(?:^|_)password$/i.test(a.label)) return "password";
+	if (isPasswordArgument(a.label)) return "password";
 	if (widgets.get(a.type) === "boolean") return "boolean";
 	return a.choices.length ? undefined : widgets.get(a.type);
 }

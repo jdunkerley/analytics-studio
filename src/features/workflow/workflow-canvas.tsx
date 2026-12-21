@@ -80,10 +80,17 @@ export function WorkflowCanvas({
 	const deleting = useRef(false);
 	const editable =
 		session && adapter.writer && !form && !locked && status === "applied";
+	function canRemove(id: string) {
+		return (
+			!calls.blocked &&
+			(editable || calls.drafts.some((c) => c.id === id && !c.existing))
+		);
+	}
 	async function remove(id: string) {
+		if (!canRemove(id)) return;
 		const draft = calls.drafts.find((c) => c.id === id && !c.existing);
 		if (draft) {
-			if (!calls.pending) calls.discard(draft);
+			calls.discard(draft);
 			return;
 		}
 		if (!editable || !history || deleting.current) return;
@@ -108,10 +115,11 @@ export function WorkflowCanvas({
 
 	const disconnected = useContext(Disconnected);
 	const [added, focusAdded] = useState<string>();
+	const [moving, move] = useState(false);
 	const calls = useCalls(
 		confirmed,
 		adapter,
-		!!locked || !!form || disconnected || status !== "applied",
+		!!locked || !!form || moving || disconnected || status !== "applied",
 		focusAdded,
 	);
 	const nodes = calls.nodes;
@@ -163,7 +171,6 @@ export function WorkflowCanvas({
 			?.querySelector<HTMLElement>('[data-node="' + CSS.escape(added) + '"]')
 			?.focus();
 	}, [added, local, addTrigger]);
-	const [moving, move] = useState(false);
 	const remoteLocked =
 		!!remote && (moving || status !== "applied" || disconnected);
 	const source = session
@@ -203,20 +210,20 @@ export function WorkflowCanvas({
 						: calls.removed.length || actions.canRedo)
 				}
 				onClick={() => {
-					if (action === "undo" && calls.drafts.length) return calls.undo();
-					if (action === "redo" && calls.removed.length) return calls.restore();
+					if (action === "undo" ? calls.undo() : calls.restore()) return;
 					if (remote?.history) {
 						move(true);
 						onHistoryPending?.(true);
 						report("");
 						void remote.history[action]()
-							.catch((error) =>
+							.catch((error) => {
+								calls.cancelRedo();
 								report(
 									error instanceof Error
 										? error.message
 										: "History failed. Reopen the project.",
-								),
-							)
+								);
+							})
 							.finally(() => {
 								move(false);
 								onHistoryPending?.(false);
@@ -254,8 +261,7 @@ export function WorkflowCanvas({
 						onKeyDown={(e) => {
 							if (
 								!active ||
-								(!editable &&
-									!calls.drafts.some((c) => c.id === active && !c.existing)) ||
+								!canRemove(active) ||
 								e.key !== "Delete" ||
 								e.repeat ||
 								e.defaultPrevented ||
@@ -324,11 +330,7 @@ export function WorkflowCanvas({
 										stale={stale}
 										selected={(active ?? selected) === node.id}
 										remove={
-											(editable ||
-												calls.drafts.some(
-													(c) => c.id === node.id && !c.existing,
-												)) &&
-											active === node.id
+											active === node.id && canRemove(node.id)
 												? () => void remove(node.id)
 												: undefined
 										}

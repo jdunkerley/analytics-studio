@@ -269,7 +269,7 @@ export function CardArguments({ id }: { id: string }) {
 					<div
 						key={a.label}
 						data-index={i}
-						data-input={a.label}
+						data-input={a.portId ?? a.label}
 						data-anchor={!c.existing ? a.label : undefined}
 						className="flex flex-wrap items-center gap-1 max-w-full"
 					>
@@ -378,7 +378,7 @@ export function CardArguments({ id }: { id: string }) {
 				<button
 					type="button"
 					className="disclosure"
-					disabled={actions.pending}
+					disabled={actions.blocked}
 					aria-label={"Discard " + c.name}
 					onClick={() => actions.discard(c)}
 				>

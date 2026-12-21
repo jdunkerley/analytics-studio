@@ -56,6 +56,25 @@ Use the same interaction tests against all three projects, including
 connecting an existing input and moving an existing wire. Record any
 genuinely unrepresentable operation for owner review.
 
+## Moving existing wires
+
+Use the same output controls and connection preview to replace one
+binding or swap two connected inputs. Only interactive dots start a move.
+For Enso, support direct receivers and named or positional arguments.
+Each new producer must precede its consumer. Use the argument's discovered
+feeds for positional and named inputs, and require the same resolved
+method for a receiver. When discovery is unavailable, keep positional
+arguments read-only because their parameter names are unknown. Block
+password inputs even when identified only by name. For other named inputs
+and receivers, fall back to the connected output’s type. Check the result
+through the engine before saving.
+
+Check both directions before a swap. Reject stale previews and invalid
+connections without changing either side. Reconnecting the same output
+leaves history unchanged. A swap preserves card IDs and unrelated code.
+One Undo restores both bindings. Check with zip by exchanging self and
+right, then undoing and reconnecting only self.
+
 ## Shared controls
 
 Bike, Structured and Enso use one WorkflowCanvas, StepView, Outputs,
