@@ -580,3 +580,25 @@ test("discovery rejects disconnected sessions and releases ownership", async (t)
 	);
 	assert.equal(closed, 2);
 });
+
+test("temporary project storage isolates keys and evicts the least recently edited", async () => {
+	const { temporaryProjects } = await import("./project.mjs");
+	const open = temporaryProjects(async (_signal, source, save) => ({
+		source,
+		save,
+	}));
+	const { signal } = new AbortController();
+	for (let i = 0; i < 8; i++) (await open(signal, i)).save(String(i));
+	const first = await open(signal, 0);
+	assert.equal(first.source, "0");
+	first.save("new");
+	(await open(signal, 8)).save("ninth");
+	assert.equal((await open(signal, 1)).source, undefined);
+	assert.equal((await open(signal, 0)).source, "new");
+	assert.equal((await open(signal, 8)).source, "ninth");
+	const controller = new AbortController();
+	const cancelled = await open(controller.signal, 0);
+	controller.abort();
+	cancelled.save("lost");
+	assert.equal((await open(signal, 0)).source, "new");
+});

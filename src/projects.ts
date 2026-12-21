@@ -21,6 +21,7 @@ export interface Provider {
 }
 
 // Project identity survives File switches, while each connection has its own owner.
+let closing: Promise<unknown> = Promise.resolve();
 let projectKey: string | undefined;
 function localProject(): Project {
 	projectKey ??= crypto.randomUUID();
@@ -61,12 +62,13 @@ function localProject(): Project {
 			);
 		return response.json();
 	}
-	let closed = false;
+	let closed = false,
+		opening = false;
 	function close() {
 		if (closed) return;
 		closed = true;
 		window.removeEventListener("pagehide", close);
-		void send("close").catch(() => {});
+		if (opening) closing = send("close").catch(() => {});
 	}
 	window.addEventListener("pagehide", close);
 	let graph: GraphSnapshot;
@@ -83,6 +85,9 @@ function localProject(): Project {
 	}
 	return {
 		async readWorkflow() {
+			await closing;
+			if (closed) throw Error("Project closed.");
+			opening = true;
 			const data = await send("open");
 			update(data);
 			return snapshot;

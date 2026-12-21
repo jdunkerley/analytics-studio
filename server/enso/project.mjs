@@ -87,7 +87,7 @@ async function openProject(signal, saved, save) {
 					const previous = session.file.content;
 					await replaceSource(session, from.at(-1), verifyRestored);
 					state = await project(state.graph.revision + 1);
-					if (!signal.aborted) save(session.file.content);
+					save(session.file.content);
 					from.pop();
 					to.push(previous);
 					return {
@@ -128,7 +128,7 @@ async function openProject(signal, saved, save) {
 					});
 					await replaceSource(session, content, verifyRestored);
 					state = await project(state.graph.revision + 1);
-					if (!signal.aborted) save(session.file.content);
+					save(session.file.content);
 					past.push(previous);
 					future.length = 0;
 					const added = state.graph.nodes.find((n) => n.name === name);
@@ -151,16 +151,19 @@ async function openProject(signal, saved, save) {
 		return failStartup(error, close);
 	}
 }
-export function routes() {
+export function temporaryProjects(open) {
 	// Keep only confirmed server-authored source, never client text or paths.
 	const saved = new Map();
-	return projectRoutes((signal, key) =>
-		openProject(signal, saved.get(key), (content) => {
+	return (signal, key) =>
+		open(signal, saved.get(key), (content) => {
+			if (signal.aborted) return;
 			saved.delete(key);
 			saved.set(key, content);
 			if (saved.size > 8) saved.delete(saved.keys().next().value);
-		}),
-	);
+		});
+}
+export function routes() {
+	return projectRoutes(temporaryProjects(openProject));
 }
 
 export async function closeProject(view, session, fixture) {
