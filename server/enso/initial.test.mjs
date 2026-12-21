@@ -112,3 +112,53 @@ test("one engine notification can advance several versions", async () => {
 	});
 	assert.equal(db.snapshot?.entries.length, 3);
 });
+test("an authoritative snapshot already includes same-version argument insertions", async () => {
+	const arg = { name: "count" };
+	const fresh = {
+		currentVersion: 4,
+		entries: [{ id: 1, suggestion: { arguments: [arg] } }],
+	};
+	const batch = {
+		currentVersion: 4,
+		updates: [
+			{
+				id: 1,
+				type: "Modify",
+				arguments: [{ type: "Add", index: 0, argument: arg }],
+			},
+		],
+	};
+	const gate = Promise.withResolvers();
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 1, entries: [] }, []),
+		() => gate.promise,
+	);
+	const pending = db.receive({ currentVersion: 3, updates: [] });
+	await db.receive(batch);
+	gate.resolve(fresh);
+	await pending;
+	assert.deepEqual(db.snapshot, fresh);
+	assert.deepEqual(
+		[...session.initialSuggestions(fresh, [batch]).entries.values()],
+		fresh.entries,
+	);
+});
+test("a malformed live argument edit invalidates discovery", async () => {
+	const initial = {
+		currentVersion: 1,
+		entries: [{ id: 1, suggestion: { arguments: [] } }],
+	};
+	const db = session.liveSuggestions(
+		session.initialSuggestions(initial, []),
+		() => {
+			throw Error("offline");
+		},
+	);
+	await db.receive({
+		currentVersion: 2,
+		updates: [
+			{ id: 1, type: "Modify", arguments: [{ type: "Remove", index: 3 }] },
+		],
+	});
+	assert.equal(db.snapshot, undefined);
+});

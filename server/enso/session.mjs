@@ -104,6 +104,7 @@ function modify(source, changes) {
 			else if (!args[i]) return;
 			else if (change.type === "Remove") args.splice(i, 1);
 			else if (change.type === "Modify") args[i] = patchFields(args[i], change);
+			else return;
 		}
 		next.arguments = args;
 	}
@@ -111,7 +112,8 @@ function modify(source, changes) {
 }
 export function initialSuggestions(initial, buffered) {
 	const entries = new Map();
-	let currentVersion = 0;
+	let currentVersion = 0,
+		invalid = false;
 	function merge(batch) {
 		if (batch.currentVersion < currentVersion) return;
 		currentVersion = batch.currentVersion;
@@ -119,18 +121,33 @@ export function initialSuggestions(initial, buffered) {
 			const { id, suggestion, type } = change;
 			if (type === "Remove") entries.delete(id);
 			else if (suggestion) entries.set(id, { id, suggestion });
-			else if (type === "Modify" && entries.has(id)) {
+			else if (type === "Modify") {
+				if (!entries.has(id)) {
+					invalid = true;
+					continue;
+				}
 				const updated = modify(entries.get(id).suggestion, change);
 				if (updated) entries.set(id, { id, suggestion: updated });
-				else entries.delete(id);
+				else invalid = true;
 			}
 		}
 	}
 	merge(initial);
-	for (const batch of buffered) merge(batch);
+	// A populated snapshot covers notifications through its version.
+	// An empty streaming reply still needs its same-version library batches.
+	for (const batch of buffered) {
+		if (
+			!initial.entries.length ||
+			batch.currentVersion > initial.currentVersion
+		)
+			merge(batch);
+	}
 	return {
 		entries,
 		merge,
+		get invalid() {
+			return invalid;
+		},
 		get currentVersion() {
 			return currentVersion;
 		},
@@ -162,6 +179,7 @@ export function liveSuggestions(index, load) {
 				throw Error("Incomplete suggestion snapshot");
 			index = initialSuggestions(fresh, []);
 			for (const update of queued) {
+				if (update.currentVersion <= fresh.currentVersion) continue;
 				if (gap(update)) throw Error("Suggestion stream interrupted");
 				index.merge(update);
 			}
@@ -174,7 +192,7 @@ export function liveSuggestions(index, load) {
 	return {
 		receive,
 		get snapshot() {
-			if (failed || queued) return undefined;
+			if (failed || queued || index.invalid) return undefined;
 			return {
 				currentVersion: index.currentVersion,
 				entries: [...index.entries.values()],

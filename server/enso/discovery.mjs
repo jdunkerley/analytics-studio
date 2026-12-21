@@ -63,7 +63,7 @@ export function discoverMethods(session, graph, request) {
 	if (!snapshot)
 		return {
 			kind: "unavailable",
-			message: "Suggestions out of sync. Retry or reopen the project.",
+			message: "Suggestions out of sync. Reopen the project.",
 		};
 	return discoverGraph(graph,request,undefined,({producer})=>{
 const parents = new Map();
