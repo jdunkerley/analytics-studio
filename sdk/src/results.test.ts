@@ -188,3 +188,31 @@ it("rejects impossible profile counts and retries against the same full row coun
 	expect(session.readResults()).toBe(recovered);
 	expect(results).toHaveBeenCalledTimes(3);
 });
+it("previews non-finite cells without losing sibling results", () => {
+	const { session, results } = setup();
+	const cells = [NaN, Infinity, -Infinity, "Infinity", null, 0];
+	const preview = tablePreview(
+		[{ id: "x", label: "X" }],
+		cells.map((value, i) => ({ id: String(i), cells: [value] })),
+	);
+	results.mockReturnValue([
+		{ output, preview: { kind: "scalar", value: "ok" } },
+		{ output: second, preview },
+	]);
+	const batch = session.readResults();
+	expect(batch?.outputs).toHaveLength(2);
+	expect(preview.rows.map((row) => row.cells[0])).toEqual([
+		"NaN",
+		"Infinity",
+		"-Infinity",
+		"Infinity",
+		null,
+		0,
+	]);
+	expect(preview.profiles[0]).toMatchObject({
+		missing: 1,
+		distinct: 4,
+		mean: null,
+	});
+	expect(cells[0]).toBeNaN();
+});

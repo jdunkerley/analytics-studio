@@ -120,6 +120,10 @@ previews. Pending and invalid source edits keep the existing stale indicator.
 
 A results hook must return an array. Row IDs and column IDs must each be
 unique within a table. A malformed output invalidates the whole batch.
+For numeric NaN and infinities, tablePreview uses the text labels
+`NaN`, `Infinity` and `-Infinity` in both samples and profiles. These
+labels count as text, including when the same string occurs in the input.
+The adapter keeps its original values for downstream operations.
 The session leaves failed projections uncached so a later read can recover.
 
 ### Structured example
