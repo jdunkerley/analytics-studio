@@ -171,6 +171,7 @@ export function AddStep({
 	const issue =
 		choice?.component?.unavailable ?? choice?.validate(name, values);
 	const valid = choice && !issue;
+	const inspectOnly = !!remote;
 	const field = "block w-full mt-1 p-2 rounded-md border border-line bg-white";
 	return (
 		<>
@@ -293,7 +294,13 @@ export function AddStep({
 										id: op.id,
 										label: op.label + (parent ? " · from " + parent : ""),
 										component: op.component,
-										inputs: op.arguments.map((a) => a.label).join(", "),
+										inputs: op.arguments
+											.map((a) =>
+												remote && a.type
+													? `${a.label}: ${a.type}${a.defaultExpression ? ` = ${a.defaultExpression}` : ""}`
+													: a.label,
+											)
+											.join(", "),
 										select: () => {
 											choose(op);
 											rename(op.name);
@@ -377,6 +384,7 @@ export function AddStep({
 							<input
 								className={field}
 								value={name}
+								readOnly={inspectOnly}
 								onChange={(e) => rename(e.target.value)}
 								disabled={pending}
 							/>
@@ -407,7 +415,7 @@ export function AddStep({
 											{a.label}
 											<select
 												className={field}
-												disabled={pending}
+												disabled={pending || inspectOnly}
 												value={a.choices.includes(value) ? value : ""}
 												onChange={(e) => update(e.target.value)}
 											>
@@ -432,6 +440,7 @@ export function AddStep({
 											<input
 												className={field}
 												disabled={pending}
+												readOnly={inspectOnly}
 												inputMode={native ? "decimal" : "numeric"}
 												value={value}
 												onChange={(e) => update(e.target.value)}

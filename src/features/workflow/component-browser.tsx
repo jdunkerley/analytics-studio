@@ -198,7 +198,9 @@ export function ComponentBrowser({
 						{fullName ? (
 							<Tooltip>
 								<TooltipTrigger render={choice} />
-								<TooltipContent container={list}>{fullName}</TooltipContent>
+								<TooltipContent container={list}>
+									{fullName} {item.inputs}
+								</TooltipContent>
 							</Tooltip>
 						) : (
 							choice

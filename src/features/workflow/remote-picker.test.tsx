@@ -1,5 +1,5 @@
 import type { DiscoveryResult } from "@analytics-studio/sdk";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { createRef } from "react";
 import { expect, it, vi } from "vitest";
 import { AddStep } from "./add-step";
@@ -74,7 +74,81 @@ it("resolves remote operations in the shared picker and explains unsupported arg
 	expect(option.textContent).toContain("A.choose");
 	fireEvent.click(option);
 	expect(screen.getByText("Column editor unavailable.")).toBeDefined();
+	expect(screen.getByLabelText("Step name").hasAttribute("readOnly")).toBe(
+		true,
+	);
 	expect(
 		screen.getByRole("button", { name: "Add" }).hasAttribute("disabled"),
 	).toBe(true);
+});
+it("drops a late response on project change and shows typed overloads before selection", async () => {
+	let finish: (result: DiscoveryResult) => void = () => {
+		throw Error("Not started");
+	};
+	const pending = new Promise<DiscoveryResult>((resolve) => {
+		finish = resolve;
+	});
+	const graph = {
+		graphId: "old",
+		revision: 0,
+		capabilities: { source: true, execution: true, history: false },
+		nodes: [
+			{
+				id: "a",
+				name: "table",
+				inputs: [],
+				outputs: [{ id: "out", type: "Table" }],
+			},
+		],
+	};
+	const props = {
+		trigger: createRef<HTMLButtonElement>(),
+		producer: "a",
+		disabled: false,
+		focusAdded: () => {},
+	};
+	const picker = (
+		graphId: string,
+		discover: () => Promise<DiscoveryResult>,
+	) => (
+		<AddStep
+			{...props}
+			session={{ graph: { ...graph, graphId }, discovery: { discover } }}
+		/>
+	);
+	const { rerender } = render(picker("old", () => pending));
+	const dialog = document.querySelector("dialog");
+	if (!dialog) throw Error("Missing picker");
+	dialog.showModal = () => {
+		dialog.open = true;
+	};
+	fireEvent.click(screen.getByRole("button", { name: "Add step from table" }));
+	const entry = (type: string) => ({
+		name: "choose",
+		key: type,
+		qualifiedName: "A.choose",
+		category: "A",
+		label: "choose",
+		result: "Table",
+		aliases: [],
+		arguments: [
+			{ label: "value", type, choices: [], defaultExpression: "Zero" },
+		],
+		defaults: [""],
+	});
+	rerender(
+		picker("new", async () => ({
+			kind: "components",
+			components: [entry("Text"), entry("Integer")],
+		})),
+	);
+	const rows = await screen.findAllByRole("button", {
+		name: "choose · from table",
+	});
+	await act(async () => finish({ kind: "components", components: [] }));
+	expect(
+		screen.getAllByRole("button", { name: "choose · from table" }),
+	).toHaveLength(2);
+	expect(rows[0]?.textContent).toContain("value: Text = Zero");
+	expect(rows[1]?.textContent).toContain("value: Integer = Zero");
 });
