@@ -113,12 +113,15 @@ function modify(source, changes) {
 	}
 	return next;
 }
+// A version-zero streaming reply has no baseline. Its first notification
+// establishes one, including on engines that keep a running counter.
 // The version may advance once per change, or once for a whole batch.
 function gap(current, batch) {
 	return (
 		!Number.isSafeInteger(batch?.currentVersion) ||
 		!Array.isArray(batch.updates) ||
-		batch.currentVersion > current + Math.max(1, batch.updates.length)
+		(current !== 0 &&
+			batch.currentVersion > current + Math.max(1, batch.updates.length))
 	);
 }
 function validFields(s) {
@@ -181,6 +184,7 @@ export function initialSuggestions(initial, buffered) {
 	// A populated snapshot covers notifications through its version.
 	// An empty streaming reply still needs its same-version library batches.
 	for (const batch of buffered) {
+		if (invalid) break;
 		if (
 			!initial.entries.length ||
 			batch.currentVersion > initial.currentVersion

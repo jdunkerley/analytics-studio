@@ -237,3 +237,27 @@ test("invalid snapshot versions and non-text parameter types cannot enter discov
 	});
 	assert.equal(db.snapshot, undefined);
 });
+test("streamed rebuild can keep the old engine version counter", async () => {
+	let loads = 0;
+	const db = session.liveSuggestions(
+		session.initialSuggestions(
+			{ currentVersion: 6, entries: [{ id: 1, suggestion: { name: "old" } }] },
+			[],
+		),
+		async () => {
+			loads++;
+			return { currentVersion: 0, entries: [] };
+		},
+	);
+	await db.receive({ currentVersion: 20, updates: [] });
+	for (const id of [21, 22])
+		await db.receive({
+			currentVersion: id,
+			updates: [{ type: "Add", id, suggestion: { name: "new" } }],
+		});
+	assert.equal(loads, 1);
+	assert.deepEqual(
+		db.snapshot.entries.map((e) => e.id),
+		[21, 22],
+	);
+});
