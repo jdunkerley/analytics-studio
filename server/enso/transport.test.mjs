@@ -9,9 +9,11 @@ test("local project routes isolate owners, cap bodies and never forward client p
 	const release = Promise.withResolvers();
 	const closing = Promise.withResolvers();
 	let edits = 0;
+	const keys = [];
 	let opened = 0,
 		closed = 0;
-	const routes = projectRoutes(async () => {
+	const routes = projectRoutes(async (_, key) => {
+		keys.push(key);
 		opened++;
 		return {
 			read: () => ({ revision: 1 }),
@@ -66,7 +68,16 @@ test("local project routes isolate owners, cap bodies and never forward client p
 	assert.equal((await send("close", {}, cancelled)).status, 200);
 	assert.equal((await send("open", {}, cancelled)).status, 409);
 	assert.equal(opened, 0);
-	assert.deepEqual(await (await send("open")).json(), { revision: 1 });
+	assert.equal(
+		(await send("open", {}, { "x-studio-project": "not-a-key" })).status,
+		403,
+	);
+	const key = randomUUID();
+	assert.deepEqual(
+		await (await send("open", {}, { "x-studio-project": key })).json(),
+		{ revision: 1 },
+	);
+	assert.deepEqual(keys, [key]);
 	const edit = { graphId: "g", baseRevision: 1, commands: [] };
 	assert.equal((await send("commit", { ...edit, path: "bad" })).status, 400);
 	assert.equal((await send("commit", { ...edit, commands: null })).status, 400);

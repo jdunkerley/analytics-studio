@@ -74,7 +74,10 @@ export function projectRoutes(open) {
 		}
 		const host = `127.0.0.1:${req.socket.localPort}`;
 		const token = req.headers["x-studio-session"];
+		const key = req.headers["x-studio-project"] ?? token;
 		if (
+			typeof key !== "string" ||
+			!/^[a-f0-9-]{36}$/.test(key) ||
 			req.socket.remoteAddress !== "127.0.0.1" ||
 			req.headers.host !== host ||
 			req.headers.origin !== `http://${host}` ||
@@ -149,7 +152,7 @@ export function projectRoutes(open) {
 				const { signal } = controller;
 				opening = finishCleanup().then(() => {
 					signal.throwIfAborted();
-					return open(signal);
+					return open(signal, key);
 				});
 			}
 			clearTimeout(timer);

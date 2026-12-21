@@ -251,7 +251,10 @@ On the edge of **trips**, choose **+**, search for **take** and enter
 `2` as the range. Leave the range blank to use Enso's default. Add
 **row_count** to the resulting table to see its size. Use **Edit → Undo**
 and **Edit → Redo** to replay these edits. Enso saves to the disposable
-project only. Closing it discards edits and history.
+project only. Switching away clears undo history. Returning through File
+in the same page opens a new session with the last confirmed edits.
+The local server keeps up to eight recently edited examples in memory.
+Reloading the page, restarting Studio or eviction starts a fresh example.
 
 Studio lists direct receiver methods from the initial Enso suggestions
 for this fixture's imports. Other methods are available for inspection.

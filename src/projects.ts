@@ -20,7 +20,11 @@ export interface Provider {
 	connect(): Project;
 }
 
+// Project identity survives File switches, while each connection has its own owner.
+let projectKey: string | undefined;
 function localProject(): Project {
+	projectKey ??= crypto.randomUUID();
+	const key = projectKey;
 	const token = crypto.randomUUID();
 	async function send(
 		method: "open" | "close" | "discover" | "commit" | "undo" | "redo",
@@ -31,6 +35,7 @@ function localProject(): Project {
 			headers: {
 				"Content-Type": "application/json",
 				"X-Studio-Session": token,
+				"X-Studio-Project": key,
 			},
 			body: JSON.stringify(body),
 			keepalive: method === "close",

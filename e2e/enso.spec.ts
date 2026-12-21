@@ -6,7 +6,7 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 		!process.env.ENSO_BIN || !process.env.ENSO_IDE_ROOT,
 		"Requires ENSO_BIN and ENSO_IDE_ROOT",
 	);
-	test.setTimeout(150000);
+	test.setTimeout(270000);
 	await page.goto("/");
 	const button = (name: string) =>
 		page.getByRole("button", { name, exact: true });
@@ -91,6 +91,9 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 	await expect(button("take · from count")).toHaveCount(0);
 	await page.keyboard.press("Escape");
 	await page.getByLabel("File", { exact: true }).click({ timeout: 5000 });
+	const closed = page.waitForResponse((r) =>
+		r.url().endsWith("/api/studio/close"),
+	);
 	await button("Bike trips").click();
 	await expect(
 		page.getByRole("article", { name: "stations", exact: true }),
@@ -98,4 +101,11 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 	await expect(
 		page.getByRole("article", { name: "count", exact: true }),
 	).toHaveCount(0);
+	expect((await closed).ok()).toBe(true);
+	await page.getByLabel("File", { exact: true }).click();
+	await button("Enso tables").click();
+	await expect(trips).toBeVisible({ timeout: 120000 });
+	await expect(size).toContainText("2", { timeout: 3500 });
+	await expect(first.getByRole("table")).toContainText("East");
+	await expect(defaultTake).toBeVisible();
 });
