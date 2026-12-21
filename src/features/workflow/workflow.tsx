@@ -139,7 +139,10 @@ export function Workflow({
 	const [form, setForm] = useState<HTMLFormElement | null>(null);
 	const lost = useContext(Disconnected);
 	const conflict = !!draft && sourceRevision !== draft.revision;
-	const locked = pending || moving || lost || !!form;
+	const [, refreshConsent] = useState(0);
+	const consent = sourceEditor?.consent;
+	const paused = consent && !consent.authorized;
+	const locked = moving || lost || !!form;
 	const guard = useContext(LeaveGuard);
 	const dirty = !!draft;
 	const blockSwitch = pending || moving || (!!form && !lost);
@@ -156,7 +159,7 @@ export function Workflow({
 				window.confirm(
 					form
 						? "Discard the unsaved card edit and switch projects?"
-						: "Discard unapplied changes in Code and switch projects?",
+						: "Discard unsaved changes in Code and switch projects?",
 				);
 		window.addEventListener("beforeunload", warn);
 		return () => {
@@ -164,12 +167,18 @@ export function Workflow({
 			window.removeEventListener("beforeunload", warn);
 		};
 	}, [dirty, guard, blockSwitch, form]);
+	const lastKeystroke = useRef(0);
 	function changeDraft(source: string) {
+		lastKeystroke.current = Date.now();
 		session?.change(source);
 	}
-	function apply() {
-		if (!locked && !conflict) void session?.apply();
-	}
+	useLayoutEffect(() => {
+		if (!session || paused || locked || conflict || draft?.status !== "draft")
+			return;
+		const delay = Math.max(0, lastKeystroke.current + 400 - Date.now());
+		const timer = setTimeout(() => void session.apply(), delay);
+		return () => clearTimeout(timer);
+	}, [session, paused, locked, conflict, draft]);
 	const canDraft = !!session;
 	const drawer = useId();
 	const previewFor = cardResults(
@@ -184,7 +193,7 @@ export function Workflow({
 		snapshot.steps.find((s) => s.id === (inspected ?? selected)) ??
 		snapshot.steps[0];
 
-	const inspectedResult = !lost && !pending && current && previewFor(current);
+	const inspectedResult = !lost && !dirty && current && previewFor(current);
 	const [request, setRequest] = useState<{ id: string }>();
 	const [panel, setPanel] = useState<"Code" | "Logs" | null>(
 		editing ? "Code" : null,
@@ -284,33 +293,35 @@ export function Workflow({
 							{name}
 						</DisclosureButton>
 					))}
-					{canDraft && panel === "Code" && (
-						<>
-							<button
-								className="disclosure disabled:opacity-50"
-								type="button"
-								disabled={!draft || locked || conflict}
-								onClick={apply}
-							>
-								Apply
-							</button>
-							<button
-								className="disclosure disabled:opacity-50"
-								type="button"
-								disabled={!draft || pending}
-								onClick={() => changeDraft(snapshot.source)}
-							>
-								Discard
-							</button>
-						</>
+					{paused && dirty && !lost && (
+						<button
+							type="button"
+							className="disclosure"
+							onClick={() => {
+								if (consent.authorize()) {
+									lastKeystroke.current = Date.now();
+									refreshConsent((n) => n + 1);
+								}
+							}}
+						>
+							Enable live editing
+						</button>
 					)}
-					{dirty && (
+					{canDraft && (panel === "Code" || dirty) && (
 						<span role="status" className="text-muted text-sm">
-							{pending
-								? "Applying…"
-								: conflict
-									? "Project changed. Copy your draft before discarding it."
-									: "Unapplied Code · showing confirmed results"}
+							{lost
+								? "Disconnected"
+								: paused
+									? "Live editing paused"
+									: pending
+										? "Updating…"
+										: conflict
+											? "Project changed. Copy your draft before pressing Esc."
+											: error
+												? "Stale results · Esc to restore"
+												: dirty
+													? "Updating…"
+													: "Live"}
 						</span>
 					)}
 					{editing &&
@@ -351,6 +362,7 @@ export function Workflow({
 										consume={setRequest}
 										session={editing?.session}
 										onDraft={changeDraft}
+										onRestore={dirty ? () => session?.discard() : undefined}
 										locked={!!canDraft && locked}
 										formOpen={canDraft ? !!form : undefined}
 										request={request}

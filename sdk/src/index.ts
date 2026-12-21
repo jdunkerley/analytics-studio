@@ -1,5 +1,5 @@
 export * from "./discovery";
-export { DraftSession, type ObservableEditor } from "./draft";
+export { DraftSession, type ObservableEditor, SourceConflict } from "./draft";
 export * from "./edits";
 export * from "./graph";
 export {
@@ -34,6 +34,7 @@ export type Preview =
 
 /** Explicitly apply a draft against the revision where editing began. */
 export interface SourceDraftEditor {
+	readonly consent?: { readonly authorized: boolean; authorize(): boolean };
 	applySource(
 		source: string,
 		baseRevision: number,

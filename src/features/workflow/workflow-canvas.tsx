@@ -105,7 +105,12 @@ export function WorkflowCanvas({
 		node.source ? [node.source] : [],
 	);
 	const disconnected = useContext(Disconnected);
-	const stale = disconnected || status === "invalid" || status === "pending";
+	const remote = useContext(AsyncComponents);
+	const stale =
+		disconnected ||
+		(!!remote && status === "draft") ||
+		status === "invalid" ||
+		status === "pending";
 	const count = nodes.length;
 	const lastAppliedCount = useRef(count);
 	useLayoutEffect(() => {
@@ -130,7 +135,6 @@ export function WorkflowCanvas({
 			?.querySelector<HTMLElement>('[data-node="' + CSS.escape(added) + '"]')
 			?.focus();
 	}, [added, session, addTrigger]);
-	const remote = useContext(AsyncComponents);
 	const [moving, move] = useState(false);
 	const remoteLocked =
 		!!remote && (moving || status !== "applied" || disconnected);

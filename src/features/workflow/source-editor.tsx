@@ -89,6 +89,7 @@ function stepAt(state: DocumentState, selection: { from: number; to: number }) {
 export default function SourceEditor({
 	session,
 	onDraft,
+	onRestore,
 	locked,
 	formOpen,
 	state,
@@ -98,6 +99,7 @@ export default function SourceEditor({
 	onSelect,
 }: {
 	session?: WorkflowSession;
+	onRestore?: () => void;
 	onDraft?: (source: string) => void;
 	locked?: boolean;
 	formOpen?: boolean;
@@ -116,10 +118,10 @@ export default function SourceEditor({
 	const editorSource = useRef(state.source);
 	const confirmed = useRef(state.snapshot);
 	const pendingSelection = useRef(false);
-	const documentState = useRef({ state, onDraft, locked, formOpen });
+	const documentState = useRef({ state, onDraft, onRestore, locked, formOpen });
 	useLayoutEffect(() => {
-		documentState.current = { state, onDraft, locked, formOpen };
-	}, [state, onDraft, locked, formOpen]);
+		documentState.current = { state, onDraft, onRestore, locked, formOpen };
+	}, [state, onDraft, onRestore, locked, formOpen]);
 	useLayoutEffect(() => {
 		if (!parent.current) return;
 		function cardOpen() {
@@ -206,7 +208,11 @@ export default function SourceEditor({
 				{
 					key: "Escape",
 					run: () => {
-						if (!session) return false;
+						if (!session) {
+							const restore = documentState.current.onRestore;
+							restore?.();
+							return !!restore;
+						}
 						const current = session.read();
 						if (
 							current.status === "applied" ||

@@ -109,12 +109,21 @@ test("live editing keeps member links, source, previews and history together", a
 	await expect(page.getByLabel("Inspector", { exact: true })).toContainText(
 		"3",
 	);
-	await button("Inspector").click();
 	await button("Code").click();
 	const editor = page.getByRole("textbox", { name: "Workflow source" });
 	const source = await editor.innerText();
 	expect(source).toContain("rides.take 3");
 	expect(source).not.toContain("#### METADATA");
+	const inspector = page.getByLabel("Inspector", { exact: true });
+	for (const n of ["2", "3"]) {
+		await editor.press("ControlOrMeta+a");
+		await page.keyboard.insertText(
+			source.replace("rides.take 3", "rides.take " + n),
+		);
+		await expect(card("size")).toContainText(n, { timeout: 40000 });
+		await expect(inspector).toContainText(n, { timeout: 40000 });
+	}
+	await button("Inspector").click();
 	await editor.press("ControlOrMeta+a");
 	await editor.evaluate((element, text) => {
 		const data = new DataTransfer();
@@ -127,14 +136,14 @@ test("live editing keeps member links, source, previews and history together", a
 			}),
 		);
 	}, source);
-	await button("Apply").click();
+
 	await expect(page.getByRole("alert")).toContainText("Edit too large");
 	await editor.press("ControlOrMeta+a");
 	await page.keyboard.insertText("main =");
-	await button("Apply").click();
+
 	await expect(page.getByRole("alert")).toContainText("main block");
 	await expect(editor).toContainText("main =");
-	await button("Discard").click();
+	await editor.press("Escape");
 	await expect(editor).toContainText("rides.take 3");
 	await editor.press("ControlOrMeta+a");
 	await page.keyboard.insertText(
@@ -142,8 +151,6 @@ test("live editing keeps member links, source, previews and history together", a
 			.replace("rides.take 3", "rides.take 1")
 			.replace("count + 0", "[0, 1, 2, 3, 4].at count"),
 	);
-	await expect(card("size")).toContainText("3");
-	await button("Apply").click();
 	await expect(card("size")).toContainText("1", { timeout: 40000 });
 	await page.screenshot({ path: test.info().outputPath("enso-code.png") });
 	const confirmed = await editor.innerText();
@@ -155,12 +162,12 @@ test("live editing keeps member links, source, previews and history together", a
 			"count.studio_nonexistent_method",
 		),
 	);
-	await button("Apply").click();
+
 	await expect(page.getByRole("alert")).toContainText(
 		"previous source was restored",
 		{ timeout: 45000 },
 	);
-	await button("Discard").click();
+	await editor.press("Escape");
 	await expect(editor).toContainText(".at count");
 	// The card remains a valid integer, but the unchanged result goes out of bounds.
 	await button("Change expression for count").click();
