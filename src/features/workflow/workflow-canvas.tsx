@@ -1,6 +1,7 @@
 import type {
 	GraphNode,
 	PortRef,
+	Preview,
 	SessionState,
 	Step,
 	WorkflowSession,
@@ -27,6 +28,7 @@ import { StepView } from "./step-view";
 
 export type CanvasNode = Pick<Step, "id" | "name" | "bindings"> & {
 	source?: Step;
+	preview?: Preview;
 	inputs?: GraphNode["inputs"];
 	kind: "table" | "scalar";
 	label?: string;

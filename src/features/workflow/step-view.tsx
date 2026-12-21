@@ -325,11 +325,13 @@ export function StepView({
 									? "Missing table"
 									: "Missing upstream input"}
 							</p>
-						) : step.result.kind === "table" ? (
-							<DataTable stale={stale} label={node.name} {...step.result} />
+						) : !node.preview ? (
+							<p>Result unavailable</p>
+						) : node.preview.kind === "table" ? (
+							<DataTable stale={stale} label={node.name} {...node.preview} />
 						) : (
 							<p className="text-base font-semibold tracking-tight tabular-nums">
-								{step.result.value}
+								{node.preview.value}
 							</p>
 						)}
 					</div>

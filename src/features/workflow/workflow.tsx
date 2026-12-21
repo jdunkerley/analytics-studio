@@ -1,5 +1,7 @@
 import type {
+	Preview,
 	SessionState,
+	Step,
 	WorkflowSession,
 	WorkflowSnapshot,
 } from "@analytics-studio/sdk";
@@ -59,6 +61,45 @@ class EditorBoundary extends Component<{ children: ReactNode }> {
 		);
 	}
 }
+// Source cards represent a single output with the same node ID. Code drafts
+// and pending evaluations retain their embedded source previews.
+function cardResults(
+	session: WorkflowSession | undefined,
+	revision: number | undefined,
+) {
+	type Lookup = (step: Step) => Preview | undefined;
+	const embedded: Lookup = (step) => step.result;
+	const missing: Lookup = () => undefined;
+	if (!session?.projectsResults) return embedded;
+	try {
+		const graph = session.readGraph();
+		if (!graph) return missing;
+		if (!graph.capabilities.execution || graph.revision !== revision)
+			return missing;
+		const results = session.readResults();
+		if (!results) return missing;
+		if (results.graphId !== graph.graphId || results.revision !== revision)
+			return missing;
+		const previews = new Map<string, Preview>();
+		const ports = new Map(
+			graph.nodes.map((node) => [
+				node.id,
+				node.outputs.length === 1 ? node.outputs[0]?.id : undefined,
+			]),
+		);
+		for (const { output, preview } of results.outputs) {
+			if (ports.get(output.nodeId) === output.portId)
+				previews.set(output.nodeId, preview);
+		}
+		return (step: Step) => {
+			const preview = previews.get(step.id);
+			return preview?.kind === step.result.kind ? preview : undefined;
+		};
+	} catch {
+		return missing;
+	}
+}
+
 export function Workflow({
 	snapshot,
 	editing,
@@ -67,6 +108,10 @@ export function Workflow({
 	editing?: { session: WorkflowSession; state: SessionState };
 }) {
 	const drawer = useId();
+	const previewFor = cardResults(
+		editing?.state.status === "applied" ? editing.session : undefined,
+		editing?.state.revision,
+	);
 	const [inspect, setInspect] = useState(false);
 	const [inspected, setInspected] = useState<string>();
 	const [selected, setSelected] = useState<string>();
@@ -75,6 +120,7 @@ export function Workflow({
 		snapshot.steps.find((s) => s.id === (inspected ?? selected)) ??
 		snapshot.steps[0];
 
+	const inspectedResult = current && previewFor(current);
 	const [request, setRequest] = useState<{ id: string }>();
 	const [panel, setPanel] = useState<"Code" | "Logs" | null>(
 		editing ? "Code" : null,
@@ -89,6 +135,7 @@ export function Workflow({
 					name: source.name,
 					bindings: source.bindings,
 					kind: source.result.kind,
+					preview: previewFor(source),
 					source,
 				}))}
 				session={editing?.session}
@@ -119,15 +166,17 @@ export function Workflow({
 							<code>{current.expression}</code>
 							{current.blocked ? (
 								<p>Missing input</p>
-							) : current.result.kind === "scalar" ? (
-								<p>{current.result.value}</p>
+							) : !inspectedResult ? (
+								<p>Result unavailable</p>
+							) : inspectedResult.kind === "scalar" ? (
+								<p>{inspectedResult.value}</p>
 							) : (
 								<>
-									<p>{current.result.rowCount} rows</p>
-									{current.result.columns.map((column, i) => {
+									<p>{inspectedResult.rowCount} rows</p>
+									{inspectedResult.columns.map((column, i) => {
 										const p =
-											current.result.kind === "table"
-												? current.result.profiles[i]
+											inspectedResult.kind === "table"
+												? inspectedResult.profiles[i]
 												: undefined;
 										return (
 											p && (

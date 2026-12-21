@@ -284,6 +284,10 @@ export class WorkflowSession implements GraphEditor {
 		this.lastGraph = graph;
 		return graph;
 	}
+	/** Source adapters opt into projected previews by supplying both hooks. */
+	get projectsResults() {
+		return !!(this.adapter.graph && this.adapter.results);
+	}
 	private lastResults?: GraphResults;
 	readResults(): GraphResults | undefined {
 		if (!this.adapter.results) return;

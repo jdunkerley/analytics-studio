@@ -115,6 +115,21 @@ session restarts the revision counter. Keep that ID stable within the
 session. Reusing an ID and revision for a different evaluation would let
 a retained batch match the wrong graph. Bike generates a new ID on open.
 
+For applied source workflows, the card and Inspector use the same result
+batch. Match each step ID to a graph node with one output. A missing output,
+invalid payload, kind mismatch or mismatched batch shows Result unavailable.
+The same applies when a projecting adapter disables execution. Read-only
+examples, adapters without both graph and results hooks, and Code drafts keep their embedded
+previews. Pending and invalid source edits keep the existing stale indicator.
+
+A results hook must return an array. Row IDs and column IDs must each be
+unique within a table. A malformed output invalidates the whole batch.
+For numeric NaN and infinities, tablePreview uses the text labels
+`NaN`, `Infinity` and `-Infinity` in both samples and profiles. These
+labels count as text, including when the same string occurs in the input.
+The adapter keeps its original values for downstream operations.
+The session leaves failed projections uncached so a later read can recover.
+
 ### Structured example
 
 `StructuredGraph.create(graphId)` creates an empty local graph. Give each
