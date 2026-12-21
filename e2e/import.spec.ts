@@ -101,6 +101,7 @@ test("CSV matches paste, stays local and reopens with or without data", async ({
 					await fresh.screenshot({ path: ".playwright/reconnect15.png" });
 				await button(fresh, "Use table").click();
 			} else await button(fresh, "Open workflow").click();
+			await expect(fresh.getByRole("dialog")).toBeHidden({ timeout: 15000 });
 			await expect(total(fresh)).toHaveText("6");
 			await expect(
 				fresh.getByRole("article", { name: "stations" }),
