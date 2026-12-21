@@ -103,9 +103,12 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 	await button("Add step from count").click({ timeout: 5000 });
 	await expect(dialog.getByRole("searchbox")).toBeVisible();
 	await expect(dialog.locator(".component-choice").first()).toBeVisible();
-	await expect(dialog.locator(".component-choice").first()).toContainText(
-		"On Standard.Base.Data.Numbers.Integer",
-	);
+	await expect(
+		dialog
+			.locator(".component-choice")
+			.filter({ hasText: "On Standard.Base.Data.Numbers.Integer" })
+			.first(),
+	).toBeVisible();
 	await expect(button("take · from count")).toHaveCount(0);
 	await page.keyboard.press("Escape");
 	await page.getByLabel("File", { exact: true }).click({ timeout: 5000 });

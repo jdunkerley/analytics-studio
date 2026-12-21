@@ -25,3 +25,90 @@ test("startup keeps streamed suggestions before an empty reply and reconciles ve
 	);
 	assert.deepEqual([...newer.entries.keys()], [3]);
 });
+test("method updates preserve the original snapshot and apply ordered argument and field patches", () => {
+	const suggestion = {
+		type: "method",
+		name: "sample",
+		module: "local.Studio.Main",
+		documentation: "old",
+		arguments: [{ name: "x", reprType: "Integer" }],
+	};
+	const db = session.initialSuggestions(
+		{ currentVersion: 1, entries: [{ id: 3, suggestion }] },
+		[],
+	);
+	db.merge({
+		currentVersion: 2,
+		updates: [
+			{
+				type: "Modify",
+				id: 3,
+				documentation: { tag: "Remove" },
+				returnType: { tag: "Set", value: "Table" },
+				arguments: [
+					{ type: "Modify", index: 0, name: { tag: "Set", value: "count" } },
+					{ type: "Add", index: 1, argument: { name: "skip" } },
+					{ type: "Remove", index: 1 },
+				],
+			},
+		],
+	});
+	assert.deepEqual(db.entries.get(3).suggestion, {
+		type: "method",
+		name: "sample",
+		module: "local.Studio.Main",
+		returnType: "Table",
+		arguments: [{ name: "count", reprType: "Integer" }],
+	});
+	assert.equal(suggestion.arguments[0].name, "x");
+	assert.equal(suggestion.documentation, "old");
+});
+test("a live gap hides stale methods until a fresh snapshot and queued updates reconcile", async () => {
+	const load = Promise.withResolvers();
+	const entry = (id) => ({ id, suggestion: { name: String(id) } });
+	const index = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 1, entries: [entry(1)] }, []),
+		() => load.promise,
+	);
+	const refresh = index.receive({
+		currentVersion: 3,
+		updates: [{ type: "Add", ...entry(3) }],
+	});
+	assert.equal(index.snapshot, undefined);
+	index.receive({ currentVersion: 4, updates: [{ type: "Remove", id: 2 }] });
+	load.resolve({ currentVersion: 3, entries: [entry(2), entry(3)] });
+	await refresh;
+	assert.deepEqual(index.snapshot, { currentVersion: 4, entries: [entry(3)] });
+});
+test("failed suggestion refresh never publishes a partial index", async () => {
+	for (const load of [
+		async () => {
+			throw Error("offline");
+		},
+		async () => ({ currentVersion: 5, entries: [] }),
+	]) {
+		const index = session.liveSuggestions(
+			session.initialSuggestions({ currentVersion: 1, entries: [] }, []),
+			load,
+		);
+		await index.receive({ currentVersion: 5, updates: [] });
+		assert.equal(index.snapshot, undefined);
+	}
+});
+test("one engine notification can advance several versions", async () => {
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 6, entries: [] }, []),
+		() => {
+			throw Error("unexpected refresh");
+		},
+	);
+	await db.receive({
+		currentVersion: 9,
+		updates: [1, 2, 3].map((id) => ({
+			type: "Add",
+			id,
+			suggestion: { name: String(id) },
+		})),
+	});
+	assert.equal(db.snapshot?.entries.length, 3);
+});

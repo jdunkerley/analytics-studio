@@ -85,15 +85,45 @@ export async function sendRpc(ws, pending, method, params, startup, execution) {
 		pending.delete(id);
 	}
 }
+function patchFields(source, changes) {
+	const result = { ...source };
+	for (const [field, patch] of Object.entries(changes)) {
+		if (patch?.tag === "Set") result[field] = patch.value;
+		else if (patch?.tag === "Remove") delete result[field];
+	}
+	return result;
+}
+function modify(source, changes) {
+	const next = patchFields(source, changes);
+	if (changes.arguments?.length) {
+		const args = [...(source.arguments ?? [])];
+		for (const change of changes.arguments) {
+			const i = change.index;
+			if (!Number.isInteger(i) || i < 0 || i > args.length) return;
+			if (change.type === "Add") args.splice(i, 0, change.argument);
+			else if (!args[i]) return;
+			else if (change.type === "Remove") args.splice(i, 1);
+			else if (change.type === "Modify") args[i] = patchFields(args[i], change);
+		}
+		next.arguments = args;
+	}
+	return next;
+}
 export function initialSuggestions(initial, buffered) {
 	const entries = new Map();
 	let currentVersion = 0;
 	function merge(batch) {
 		if (batch.currentVersion < currentVersion) return;
 		currentVersion = batch.currentVersion;
-		for (const { id, suggestion, type } of batch.entries ?? batch.updates) {
+		for (const change of batch.entries ?? batch.updates) {
+			const { id, suggestion, type } = change;
 			if (type === "Remove") entries.delete(id);
 			else if (suggestion) entries.set(id, { id, suggestion });
+			else if (type === "Modify" && entries.has(id)) {
+				const updated = modify(entries.get(id).suggestion, change);
+				if (updated) entries.set(id, { id, suggestion: updated });
+				else entries.delete(id);
+			}
 		}
 	}
 	merge(initial);
@@ -103,6 +133,52 @@ export function initialSuggestions(initial, buffered) {
 		merge,
 		get currentVersion() {
 			return currentVersion;
+		},
+	};
+}
+// Equal-version notifications can contain distinct changes. When versions
+// jump, never offer a partial index to discovery or commit validation.
+export function liveSuggestions(index, load) {
+	let queued,
+		failed = false;
+	// Enso may advance once per change in a batched notification.
+	const gap = (batch) =>
+		batch.currentVersion >
+		index.currentVersion + Math.max(1, batch.updates.length);
+	async function receive(batch) {
+		if (failed) return;
+		if (queued) {
+			queued.push(batch);
+			return;
+		}
+		if (!gap(batch)) {
+			index.merge(batch);
+			return;
+		}
+		queued = [];
+		try {
+			const fresh = await load();
+			if (!fresh.entries.length || fresh.currentVersion < batch.currentVersion)
+				throw Error("Incomplete suggestion snapshot");
+			index = initialSuggestions(fresh, []);
+			for (const update of queued) {
+				if (gap(update)) throw Error("Suggestion stream interrupted");
+				index.merge(update);
+			}
+		} catch {
+			failed = true;
+		} finally {
+			queued = undefined;
+		}
+	}
+	return {
+		receive,
+		get snapshot() {
+			if (failed || queued) return undefined;
+			return {
+				currentVersion: index.currentVersion,
+				entries: [...index.entries.values()],
+			};
 		},
 	};
 }
@@ -291,11 +367,12 @@ export async function openSession({ engine, project, signal }) {
 			await delay(100, undefined, { signal: startup });
 		}
 		stop();
+		const live = liveSuggestions(index, () =>
+			request("search/getSuggestionsDatabase"),
+		);
+		on("search/suggestionsDatabaseUpdates", live.receive);
 		starting = false;
-		const snapshot = {
-			currentVersion: index.currentVersion,
-			entries: [...entries.values()],
-		};
+		updates.length = 0;
 		return {
 			pid: child.pid,
 			get closed() {
@@ -304,8 +381,9 @@ export async function openSession({ engine, project, signal }) {
 			request,
 			close,
 			on,
-			snapshot,
-			updates,
+			get snapshot() {
+				return live.snapshot;
+			},
 			rootId,
 			clientId,
 			file,

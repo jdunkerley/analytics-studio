@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { methods } from "./discovery.mjs";
+import { discoverMethods, methods } from "./discovery.mjs";
 
 const table = "Demo.Tables.Table";
 const scope = { receivers: [table], modules: ["Demo.Tables", "Project.Main"] };
@@ -64,8 +64,7 @@ test("projects visible methods with distinct identity and preserves backend defa
 		choices[1].key,
 	);
 });
-test("native scope resolves receiver methods, including defaults, without leaking another type", async () => {
-	const { discoverMethods } = await import("./discovery.mjs");
+test("native scope resolves receiver methods, including defaults, without leaking another type", () => {
 	const type = "Standard.Table.Table.Table";
 	const graph = {
 		graphId: "g",
@@ -137,4 +136,38 @@ test("favourite identity survives default and tag changes but distinguishes argu
 	assert.equal(key(method), key(updated));
 	updated.arguments[2].reprType = "OtherOrder";
 	assert.notEqual(key(method), key(updated));
+});
+
+test("include parent receiver methods once even with cyclic type metadata", () => {
+	const child = "Demo.Tables.Integer";
+	const parent = "Demo.Tables.Number";
+	const db = snapshot(
+		{ ...method, selfType: parent },
+		{
+			type: "type",
+			name: "Integer",
+			module: "Demo.Tables",
+			parentType: parent,
+		},
+		{ type: "type", name: "Number", module: "Demo.Tables", parentType: child },
+		method,
+	);
+	const graph = {
+		graphId: "p",
+		revision: 1,
+		nodes: [{ id: "n", outputs: [{ id: "result" }] }],
+	};
+	const result = discoverMethods(
+		{ snapshot: db, types: new Map([["n", [child]]]) },
+		graph,
+		{
+			graphId: "p",
+			revision: 1,
+			context: { kind: "append", producer: { nodeId: "n", portId: "result" } },
+		},
+	);
+	assert.deepEqual(
+		result.components.map((c) => c.receiverType),
+		[parent],
+	);
 });
