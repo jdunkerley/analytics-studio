@@ -10,7 +10,13 @@ export function projectRoutes(open) {
 		closing ??= opening
 			.then(
 				(project) => project.close(),
-				() => {},
+				(error) => {
+					if (
+						error !== controller.signal.reason &&
+						error?.name !== "AbortError"
+					)
+						throw error;
+				},
 			)
 			.finally(() => {
 				owner = undefined;

@@ -67,50 +67,55 @@ test("local project routes isolate owners, cap bodies and never forward client p
 	}
 	assert.equal(closed, 1);
 });
-test("closing an opening project aborts startup and releases the owner", async (t) => {
-	const started = Promise.withResolvers();
-	let aborted = false;
-	const routes = projectRoutes(async (signal) => {
-		if (!started.signal) {
-			started.signal = true;
-			started.resolve();
-			await new Promise((_, reject) => {
-				signal?.addEventListener(
-					"abort",
-					() => {
-						aborted = signal.aborted;
-						reject(signal.reason);
-					},
-					{
-						once: true,
-					},
-				);
-				setTimeout(() => reject(Error("late")), 1500).unref();
-			});
-		}
-		return { read: () => ({ ok: true }), close() {} };
-	});
-	const server = createServer(routes).listen(0, "127.0.0.1");
-	await once(server, "listening");
-	t.after(() => server.close());
-	const origin = "http://127.0.0.1:" + server.address().port;
-	const send = (path, token) =>
-		fetch(origin + "/" + path, {
-			method: "POST",
-			headers: {
-				origin,
-				"x-studio-session": token,
-				"content-type": "application/json",
-			},
-			body: "{}",
+for (const failed of [false, true])
+	test(`closing during startup releases the owner (cleanup failure: ${failed})`, async (t) => {
+		const started = Promise.withResolvers();
+		let aborted = false;
+		const routes = projectRoutes(async (signal) => {
+			if (!started.signal) {
+				started.signal = true;
+				started.resolve();
+				await new Promise((_, reject) => {
+					signal?.addEventListener(
+						"abort",
+						() => {
+							aborted = signal.aborted;
+							reject(
+								failed
+									? Object.assign(Error("busy"), { code: "EBUSY" })
+									: signal.reason,
+							);
+						},
+						{
+							once: true,
+						},
+					);
+					setTimeout(() => reject(Error("late")), 1500).unref();
+				});
+			}
+			return { read: () => ({ ok: true }), close() {} };
 		});
-	const token = randomUUID();
-	const pending = send("open", token);
-	await started.promise;
-	assert.equal((await send("close", token)).status, 200);
-	assert.equal((await pending).status, 409);
-	assert.equal(aborted, true);
-	const next = randomUUID();
-	assert.equal((await send("open", next)).status, 200);
-	await send("close", next);
-});
+		const server = createServer(routes).listen(0, "127.0.0.1");
+		await once(server, "listening");
+		t.after(() => server.close());
+		const origin = "http://127.0.0.1:" + server.address().port;
+		const send = (path, token) =>
+			fetch(origin + "/" + path, {
+				method: "POST",
+				headers: {
+					origin,
+					"x-studio-session": token,
+					"content-type": "application/json",
+				},
+				body: "{}",
+			});
+		const token = randomUUID();
+		const pending = send("open", token);
+		await started.promise;
+		assert.equal((await send("close", token)).status, failed ? 503 : 200);
+		assert.equal((await pending).status, 409);
+		assert.equal(aborted, true);
+		const next = randomUUID();
+		assert.equal((await send("open", next)).status, 200);
+		await send("close", next);
+	});
