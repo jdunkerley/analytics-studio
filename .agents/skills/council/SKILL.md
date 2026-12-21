@@ -14,11 +14,9 @@ Otherwise, paste the brief below into two fresh review sessions.
 
 ## Prepare the review
 
-1. Read the issue and owner decisions. Address existing review comments,
-   fix known defects and [run verification](../../../README.md#verify-changes).
-   Record failures and skipped checks as well as passes.
-2. Stage only the intended files. For stacked changes substitute the agreed
-   dependency commit for `origin/main` throughout.
+1. Read the issue and owner decisions. Address existing review comments
+   and fix known defects. Stage only the intended changes. For stacked
+   changes substitute the agreed dependency commit for `origin/main`.
 
    ```sh
    git rev-parse origin/main
@@ -27,7 +25,25 @@ Otherwise, paste the brief below into two fresh review sessions.
    git write-tree
    ```
 
-3. Record the base commit and resulting tree ID. Reviewers sharing the local
+2. Freeze the index and working files. Save the base commit and candidate
+   tree ID. Before and after you [run verification](../../../README.md#verify-changes),
+   check that the working files match the index and the tree ID is unchanged.
+
+   ```sh
+   git diff --exit-code
+   git ls-files --others --exclude-standard
+   git write-tree
+   ```
+
+   Require a clean diff and inspect every untracked file. Check ignored
+   inputs separately. If unrelated edits or extra files could affect the
+   checks, verify an isolated checkout of the candidate tree instead.
+   Preserve unrelated work. If verification changes the index or relevant
+   files, reconcile the changes and repeat from step 1 before reporting
+   results.
+
+3. Record the verified base and tree IDs alongside passes, failures and
+   skipped checks. Reviewers sharing the local
    Git object database can run `git diff <base> <tree>`. Another clone cannot
    see an unpublished tree. Give remote reviewers the same diff and relevant
    source context through an approved channel. Exclude credentials, local
