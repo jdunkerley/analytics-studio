@@ -217,3 +217,16 @@ test("partial, failed and non-primitive visualizations never become misleading p
 		assert.throws(() => decodePreview(invalid), /Unsupported Enso preview/);
 	}
 });
+test(
+	"cancelling preview reads preserves the abort reason and releases slots",
+	upstream,
+	async (t) => {
+		const { view, nodes, vis } = await createView(t);
+		const controller = new AbortController();
+		const pending = view.read({ nodes }, controller.signal);
+		controller.abort();
+		view.close();
+		await assert.rejects(pending, (e) => e === controller.signal.reason);
+		assert.equal(vis.slots.size, 0);
+	},
+);

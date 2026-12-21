@@ -41,7 +41,8 @@ export async function openResults(session) {
 	}
 	const unsubscribe = session.on("closed", close);
 	provider.on("connection-close", close);
-	async function read(graph) {
+	async function read(graph, signal) {
+		signal?.throwIfAborted();
 		if (closed || project.visualizationsDoc !== doc)
 			throw Error("Enso visualization session closed.");
 		if (active) throw Error("Enso result read in progress.");
@@ -77,7 +78,13 @@ export async function openResults(session) {
 			}
 			vis.slots.observeDeep(check);
 			check();
-			await pending.promise;
+			try {
+				await pending.promise;
+			} catch (error) {
+				signal?.throwIfAborted();
+				throw error;
+			}
+			signal?.throwIfAborted();
 			if (closed || project.visualizationsDoc !== doc)
 				throw Error("Enso visualization session closed.");
 			return graph.nodes.map((node, i) => {
