@@ -1,5 +1,6 @@
 import type { Step, WorkflowSession } from "@analytics-studio/sdk";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
+import { Disconnected, type RemotePicker } from "./add-step";
 import { CardForm } from "./card-form";
 import { type CanvasEditor, changeStep, request, submit } from "./graph-edit";
 import { reference, tokens, tone } from "./syntax";
@@ -12,7 +13,7 @@ export function StepEdit({
 	| {
 			step: Step;
 			field: "name" | "expression";
-			session: WorkflowSession;
+			session: WorkflowSession | RemotePicker;
 	  }
 	| {
 			step: { id: string; name: string; value: string };
@@ -21,16 +22,25 @@ export function StepEdit({
 	  }) {
 	const [error, setError] = useState("");
 	const card = useContext(CardForm);
+	const disconnected = useContext(Disconnected);
+	const [sending, setSending] = useState(false);
 	function readRevision() {
+		if ("discovery" in session) return session.graph.revision;
 		return "editor" in session
 			? session.editor.readGraph().revision
 			: session.read().revision;
 	}
 	const openedAt = useRef(readRevision());
+	const project = useRef<string>(undefined);
 	const [open, setOpen] = useState(false);
 	const pending =
-		"editor" in session ? session.locked : session.read().status === "pending";
+		"editor" in session
+			? session.locked
+			: "read" in session
+				? session.read().status === "pending"
+				: sending;
 	const cancelling = useRef(false);
+	const rejectedEntry = useRef<string | undefined>(undefined);
 	const input = useRef<HTMLInputElement>(null);
 	const trigger = useRef<HTMLButtonElement>(null);
 	const rename = field === "name";
@@ -52,6 +62,10 @@ export function StepEdit({
 			input.current?.select();
 		}
 	}, [open]);
+	useLayoutEffect(() => {
+		if (error && !sending && document.activeElement === document.body)
+			input.current?.focus();
+	}, [error, sending]);
 	if (!open)
 		return (
 			<button
@@ -68,7 +82,9 @@ export function StepEdit({
 				disabled={card.open}
 				onClick={() => {
 					cancelling.current = false;
+					rejectedEntry.current = undefined;
 					openedAt.current = readRevision();
+					if ("discovery" in session) project.current = session.graph.graphId;
 					setOpen(true);
 				}}
 			>
@@ -84,6 +100,7 @@ export function StepEdit({
 	return (
 		<form
 			ref={card.register}
+			aria-busy={pending}
 			className="flex flex-wrap items-center gap-2 text-sm not-italic"
 			onKeyDown={(event) => {
 				if (event.key === "Escape" && !pending) {
@@ -98,26 +115,49 @@ export function StepEdit({
 				const form = event.currentTarget;
 				const data = new FormData(form);
 				setError("");
-				if ("editor" in session) {
-					const graph = session.editor.readGraph();
+				if ("editor" in session || "discovery" in session) {
+					const graph =
+						"editor" in session ? session.editor.readGraph() : session.graph;
+					const writer = "editor" in session ? session.editor : session.writer;
 					const entry = String(data.get("entry"));
 					try {
-						if (graph.revision !== openedAt.current)
+						if (!writer || disconnected)
+							throw Error("Editing unavailable. Reopen the project.");
+						if (
+							graph.revision !== openedAt.current ||
+							("discovery" in session && graph.graphId !== project.current)
+						)
 							throw Error("Workflow changed. Start the edit again.");
-						await submit(
-							session.editor,
-							request(
-								graph,
-								rename
-									? { kind: "rename", nodeId: step.id, name: entry }
+						const edit = request(
+							graph,
+							rename
+								? { kind: "rename", nodeId: step.id, name: entry }
+								: field === "expression"
+									? {
+											kind: "setExpression",
+											nodeId: step.id,
+											expression: entry,
+										}
 									: { kind: "setValue", nodeId: step.id, value: Number(entry) },
-							),
 						);
-						session.changed();
+						if ("discovery" in session) {
+							if (entry === input.current?.defaultValue) return close();
+							const preview = writer.previewGraphEdit(edit);
+							if (preview.status === "rejected") throw Error(preview.message);
+							if (preview.status === "conflict")
+								throw Error("Workflow changed. Start the edit again.");
+							if (preview.status === "unchanged") return close();
+							setSending(true);
+						}
+						await submit(writer, edit);
+						session.changed?.();
 						close();
 					} catch (e) {
+						rejectedEntry.current = entry;
 						setError(e instanceof Error ? e.message : "Cannot update step.");
 						input.current?.focus();
+					} finally {
+						setSending(false);
 					}
 					return;
 				}
@@ -168,6 +208,8 @@ export function StepEdit({
 				onBlur={(event) => {
 					if (
 						!cancelling.current &&
+						!disconnected &&
+						event.currentTarget.value !== rejectedEntry.current &&
 						!pending &&
 						!event.currentTarget.disabled &&
 						!event.currentTarget.form?.contains(event.relatedTarget)

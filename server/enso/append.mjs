@@ -2,6 +2,7 @@ import { argumentsFor, identifier } from "../../src/enso-append.ts";
 
 export { argumentsFor, identifier };
 
+import { insertAssignment } from "./binding.mjs";
 import { loadTooling } from "./graph.mjs";
 // Accept only a descriptor selected by the server for the current receiver.
 export async function appendMethod(
@@ -20,9 +21,6 @@ export async function appendMethod(
 		(s) => s instanceof ast.FunctionDef && s.name.code() === "main",
 	)?.body;
 	if (!(block instanceof ast.BodyBlock)) throw Error("Expected a main block.");
-	const index = block.lines.findLastIndex(
-		(l) => l.statement?.node instanceof ast.Assignment,
-	);
 	const producer = [...block.statements()].find(
 		(s) =>
 			s instanceof ast.Assignment && s.expression.externalId === producerId,
@@ -49,14 +47,7 @@ export async function appendMethod(
 		if (!arg) throw Error("Expected an integer.");
 		expression = ast.App.positional(expression, arg, module);
 	}
-	// Enso stores a trailing comment as a newline token on its own block line.
-	const position = block.lines[index + 1]?.newline.node.code().startsWith("#")
-		? index + 2
-		: index + 1;
-	block.insert(
-		position,
-		ast.Assignment.new(name, expression, { edit: module }),
-	);
+	insertAssignment(ast, block, name, expression);
 	const { code, info } = ast.printWithSpans(root);
 	return file.combineFileParts({
 		...parts,

@@ -1,7 +1,214 @@
 import { expect, test } from "@playwright/test";
 import { editAction } from "./menus";
 
+const editing =
+	process.env.STUDIO_ENSO_EDIT === "1" &&
+	!!process.env.ENSO_BIN &&
+	!!process.env.ENSO_IDE_ROOT;
+test("live editing keeps member links, source, previews and history together", async ({
+	page,
+}) => {
+	test.skip(!editing, "Requires the opt-in Enso development server");
+	test.setTimeout(240000);
+	const button = (name: string) =>
+		page.getByRole("button", { name, exact: true });
+	const card = (name: string) =>
+		page.getByRole("article", { name, exact: true });
+	const warnings: string[] = [];
+	page.on("dialog", async (d) => {
+		warnings.push(d.message());
+		await d.accept();
+	});
+	await page.goto("/");
+	const switchTo = async (name: string) => {
+		await page.getByLabel("File", { exact: true }).click();
+		await button(name).click();
+	};
+	await switchTo("Enso tables");
+	async function checkSwitchDuringWrite(
+		action: string,
+		start: () => Promise<void>,
+	) {
+		const path = "**/api/studio/" + action;
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		await page.route(
+			path,
+			async (route) => {
+				await gate;
+				await route.continue();
+			},
+			{ times: 1 },
+		);
+		try {
+			await Promise.all([page.waitForRequest(path), start()]);
+			await switchTo("Bike trips");
+			await expect(card("count")).toBeVisible();
+		} finally {
+			release();
+		}
+	}
+	await button("Rename trips").click({ timeout: 120000 });
+	const name = page.getByLabel("Name", { exact: true });
+	await name.fill("rides");
+	await checkSwitchDuringWrite("commit", () => name.press("Enter"));
+	await expect(button("Trace count self to rides")).toHaveAttribute(
+		"data-receiver",
+		"true",
+		{ timeout: 40000 },
+	);
+	await expect(card("count")).toContainText("4");
+	expect(warnings[0]).toContain("files and the network");
+	await button("Add source").click();
+	const dialog = page.getByRole("dialog");
+	await dialog.getByRole("searchbox").fill("Table.new");
+	await dialog
+		.getByRole("button", { name: /^Table\.new/ })
+		.first()
+		.click();
+	await dialog.getByLabel("Step name").fill("sample");
+	await dialog
+		.getByRole("textbox", { name: /columns/i })
+		.fill('[["Value", [10, 20, 30]]]');
+	await button("Add").click();
+	await expect(card("sample").getByRole("table")).toContainText("30", {
+		timeout: 40000,
+	});
+	await button("Change expression for sample").click();
+	const sampleInput = page.getByLabel("Expression", { exact: true });
+	await sampleInput.fill("7");
+	await sampleInput.press("Enter");
+	await expect(card("sample").locator("p")).toHaveText("7", { timeout: 40000 });
+	await checkSwitchDuringWrite("undo", () => editAction(page, "Undo"));
+	await expect(card("sample").getByRole("table")).toContainText("30", {
+		timeout: 40000,
+	});
+	for (const [from, method, to] of [
+		["rides", "take", "first"],
+		["first", "row_count", "size"],
+	] as const) {
+		await button("Add step from " + from).click();
+		await dialog.getByRole("searchbox").fill(method);
+		await button(method + " · from " + from).click();
+		await dialog.getByLabel("Step name").fill(to);
+		if (method === "take")
+			await dialog.getByRole("textbox", { name: /whole number/ }).fill("2");
+		await button("Add").click();
+		await expect(card(to)).toBeVisible({ timeout: 40000 });
+	}
+	await expect(card("size")).toContainText("2");
+	await button("Change expression for first").click();
+	const expression = page.getByLabel("Expression", { exact: true });
+	await expression.fill("rides.take 3");
+	await expression.press("Enter");
+	await expect(card("size")).toContainText("3", { timeout: 40000 });
+	await card("size").click();
+	await button("Inspector").click();
+	await expect(page.getByLabel("Inspector", { exact: true })).toContainText(
+		"3",
+	);
+	await button("Inspector").click();
+	await button("Code").click();
+	const editor = page.getByRole("textbox", { name: "Workflow source" });
+	const source = await editor.innerText();
+	expect(source).toContain("rides.take 3");
+	expect(source).not.toContain("#### METADATA");
+	await editor.press("ControlOrMeta+a");
+	await editor.evaluate((element, text) => {
+		const data = new DataTransfer();
+		data.setData("text/plain", text + ("\n# " + "x".repeat(125)).repeat(8192));
+		element.dispatchEvent(
+			new ClipboardEvent("paste", {
+				bubbles: true,
+				cancelable: true,
+				clipboardData: data,
+			}),
+		);
+	}, source);
+	await button("Apply").click();
+	await expect(page.getByRole("alert")).toContainText("Edit too large");
+	await editor.press("ControlOrMeta+a");
+	await page.keyboard.insertText("main =");
+	await button("Apply").click();
+	await expect(page.getByRole("alert")).toContainText("main block");
+	await expect(editor).toContainText("main =");
+	await button("Discard").click();
+	await expect(editor).toContainText("rides.take 3");
+	await editor.press("ControlOrMeta+a");
+	await page.keyboard.insertText(
+		source
+			.replace("rides.take 3", "rides.take 1")
+			.replace("count + 0", "[0, 1, 2, 3, 4].at count"),
+	);
+	await expect(card("size")).toContainText("3");
+	await button("Apply").click();
+	await expect(card("size")).toContainText("1", { timeout: 40000 });
+	await page.screenshot({ path: test.info().outputPath("enso-code.png") });
+	const confirmed = await editor.innerText();
+	expect(confirmed).toContain(".at count");
+	await editor.press("ControlOrMeta+a");
+	await page.keyboard.insertText(
+		confirmed.replace(
+			"[0, 1, 2, 3, 4].at count",
+			"count.studio_nonexistent_method",
+		),
+	);
+	await button("Apply").click();
+	await expect(page.getByRole("alert")).toContainText(
+		"previous source was restored",
+		{ timeout: 45000 },
+	);
+	await button("Discard").click();
+	await expect(editor).toContainText(".at count");
+	// The card remains a valid integer, but the unchanged result goes out of bounds.
+	await button("Change expression for count").click();
+	await expression.fill("9");
+	await expression.press("Enter");
+	await expect(card("count").getByRole("alert")).toContainText(
+		"previous source was restored",
+		{ timeout: 45000 },
+	);
+	await expect(expression).toHaveValue("9");
+	await expression.press("Escape");
+	await expect(card("count")).toContainText("4");
+	// A rejected result must not consume a history entry.
+	await editAction(page, "Undo");
+	await expect(card("size")).toContainText("3", { timeout: 40000 });
+	await editAction(page, "Redo");
+	await expect(card("size")).toContainText("1", { timeout: 40000 });
+	await switchTo("Bike trips");
+	await switchTo("Enso tables");
+	await expect(card("size")).toContainText("1", { timeout: 120000 });
+	expect(
+		warnings.filter((message) => message.includes("files and the network")),
+	).toHaveLength(2);
+	await expect(button("Trace count self to rides")).toBeVisible();
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.emulateMedia({ colorScheme: "dark" });
+	await expect(button("Rename rides")).toBeVisible();
+	await page.screenshot({ path: test.info().outputPath("enso-narrow.png") });
+	await page.route("**/api/studio/commit", (route) => route.abort(), {
+		times: 1,
+	});
+	await button("Rename rides").click();
+	await name.fill("offline");
+	await name.press("Enter");
+	await expect(card("rides").getByRole("alert")).toContainText(
+		"Connection lost",
+	);
+	await expect(name).toHaveValue("offline");
+	await switchTo("Bike trips");
+	await expect(card("rides")).toHaveCount(0);
+	expect(warnings.at(-1)).toContain("unsaved card edit");
+	await switchTo("Enso tables");
+	await expect(button("Rename rides")).toBeVisible({ timeout: 120000 });
+	await switchTo("Bike trips");
+});
+
 test("live project opens in the shared Studio workspace", async ({ page }) => {
+	test.skip(editing, "Tests the restricted preview");
 	test.skip(
 		!process.env.ENSO_BIN || !process.env.ENSO_IDE_ROOT,
 		"Requires ENSO_BIN and ENSO_IDE_ROOT",
@@ -20,7 +227,40 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 	await expect(trips.or(page.getByRole("alert"))).toBeVisible({
 		timeout: 120000,
 	});
-	expect((await (await opened).json()).graph.capabilities.history).toBe(true);
+	const response = await opened;
+	expect(response.status(), "Enso project startup").toBe(200);
+	const initial = await response.json();
+	expect(initial.graph.capabilities.history).toBe(true);
+	const countCard = page.getByRole("article", { name: "count", exact: true });
+	await expect(countCard.locator(".expression code")).toHaveText("row_count");
+	const receiver = countCard.getByRole("button", {
+		name: "Trace count self to trips",
+	});
+	await expect(receiver).toHaveAttribute("data-receiver", "true");
+	await receiver.click();
+	await expect(trips).toBeFocused();
+	expect(initial.graph.capabilities.editSource).toBeFalsy();
+	const headers = (await opened).request().headers();
+	const denied = await page.evaluate(
+		async ({ headers, graph }) => {
+			const response = await fetch("/api/studio/commit", {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"X-Studio-Session": headers["x-studio-session"] ?? "",
+					"X-Studio-Project": headers["x-studio-project"] ?? "",
+				},
+				body: JSON.stringify({
+					graphId: graph.graphId,
+					baseRevision: graph.revision,
+					commands: [{ kind: "setSource", source: "main = 1" }],
+				}),
+			});
+			return response.json();
+		},
+		{ headers, graph: initial.graph },
+	);
+	expect(denied.status).toBe("rejected");
 	await expect(trips.getByRole("table")).toContainText("North");
 	await expect(
 		page.getByRole("article", { name: "count", exact: true }),

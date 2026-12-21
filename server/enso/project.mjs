@@ -7,12 +7,17 @@ import { plan, supported } from "./commands.mjs";
 import { discoverMethods } from "./discovery.mjs";
 import { replaceSource } from "./edit.mjs";
 import { createFixture, reportRetained } from "./fixture.mjs";
-import { loadTooling, projectGraph } from "./graph.mjs";
+import {
+	editSource,
+	executionSource,
+	loadTooling,
+	projectGraph,
+} from "./graph.mjs";
 import { openResults } from "./results.mjs";
 import { failStartup, openSession } from "./session.mjs";
 import { projectRoutes } from "./transport.mjs";
 
-async function openProject(signal, saved, save) {
+async function openProject(signal, saved, save, editable) {
 	const engine = process.env.ENSO_BIN;
 	const fixture = await createFixture(engine, signal, saved);
 	let session, view;
@@ -28,30 +33,42 @@ async function openProject(signal, saved, save) {
 				revision,
 				types: session.types,
 			});
+			if (editable)
+				Object.assign(graph.capabilities, {
+					rename: true,
+					setExpression: true,
+					createSource: true,
+					editSource: true,
+				});
 			const results = projectResults(graph, await view.read(graph, signal));
 			const previews = new Map(
 				results.outputs.map(({ output, preview }) => [output.nodeId, preview]),
 			);
 			const { file } = await loadTooling();
 			const source = file.splitFileContents(content).code;
-			const steps = graph.nodes.map(({ id, name, expression, inputs }) => {
-				const result = previews.get(id);
-				if (!result) throw Error("Result unavailable.");
-				return {
-					id,
-					name,
-					expression,
-					result,
-					bindings: inputs.map((input) => {
-						const stepId = input.binding.source.nodeId;
-						return {
-							argument: input.id,
-							stepId,
-							kind: previews.get(stepId).kind,
-						};
-					}),
-				};
-			});
+			const steps = graph.nodes.map(
+				({ id, name, expression, inputs, member, range }) => {
+					const result = previews.get(id);
+					if (!result) throw Error("Result unavailable.");
+					return {
+						id,
+						name,
+						expression,
+						...(member && { member }),
+						range,
+						result,
+						bindings: inputs.map((input) => {
+							const stepId = input.binding.source.nodeId;
+							return {
+								argument: input.id,
+								offset: 0,
+								stepId,
+								kind: previews.get(stepId).kind,
+							};
+						}),
+					};
+				},
+			);
 			return { graph, snapshot: { source, steps, logs: [] } };
 		}
 		const past = [],
@@ -64,7 +81,9 @@ async function openProject(signal, saved, save) {
 					"Restored project differs from the last confirmed revision.",
 				);
 		}
-		async function apply(content) {
+		async function apply(source) {
+			if (source === session.file.content) return;
+			const content = await executionSource(source);
 			let candidate;
 			await replaceSource(session, content, verifyRestored, async () => {
 				candidate = await project(state.graph.revision + 1, content);
@@ -111,7 +130,7 @@ async function openProject(signal, saved, save) {
 			discover(query) {
 				const result = discoverMethods(session, state.graph, query);
 				for (const d of result.components ?? []) {
-					if (!supported(d))
+					if (!supported(d, query.context.kind === "source"))
 						d.unavailable =
 							"This method can be inspected but cannot run in this project.";
 				}
@@ -124,14 +143,27 @@ async function openProject(signal, saved, save) {
 				if (check.status !== "ready") return check;
 				busy = true;
 				try {
-					const { name, producer, values } = edit.commands[0];
+					const command = edit.commands[0];
+					const { name, producer, values } = command;
 					const previous = session.file.content;
-					const content = await appendMethod(session.file.content, {
-						producerId: producer.nodeId,
-						descriptor: check.descriptor,
-						name,
-						values,
-					});
+					let content;
+					try {
+						content =
+							command.kind === "create" && producer
+								? await appendMethod(previous, {
+										producerId: producer.nodeId,
+										descriptor: check.descriptor,
+										name,
+										values,
+									})
+								: await editSource(previous, command);
+					} catch (error) {
+						return {
+							status: "rejected",
+							message: error.message || "Invalid workflow.",
+						};
+					}
+					if (content === previous) return { status: "unchanged" };
 					await apply(content);
 					past.push(previous);
 					future.length = 0;
@@ -140,7 +172,7 @@ async function openProject(signal, saved, save) {
 						status: "committed",
 						revision: state.graph.revision,
 						description: check.description,
-						affected: [added.id],
+						affected: added ? [added.id] : check.affected,
 						...history(),
 						...state,
 					};
@@ -156,7 +188,7 @@ async function openProject(signal, saved, save) {
 	}
 }
 export function temporaryProjects(open) {
-	// Keep only confirmed server-authored source, never client text or paths.
+	// Keep only confirmed modules, never unexecuted drafts or client paths.
 	const saved = new Map();
 	return (signal, key) =>
 		open(signal, saved.get(key), (content) => {
@@ -166,8 +198,12 @@ export function temporaryProjects(open) {
 			if (saved.size > 8) saved.delete(saved.keys().next().value);
 		});
 }
-export function routes() {
-	return projectRoutes(temporaryProjects(openProject));
+export function routes(editable = false) {
+	return projectRoutes(
+		temporaryProjects((signal, saved, save) =>
+			openProject(signal, saved, save, editable),
+		),
+	);
 }
 
 export async function closeProject(view, session, fixture) {

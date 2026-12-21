@@ -135,14 +135,18 @@ export function AddStep({
 			: undefined;
 	}
 	useEffect(() => {
-		if (opening === undefined || !remote || !producer || editingCard) return;
+		if (opening === undefined || !remote || editingCard) return;
 		const cursor = new DiscoveryCursor(remote.discovery, () => remote.graph);
-		async function load(target: RemotePicker, id: string) {
+		async function load(target: RemotePicker, id?: string) {
 			try {
-				const result = await cursor.query({
-					kind: "append",
-					producer: singleOutput(target.graph, id),
-				});
+				const result = await cursor.query(
+					id
+						? {
+								kind: "append",
+								producer: singleOutput(target.graph, id),
+							}
+						: { kind: "source" },
+				);
 				if (!result) return;
 				setMenu(choicesFor(result, target.graph, id, target.writer));
 			} catch (reason) {
@@ -193,6 +197,7 @@ export function AddStep({
 	const inspectOnly =
 		!!remote && (!remote.writer || !!choice?.component?.unavailable);
 	const field = "block w-full mt-1 p-2 rounded-md border border-line bg-white";
+	const sourceText = remote && !producer;
 	return (
 		<>
 			<button
@@ -477,12 +482,16 @@ export function AddStep({
 												? "optional" in a && a.optional
 													? "(optional)"
 													: ""
-												: "(whole number)"}
+												: sourceText
+													? ""
+													: "(whole number)"}
 											<input
 												className={field}
 												disabled={pending}
 												readOnly={inspectOnly}
-												inputMode={native ? "decimal" : "numeric"}
+												inputMode={
+													native ? "decimal" : sourceText ? "text" : "numeric"
+												}
 												value={value}
 												onChange={(e) => update(e.target.value)}
 											/>

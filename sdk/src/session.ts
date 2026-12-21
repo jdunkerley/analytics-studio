@@ -5,6 +5,7 @@ import {
 	type DiscoveryResult,
 	discoverGraph,
 } from "./discovery";
+import type { ObservableEditor } from "./draft";
 import type {
 	EditFailure,
 	EditPreview,
@@ -154,7 +155,7 @@ function validateRanges(snapshot: WorkflowSnapshot, source: string) {
 }
 
 /** Each input supersedes every outstanding reply, including errors. */
-export class WorkflowSession implements GraphEditor {
+export class WorkflowSession implements GraphEditor, ObservableEditor {
 	get graphControls() {
 		return !!(
 			this.adapter.components &&

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { loadTooling, projectGraph, withTooling } from "./graph.mjs";
 
 const writing = new WeakSet();
@@ -12,7 +13,13 @@ function resync(cause) {
 
 // Execution completion and the final expression type notifications may arrive
 // in either order. Ignore updates belonging to another runtime context.
-async function evaluate(session, params, needed, watched = new Set(needed)) {
+async function evaluate(
+	session,
+	params,
+	needed,
+	watched = new Set(needed),
+	restoredTypes,
+) {
 	let invalid = false;
 	const done = Promise.withResolvers();
 	let complete = false;
@@ -38,7 +45,14 @@ async function evaluate(session, params, needed, watched = new Set(needed)) {
 				if (!watched.has(u.expressionId)) continue;
 				if (u.payload?.type === "Panic" || u.payload?.type === "DataflowError")
 					invalid = true;
-				else if (u.type?.length) needed.delete(u.expressionId);
+				// A late candidate notification can share the restored card ID.
+				else if (
+					u.type?.length &&
+					u.payload?.type === "Value" &&
+					(!restoredTypes?.has(u.expressionId) ||
+						isDeepStrictEqual(restoredTypes.get(u.expressionId), u.type))
+				)
+					needed.delete(u.expressionId);
 			}
 			ready();
 		}),
@@ -99,17 +113,51 @@ export async function replaceSource(
 				oldVersion: opened.currentVersion,
 				newVersion: computeTextChecksum(content),
 			};
-			const { nodes } = await projectGraph(content, {
+			const { nodes, resultId, importSource } = await projectGraph(content, {
 				graphId: session.rootId,
 				revision: 0,
 			});
+			const watched = new Set(nodes.map((n) => n.id));
+			const original = await projectGraph(opened.content, {
+				graphId: session.rootId,
+				revision: 0,
+			});
+			// Cards are in dependency order. A retained ID does not mean its
+			// cached type is valid after an expression or upstream change.
+			const before = new Map(original.nodes.map((n) => [n.id, n]));
+			const restoredTypes = new Map();
+			for (const id of before.keys()) {
+				const types = session.types.get(id);
+				if (types?.length) restoredTypes.set(id, [...types]);
+			}
+			const changed = new Set();
+			for (const node of nodes) {
+				const prior = before.get(node.id);
+				if (
+					importSource !== original.importSource ||
+					prior?.expression !== node.expression ||
+					prior.inputs.length !== node.inputs.length ||
+					node.inputs.some((input, i) => {
+						const id = input.binding.source.nodeId;
+						return (
+							changed.has(id) || prior.inputs[i]?.binding.source.nodeId !== id
+						);
+					})
+				)
+					changed.add(node.id);
+			}
 			const needed = new Set(
-				nodes.map((n) => n.id).filter((id) => !session.types.has(id)),
+				[...watched].filter((id) => changed.has(id) || !session.types.has(id)),
 			);
+			// The project assigns a fresh non-card result ID on every apply.
+			if (resultId) {
+				watched.add(resultId);
+				needed.add(resultId);
+			}
 			const params = { edit, execute: true, idMap: idMap(content) };
 			try {
 				try {
-					await evaluate(session, params, needed);
+					await evaluate(session, params, needed, watched);
 				} catch (error) {
 					// An existing collaborative buffer with no lock holder advertises
 					// writeCapability on reopen without assigning the lock. Retry only
@@ -117,7 +165,7 @@ export async function replaceSource(
 					if (!opened.writeCapability || error.message !== "Write denied")
 						throw error;
 					await acquire();
-					await evaluate(session, params, needed);
+					await evaluate(session, params, needed, watched);
 				}
 				try {
 					await verifyCandidate?.();
@@ -133,11 +181,8 @@ export async function replaceSource(
 				try {
 					// The candidate has reached its terminal event. Check errors on
 					// surviving expressions, then require fresh values even for cached nodes.
-					const restored = await projectGraph(opened.content, {
-						graphId: session.rootId,
-						revision: 0,
-					});
-					const expected = new Set(restored.nodes.map((n) => n.id));
+					const expected = new Set(original.nodes.map((n) => n.id));
+					if (original.resultId) expected.add(original.resultId);
 					await evaluate(
 						session,
 						{
@@ -150,8 +195,13 @@ export async function replaceSource(
 							execute: true,
 							idMap: idMap(opened.content),
 						},
-						new Set(),
+						new Set(
+							[...expected].filter(
+								(id) => id === original.resultId || changed.has(id),
+							),
+						),
 						expected,
+						restoredTypes,
 					);
 					// Context notifications carry no execution ID. Only a new set of
 					// visualization slots can prove these values belong to the restore.

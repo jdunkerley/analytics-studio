@@ -16,6 +16,9 @@ const button = (p: Page, name: string) =>
 	p.getByRole("button", { name, exact: true });
 const total = (p: Page) =>
 	p.getByRole("article", { name: "total" }).locator(".step-result");
+async function waitForImport(p: Page) {
+	await expect(p.getByRole("dialog")).toBeHidden({ timeout: 15000 });
+}
 async function start(p: Page) {
 	await p.goto("/");
 	await openExample(p, "filter");
@@ -66,7 +69,7 @@ test("CSV matches paste, stays local and reopens with or without data", async ({
 		await p.screenshot({ path: ".playwright/csv15.png" });
 	await button(p, "Use table").click();
 	// The previous graph remains visible until the new database worker opens.
-	await expect(p.getByRole("dialog")).toBeHidden({ timeout: 15000 });
+	await waitForImport(p);
 	await expect(total(p)).toHaveText("6");
 	await button(p, "Profile for stations").click();
 	await expect(
@@ -101,7 +104,7 @@ test("CSV matches paste, stays local and reopens with or without data", async ({
 					await fresh.screenshot({ path: ".playwright/reconnect15.png" });
 				await button(fresh, "Use table").click();
 			} else await button(fresh, "Open workflow").click();
-			await expect(fresh.getByRole("dialog")).toBeHidden({ timeout: 15000 });
+			await waitForImport(fresh);
 			await expect(total(fresh)).toHaveText("6");
 			await expect(
 				fresh.getByRole("article", { name: "stations" }),
@@ -150,6 +153,7 @@ test("paste, profile, filter, reopen and reconnect", async ({
 	if (process.env.CAPTURE_WORKFLOW)
 		await p.screenshot({ path: ".playwright/paste14.png" });
 	await button(p, "Use table").click();
+	await waitForImport(p);
 	await expect(total(p)).toHaveText("6");
 	await button(p, "Profile for stations").click();
 	await expect(
@@ -193,6 +197,7 @@ test("paste, profile, filter, reopen and reconnect", async ({
 				await preview(fresh, data);
 				await button(fresh, "Use table").click();
 			} else await button(fresh, "Open workflow").click();
+			await waitForImport(fresh);
 			await expect(total(fresh)).toHaveText("6");
 			await button(fresh, "Add step from busy").click();
 			await button(fresh, "Connect busy to an input…").click();
@@ -248,6 +253,7 @@ test("editing a pasted value preserves quoted line endings", async ({
 	await field.press("5");
 	await button(p, "Preview table").click();
 	await button(p, "Use table").click();
+	await waitForImport(p);
 	await expect(total(p)).toHaveText("6");
 	expect(JSON.parse(await save(p, true)).tsv).toBe(
 		'Station\tTrips\r\n"A\r\nB"\t1\r\n"Sou\r\r\nth"\t5',
@@ -262,6 +268,7 @@ test("editing a pasted value preserves quoted line endings", async ({
 	await expect(button(p, "Use table")).toHaveCount(0);
 	await button(p, "Preview table").click();
 	await button(p, "Use table").click();
+	await waitForImport(p);
 	await expect(total(p)).toHaveText("2");
 	expect(JSON.parse(await save(p, true)).tsv).toBe(lf);
 });
@@ -281,6 +288,7 @@ test("rejects bad rows, keeps zero and blocks text arithmetic", async ({
 	await menu(p, "New Project");
 	await preview(p, "Trips\tStation\n0\tA\n\tB\n4\tC");
 	await button(p, "Use table").click();
+	await waitForImport(p);
 	await expect(total(p)).toHaveText("4");
 	await button(p, "Profile for stations").click();
 	await expect(
@@ -290,6 +298,7 @@ test("rejects bad rows, keeps zero and blocks text arithmetic", async ({
 	await preview(p, `${data}\nLast\tunknown`);
 	await expect(p.getByText(/Sum and Filter require/)).toBeVisible();
 	await button(p, "Use table").click();
+	await waitForImport(p);
 	await expect(total(p)).toHaveCount(0);
 	const editor = p.getByLabel("Workflow source");
 	await editor.press("ControlOrMeta+End");

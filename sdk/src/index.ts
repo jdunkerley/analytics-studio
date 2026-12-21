@@ -1,4 +1,5 @@
 export * from "./discovery";
+export { DraftSession, type ObservableEditor } from "./draft";
 export * from "./edits";
 export * from "./graph";
 export {
@@ -20,7 +21,7 @@ export {
 	tablePreview,
 } from "./table";
 
-import type { WorkflowSession } from "./session";
+import type { SessionState, WorkflowSession } from "./session";
 
 export {
 	type EvaluationAdapter,
@@ -30,6 +31,14 @@ export {
 
 export type Preview =
 	TablePreview | { readonly kind: "scalar"; readonly value: string | number };
+
+/** Explicitly apply a draft against the revision where editing began. */
+export interface SourceDraftEditor {
+	applySource(
+		source: string,
+		baseRevision: number,
+	): Promise<Pick<SessionState, "revision" | "snapshot">>;
+}
 
 export interface ConnectionTarget {
 	readonly stepId: string;

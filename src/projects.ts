@@ -4,11 +4,19 @@ import type {
 	GraphDiscovery,
 	GraphEditor,
 	GraphSnapshot,
+	ObservableEditor,
+	SessionState,
+	SourceDraftEditor,
 	WorkflowClient,
 	WorkflowSnapshot,
 } from "@analytics-studio/sdk";
 import { validateAppend } from "./enso-append";
-export interface Project extends WorkflowClient, GraphEditor {
+import { ensoRequestLimit } from "./enso-transport";
+export interface Project
+	extends WorkflowClient,
+		GraphEditor,
+		Pick<ObservableEditor, "read" | "subscribe">,
+		SourceDraftEditor {
 	snapshot(): WorkflowSnapshot;
 	readonly canUndo: boolean;
 	readonly canRedo: boolean;
@@ -26,6 +34,13 @@ export interface Provider {
 let closing: Promise<void> = Promise.resolve();
 let retryClose: (() => Promise<void>) | undefined;
 let projectKey: string | undefined;
+// A write can checkpoint code even if its response never reaches the page.
+let mayHaveSavedCode = false;
+const oversized = {
+	status: "rejected",
+	message:
+		"Edit too large. Shorten the edit and try again (64 KiB request limit).",
+};
 function localProject(onLost?: () => void): Project {
 	let stale = false;
 	const activeRequests = new AbortController();
@@ -44,6 +59,12 @@ function localProject(onLost?: () => void): Project {
 			| "redo",
 		body: unknown = {},
 	) {
+		const json = JSON.stringify(body);
+		if (method === "commit") {
+			if (new TextEncoder().encode(json).length > ensoRequestLimit)
+				return oversized;
+			if (graph.capabilities.editSource) mayHaveSavedCode = true;
+		}
 		const response = await fetch("/api/studio/" + method, {
 			method: "POST",
 			headers: {
@@ -51,7 +72,7 @@ function localProject(onLost?: () => void): Project {
 				"X-Studio-Session": token,
 				"X-Studio-Project": key,
 			},
-			body: JSON.stringify(body),
+			body: json,
 			keepalive: method === "close",
 			signal:
 				method === "status"
@@ -62,6 +83,7 @@ function localProject(onLost?: () => void): Project {
 		});
 		// A different owner means this token no longer holds the project.
 		if (method === "close" && response.status === 409) return;
+		if (method === "commit" && response.status === 413) return oversized;
 		if (!response.ok)
 			throw Error(
 				response.status === 409
@@ -131,6 +153,8 @@ function localProject(onLost?: () => void): Project {
 	let snapshot: WorkflowSnapshot;
 	let canUndo = false,
 		canRedo = false;
+	const listeners = new Set<() => void>();
+	let state: SessionState;
 	function update(data: {
 		graph: GraphSnapshot;
 		snapshot: WorkflowSnapshot;
@@ -139,12 +163,54 @@ function localProject(onLost?: () => void): Project {
 	}) {
 		menus.clear();
 		({ graph, snapshot, canUndo, canRedo } = data);
+		state = {
+			snapshot,
+			source: snapshot.source,
+			logs: snapshot.logs,
+			revision: graph.revision,
+			status: "applied",
+		};
+		for (const notify of listeners) notify();
+	}
+	let trusted = false;
+	function authorize() {
+		if (!trusted)
+			trusted = window.confirm(
+				"Run your Enso code on this machine? Code can access files and the network with your account's permissions. Undo cannot reverse external effects. Only run code you trust.",
+			);
+		return trusted;
+	}
+	async function commit(edit: unknown) {
+		const data = await send("commit", edit);
+		if (data.status === "committed") update(data);
+		return data;
 	}
 	return {
+		read: () => state,
+		subscribe(notify) {
+			listeners.add(notify);
+			return () => {
+				listeners.delete(notify);
+			};
+		},
+		async applySource(source, baseRevision) {
+			if (!graph.capabilities.editSource || baseRevision !== graph.revision)
+				throw Error("Workflow changed. Reopen Code.");
+			if (!authorize()) throw Error("Execution cancelled.");
+			const data = await commit({
+				graphId: graph.graphId,
+				baseRevision,
+				commands: [{ kind: "setSource", source }],
+			});
+			if (data.status !== "committed" && data.status !== "unchanged")
+				throw Error(data.message ?? "Workflow changed. Reopen Code.");
+			return { snapshot, revision: graph.revision };
+		},
 		async readWorkflow() {
 			await closing;
 			if (!closed && retryClose) await retryClose();
 			if (closed) throw Error("Project closed.");
+			if (mayHaveSavedCode && !authorize()) throw Error("Execution cancelled.");
 			opening = true;
 			const data = await send("open");
 			update(data);
@@ -177,15 +243,27 @@ function localProject(onLost?: () => void): Project {
 				return { status: "conflict", revision: graph.revision };
 			const command = edit.commands[0];
 			if (
+				command &&
+				edit.commands.length === 1 &&
+				((command.kind === "rename" && graph.capabilities.rename) ||
+					(command.kind === "setExpression" &&
+						graph.capabilities.setExpression))
+			)
+				return {
+					status: "ready",
+					description: "Edit step",
+					affected: [command.nodeId],
+				};
+			if (
 				edit.commands.length !== 1 ||
 				command?.kind !== "create" ||
-				!command.producer
+				(!command.producer && !graph.capabilities.createSource)
 			)
 				return { status: "rejected", message: "Choose a method and receiver." };
 			if (!command.name.trim())
 				return { status: "rejected", message: "Enter a step name." };
 			const method = menus
-				.get(outputKey(command.producer))
+				.get(command.producer ? outputKey(command.producer) : "source")
 				?.find((d) => d.key === command.operationId);
 			if (!method || method.unavailable)
 				return {
@@ -198,6 +276,7 @@ function localProject(onLost?: () => void): Project {
 					command.name,
 					method.arguments,
 					command.values,
+					!command.producer,
 				);
 			} catch (error) {
 				return {
@@ -213,21 +292,23 @@ function localProject(onLost?: () => void): Project {
 			};
 		},
 		async commitGraphEdit(edit) {
-			const data = await send("commit", edit);
-			if (data.status === "committed") {
-				update(data);
-			}
-			return data;
+			if (graph.capabilities.editSource && !authorize())
+				return { status: "rejected", message: "Execution cancelled." };
+			return commit(edit);
 		},
 		discovery: {
 			async discover(query) {
 				const result: DiscoveryResult = await send("discover", query);
 				if (
-					query.context.kind === "append" &&
+					(query.context.kind === "append" ||
+						query.context.kind === "source") &&
 					query.graphId === graph?.graphId &&
 					query.revision === graph.revision
 				) {
-					const key = outputKey(query.context.producer);
+					const key =
+						query.context.kind === "source"
+							? "source"
+							: outputKey(query.context.producer);
 					if (result.kind === "components") menus.set(key, result.components);
 					else menus.delete(key);
 				}

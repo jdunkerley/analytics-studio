@@ -56,8 +56,16 @@ export function validateAppend(
 	name: string,
 	parameters: readonly { optional?: boolean }[],
 	values: readonly unknown[],
+	source = false,
 ) {
 	identifier(name);
 	if (nodes.some((n) => n.name === name)) throw Error("Name already exists.");
-	argumentsFor(parameters, values);
+	if (!source) argumentsFor(parameters, values);
+	else if (
+		!Array.isArray(values) ||
+		values.length !== 1 ||
+		typeof values[0] !== "string" ||
+		!values[0].trim()
+	)
+		throw Error("Enter the table columns.");
 }

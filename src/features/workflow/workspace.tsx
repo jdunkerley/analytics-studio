@@ -6,6 +6,7 @@ import type {
 import {
 	useContext,
 	useEffect,
+	useMemo,
 	useRef,
 	useState,
 	useSyncExternalStore,
@@ -16,7 +17,7 @@ import {
 	ProjectSlot,
 	StructuredExample,
 } from "@/features/shell/shell";
-import type { Provider } from "@/projects";
+import type { Project, Provider } from "@/projects";
 import { AsyncComponents, Disconnected, type RemotePicker } from "./add-step";
 import { ProjectBar } from "./project-bar";
 import { StructuredProject } from "./structured-project";
@@ -27,16 +28,59 @@ export function Live({ session }: { session: WorkflowSession }) {
 	return <Workflow snapshot={state.snapshot} editing={{ session, state }} />;
 }
 
+function Connected({
+	project,
+	lost,
+	label,
+}: {
+	project: Project;
+	lost: boolean;
+	label: string;
+}) {
+	const state = useSyncExternalStore(project.subscribe, project.read);
+	const graph = project.readGraph();
+	const picker = useMemo<RemotePicker>(
+		() => ({
+			graph,
+			discovery: project.discovery,
+			writer: project,
+			history: {
+				canUndo: project.canUndo,
+				canRedo: project.canRedo,
+				undo: () => project.history("undo"),
+				redo: () => project.history("redo"),
+			},
+		}),
+		[project, graph],
+	);
+	return (
+		<Disconnected.Provider value={lost}>
+			{lost && (
+				<p role="alert" className="px-5 py-2">
+					Connection lost. Results are stale. Switch projects in File and reopen{" "}
+					{label} to reconnect.
+				</p>
+			)}
+			<AsyncComponents.Provider value={picker}>
+				<Workflow
+					snapshot={state.snapshot}
+					sourceEditor={graph.capabilities.editSource ? project : undefined}
+					sourceRevision={state.revision}
+				/>
+			</AsyncComponents.Provider>
+		</Disconnected.Provider>
+	);
+}
 function ProjectView({ provider }: { provider: Provider }) {
-	const [snapshot, setSnapshot] = useState<WorkflowSnapshot>();
+	const [active, setActive] = useState<Project>();
 	const [lost, setLost] = useState(false);
-	const [picker, setPicker] = useState<RemotePicker>();
 	const [error, setError] = useState<string>();
 	const [attempt, retry] = useState(1);
 	useEffect(() => {
 		if (!attempt) return;
 		let disposed = false;
 		let project: ReturnType<Provider["connect"]> | undefined;
+		setActive(undefined);
 		setError(undefined);
 		queueMicrotask(async () => {
 			if (disposed) return;
@@ -47,29 +91,7 @@ function ProjectView({ provider }: { provider: Provider }) {
 				});
 				const current = project;
 				await current.readWorkflow();
-				function refresh() {
-					if (disposed) return;
-					setPicker({
-						graph: current.readGraph(),
-						discovery: current.discovery,
-						writer: current,
-						history: {
-							canUndo: current.canUndo,
-							canRedo: current.canRedo,
-							undo: async () => {
-								await current.history("undo");
-								refresh();
-							},
-							redo: async () => {
-								await current.history("redo");
-								refresh();
-							},
-						},
-						changed: refresh,
-					});
-					setSnapshot(current.snapshot());
-				}
-				refresh();
+				if (!disposed) setActive(current);
 			} catch (error) {
 				if (!disposed)
 					setError(
@@ -95,18 +117,8 @@ function ProjectView({ provider }: { provider: Provider }) {
 				</button>
 			</p>
 		);
-	return snapshot ? (
-		<Disconnected.Provider value={lost}>
-			{lost && (
-				<p role="alert" className="px-5 py-2">
-					Connection lost. Results are stale. Switch projects in File and reopen{" "}
-					{provider.label} to reconnect.
-				</p>
-			)}
-			<AsyncComponents.Provider value={picker}>
-				<Workflow snapshot={snapshot} />
-			</AsyncComponents.Provider>
-		</Disconnected.Provider>
+	return active ? (
+		<Connected project={active} label={provider.label} lost={lost} />
 	) : (
 		<p role="status" className="p-5 text-muted">
 			Opening {provider.label}…

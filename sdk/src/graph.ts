@@ -40,6 +40,11 @@ export interface GraphSnapshot {
 		readonly source: boolean;
 		readonly execution: boolean;
 		readonly history: boolean;
+		/** Source visibility alone grants no editing rights. */
+		readonly rename?: boolean;
+		readonly setExpression?: boolean;
+		readonly createSource?: boolean;
+		readonly editSource?: boolean;
 	};
 	/** Stable dependency order. Each producer precedes every use. */
 	readonly nodes: readonly GraphNode[];

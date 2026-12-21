@@ -2,6 +2,50 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 const engine = process.env.ENSO_IDE_ROOT && process.env.ENSO_BIN;
+test("slow startup runs main exactly once, even after the former retry deadline", async (t) => {
+	const { startMain } = await import("./session.mjs");
+	const run = Promise.withResolvers();
+	const request = t.mock.fn();
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const ready = startMain(request, "main", run.promise);
+	await new Promise((resolve) => setImmediate(resolve));
+	t.mock.timers.tick(30000);
+	await new Promise((resolve) => setImmediate(resolve));
+	run.resolve(true);
+	await ready;
+	assert.deepEqual(
+		request.mock.calls.map(({ arguments: [method, params] }) => [
+			method,
+			params.contextId,
+			params.execute,
+		]),
+		[["executionContext/push", "main", true]],
+	);
+});
+test("reopen a saved scalar module without loading Table", {
+	skip: !engine && "Set ENSO_BIN and ENSO_IDE_ROOT",
+	timeout: 150000,
+}, async (t) => {
+	const { createFixture } = await import("./fixture.mjs");
+	const { openSession } = await import("./session.mjs");
+	const { trackSource, projectGraph } = await import("./graph.mjs");
+	const saved = await trackSource(
+		"from Standard.Base import all\n\nmain =\n    n = 7\n    n + 0\n",
+	);
+	const fixture = await createFixture(engine, undefined, saved);
+	t.after(() => fixture.close());
+	const session = await openSession({ engine, project: fixture.project });
+	try {
+		const graph = await projectGraph(session.file.content, {
+			graphId: session.rootId,
+			revision: 0,
+			types: session.types,
+		});
+		assert.match(graph.nodes[0].outputs[0].type, /Integer$/);
+	} finally {
+		await session.close();
+	}
+});
 test("Studio starts a real Enso project and reads live Table methods", {
 	skip: !engine && "Set ENSO_BIN to run the integration suite",
 	timeout: 150000,
@@ -52,6 +96,32 @@ test("Studio starts a real Enso project and reads live Table methods", {
 		/closed/,
 	);
 });
+for (const outcome of ["Panic", "DataflowError", "Value"])
+	test(`startup checks the final ${outcome} after completion`, async () => {
+		const { EventEmitter } = await import("node:events");
+		const { waitForMain } = await import("./session.mjs");
+		const events = new EventEmitter();
+		const ready = waitForMain(
+			events,
+			"main",
+			AbortSignal.timeout(2000),
+			"result",
+		);
+		function emit(expressionId, type) {
+			events.emit("executionContext/expressionUpdates", {
+				contextId: "main",
+				updates: [{ expressionId, type: ["Integer"], payload: { type } }],
+			});
+		}
+		emit("card", "Value");
+		emit("result", "Pending");
+		events.emit("executionContext/executionComplete", { contextId: "main" });
+		assert.equal(events.listenerCount("executionContext/expressionUpdates"), 1);
+		emit("result", outcome);
+		if (outcome === "Value") assert.equal(await ready, true);
+		else await assert.rejects(ready, /execution failed/);
+		assert.deepEqual(events.eventNames(), []);
+	});
 test("execution failure ends startup promptly and ignores other contexts", async () => {
 	const { EventEmitter } = await import("node:events");
 	const { waitForMain } = await import("./session.mjs");

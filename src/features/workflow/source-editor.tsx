@@ -77,7 +77,9 @@ function coordinates(source: string, range: Step["range"]) {
 	return { anchor: offset(range.from), head: offset(range.to) };
 }
 
-function stepAt(state: SessionState, selection: { from: number; to: number }) {
+type DocumentState = Pick<SessionState, "snapshot" | "source">;
+
+function stepAt(state: DocumentState, selection: { from: number; to: number }) {
 	return state.snapshot.steps.find(({ range }) => {
 		const pos = coordinates(state.source, range);
 		return pos && selection.from >= pos.anchor && selection.to <= pos.head;
@@ -86,14 +88,20 @@ function stepAt(state: SessionState, selection: { from: number; to: number }) {
 
 export default function SourceEditor({
 	session,
+	onDraft,
+	locked,
+	formOpen,
 	state,
 	selected,
 	consume,
 	request,
 	onSelect,
 }: {
-	session: WorkflowSession;
-	state: SessionState;
+	session?: WorkflowSession;
+	onDraft?: (source: string) => void;
+	locked?: boolean;
+	formOpen?: boolean;
+	state: DocumentState;
 	selected?: string;
 	consume: (request: undefined) => void;
 	request?: { id: string };
@@ -106,11 +114,18 @@ export default function SourceEditor({
 	const external = useRef(false);
 	// Track raw text because CodeMirror normalizes CRLF to LF.
 	const editorSource = useRef(state.source);
+	const confirmed = useRef(state.snapshot);
 	const pendingSelection = useRef(false);
+	const documentState = useRef({ state, onDraft, locked, formOpen });
+	useLayoutEffect(() => {
+		documentState.current = { state, onDraft, locked, formOpen };
+	}, [state, onDraft, locked, formOpen]);
 	useLayoutEffect(() => {
 		if (!parent.current) return;
 		function cardOpen() {
-			const open = !!document.querySelector(".step form");
+			const open =
+				documentState.current.formOpen ??
+				!!document.querySelector(".step form");
 			setBlocked(open);
 			return open;
 		}
@@ -127,6 +142,7 @@ export default function SourceEditor({
 				interactionDelay: 0,
 				override: [
 					(context) => {
+						if (!session) return null;
 						const current = session.read();
 						if (
 							!context.explicit ||
@@ -190,6 +206,7 @@ export default function SourceEditor({
 				{
 					key: "Escape",
 					run: () => {
+						if (!session) return false;
 						const current = session.read();
 						if (
 							current.status === "applied" ||
@@ -224,6 +241,10 @@ export default function SourceEditor({
 							? updateSource(editorSource.current, update.changes)
 							: update.state.doc.toString();
 					const source = editorSource.current;
+					if (!session) {
+						documentState.current.onDraft?.(source);
+						return;
+					}
 					void session.edit(source).then(() => {
 						const latest = session.read();
 						if (latest.status !== "draft" || latest.source !== source) return;
@@ -248,7 +269,7 @@ export default function SourceEditor({
 						session.apply(true);
 					});
 				} else if (update.selectionSet) {
-					const state = session.read();
+					const state = session?.read() ?? documentState.current.state;
 					pendingSelection.current = state.source !== state.snapshot.source;
 					if (pendingSelection.current) return;
 					const step = stepAt(state, update.state.selection.main);
@@ -260,10 +281,14 @@ export default function SourceEditor({
 			parent: parent.current,
 			// History transactions bypass transaction filters. Guard the whole batch.
 			dispatchTransactions(transactions, view) {
-				if (transactions.some((tr) => tr.docChanged) && cardOpen()) return;
+				if (
+					transactions.some((tr) => tr.docChanged) &&
+					(cardOpen() || documentState.current.locked)
+				)
+					return;
 				view.update(transactions);
 			},
-			doc: session.read().source,
+			doc: editorSource.current,
 			extensions: extensions.current,
 		});
 		editor.current = view;
@@ -276,13 +301,21 @@ export default function SourceEditor({
 		const view = editor.current;
 		if (!view) return;
 		const { source, snapshot } = state;
-		if (editorSource.current !== source) {
+		const replaced = editorSource.current !== source;
+		const committed =
+			!session && snapshot.source === source && confirmed.current !== snapshot;
+		if (committed) confirmed.current = snapshot;
+		if (replaced || committed) {
 			editorSource.current = source;
-			external.current = true;
-			pendingSelection.current = false;
+			external.current = replaced;
+			if (replaced) pendingSelection.current = false;
 			// History from a different document revision must not leak into local undo.
 			view.setState(
-				EditorState.create({ doc: source, extensions: extensions.current }),
+				EditorState.create({
+					doc: source,
+					selection: replaced ? undefined : view.state.selection,
+					extensions: extensions.current,
+				}),
 			);
 		}
 		if (snapshot.source !== source) return;
@@ -299,7 +332,7 @@ export default function SourceEditor({
 			);
 			if (selection) view.dispatch({ selection, scrollIntoView: true });
 		}
-	}, [state, selected, onSelect]);
+	}, [state, selected, onSelect, session]);
 	useLayoutEffect(() => {
 		const view = editor.current;
 		if (!view || state.snapshot.source !== state.source) return;
@@ -326,7 +359,7 @@ export default function SourceEditor({
 		const view = editor.current;
 		if (!request) return;
 		consume(undefined);
-		const current = session.read();
+		const current = session?.read() ?? documentState.current.state;
 		const range = current.snapshot.steps.find(
 			(step) => step.id === request.id,
 		)?.range;

@@ -1,3 +1,5 @@
+import { ensoRequestLimit } from "../../src/enso-transport.ts";
+
 // Local, opt-in, single owner. The trusted server provisions the fixture.
 export function projectRoutes(open) {
 	let owner, opening, timer, closing, controller, pendingCleanup;
@@ -106,7 +108,7 @@ export function projectRoutes(open) {
 		try {
 			for await (const chunk of req) {
 				size += chunk.length;
-				if (size > 65536) return send(413);
+				if (size > ensoRequestLimit) return send(413);
 				chunks.push(chunk);
 			}
 			data = JSON.parse(Buffer.concat(chunks).toString());
@@ -117,7 +119,7 @@ export function projectRoutes(open) {
 				(req.url === "/discover"
 					? Object.keys(data).some(
 							(key) => !["graphId", "revision", "context"].includes(key),
-						) || data.context?.kind !== "append"
+						) || !["append", "source"].includes(data.context?.kind)
 					: req.url === "/undo" || req.url === "/redo"
 						? Object.keys(data).some(
 								(k) => !["graphId", "baseRevision"].includes(k),

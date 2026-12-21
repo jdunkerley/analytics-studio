@@ -2,7 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { EventEmitter, once } from "node:events";
 import { createServer } from "node:net";
-import { setTimeout as delay } from "node:timers/promises";
+import timers from "node:timers/promises";
 import { projectGraph, withTooling } from "./graph.mjs";
 
 const host = "127.0.0.1";
@@ -26,13 +26,20 @@ async function tooling() {
 		return { Doc, WebsocketProvider, YjsChannel };
 	});
 }
-export function waitForMain(events, id, signal) {
+export function waitForMain(events, id, signal, resultId) {
 	return new Promise((resolve, reject) => {
-		const finish = ({ contextId }) => {
-			if (contextId === id) {
+		let complete = false;
+		let hasResult = !resultId;
+		const ready = () => {
+			if (complete && hasResult) {
 				clear();
 				resolve(true);
 			}
+		};
+		const finish = ({ contextId }) => {
+			if (contextId !== id) return;
+			complete = true;
+			ready();
 		};
 		const fail = ({ contextId }) => {
 			if (contextId === id) {
@@ -40,17 +47,30 @@ export function waitForMain(events, id, signal) {
 				reject(Error("Enso main execution failed."));
 			}
 		};
+		const observe = ({ contextId, updates }) => {
+			if (contextId !== id) return;
+			for (const update of updates) {
+				if (update.expressionId !== resultId) continue;
+				const kind = update.payload?.type;
+				if (kind === "Panic" || kind === "DataflowError")
+					return fail({ contextId });
+				if (kind === "Value" && update.type?.length) hasResult = true;
+			}
+			ready();
+		};
 		const abort = () => {
 			clear();
 			reject(signal.reason);
 		};
 		function clear() {
 			events.off("executionContext/executionComplete", finish);
+			events.off("executionContext/expressionUpdates", observe);
 			events.off("executionContext/executionFailed", fail);
 			signal.removeEventListener("abort", abort);
 		}
 		signal.throwIfAborted();
 		events.on("executionContext/executionComplete", finish);
+		if (resultId) events.on("executionContext/expressionUpdates", observe);
 		events.on("executionContext/executionFailed", fail);
 		signal.addEventListener("abort", abort, { once: true });
 	});
@@ -262,6 +282,20 @@ export function liveSuggestions(index, load) {
 		},
 	};
 }
+export async function startMain(request, contextId, executionComplete) {
+	const module = "local.Studio.Main";
+	await request("executionContext/push", {
+		contextId,
+		// Push defaults to no execution. Start once, without replaying slow user code.
+		execute: true,
+		stackItem: {
+			type: "ExplicitCall",
+			methodPointer: { module, definedOnType: module, name: "main" },
+			positionalArgumentsExpressions: [],
+		},
+	});
+	await executionComplete;
+}
 export async function openSession({ engine, project, signal }) {
 	signal?.throwIfAborted();
 	const port = await freePort(),
@@ -391,7 +425,7 @@ export async function openSession({ engine, project, signal }) {
 			path: { rootId, segments: ["src", "Main.enso"] },
 		});
 		const file = { content: contents };
-		const { nodes } = await projectGraph(contents, {
+		const { nodes, imports, resultId } = await projectGraph(contents, {
 			graphId: rootId,
 			revision: 0,
 		});
@@ -402,30 +436,10 @@ export async function openSession({ engine, project, signal }) {
 				for (const u of message.updates)
 					if (u.type?.length) types.set(u.expressionId, u.type);
 		});
-		const executionComplete = waitForMain(events, contextId, startup);
+		const executionComplete = waitForMain(events, contextId, startup, resultId);
 		execution = executionComplete;
 		executionComplete.catch(() => {});
-		const module = "local.Studio.Main";
-		await request("executionContext/push", {
-			contextId,
-			stackItem: {
-				type: "ExplicitCall",
-				methodPointer: { module, definedOnType: module, name: "main" },
-				positionalArgumentsExpressions: [],
-			},
-		});
-		// Execution completion, type updates and suggestion batches can arrive
-		// independently. The engine may need a recomputation on a cold start.
-		const done = await Promise.race([
-			executionComplete,
-			delay(12000, false, { ref: false }),
-		]);
-		if (!done && !types.size)
-			await request("executionContext/recompute", {
-				contextId,
-				invalidatedExpressions: "all",
-			});
-		await executionComplete;
+		await startMain(request, contextId, executionComplete);
 		// Request the snapshot only after imports have executed. This engine
 		// invalidates its index and delivers library entries as notifications.
 		const initial = await request("search/getSuggestionsDatabase");
@@ -438,14 +452,15 @@ export async function openSession({ engine, project, signal }) {
 			if (index.invalid) throw Error("Incomplete initial suggestion stream.");
 			if (
 				nodes.every((n) => types.has(n.id)) &&
-				[...entries.values()].some(
-					(e) =>
-						e.suggestion.module === "Standard.Table.Table" &&
-						e.suggestion.type === "method",
-				)
+				(!imports.includes("Standard.Table.Table") ||
+					[...entries.values()].some(
+						(e) =>
+							e.suggestion.module === "Standard.Table.Table" &&
+							e.suggestion.type === "method",
+					))
 			)
 				break;
-			await delay(100, undefined, { signal: startup });
+			await timers.setTimeout(100, undefined, { signal: startup });
 		}
 		stop();
 		const live = liveSuggestions(index, () =>

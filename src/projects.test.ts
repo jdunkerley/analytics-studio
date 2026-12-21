@@ -1,4 +1,156 @@
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
+
+beforeEach(() => {
+	vi.resetModules();
+});
+
+it("lets the user shorten an oversized Code request without reconnecting", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+	const lost = vi.fn();
+	const sent: string[] = [];
+	vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
+		const body = String(options.body);
+		if (url.endsWith("/commit")) sent.push(body);
+		if (body.includes("backstop")) return Response.json({}, { status: 413 });
+		const committed = url.endsWith("/commit");
+		return Response.json({
+			graph: {
+				graphId: "demo",
+				revision: committed ? 2 : 1,
+				capabilities: { editSource: true },
+			},
+			status: "committed",
+			snapshot: { source: committed ? "short" : "old", logs: [], steps: [] },
+		});
+	});
+	try {
+		const { providers } = await import("./projects");
+		const project = providers.enso?.connect(lost);
+		if (!project) throw Error("Missing local provider");
+		try {
+			await project.readWorkflow();
+			await expect(
+				project.applySource("x".repeat(1024 * 1024), 1),
+			).rejects.toThrow(/too large/i);
+			await expect(project.applySource("é".repeat(33000), 1)).rejects.toThrow(
+				/too large/i,
+			);
+			expect(sent).toHaveLength(0);
+			await expect(project.applySource("backstop", 1)).rejects.toThrow(
+				/too large/i,
+			);
+			expect(lost).not.toHaveBeenCalled();
+			expect(project.read().revision).toBe(1);
+			expect((await project.applySource("short", 1)).revision).toBe(2);
+		} finally {
+			project.close();
+		}
+	} finally {
+		confirm.mockRestore();
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	}
+});
+
+it("asks before opening a saved executable module and sends nothing if cancelled", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+	const calls: string[] = [];
+	vi.stubGlobal("fetch", async (url: string) => {
+		calls.push(url);
+		return Response.json({
+			graph: { graphId: "g", revision: 1, capabilities: { editSource: true } },
+			snapshot: { source: "saved", steps: [], logs: [] },
+			status: "committed",
+		});
+	});
+	try {
+		const { providers } = await import("./projects");
+		const local = providers.enso;
+		if (!local) throw Error("Missing local provider");
+		const first = local.connect();
+		await first.readWorkflow();
+		expect(confirm).not.toHaveBeenCalled();
+		await first.applySource("saved", 1);
+		first.close();
+		confirm.mockReturnValueOnce(false);
+		const cancelled = local.connect();
+		try {
+			await expect(cancelled.readWorkflow()).rejects.toThrow(/cancel/i);
+		} finally {
+			cancelled.close();
+		}
+		expect(calls).toEqual([
+			"/api/studio/open",
+			"/api/studio/commit",
+			"/api/studio/close",
+		]);
+		const next = local.connect();
+		await next.readWorkflow();
+		await next.applySource("another", 1);
+		next.close();
+		expect(confirm).toHaveBeenCalledTimes(3);
+	} finally {
+		confirm.mockRestore();
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	}
+});
+
+it("keeps free-form edits local until permission is granted and shares it across commits", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	const graph = {
+		graphId: "demo",
+		revision: 1,
+		capabilities: {
+			editSource: true,
+			rename: true,
+			setExpression: true,
+			createSource: true,
+		},
+	};
+	const confirm = vi
+		.spyOn(window, "confirm")
+		.mockReturnValueOnce(false)
+		.mockReturnValue(true);
+	const commits: string[] = [];
+	vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
+		if (url.endsWith("/commit")) commits.push(String(options.body));
+		return Response.json({
+			graph,
+			status: "committed",
+			snapshot: { source: "old" },
+		});
+	});
+	try {
+		const { providers } = await import("./projects");
+		if (!providers.enso) throw Error("Missing local provider");
+		const project = providers.enso.connect();
+		await project.readWorkflow();
+		const updated = vi.fn();
+		project.subscribe(updated);
+		const edit = {
+			graphId: "demo",
+			baseRevision: 1,
+			commands: [{ kind: "rename", nodeId: "a", name: "rides" }],
+		} as const;
+		expect(project.previewGraphEdit(edit).status).toBe("ready");
+		await expect(project.applySource("main = 1", 1)).rejects.toThrow(/cancel/i);
+		expect(commits).toHaveLength(0);
+		await project.applySource("main = 1", 1);
+		await project.commitGraphEdit(edit);
+		expect(commits).toHaveLength(2);
+		expect(updated).toHaveBeenCalledTimes(2);
+		expect(project.read().snapshot).toBe(project.snapshot());
+		expect(confirm).toHaveBeenCalledTimes(2);
+		project.close();
+	} finally {
+		confirm.mockRestore();
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	}
+});
 
 it("waits for a closing local project before opening another session", async () => {
 	vi.stubEnv("STUDIO_LOCAL", "1");
@@ -10,7 +162,10 @@ it("waits for a closing local project before opening another session", async () 
 	vi.stubGlobal("fetch", async (url: string) => {
 		calls.push(url);
 		if (url.endsWith("/close")) await gate;
-		return Response.json({});
+		return Response.json({
+			graph: { revision: 0 },
+			snapshot: { source: "", logs: [], steps: [] },
+		});
 	});
 	try {
 		const { providers } = await import("./projects");
@@ -41,7 +196,10 @@ it("retries an offline close with its original owner before reopening", async ()
 		const token = new Headers(init.headers).get("X-Studio-Session") ?? "";
 		calls.push([url, token]);
 		if (calls.length === 2) throw new TypeError("offline");
-		return Response.json({});
+		return Response.json({
+			graph: { revision: 0 },
+			snapshot: { source: "", logs: [], steps: [] },
+		});
 	});
 	try {
 		const { providers } = await import("./projects");
@@ -85,7 +243,10 @@ it("previews only methods discovered for the current output and validates names 
 							{ key: "take", label: "take", arguments: [{ optional: false }] },
 						],
 					}
-				: { graph },
+				: {
+						graph: { ...graph, capabilities: {} },
+						snapshot: { source: "", steps: [], logs: [] },
+					},
 		),
 	);
 	const { providers } = await import("./projects");
@@ -135,7 +296,10 @@ it.each(["undo", "redo", "commit"] as const)(
 		const lost = vi.fn();
 		const fetcher = vi.fn(async (url: string) =>
 			url.endsWith("/open")
-				? Response.json({ graph: { graphId: "g", revision: 0 } })
+				? Response.json({
+						graph: { graphId: "g", revision: 0, capabilities: {} },
+						snapshot: { source: "", steps: [], logs: [] },
+					})
 				: new Response(null, { status: 409 }),
 		);
 		vi.stubGlobal("fetch", fetcher);
