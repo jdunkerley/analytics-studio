@@ -38,8 +38,7 @@ async function evaluate(session, params, needed, watched = new Set(needed)) {
 				if (!watched.has(u.expressionId)) continue;
 				if (u.payload?.type === "Panic" || u.payload?.type === "DataflowError")
 					invalid = true;
-				else if (u.type?.length && (params || u.payload?.type === "Value"))
-					needed.delete(u.expressionId);
+				else if (u.type?.length) needed.delete(u.expressionId);
 			}
 			ready();
 		}),
@@ -52,12 +51,7 @@ async function evaluate(session, params, needed, watched = new Set(needed)) {
 		// A failed evaluation may be reported before the edit acknowledgement.
 		// Wait for acknowledgement before attempting any reversal.
 		done.promise.catch(() => {});
-		if (params) await session.request("text/applyEdit", params);
-		else
-			await session.request("executionContext/recompute", {
-				contextId: session.contextId,
-				invalidatedExpressions: "all",
-			});
+		await session.request("text/applyEdit", params);
 		await done.promise;
 	} finally {
 		clearTimeout(timeout);
@@ -67,7 +61,7 @@ async function evaluate(session, params, needed, watched = new Set(needed)) {
 
 // Only the server's AST writer supplies content. Keep one writer per project
 // and validate the live text buffer again before using its current version.
-export async function replaceSource(session, content) {
+export async function replaceSource(session, content, verifyRestored) {
 	if (writing.has(session)) throw Error("Enso edit already in progress.");
 	writing.add(session);
 	const path = { rootId: session.rootId, segments: ["src", "Main.enso"] };
@@ -149,7 +143,10 @@ export async function replaceSource(session, content) {
 						new Set(),
 						expected,
 					);
-					await evaluate(session, null, expected);
+					// Context notifications carry no execution ID. Only a new set of
+					// visualization slots can prove these values belong to the restore.
+					if (!verifyRestored) throw Error("No restoration check available.");
+					await verifyRestored();
 					await session.request("text/save", {
 						path,
 						currentVersion: edit.oldVersion,

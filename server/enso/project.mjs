@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { dirname } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { projectResults } from "../../sdk/src/results.ts";
 import { appendMethod } from "./append.mjs";
 import { plan, supported } from "./commands.mjs";
@@ -56,6 +57,13 @@ async function openProject(signal) {
 		const past = [],
 			future = [];
 		let state = await project(0);
+		async function verifyRestored() {
+			const restored = await project(state.graph.revision);
+			if (!isDeepStrictEqual(restored, state))
+				throw Error(
+					"Restored project differs from the last confirmed revision.",
+				);
+		}
 		function history() {
 			return { canUndo: past.length > 0, canRedo: future.length > 0 };
 		}
@@ -77,7 +85,7 @@ async function openProject(signal) {
 				busy = true;
 				try {
 					const previous = session.file.content;
-					await replaceSource(session, from.at(-1));
+					await replaceSource(session, from.at(-1), verifyRestored);
 					state = await project(state.graph.revision + 1);
 					from.pop();
 					to.push(previous);
@@ -117,7 +125,7 @@ async function openProject(signal) {
 						name,
 						values,
 					});
-					await replaceSource(session, content);
+					await replaceSource(session, content, verifyRestored);
 					state = await project(state.graph.revision + 1);
 					past.push(previous);
 					future.length = 0;

@@ -40,9 +40,18 @@ test("apply live AST edits and read actual take and row_count values in the same
 		descriptor: { name: "studio_nonexistent_method", arguments: [] },
 		name: "invalid",
 	});
-	await assert.rejects(replaceSource(session, invalid), {
-		code: "ENSO_EDIT_REVERTED",
-	});
+	const prior = await view.read(start);
+	let verified = false;
+	await assert.rejects(
+		replaceSource(session, invalid, async () => {
+			assert.deepEqual(await view.read(await project()), prior);
+			verified = true;
+		}),
+		{
+			code: "ENSO_EDIT_REVERTED",
+		},
+	);
+	assert.equal(verified, true);
 	assert.deepEqual(await project(), start);
 	for (const [name, method, values] of [
 		["first", "take", [2]],
@@ -149,26 +158,8 @@ test(
 	async () => {
 		const { session, content, events, original } = await simulated();
 		const rpc = session.request;
-		const restored = await projectGraph(original, {
-			graphId: "test",
-			revision: 0,
-		});
 		const edits = [];
 		session.request = async (name, params) => {
-			if (name === "executionContext/recompute") {
-				events.emit("executionContext/expressionUpdates", {
-					contextId: "ctx",
-					updates: [
-						{
-							expressionId: restored.nodes[0].id,
-							type: ["Integer"],
-							payload: { type: "Value" },
-						},
-					],
-				});
-				events.emit("executionContext/executionComplete", { contextId: "ctx" });
-				return;
-			}
 			if (name === "text/applyEdit") {
 				edits.push(params.edit);
 				if (edits.length === 1) {
@@ -178,9 +169,12 @@ test(
 			}
 			return rpc(name, params);
 		};
-		await assert.rejects(replaceSource(session, content), {
-			code: "ENSO_EDIT_REVERTED",
-		});
+		await assert.rejects(
+			replaceSource(session, content, async () => {}),
+			{
+				code: "ENSO_EDIT_REVERTED",
+			},
+		);
 		assert.equal(edits.length, 2);
 		assert.equal(edits[1].oldVersion, edits[0].newVersion);
 		assert.equal(edits[1].newVersion, edits[0].oldVersion);
@@ -200,7 +194,7 @@ test("an unchanged buffer still reports close failure", upstream, async () => {
 		code: "ENSO_RESYNC_REQUIRED",
 	});
 });
-for (const broken of [true, false])
+for (const broken of [true, false, "late"])
 	test(
 		"rollback drains candidate completion and checks restored values: " +
 			broken,
@@ -232,22 +226,31 @@ for (const broken of [true, false])
 						});
 					} else {
 						early = !finished;
-						value(before, broken ? "DataflowError" : "Value");
+						value(before, broken === true ? "DataflowError" : "Value");
 						emit("executionComplete");
 					}
 					return;
 				}
-				if (name === "executionContext/recompute") {
-					value(before, broken ? "DataflowError" : "Value");
-					emit("executionComplete");
-					return;
-				}
+
 				return rpc(name, params);
 			};
-			await assert.rejects(replaceSource(session, content), {
-				code: broken ? "ENSO_RESYNC_REQUIRED" : "ENSO_EDIT_REVERTED",
-			});
+			let verified = false;
+			await assert.rejects(
+				replaceSource(session, content, async () => {
+					verified = true;
+					if (broken === "late") {
+						value(before, "Value");
+						await new Promise((resolve) => setImmediate(resolve));
+						value(before, "DataflowError");
+						throw Error("Restored visualization failed");
+					}
+				}),
+				{
+					code: broken ? "ENSO_RESYNC_REQUIRED" : "ENSO_EDIT_REVERTED",
+				},
+			);
 			assert.equal(early, false);
+			assert.equal(verified, broken !== true);
 			assert.equal(edits, 2);
 		},
 	);
