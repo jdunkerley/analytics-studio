@@ -8,6 +8,10 @@ export interface ComponentDescriptor extends ComponentInfo {
 	readonly name: string;
 	readonly arguments: readonly {
 		readonly label: string;
+		/** Adapter type for display, including unions. */
+		readonly type?: string;
+		/** Display only. Omit an optional value to let the backend apply it. */
+		readonly defaultExpression?: string;
 		readonly choices: readonly string[];
 		readonly literal?: boolean;
 		/** Blank text leaves this argument unbound. */

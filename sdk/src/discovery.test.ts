@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import {
+	type ComponentDescriptor,
 	DiscoveryCursor,
 	type DiscoveryRequest,
 	type DiscoveryResult,
@@ -7,6 +8,43 @@ import {
 	type GraphEdit,
 	type GraphSnapshot,
 } from "./index";
+
+it("keeps method identity, typed defaults and unsupported reasons across async discovery", async () => {
+	const [base] = components();
+	if (!base) throw Error("Expected a component.");
+	const method: ComponentDescriptor = {
+		...base,
+		key: "example.Table.take",
+		qualifiedName: "example.Table.take",
+		documentation: "Select a range of rows.",
+		arguments: [
+			{
+				label: "range",
+				type: "Range | Integer",
+				choices: [],
+				optional: true,
+				defaultExpression: "..First",
+			},
+		],
+		defaults: [""],
+		unavailable: "Range editing is unavailable.",
+	};
+	const cursor = new DiscoveryCursor(
+		{
+			async discover() {
+				return { kind: "components", components: [method] };
+			},
+		},
+		() => graph,
+	);
+	const response = await cursor.query({ kind: "append", producer });
+	expect(JSON.parse(JSON.stringify(response))).toEqual({
+		graphId: graph.graphId,
+		revision: graph.revision,
+		kind: "components",
+		components: [method],
+	});
+});
 
 const producer = { nodeId: "source", portId: "out" };
 const from = { nodeId: "join", portId: "left" };

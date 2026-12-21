@@ -1,6 +1,14 @@
-import type { Operation, WorkflowSession } from "@analytics-studio/sdk";
 import {
+	DiscoveryCursor,
+	type GraphDiscovery,
+	type GraphSnapshot,
+	type Operation,
+	type WorkflowSession,
+} from "@analytics-studio/sdk";
+import {
+	createContext,
 	type RefObject,
+	useEffect,
 	useId,
 	useLayoutEffect,
 	useRef,
@@ -15,6 +23,10 @@ import {
 	singleOutput,
 	submit,
 } from "./graph-edit";
+export type RemotePicker = { discovery: GraphDiscovery; graph: GraphSnapshot };
+export const AsyncComponents = createContext<RemotePicker | undefined>(
+	undefined,
+);
 
 export function AddStep({
 	session,
@@ -24,7 +36,7 @@ export function AddStep({
 	focusAdded,
 	disabled,
 }: {
-	session: WorkflowSession | CanvasEditor;
+	session: WorkflowSession | CanvasEditor | RemotePicker;
 	focusAdded: (id: string) => void;
 	producer?: string;
 	connect?: () => void;
@@ -33,7 +45,9 @@ export function AddStep({
 }) {
 	const hint = useId();
 	const native = "editor" in session ? session : undefined;
-	const graph = native?.editor.readGraph();
+	const remote = "discovery" in session ? session : undefined;
+	const graph = native?.editor.readGraph() ?? remote?.graph;
+	const [loading, setLoading] = useState(false);
 	const state = "read" in session ? session.read() : undefined;
 	const revision = graph?.revision ?? state?.revision ?? 0;
 	const openedAt = useRef(revision);
@@ -88,11 +102,58 @@ export function AddStep({
 				)
 			: undefined;
 	}
-	const options = open ? menu : native ? [] : available();
+	useEffect(() => {
+		if (!open || !remote || !producer || editingCard) return;
+		const cursor = new DiscoveryCursor(remote.discovery, () => remote.graph);
+		async function load(target: RemotePicker, id: string) {
+			try {
+				const result = await cursor.query({
+					kind: "append",
+					producer: singleOutput(target.graph, id),
+				});
+				if (!result) return;
+				if (result.kind !== "components")
+					throw Error(
+						result.kind === "unavailable"
+							? result.message
+							: "Workflow changed. Try again.",
+					);
+				setMenu(
+					result.components.map((d) => ({
+						...d,
+						id: d.key,
+						producer: id,
+						component: d,
+						validate: () => d.unavailable ?? "This project is read-only.",
+					})),
+				);
+			} catch (reason) {
+				if (active)
+					report(
+						reason instanceof Error
+							? reason.message
+							: "Components unavailable.",
+					);
+			} finally {
+				if (active) setLoading(false);
+			}
+		}
+		let active = true;
+		setLoading(true);
+		setMenu([]);
+		choose(undefined);
+		report("");
+		void load(remote, producer);
+		return () => {
+			active = false;
+			cursor.cancel();
+		};
+	}, [remote, open, producer, editingCard]);
+	const options = open ? menu : native || remote ? [] : available();
 	const onlyConnections = !!connect && !options?.length;
 	const steps = graph?.nodes ?? state?.snapshot.steps ?? [];
 	useLayoutEffect(() => {
-		if (open && dialog.current?.open)
+		if (open && !loading && dialog.current?.open)
 			dialog.current
 				.querySelector<HTMLElement>(
 					editingCard
@@ -104,10 +165,11 @@ export function AddStep({
 								: "input[type=search]",
 				)
 				?.focus();
-	}, [open, choice, editingCard, onlyConnections]);
-	if (!options || (!open && producer && !options.length && !connect))
+	}, [open, choice, editingCard, onlyConnections, loading]);
+	if (!options || (!open && producer && !options.length && !connect && !remote))
 		return null;
-	const issue = choice?.validate(name, values);
+	const issue =
+		choice?.component?.unavailable ?? choice?.validate(name, values);
 	const valid = choice && !issue;
 	const field = "block w-full mt-1 p-2 rounded-md border border-line bg-white";
 	return (
@@ -130,11 +192,13 @@ export function AddStep({
 							: "rounded-lg bg-brand px-5 py-2 text-sm font-semibold text-white cursor-pointer disabled:opacity-50"
 				}
 				type="button"
-				disabled={disabled || (!native && !options.length && !connect)}
+				disabled={
+					disabled || (!native && !remote && !options.length && !connect)
+				}
 				title={
 					connect
 						? "Drag to an input or click to browse"
-						: !native && !options.length
+						: !native && !remote && !options.length
 							? "No more compatible operations"
 							: undefined
 				}
@@ -142,12 +206,14 @@ export function AddStep({
 					report("");
 					try {
 						setMenu(
-							"editor" in session
-								? available()
-								: pickerOptions(
-										session,
-										options.filter((o): o is Operation => "append" in o),
-									),
+							"discovery" in session
+								? []
+								: "editor" in session
+									? available()
+									: pickerOptions(
+											session,
+											options.filter((o): o is Operation => "append" in o),
+										),
 						);
 					} catch (reason) {
 						setMenu([]);
@@ -170,7 +236,7 @@ export function AddStep({
 			>
 				{producer ? "+" : steps.length ? "+ Source" : "Add source"}
 			</button>
-			{!native && !options.length && !connect && (
+			{!native && !remote && !options.length && !connect && (
 				<span className="sr-only">No more compatible operations</span>
 			)}
 			<dialog
@@ -215,7 +281,8 @@ export function AddStep({
 							</button>
 						)}
 						{error && <p role="alert">{error}</p>}
-						{!error && !options.length && !connect && (
+						{loading && <p role="status">Loading components…</p>}
+						{!loading && !error && !options.length && !connect && (
 							<p role="alert">No compatible operations available.</p>
 						)}
 						{!onlyConnections && options.length > 0 && (
@@ -232,7 +299,7 @@ export function AddStep({
 											rename(op.name);
 											setValues(
 												op.arguments.map((a, i) =>
-													native
+													native || remote
 														? (op.defaults?.[i] ?? "")
 														: (a.choices[0] ?? ""),
 												),
@@ -249,7 +316,7 @@ export function AddStep({
 						className="space-y-3"
 						onSubmit={async (e) => {
 							e.preventDefault();
-							if (!valid || pending) return;
+							if (!valid || pending || "discovery" in session) return;
 							setPending(true);
 							report("");
 							try {
@@ -294,6 +361,17 @@ export function AddStep({
 						{choice.component && (
 							<p className="text-muted">Result · {choice.component.result}</p>
 						)}
+						{choice.component?.qualifiedName && (
+							<p className="break-all">{choice.component.qualifiedName}</p>
+						)}
+						{choice.component?.documentation && (
+							<details>
+								<summary>Documentation</summary>
+								<p className="whitespace-pre-wrap break-words">
+									{choice.component.documentation}
+								</p>
+							</details>
+						)}
 						<label className="block">
 							Step name
 							<input
@@ -314,6 +392,16 @@ export function AddStep({
 							const value = values[i] ?? "";
 							return (
 								<div key={a.label}>
+									{a.type && (
+										<p className="text-xs text-muted break-words">
+											{a.label} · {a.type} ·{" "}
+											{a.optional
+												? a.defaultExpression
+													? "Default · " + a.defaultExpression
+													: "Optional"
+												: "Required"}
+										</p>
+									)}
 									{a.choices.length > 0 && (
 										<label>
 											{a.label}
@@ -323,6 +411,9 @@ export function AddStep({
 												value={a.choices.includes(value) ? value : ""}
 												onChange={(e) => update(e.target.value)}
 											>
+												{remote && !a.literal && (
+													<option value="">Choose a value</option>
+												)}
 												{a.choices.map((v) => (
 													<option key={v}>{v}</option>
 												))}

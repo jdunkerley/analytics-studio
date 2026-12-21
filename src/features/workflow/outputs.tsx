@@ -12,7 +12,7 @@ import {
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { AddStep } from "./add-step";
+import { AddStep, AsyncComponents } from "./add-step";
 import { CardForm } from "./card-form";
 import { type CanvasEditor, graphChoices, submit } from "./graph-edit";
 
@@ -145,6 +145,8 @@ export function Outputs({
 	focusAdded?: (id: string) => void;
 }) {
 	const add = useRef<HTMLButtonElement>(null);
+	const remote = useContext(AsyncComponents);
+	const picker = session ?? remote;
 	const dialog = useRef<HTMLDialogElement>(null);
 	const gesture = useRef<Gesture | null>(null);
 	const focusAfterSwap = useRef(false);
@@ -367,15 +369,21 @@ export function Outputs({
 					</span>
 				);
 			})}
-			{session && focusAdded && (
+			{picker && focusAdded && (
 				<AddStep
 					trigger={add}
 					producer={producer}
 					focusAdded={focusAdded}
-					session={session}
-					disabled={state?.status !== "applied" || (!!native && card.open)}
+					session={picker}
+					disabled={
+						session
+							? state?.status !== "applied" || (!!native && card.open)
+							: card.open
+					}
 					connect={
-						canConnect ? () => open(choices(session, { producer })) : undefined
+						session && canConnect
+							? () => open(choices(session, { producer }))
+							: undefined
 					}
 				/>
 			)}

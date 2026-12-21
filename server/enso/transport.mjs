@@ -84,7 +84,9 @@ export function projectRoutes(open) {
 			!/^[a-f0-9-]{36}$/.test(token)
 		)
 			return send(403);
-		if (!["/open", "/close", "/read"].includes(req.url)) return send(404);
+		if (!["/open", "/close", "/read", "/discover"].includes(req.url))
+			return send(404);
+		let data;
 		let size = 0;
 		const chunks = [];
 		try {
@@ -93,12 +95,16 @@ export function projectRoutes(open) {
 				if (size > 65536) return send(413);
 				chunks.push(chunk);
 			}
-			const data = JSON.parse(Buffer.concat(chunks).toString());
+			data = JSON.parse(Buffer.concat(chunks).toString());
 			if (
 				data === null ||
 				typeof data !== "object" ||
 				Array.isArray(data) ||
-				Object.keys(data).length
+				(req.url === "/discover"
+					? Object.keys(data).some(
+							(key) => !["graphId", "revision", "context"].includes(key),
+						) || data.context?.kind !== "append"
+					: Object.keys(data).length)
 			)
 				return send(400);
 		} catch {
@@ -142,7 +148,10 @@ export function projectRoutes(open) {
 			const active = opening;
 			const project = await active;
 			if (closing || active !== opening) return send(409);
-			const snapshot = await project.read();
+			const snapshot =
+				req.url === "/discover"
+					? await project.discover(data)
+					: await project.read();
 			if (closing || active !== opening) return send(409);
 			return send(200, snapshot);
 		} catch (error) {

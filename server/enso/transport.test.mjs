@@ -14,6 +14,10 @@ test("local project routes isolate owners, cap bodies and never forward client p
 		opened++;
 		return {
 			read: () => ({ revision: 1 }),
+			discover: (request) => ({
+				kind: "components",
+				components: [request.context.producer.nodeId],
+			}),
 			async close() {
 				closed++;
 				closing.resolve();
@@ -51,6 +55,16 @@ test("local project routes isolate owners, cap bodies and never forward client p
 	assert.equal((await send("open", {}, cancelled)).status, 409);
 	assert.equal(opened, 0);
 	assert.deepEqual(await (await send("open")).json(), { revision: 1 });
+	const query = {
+		graphId: "g",
+		revision: 1,
+		context: { kind: "append", producer: { nodeId: "n", portId: "result" } },
+	};
+	assert.equal((await send("discover", { ...query, path: "bad" })).status, 400);
+	assert.deepEqual(await (await send("discover", query)).json(), {
+		kind: "components",
+		components: ["n"],
+	});
 	assert.equal(
 		(await send("open", {}, { "x-studio-session": randomUUID() })).status,
 		409,

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { dirname } from "node:path";
 import { projectResults } from "../../sdk/src/results.ts";
+import { discoverMethods } from "./discovery.mjs";
 import { createFixture, reportRetained } from "./fixture.mjs";
 import { loadTooling, projectGraph } from "./graph.mjs";
 import { openResults } from "./results.mjs";
@@ -45,7 +46,11 @@ async function openProject(signal) {
 				}),
 			};
 		});
-		return { read: () => ({ source, steps, logs: [] }), close };
+		return {
+			read: () => ({ graph, snapshot: { source, steps, logs: [] } }),
+			discover: (query) => discoverMethods(session, graph, query),
+			close,
+		};
 	} catch (error) {
 		if (error?.enginePending) reportRetained(dirname(fixture.project));
 		return failStartup(error, close);

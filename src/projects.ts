@@ -1,5 +1,11 @@
-import type { WorkflowClient } from "@analytics-studio/sdk";
+import type {
+	GraphDiscovery,
+	GraphSnapshot,
+	WorkflowClient,
+} from "@analytics-studio/sdk";
 export interface Project extends WorkflowClient {
+	discovery: GraphDiscovery;
+	readGraph(): GraphSnapshot;
 	close(): void;
 }
 export interface Provider {
@@ -9,14 +15,17 @@ export interface Provider {
 
 function localProject(): Project {
 	const token = crypto.randomUUID();
-	async function send(method: "open" | "close") {
+	async function send(
+		method: "open" | "close" | "discover",
+		body: unknown = {},
+	) {
 		const response = await fetch("/api/studio/" + method, {
 			method: "POST",
 			headers: {
 				"Content-Type": "application/json",
 				"X-Studio-Session": token,
 			},
-			body: "{}",
+			body: JSON.stringify(body),
 			keepalive: method === "close",
 		});
 		if (!response.ok)
@@ -37,7 +46,17 @@ function localProject(): Project {
 		void send("close").catch(() => {});
 	}
 	window.addEventListener("pagehide", close);
-	return { readWorkflow: () => send("open"), close };
+	let graph: GraphSnapshot;
+	return {
+		async readWorkflow() {
+			const data = await send("open");
+			graph = data.graph;
+			return data.snapshot;
+		},
+		readGraph: () => graph,
+		discovery: { discover: (query) => send("discover", query) },
+		close,
+	};
 }
 export const providers: Record<string, Provider> = import.meta.env.STUDIO_LOCAL
 	? { enso: { label: "Enso tables", connect: localProject } }
