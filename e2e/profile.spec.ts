@@ -1,11 +1,12 @@
 import { evaluateBikeTrips } from "@analytics-studio/sdk/example";
 import { expect, test } from "@playwright/test";
+import { editAction, openExample } from "./menus";
 
 test("profiles follow the full filtered result through stale drafts and discard", async ({
 	page,
 }) => {
 	await page.goto("/");
-	await page.getByRole("combobox", { name: "Example" }).selectOption("filter");
+	await openExample(page, "filter");
 	const profile = page.getByRole("button", { name: "Profile for busy" });
 	await profile.click();
 	const card = page.getByRole("article", { name: "busy" });
@@ -33,7 +34,7 @@ test("profiles follow the full filtered result through stale drafts and discard"
 			.getByRole("article", { name: "total" })
 			.getByText("0", { exact: true }),
 	).toBeVisible();
-	await page.getByRole("button", { name: "Undo" }).click();
+	await editAction(page, "Undo");
 	await expect(trips.getByText("298")).toBeVisible();
 	await page.getByRole("button", { name: "Rename minimum" }).click();
 	await page.getByLabel("Name", { exact: true }).fill("cutoff");
@@ -52,11 +53,11 @@ test("profiles follow the full filtered result through stale drafts and discard"
 		"384",
 	]);
 	await expect(editor).toContainText("at_least=cutoff");
-	await page.getByRole("button", { name: "Undo", exact: true }).click();
+	await editAction(page, "Undo");
 	await expect(trips.getByText("298")).toBeVisible();
 	await profile.click();
 	await expect(card.getByText("Market Street")).toBeVisible();
 	await expect(editor).toContainText("cutoff = 200");
-	await page.getByRole("button", { name: "Undo", exact: true }).click();
+	await editAction(page, "Undo");
 	await expect(editor).toContainText("minimum = 200");
 });

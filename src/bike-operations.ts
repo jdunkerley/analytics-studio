@@ -80,20 +80,39 @@ export function bikeOperations({
 			append(next, values) {
 				const error = validate(next, values);
 				if (error) throw new Error(error);
-				const result =
-					source +
-					(source && !/[\r\n]$/.test(source)
-						? (source.match(/\r\n?|\n/)?.[0] ?? "\n")
-						: "") +
-					next +
-					" = " +
-					expression(values);
+				const parsed = parseBikeSource(source);
+				const line = next + " = " + expression(values);
+				// Numbers must precede a replacement filter, which must itself
+				// precede the Sum it can repair. Preserve existing number slot order.
+				const before = parsed.steps.find((s) => {
+					if (s.missingTable === undefined) return false;
+					if (label === "Bike trips") return true;
+					if (label !== "Number" && label !== "Filter") return false;
+					if (label === "Filter" && s.lineStart <= (table?.range?.from ?? -1))
+						return false;
+					return numbers.every((n) => (n.range?.from ?? 0) < s.lineStart);
+				});
+				const result = before
+					? source.slice(0, before.lineStart) +
+						line +
+						(source.match(/\r\n?|\n/)?.[0] ?? "\n") +
+						source.slice(before.lineStart)
+					: source +
+						(source && !/[\r\n]$/.test(source)
+							? (source.match(/\r\n?|\n/)?.[0] ?? "\n")
+							: "") +
+						line;
 				parseBikeSource(result);
 				return result;
 			},
 		});
 	}
-	if (!table) offer("Bike trips", "stations", [], () => 'sample("Bike trips")');
+	if (!table)
+		offer("Bike trips", "stations", [], () =>
+			parseBikeSource(source).external
+				? 'input("Stations")'
+				: 'sample("Bike trips")',
+		);
 	if (!filter && numbers.length < 2)
 		offer(
 			"Number",
@@ -118,7 +137,9 @@ export function bikeOperations({
 				table.name + '.filter(column="' + v[0] + '", at_least=' + v[1] + ")",
 			table.id,
 		);
-	if (!steps.some((s) => s.id === "secondTotal")) {
+	if (
+		steps.filter((s) => s.id === "total" || s.id === "secondTotal").length < 2
+	) {
 		for (const parent of [filter, table]) {
 			if (!parent) continue;
 			offer(

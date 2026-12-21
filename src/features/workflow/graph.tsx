@@ -15,13 +15,14 @@ import { Unplug } from "@/ui/icons";
 import { CardForm } from "./card-form";
 import { changeStep } from "./graph-edit";
 
+type LayoutStep = Pick<Step, "id" | "bindings">;
 // Snapshots may list consumers first. Only the row passes need dependency
 // order. Keep the original sequence for column ties and keyboard navigation.
-function dependencyOrder(steps: readonly Step[]) {
-	const consumers = new Map<string, Step[]>();
+function dependencyOrder(steps: readonly LayoutStep[]) {
+	const consumers = new Map<string, LayoutStep[]>();
 	for (const step of steps) consumers.set(step.id, []);
-	const pending = new Map<Step, number>();
-	const ready: Step[] = [];
+	const pending = new Map<LayoutStep, number>();
+	const ready: LayoutStep[] = [];
 	for (const step of steps) {
 		let count = 0;
 		for (const { stepId } of step.bindings ?? []) {
@@ -48,7 +49,7 @@ function dependencyOrder(steps: readonly Step[]) {
 	return ready;
 }
 
-export function streamLayout(steps: readonly Step[]) {
+export function streamLayout(steps: readonly LayoutStep[]) {
 	const dependencies = dependencyOrder(steps);
 	const rows = new Map<string, number>();
 	const primary = new Map<string, string>();
@@ -411,7 +412,7 @@ export function Graph({
 	children,
 }: {
 	addSource?: ReactNode;
-	steps: readonly Step[];
+	steps: readonly LayoutStep[];
 	children: ReactNode;
 }) {
 	const root = useRef<HTMLDivElement>(null);

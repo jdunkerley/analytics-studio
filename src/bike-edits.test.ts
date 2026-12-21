@@ -126,7 +126,7 @@ it("rejects invalid ports, types, cycles, missing inputs and unsupported operati
 			target: input("total", "missing"),
 			binding: { kind: "connection", source: result("stations") },
 		},
-		{ kind: "delete", nodeIds: ["stations"] },
+		{ kind: "delete", nodeIds: ["absent"] },
 		{ kind: "setValue", nodeId: "minimum", value: true },
 	];
 	const reasons = [
@@ -135,7 +135,7 @@ it("rejects invalid ports, types, cycles, missing inputs and unsupported operati
 		/Choose a table/,
 		/requires a value/,
 		/Input unavailable/,
-		/unavailable in Bike/,
+		/Unknown step/,
 		/safe integer/,
 	];
 	for (const [i, cmd] of invalid.entries())
@@ -332,5 +332,203 @@ it.each(["\n", "\r", "\r\n"])(
 		);
 		expect(rebuilt.source).toBe(preserved + busy + ending + total);
 		expect(rebuilt.affected).toEqual(["busy"]);
+	},
+);
+
+it("deletes producers without bypassing, restores the threshold default and repairs a missing table", () => {
+	const deleted = plan(source, {
+		kind: "delete",
+		nodeIds: ["minimum", "stations"],
+	});
+	expect(deleted).toContain('missing().filter(column="Trips", at_least=200)');
+	expect(
+		bikeGraph("test", snapshot(deleted)).nodes[0]?.inputs[0]?.binding.kind,
+	).toBe("missing");
+	const restored = plan(
+		deleted,
+		{ kind: "create", operationId: "bike.trips", name: "fresh", values: [] },
+		{
+			kind: "setInput",
+			target: input("busy"),
+			binding: { kind: "connection", source: result("stations") },
+		},
+	);
+	expect(restored).toContain("busy = fresh.filter");
+	const noFilter = plan(restored, { kind: "delete", nodeIds: ["busy"] });
+	expect(noFilter).toContain('sum(missing(), column="Trips") # keep busy');
+});
+it("preserves remaining slot identities and the external input on delete", () => {
+	const text =
+		source
+			.replace('sample("Bike trips")', 'input("Stations")')
+			.replace("minimum =", "old = 1\nminimum =") +
+		'\nother = sum(stations, column="Trips")';
+	const deleted = plan(text, {
+		kind: "delete",
+		nodeIds: ["minimum", "total", "stations"],
+	});
+	expect(parseBikeSource(deleted, true).steps.map((s) => s.id)).toEqual([
+		"alternate",
+		"busy",
+		"secondTotal",
+	]);
+	expect(
+		plan(deleted, {
+			kind: "create",
+			operationId: "bike.trips",
+			name: "again",
+			values: [],
+		}),
+	).toContain('again = input("Stations")');
+});
+
+it("keeps a Number and replacement Filter in scope for a disconnected Sum", () => {
+	const repaired = plan(
+		source,
+		{ kind: "delete", nodeIds: ["busy"] },
+		{
+			kind: "create",
+			operationId: "bike.number",
+			name: "higher",
+			values: ["300"],
+		},
+		{
+			kind: "create",
+			operationId: "bike.filter",
+			producer: result("stations"),
+			name: "newFilter",
+			values: ["Trips", "higher"],
+		},
+		{
+			kind: "setInput",
+			target: input("total"),
+			binding: { kind: "connection", source: result("busy") },
+		},
+	);
+	expect(repaired).toContain(
+		'higher = 300\r\nnewFilter = stations.filter(column="Trips", at_least=higher)\r\ntotal = sum(newFilter, column="Trips") # keep busy',
+	);
+});
+it("requires a wire to the replacement table before bypass", () => {
+	const disconnected = plan(
+		source,
+		{ kind: "delete", nodeIds: ["stations"] },
+		{ kind: "create", operationId: "bike.trips", name: "fresh", values: [] },
+	);
+	const bypass: GraphCommand = { kind: "bypass", nodeIds: ["busy"] };
+	expect(() => plan(disconnected, bypass)).toThrow(/compatible replacement/);
+	expect(
+		plan(
+			disconnected,
+			{
+				kind: "setInput",
+				target: input("busy"),
+				binding: { kind: "connection", source: result("stations") },
+			},
+			bypass,
+		),
+	).toContain('total = sum(fresh, column="Trips")');
+});
+
+it.each(["100", "limit"])(
+	"repairs an earlier Sum from a later Filter with threshold %s",
+	(threshold) => {
+		const text = plan(
+			"",
+			{ kind: "create", operationId: "bike.trips", name: "table", values: [] },
+			createSum,
+			{
+				kind: "create",
+				operationId: "bike.number",
+				name: "limit",
+				values: ["100"],
+			},
+			{ kind: "delete", nodeIds: ["stations"] },
+			{ kind: "create", operationId: "bike.trips", name: "fresh", values: [] },
+			{
+				kind: "create",
+				operationId: "bike.filter",
+				name: "clean",
+				producer: result("stations"),
+				values: ["Trips", threshold],
+			},
+		);
+		const fixed = plan(text, {
+			kind: "setInput",
+			target: input("total"),
+			binding: { kind: "connection", source: result("busy") },
+		});
+		expect(fixed).toContain(
+			'clean = fresh.filter(column="Trips", at_least=' +
+				threshold +
+				')\nraw = sum(clean, column="Trips")',
+		);
+	},
+);
+it("preserves Sum identities, comments and mixed line endings on repair", () => {
+	const text = [
+		'table = sample("Bike trips")',
+		'a = sum(missing(), column="Trips") # first',
+		"# note",
+		'b = sum(table, column="Trips") # second',
+		"limit = 100",
+		'clean = table.filter(column="Trips", at_least=limit)',
+	]
+		.join("\r\n")
+		.replace("first\r\n", "first\n");
+	const fixed = plan(text, {
+		kind: "setInput",
+		target: input("total"),
+		binding: { kind: "connection", source: result("busy") },
+	});
+	expect(
+		parseBikeSource(fixed)
+			.steps.slice(-2)
+			.map((s) => s.name),
+	).toEqual(["a", "b"]);
+	expect(fixed).toContain('a = sum(clean, column="Trips") # first');
+	expect(fixed).toContain('b = sum(table, column="Trips") # second');
+	expect(fixed).toContain("# note");
+	expect(fixed.match(/\r\n?|\n/g)).toEqual(text.match(/\r\n?|\n/g));
+});
+it("keeps a sample local when deleting its source with inactive external directives", () => {
+	const text =
+		"  @bike:external  # old marker\r\n" + source + "\r\n@bike:external";
+	const deleted = plan(text, { kind: "delete", nodeIds: ["stations"] });
+	expect(parseBikeSource(deleted, false).externalDirective).toBe(false);
+	expect(deleted).toContain("# old marker");
+	expect(
+		plan(deleted, {
+			kind: "create",
+			operationId: "bike.trips",
+			name: "fresh",
+			values: [],
+		}),
+	).toContain('fresh = sample("Bike trips")');
+});
+it.each(['sample("Bike trips")', 'input("Stations")'])(
+	"repairs a missing Filter from a later %s without moving its Sum ahead of it",
+	(table) => {
+		const text = [
+			"limit = 120",
+			'busy = missing().filter(column="Trips", at_least=limit) # filter',
+			"# standalone",
+			'total = sum(busy, column="Trips") # sum',
+			"stations = " + table + " # source",
+		].join("\r\n");
+		const fixed = plan(text, {
+			kind: "setInput",
+			target: input("busy"),
+			binding: { kind: "connection", source: result("stations") },
+		});
+		expect(fixed).toBe(
+			[
+				"limit = 120",
+				"stations = " + table + " # source",
+				"# standalone",
+				'busy = stations.filter(column="Trips", at_least=limit) # filter',
+				'total = sum(busy, column="Trips") # sum',
+			].join("\r\n"),
+		);
 	},
 );

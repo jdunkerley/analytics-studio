@@ -1,12 +1,13 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
+import { editAction, openExample } from "./menus";
 
 test("wide output rows and skipped connections stay clear of adjacent cards", async ({
 	page,
 }) => {
 	await page.setViewportSize({ width: 750, height: 950 });
 	await page.goto("/");
-	await page.getByRole("combobox", { name: "Example" }).selectOption("filter");
+	await openExample(page, "filter");
 	const button = (name: string) =>
 		page.getByRole("button", { name, exact: true });
 	const card = (name: string) =>
@@ -111,7 +112,7 @@ test("add a branch from the next dot and insert on its wire only", async ({
 	page,
 }) => {
 	await page.goto("/");
-	await page.getByRole("combobox", { name: "Example" }).selectOption("filter");
+	await openExample(page, "filter");
 	const button = (name: string) =>
 		page.getByRole("button", { name, exact: true });
 	const card = (name: string) =>
@@ -182,7 +183,7 @@ test("add a branch from the next dot and insert on its wire only", async ({
 	await expect(card("otherTotal")).toContainText("596");
 	await expect(card("total")).toContainText("855");
 	await expect(button("Trace otherTotal table to busy")).toBeVisible();
-	await button("Undo").click();
+	await editAction(page, "Undo");
 	await expect(card("otherTotal")).toContainText("855");
 	await expect(insert).toBeVisible();
 	await button("Actions for stations").click();
@@ -202,7 +203,7 @@ test("split one sum input and safely restore the shared table", async ({
 	await p.emulateMedia({ colorScheme: "dark" });
 	await p.setViewportSize({ width: 1440, height: 1580 });
 	await p.goto("/");
-	await p.getByRole("combobox", { name: "Example" }).selectOption("filter");
+	await openExample(p, "filter");
 	const b = (name: string) => p.getByRole("button", { name, exact: true });
 	const card = (name: string) => p.getByRole("article", { name, exact: true });
 	const editor = p.getByRole("textbox", { name: "Workflow source" });
@@ -221,7 +222,7 @@ test("split one sum input and safely restore the shared table", async ({
 		"stations",
 	);
 	await b("Cancel").click();
-	await expect(b("Undo")).toBeDisabled();
+	await expect(p.locator('[data-history="undo"]')).toBeDisabled();
 	await b("Actions for busy").click();
 	await b("Remove busy").click();
 	await b("Remove step").click();
@@ -274,28 +275,28 @@ test("split one sum input and safely restore the shared table", async ({
 	await b("Remove busy").click();
 	await b("Remove step").click();
 	await totals("855", "855");
-	await b("Undo").click();
+	await editAction(p, "Undo");
 	await totals("596", "855");
 	await b("Rename busy").click();
 	const name = p.getByLabel("Name", { exact: true });
 	await name.fill("unfinished");
-	await expect(b("Undo")).toBeDisabled();
-	await expect(b("Redo")).toBeDisabled();
+	await expect(p.locator('[data-history="undo"]')).toBeDisabled();
+	await expect(p.locator('[data-history="redo"]')).toBeDisabled();
 	await expect(b("Rename stations")).toBeDisabled();
 	await expect(b("Reconnect at_least for busy")).toBeDisabled();
 	await expect(name).toHaveValue("unfinished");
 	await name.press("Escape");
-	await expect(b("Redo")).toBeEnabled();
-	await b("Undo").click();
+	await expect(p.locator('[data-history="redo"]')).toBeEnabled();
+	await editAction(p, "Undo");
 	await totals("855", "855");
-	await b("Undo").click();
+	await editAction(p, "Undo");
 	await expect(card("otherTotal")).toHaveCount(0);
 });
 test("completion protects card edits and preserves a reopened CRLF source", async ({
 	page: p,
 }) => {
 	await p.goto("/");
-	await p.getByRole("combobox", { name: "Example" }).selectOption("filter");
+	await openExample(p, "filter");
 	const b = (name: string) => p.getByRole("button", { name, exact: true });
 	const editor = p.getByRole("textbox", { name: "Workflow source" });
 	const source = '# note\r\nstations = sample("Bike trips")';
@@ -306,7 +307,7 @@ test("completion protects card edits and preserves a reopened CRLF source", asyn
 		source,
 		steps: [{ name: "stations", id: "stations", bindings: [] }],
 	};
-	await p.getByLabel("Project menu").click();
+	await p.getByLabel("File", { exact: true }).click();
 	await b("Open Project").click();
 	await p.getByLabel("Workflow file").setInputFiles({
 		name: "sample.json",
@@ -344,7 +345,7 @@ test("completion protects card edits and preserves a reopened CRLF source", asyn
 	await b("Rename stations").click();
 	await field.fill("stillEditing");
 	await field.press("Escape");
-	await p.getByLabel("Project menu").click();
+	await p.getByLabel("File", { exact: true }).click();
 	await b("Export project").click();
 	const download = p.waitForEvent("download");
 	await b("Download project").click();
@@ -412,7 +413,7 @@ test("Code shares card and input colors in both themes", async ({ page }) => {
 		).toHaveCSS("color", expected);
 		await expect(page.locator("pre .reference")).toHaveCSS("color", expected);
 	}
-	await page.getByLabel("Example", { exact: true }).selectOption("filter");
+	await openExample(page, "filter");
 	const code = page.locator(".cm-content");
 	const color = async (selector: string) =>
 		page

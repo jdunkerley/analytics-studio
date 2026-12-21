@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { editAction, openExample } from "./menus";
 
 const button = (p: Page, name: string) =>
 	p.getByRole("button", { name, exact: true });
@@ -23,7 +24,7 @@ async function drag(p: Page, start: Locator, end: Locator, shot?: string) {
 test.beforeEach(async ({ page: p }) => {
 	await p.setViewportSize({ width: 1400, height: 1060 });
 	await p.goto("/");
-	await p.getByLabel("Example", { exact: true }).selectOption("filter");
+	await openExample(p, "filter");
 	await expect(card(p, "total")).toContainText("596", { timeout: 15000 });
 });
 test("drag to literal, cancel, reject cycle, connect and undo once", async ({
@@ -69,7 +70,7 @@ test("drag to literal, cancel, reject cycle, connect and undo once", async ({
 	await expect(
 		p.getByRole("textbox", { name: "Workflow source" }),
 	).toContainText("at_least=minimum");
-	await b("Undo").click();
+	await editAction(p, "Undo");
 	await expect(card(p, "total")).toContainText("596");
 	await expect(target).toHaveText("200");
 	await drag(
@@ -108,7 +109,7 @@ test("empty drops browse with source and moving a dot swaps two table inputs", a
 	await expect(card(p, "otherTotal")).toContainText("596");
 	await expect(card(p, "total")).toContainText("855");
 	await expect(b("Add step from busy")).toBeFocused();
-	await b("Undo").click();
+	await editAction(p, "Undo");
 	await expect(card(p, "otherTotal")).toContainText("855");
 	await expect(card(p, "total")).toContainText("596");
 });

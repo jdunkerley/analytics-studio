@@ -1,28 +1,44 @@
 import type { Step, WorkflowSession } from "@analytics-studio/sdk";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { CardForm } from "./card-form";
-import { changeStep } from "./graph-edit";
+import { type CanvasEditor, changeStep, request, submit } from "./graph-edit";
 import { reference, tokens, tone } from "./syntax";
 
 export function StepEdit({
 	step,
 	field,
 	session,
-}: {
-	step: Step;
-	field: "name" | "expression";
-	session: WorkflowSession;
-}) {
+}:
+	| {
+			step: Step;
+			field: "name" | "expression";
+			session: WorkflowSession;
+	  }
+	| {
+			step: { id: string; name: string; value: string };
+			field: "name" | "value";
+			session: CanvasEditor;
+	  }) {
 	const [error, setError] = useState("");
 	const card = useContext(CardForm);
-	const openedAt = useRef(session.read().revision);
+	function readRevision() {
+		return "editor" in session
+			? session.editor.readGraph().revision
+			: session.read().revision;
+	}
+	const openedAt = useRef(readRevision());
 	const [open, setOpen] = useState(false);
-	const pending = session.read().status === "pending";
+	const pending =
+		"editor" in session ? session.locked : session.read().status === "pending";
 	const cancelling = useRef(false);
 	const input = useRef<HTMLInputElement>(null);
 	const trigger = useRef<HTMLButtonElement>(null);
 	const rename = field === "name";
-	const label = rename ? "Name" : step.editableValue ? "Value" : "Expression";
+	const label = rename
+		? "Name"
+		: "value" in step || step.editableValue
+			? "Value"
+			: "Expression";
 	function close() {
 		setError("");
 		setOpen(false);
@@ -43,16 +59,26 @@ export function StepEdit({
 				ref={trigger}
 				className="cursor-text max-w-full text-left whitespace-pre-wrap [overflow-wrap:anywhere] hover:bg-white/5 rounded"
 				aria-label={
-					rename ? "Rename " + step.name : "Change expression for " + step.name
+					rename
+						? "Rename " + step.name
+						: field === "value"
+							? "Change value for " + step.name
+							: "Change expression for " + step.name
 				}
 				disabled={card.open}
 				onClick={() => {
 					cancelling.current = false;
-					openedAt.current = session.read().revision;
+					openedAt.current = readRevision();
 					setOpen(true);
 				}}
 			>
-				{rename ? step.name : <Expression step={step} />}
+				{rename ? (
+					step.name
+				) : "value" in step ? (
+					step.value
+				) : (
+					<Expression step={step} />
+				)}
 			</button>
 		);
 	return (
@@ -72,6 +98,30 @@ export function StepEdit({
 				const form = event.currentTarget;
 				const data = new FormData(form);
 				setError("");
+				if ("editor" in session) {
+					const graph = session.editor.readGraph();
+					const entry = String(data.get("entry"));
+					try {
+						if (graph.revision !== openedAt.current)
+							throw Error("Workflow changed. Start the edit again.");
+						await submit(
+							session.editor,
+							request(
+								graph,
+								rename
+									? { kind: "rename", nodeId: step.id, name: entry }
+									: { kind: "setValue", nodeId: step.id, value: Number(entry) },
+							),
+						);
+						session.changed();
+						close();
+					} catch (e) {
+						setError(e instanceof Error ? e.message : "Cannot update step.");
+						input.current?.focus();
+					}
+					return;
+				}
+				if ("value" in step) return;
 				const submission = changeStep(
 					session,
 					{
@@ -91,9 +141,8 @@ export function StepEdit({
 				);
 				// change publishes the pending revision before yielding. Discard
 				// invalidates it even when the same form stays open for a retry.
-				const revision = session.read().revision;
-				const current = () =>
-					form.isConnected && session.read().revision === revision;
+				const revision = readRevision();
+				const current = () => form.isConnected && readRevision() === revision;
 				try {
 					await submission;
 					if (!current()) return;
@@ -130,7 +179,15 @@ export function StepEdit({
 				name="entry"
 				required
 				disabled={pending}
-				defaultValue={step[field]}
+				type={field === "value" ? "number" : "text"}
+				step={field === "value" ? "any" : undefined}
+				defaultValue={
+					field === "name"
+						? step.name
+						: "value" in step
+							? step.value
+							: step.expression
+				}
 			/>
 			{error && (
 				<p className="w-full text-red-800" role="alert">

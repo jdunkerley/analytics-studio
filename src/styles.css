@@ -143,6 +143,8 @@ body {
 	white-space: nowrap;
 }
 .theme-control {
+	margin-left: auto;
+	flex: none;
 	position: relative;
 	display: grid;
 	place-items: center;
@@ -165,9 +167,11 @@ body {
 	opacity: 0;
 	cursor: pointer;
 }
-.studio-heading > select {
+.project-name {
 	appearance: none;
-	field-sizing: content;
+	text-overflow: ellipsis;
+	overflow: hidden;
+	white-space: nowrap;
 	font-size: 17px;
 	font-weight: 700;
 	letter-spacing: -0.035em;
@@ -175,7 +179,6 @@ body {
 	background: none;
 	border: none;
 	padding: 0;
-	cursor: pointer;
 }
 .live-dot {
 	background: var(--live);
@@ -189,17 +192,21 @@ body {
 	height: 33px;
 }
 .history-tools {
-	right: 3.8vw;
+	right: calc(3.8vw + 42px);
 }
 .project-bar {
 	position: relative;
 	z-index: 40;
 }
-.project-bar summary {
+.studio-menu {
+	position: relative;
+	z-index: 45;
+}
+.studio-menu summary {
 	cursor: pointer;
 	list-style: none;
-	font-size: 18px;
-	color: var(--subtle);
+	font-size: 14px;
+	color: inherit;
 	padding: 3px;
 }
 .project-menu,
@@ -210,11 +217,17 @@ body {
 	box-shadow: 0 6px 24px var(--shadow-color);
 	padding: 5px;
 }
+
 .project-menu {
 	position: absolute;
 	top: 100%;
 	left: 0;
 	width: 165px;
+}
+.project-menu button {
+	text-align: left;
+	display: block;
+	padding: 7px 10px;
 }
 .project-menu button,
 .step-actions button {
@@ -555,7 +568,7 @@ dialog :is(input, select),
 		padding: 4px;
 	}
 
-	.studio-heading > select {
+	.project-name {
 		max-width: 27vw;
 	}
 }
@@ -594,7 +607,7 @@ dialog :is(input, select),
 	border-top: 1px solid var(--color-line);
 }
 @media (max-width: 620px) {
-	.studio-heading > select {
+	.project-name {
 		max-width: 19vw;
 		font-size: 13px;
 	}
@@ -775,4 +788,63 @@ button.output-slot:is(:hover, :focus-visible) .output-dot {
 	text-align: left;
 	margin-block: 10px;
 	padding: 10px;
+}
+
+.structured-dialog {
+	inset: 0;
+	margin: auto;
+}
+.structured-dialog::backdrop {
+	background: rgb(12 23 38 / 30%);
+}
+.structured-dialog h2 {
+	font-weight: 600;
+	font-size: 16px;
+}
+
+.studio-menu .project-menu {
+	width: 195px;
+	font-size: 13px;
+	z-index: 50;
+}
+
+.studio-menu .project-menu button[aria-current] {
+	color: var(--color-brand);
+	font-weight: 600;
+}
+.example-label {
+	display: block;
+	padding: 6px 10px;
+}
+.studio-menu summary:hover,
+.studio-menu[open] summary {
+	background: var(--color-line);
+	border-radius: 5px;
+}
+@media (max-width: 620px) {
+	.studio-menu {
+		position: static;
+	}
+	.studio-menu .project-menu {
+		top: 48px;
+		left: 12px;
+	}
+	.studio-heading {
+		flex-wrap: nowrap;
+	}
+	.studio-heading h1 {
+		padding-right: 4px;
+	}
+	.project-name {
+		min-width: 0;
+	}
+	.studio-heading [role="status"] {
+		max-width: 20vw;
+		overflow: hidden;
+	}
+}
+
+.delete-node:hover,
+[data-missing="true"] {
+	color: var(--color-danger, #c34730);
 }
