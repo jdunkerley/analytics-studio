@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { dirname } from "node:path";
 import { projectResults } from "../../sdk/src/results.ts";
-import { createFixture } from "./fixture.mjs";
+import { createFixture, reportRetained } from "./fixture.mjs";
 import { loadTooling, projectGraph } from "./graph.mjs";
 import { openResults } from "./results.mjs";
 import { failStartup, openSession } from "./session.mjs";
@@ -10,17 +11,7 @@ async function openProject(signal) {
 	const engine = process.env.ENSO_BIN;
 	const fixture = await createFixture(engine, signal);
 	let session, view;
-	async function close() {
-		try {
-			view?.close();
-		} finally {
-			try {
-				await session?.close();
-			} finally {
-				await fixture.close();
-			}
-		}
-	}
+	const close = () => closeProject(view, session, fixture);
 	try {
 		session = await openSession({ engine, project: fixture.project, signal });
 		const graph = await projectGraph(session.file.content, {
@@ -56,9 +47,25 @@ async function openProject(signal) {
 		});
 		return { read: () => ({ source, steps, logs: [] }), close };
 	} catch (error) {
+		if (error?.enginePending) reportRetained(dirname(fixture.project));
 		return failStartup(error, close);
 	}
 }
 export function routes() {
 	return projectRoutes(openProject);
+}
+
+export async function closeProject(view, session, fixture) {
+	try {
+		try {
+			view?.close();
+		} finally {
+			await session?.close();
+		}
+	} catch (error) {
+		if (error?.enginePending) reportRetained(dirname(fixture.project));
+		else await fixture.close();
+		throw error;
+	}
+	await fixture.close();
 }

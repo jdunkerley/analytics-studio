@@ -259,3 +259,114 @@ test("a fixture-only retry cannot replace outstanding project cleanup", async (t
 	assert.equal(opens, 2);
 	await routes.close();
 });
+
+test("failed force and missing exit keep the fixture until a replacement retries", {
+	timeout: 5000,
+}, async (t) => {
+	const { spawn } = await import("node:child_process");
+	const { sessionCloser } = await import("./session.mjs");
+	const { closeProject } = await import("./project.mjs");
+	const log = t.mock.method(console, "error", () => {});
+	const child = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], {
+		windowsHide: true,
+	});
+	t.after(() => child.kill());
+	const exited = once(child, "close");
+	await once(child, "spawn");
+	let attempts = 0,
+		removed = 0,
+		opens = 0;
+	const close = sessionCloser(child, exited, [], {
+		waitMs: 400,
+		async force() {
+			if (++attempts === 1) throw Error("termination denied");
+			if (attempts === 3) child.kill("SIGKILL");
+		},
+	});
+	const routes = projectRoutes(async () => {
+		if (++opens > 1) return { read: () => ({}), close() {} };
+		return {
+			read: () => ({}),
+			close: () =>
+				closeProject(
+					undefined,
+					{ close },
+					{
+						project: "retained/Studio",
+						close() {
+							removed++;
+						},
+					},
+				),
+		};
+	});
+	const send = await serve(t, routes);
+	const key = randomUUID();
+	assert.equal((await send("open", key)).status, 200);
+	assert.equal((await send("close", key)).status, 503);
+	assert.equal(attempts, 1);
+	assert.equal((await send("open", randomUUID())).status, 503);
+	assert.equal(removed, 0);
+	assert.ok(log.mock.calls.some((c) => c.arguments.includes("retained")));
+	assert.equal(opens, 1);
+	assert.equal((await send("open", randomUUID())).status, 200);
+	assert.equal(removed, 1);
+	assert.equal(attempts, 3);
+	await routes.close();
+});
+
+test("a failed launcher kill retains the directory and retries before replacement", {
+	timeout: 15000,
+}, async (t) => {
+	const { ChildProcess } = await import("node:child_process");
+	const { createFixture } = await import("./fixture.mjs");
+	const { access } = await import("node:fs/promises");
+	const { dirname } = await import("node:path");
+	const log = t.mock.method(console, "error", () => {});
+	const spawn = ChildProcess.prototype.spawn;
+	let attempts = 0,
+		opens = 0,
+		dir,
+		kill;
+	const started = Promise.withResolvers();
+	t.mock.method(
+		ChildProcess.prototype,
+		"spawn",
+		function (options) {
+			dir = dirname(options.args.at(-1));
+			options.args = [process.execPath, "-e", "setTimeout(()=>{},20000)"];
+			kill = this.kill.bind(this);
+			this.kill = (signal) => {
+				if (++attempts === 1) return false;
+				if (attempts === 2) return true;
+				return kill(signal);
+			};
+			this.once("spawn", started.resolve);
+			return spawn.call(this, options);
+		},
+		{ times: 1 },
+	);
+	t.after(async () => {
+		kill?.("SIGKILL");
+		await routes.close();
+	});
+	const routes = projectRoutes(async (signal) => {
+		if (++opens === 1) await createFixture(process.execPath, signal);
+		return { read: () => ({}), close() {} };
+	});
+	const send = await serve(t, routes);
+	const token = randomUUID();
+	const opening = send("open", token);
+	await started.promise;
+	assert.equal((await send("close", token)).status, 503);
+	assert.equal((await opening).status, 409);
+	await access(dir);
+	assert.ok(log.mock.calls.some((c) => c.arguments.includes(dir)));
+	assert.equal((await send("open", randomUUID())).status, 503);
+	await access(dir);
+	assert.equal(opens, 1);
+	assert.equal((await send("open", randomUUID())).status, 200);
+	await assert.rejects(access(dir), { code: "ENOENT" });
+	assert.equal(attempts, 3);
+	await routes.close();
+});

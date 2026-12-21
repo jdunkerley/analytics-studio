@@ -251,7 +251,11 @@ owner. Another owner receives HTTP 409 until teardown finishes. Idle
 sessions expire after 15 minutes. Use Vite’s q command to stop Studio.
 The development and preview close hooks await cleanup. Ctrl+C and abrupt
 termination can bypass those hooks. Failed cleanup is retried before another
-project opens. A persistent failure can interrupt a Vite restart. Check the
+project opens. Studio allows six seconds for normal engine shutdown and
+six more for forced termination. Project creation has a 30-second deadline
+and skips the grace period on cancellation. If termination fails, Studio
+keeps the directory and retries cleanup on the next open or shutdown.
+A persistent failure can interrupt a Vite restart. Check the
 server console for the temporary directory and remove it only after its
 engine has exited.
 

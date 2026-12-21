@@ -3,11 +3,31 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { trackSource } from "./graph.mjs";
+import { duringStartup, forceAndWait } from "./session.mjs";
+
+export function reportRetained(dir) {
+	console.error(
+		"Studio retained its temporary directory until the engine exits",
+		dir,
+	);
+}
 
 export async function createFixture(engine, signal, remove = rm) {
 	const dir = await mkdtemp(join(tmpdir(), "studio-project-"));
 	const project = join(dir, "Studio");
+	let child, exited;
 	async function close() {
+		if (child?.pid && child.exitCode === null && !child.signalCode) {
+			try {
+				await forceAndWait(child, exited, (launcher) => {
+					if (!launcher.kill("SIGKILL"))
+						throw Error("Launcher termination failed.");
+				});
+			} catch (error) {
+				reportRetained(dir);
+				throw Object.assign(error, { retryCleanup: close });
+			}
+		}
 		try {
 			await remove(dir, { force: true, recursive: true, maxRetries: 4 });
 		} catch (error) {
@@ -24,9 +44,7 @@ export async function createFixture(engine, signal, remove = rm) {
 		const deadline = AbortSignal.timeout(30000);
 		const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
 		// Helpers must not keep the launcher's output pipes open after exit.
-		const child = spawn(engine, ["--new", project], {
-			signal: stop,
-			killSignal: "SIGKILL",
+		child = spawn(engine, ["--new", project], {
 			stdio: "ignore",
 			windowsHide: true,
 		});
@@ -35,7 +53,8 @@ export async function createFixture(engine, signal, remove = rm) {
 		child.on("error", (error) => {
 			failure ??= error;
 		});
-		const code = await new Promise((resolve) => child.once("close", resolve));
+		exited = new Promise((resolve) => child.once("close", resolve));
+		const code = await duringStartup(exited, stop);
 		stop.throwIfAborted();
 		if (failure) throw failure;
 		if (code !== 0) throw new Error("Enso project creation failed.");

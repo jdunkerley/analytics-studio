@@ -55,7 +55,7 @@ export function waitForMain(events, id, signal) {
 		signal.addEventListener("abort", abort, { once: true });
 	});
 }
-async function duringStartup(pending, signal, execution) {
+export async function duringStartup(pending, signal, execution) {
 	signal.throwIfAborted();
 	const interrupted = Promise.withResolvers();
 	const abort = () => interrupted.reject(signal.reason);
@@ -317,7 +317,70 @@ export async function openSession({ engine, project, signal }) {
 	}
 }
 
-export function sessionCloser(child, exited, releases) {
+function forceEngine(child) {
+	if (process.platform !== "win32") {
+		if (!child.kill("SIGKILL")) throw Error("Engine termination failed.");
+		return;
+	}
+	return new Promise((resolve, reject) => {
+		execFile(
+			"taskkill",
+			["/T", "/F", "/PID", String(child.pid)],
+			{
+				windowsHide: true,
+				timeout: 6000,
+			},
+			(error) => (error ? reject(error) : resolve()),
+		);
+	});
+}
+
+async function stopEngine(child, exited, force, waitMs) {
+	if (!child.pid || child.exitCode !== null || child.signalCode) return;
+	if (!child.stdin.writableEnded) child.stdin.end("\n");
+	let grace;
+	try {
+		const stopped = exited.then(() => true);
+		if (
+			await Promise.race([
+				stopped,
+				new Promise((resolve) => {
+					grace = setTimeout(resolve, waitMs, false);
+				}),
+			])
+		)
+			return;
+		if (child.exitCode !== null || child.signalCode) return;
+		await forceAndWait(child, exited, force, waitMs);
+	} finally {
+		clearTimeout(grace);
+	}
+}
+
+export async function forceAndWait(child, exited, force, waitMs = 6000) {
+	let deadline;
+	try {
+		await Promise.race([
+			exited,
+			Promise.resolve(force(child)).then(() => exited),
+			new Promise((_, reject) => {
+				deadline = setTimeout(
+					() => reject(Error("Engine did not exit.")),
+					waitMs,
+				);
+			}),
+		]);
+	} finally {
+		clearTimeout(deadline);
+	}
+}
+
+export function sessionCloser(
+	child,
+	exited,
+	releases,
+	{ force = forceEngine, waitMs = 6000 } = {},
+) {
 	const remaining = new Set(releases);
 	let closing;
 	function close() {
@@ -339,17 +402,13 @@ export function sessionCloser(child, exited, releases) {
 				failures.push(error);
 			}
 		}
-		if (child.exitCode === null && !child.signalCode && child.pid) {
-			child.stdin.end("\n");
-			const timer = setTimeout(() => {
-				if (process.platform === "win32")
-					execFile("taskkill", ["/T", "/F", "/PID", String(child.pid)], {
-						windowsHide: true,
-					});
-				else child.kill("SIGKILL");
-			}, 6000);
-			await exited;
-			clearTimeout(timer);
+		try {
+			await stopEngine(child, exited, force, waitMs);
+		} catch (error) {
+			throw Object.assign(
+				new AggregateError([...failures, error], "Engine shutdown failed."),
+				{ enginePending: true },
+			);
 		}
 		if (failures.length)
 			throw new AggregateError(failures, "Enso session cleanup failed.");
@@ -360,12 +419,21 @@ export function sessionCloser(child, exited, releases) {
 // Startup may fail before the caller receives a handle. Keep each layer
 // responsible for its resources, including failures from inner layers.
 export async function failStartup(error, close) {
+	if (error?.enginePending) {
+		const retry = error.retryCleanup;
+		error.retryCleanup = async () => {
+			await retry();
+			await close();
+		};
+		throw error;
+	}
 	try {
 		await close();
 	} catch (cleanupError) {
 		throw Object.assign(
 			new AggregateError([error, cleanupError], "Enso startup cleanup failed."),
 			{
+				enginePending: cleanupError?.enginePending,
 				async retryCleanup() {
 					await error?.retryCleanup?.();
 					await close();

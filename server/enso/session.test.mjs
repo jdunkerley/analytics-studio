@@ -89,3 +89,22 @@ test("an execution failure and a deadline both interrupt a blocked startup RPC",
 	await assert.rejects(query, /expired/);
 	assert.equal(pending.size, 0);
 });
+
+test("startup cleanup defers fixture removal while the engine is still running", async () => {
+	const { failStartup } = await import("./session.mjs");
+	let running = true,
+		removed = false;
+	const failure = await failStartup(Error("open"), async () => {
+		if (running)
+			throw Object.assign(Error("still running"), { enginePending: true });
+	}).catch((error) => error);
+	const outer = await failStartup(failure, async () => {
+		removed = true;
+	}).catch((error) => error);
+	assert.equal(removed, false);
+	await assert.rejects(outer.retryCleanup());
+	assert.equal(removed, false);
+	running = false;
+	await outer.retryCleanup();
+	assert.equal(removed, true);
+});
