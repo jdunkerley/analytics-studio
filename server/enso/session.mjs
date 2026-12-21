@@ -113,15 +113,15 @@ function modify(source, changes) {
 	}
 	return next;
 }
-// A version-zero streaming reply has no baseline. Its first notification
+// An empty version-zero streaming reply has no baseline. Its first notification
 // establishes one, including on engines that keep a running counter.
 // The version may advance once per change, or once for a whole batch.
-function gap(current, batch) {
+function gap(baseline, batch) {
 	return (
 		!Number.isSafeInteger(batch?.currentVersion) ||
 		!Array.isArray(batch.updates) ||
-		(current !== 0 &&
-			batch.currentVersion > current + Math.max(1, batch.updates.length))
+		(baseline !== undefined &&
+			batch.currentVersion > baseline + Math.max(1, batch.updates.length))
 	);
 }
 function validFields(s) {
@@ -142,6 +142,8 @@ function validFields(s) {
 }
 export function initialSuggestions(initial, buffered) {
 	const entries = new Map();
+	let baseline;
+	const hasGap = (batch) => gap(baseline, batch);
 	let currentVersion = 0,
 		invalid =
 			!Number.isSafeInteger(initial.currentVersion) ||
@@ -149,12 +151,14 @@ export function initialSuggestions(initial, buffered) {
 			!Array.isArray(initial.entries);
 	function merge(batch) {
 		if (invalid) return;
-		if (batch !== initial && gap(currentVersion, batch)) {
+		if (batch !== initial && hasGap(batch)) {
 			invalid = true;
 			return;
 		}
 		if (batch.currentVersion < currentVersion) return;
 		currentVersion = batch.currentVersion;
+		if (batch !== initial || initial.entries.length || currentVersion !== 0)
+			baseline = currentVersion;
 		for (const change of batch.entries ?? batch.updates) {
 			if (!Number.isSafeInteger(change?.id)) {
 				invalid = true;
@@ -193,6 +197,7 @@ export function initialSuggestions(initial, buffered) {
 	}
 	return {
 		entries,
+		hasGap,
 		merge,
 		get invalid() {
 			return invalid;
@@ -220,7 +225,7 @@ export function liveSuggestions(index, load) {
 			queued.push(batch);
 			return;
 		}
-		if (!gap(index.currentVersion, batch)) {
+		if (!index.hasGap(batch)) {
 			index.merge(batch);
 			return;
 		}
@@ -236,8 +241,7 @@ export function liveSuggestions(index, load) {
 					update.currentVersion <= fresh.currentVersion
 				)
 					continue;
-				if (gap(index.currentVersion, update))
-					throw Error("Suggestion stream interrupted");
+				if (index.hasGap(update)) throw Error("Suggestion stream interrupted");
 				index.merge(update);
 			}
 		} catch {

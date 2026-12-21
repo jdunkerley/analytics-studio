@@ -261,3 +261,31 @@ test("streamed rebuild can keep the old engine version counter", async () => {
 		[21, 22],
 	);
 });
+for (const streamed of [false, true]) {
+	test(`version zero establishes a baseline (streamed: ${streamed})`, async () => {
+		const entry = { id: 1, suggestion: { name: "old" } };
+		const index = session.initialSuggestions(
+			{ currentVersion: 0, entries: streamed ? [] : [entry] },
+			[],
+		);
+		let loads = 0;
+		const db = session.liveSuggestions(index, async () => {
+			loads++;
+			return { currentVersion: 3, entries: [{ ...entry, id: 2 }] };
+		});
+		if (streamed)
+			await db.receive({
+				currentVersion: 0,
+				updates: [{ type: "Add", ...entry }],
+			});
+		await db.receive({
+			currentVersion: 3,
+			updates: [{ type: "Remove", id: 1 }],
+		});
+		assert.equal(loads, 1);
+		assert.deepEqual(
+			db.snapshot.entries.map((e) => e.id),
+			[2],
+		);
+	});
+}
