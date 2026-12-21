@@ -10,6 +10,7 @@ import {
 import {
 	createContext,
 	type RefObject,
+	useContext,
 	useEffect,
 	useId,
 	useLayoutEffect,
@@ -37,6 +38,7 @@ export type RemotePicker = {
 		redo(): Promise<void>;
 	};
 };
+export const Disconnected = createContext(false);
 export const AsyncComponents = createContext<RemotePicker | undefined>(
 	undefined,
 );
@@ -93,6 +95,7 @@ export function AddStep({
 	trigger: RefObject<HTMLButtonElement | null>;
 	disabled: boolean;
 }) {
+	const disconnected = useContext(Disconnected);
 	const hint = useId();
 	const native = "editor" in session ? session : undefined;
 	const remote = "discovery" in session ? session : undefined;
@@ -183,8 +186,9 @@ export function AddStep({
 	}, [open, choice, editingCard, onlyConnections, loading]);
 	if (!options || (!open && producer && !options.length && !connect && !remote))
 		return null;
-	const issue =
-		choice?.component?.unavailable ?? choice?.validate(name, values);
+	const issue = disconnected
+		? "Connection lost. Close this dialog and reopen the project."
+		: (choice?.component?.unavailable ?? choice?.validate(name, values));
 	const valid = choice && !issue;
 	const inspectOnly =
 		!!remote && (!remote.writer || !!choice?.component?.unavailable);
@@ -210,7 +214,9 @@ export function AddStep({
 				}
 				type="button"
 				disabled={
-					disabled || (!native && !remote && !options.length && !connect)
+					disconnected ||
+					disabled ||
+					(!native && !remote && !options.length && !connect)
 				}
 				title={
 					connect

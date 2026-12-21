@@ -20,7 +20,7 @@ import {
 	EditSlot,
 	StructuredExample,
 } from "@/features/shell/shell";
-import { AddStep, AsyncComponents } from "./add-step";
+import { AddStep, AsyncComponents, Disconnected } from "./add-step";
 import { CardForm } from "./card-form";
 import { Graph, streamLayout } from "./graph";
 import { type CanvasEditor, request, submit } from "./graph-edit";
@@ -102,7 +102,8 @@ export function WorkflowCanvas({
 	const sourceSteps = nodes.flatMap((node) =>
 		node.source ? [node.source] : [],
 	);
-	const stale = status === "invalid" || status === "pending";
+	const disconnected = useContext(Disconnected);
+	const stale = disconnected || status === "invalid" || status === "pending";
 	const count = nodes.length;
 	const lastAppliedCount = useRef(count);
 	useLayoutEffect(() => {
@@ -153,6 +154,7 @@ export function WorkflowCanvas({
 						locked ||
 						!!form ||
 						moving ||
+						disconnected ||
 						!(action === "undo" ? actions.canUndo : actions.canRedo)
 					}
 					onClick={() => {

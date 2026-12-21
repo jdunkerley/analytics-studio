@@ -17,18 +17,27 @@ export interface Project extends WorkflowClient, GraphEditor {
 }
 export interface Provider {
 	label: string;
-	connect(): Project;
+	connect(onLost?: () => void): Project;
 }
 
 // Project identity survives File switches, while each connection has its own owner.
 let closing: Promise<unknown> = Promise.resolve();
 let projectKey: string | undefined;
-function localProject(): Project {
+function localProject(onLost?: () => void): Project {
+	let stale = false;
+	let timer: ReturnType<typeof setTimeout> | undefined;
 	projectKey ??= crypto.randomUUID();
 	const key = projectKey;
 	const token = crypto.randomUUID();
-	async function send(
-		method: "open" | "close" | "discover" | "commit" | "undo" | "redo",
+	async function request(
+		method:
+			| "status"
+			| "open"
+			| "close"
+			| "discover"
+			| "commit"
+			| "undo"
+			| "redo",
 		body: unknown = {},
 	) {
 		const response = await fetch("/api/studio/" + method, {
@@ -40,6 +49,7 @@ function localProject(): Project {
 			},
 			body: JSON.stringify(body),
 			keepalive: method === "close",
+			signal: method === "status" ? AbortSignal.timeout(5000) : undefined,
 		});
 		if (
 			method === "discover" &&
@@ -62,11 +72,37 @@ function localProject(): Project {
 			);
 		return response.json();
 	}
+	async function send(
+		method: Parameters<typeof request>[0],
+		body: unknown = {},
+	) {
+		if (method === "close" || method === "open") return request(method, body);
+		if (closed || stale) throw Error("Project disconnected.");
+		try {
+			const data = await request(method, body);
+			if (stale || closed) throw Error("Project disconnected.");
+			return data;
+		} catch {
+			if (!closed && !stale) {
+				stale = true;
+				clearTimeout(timer);
+				onLost?.();
+			}
+			throw Error("Connection lost. Reopen the project.");
+		}
+	}
+	function monitor() {
+		if (!closed && !stale && onLost)
+			timer = setTimeout(() => {
+				void send("status").then(monitor, () => {});
+			}, 5000);
+	}
 	let closed = false,
 		opening = false;
 	function close() {
 		if (closed) return;
 		closed = true;
+		clearTimeout(timer);
 		window.removeEventListener("pagehide", close);
 		if (opening) closing = send("close").catch(() => {});
 	}
@@ -90,6 +126,7 @@ function localProject(): Project {
 			opening = true;
 			const data = await send("open");
 			update(data);
+			monitor();
 			return snapshot;
 		},
 		readGraph: () => graph,

@@ -109,4 +109,20 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 	await page.getByLabel("Edit", { exact: true }).click();
 	await expect(button("Undo")).toBeDisabled();
 	await expect(button("Redo")).toBeDisabled();
+	await page.getByLabel("Edit", { exact: true }).click();
+	await button("Add step from trips").click();
+	await dialog.getByRole("searchbox").fill("take");
+	await take.click();
+	await dialog.getByLabel("Step name").fill("keep_draft");
+	await page.route("**/api/studio/status", (route) => route.abort());
+	await expect(button("Add")).toBeDisabled({ timeout: 13000 });
+	await expect(dialog.getByLabel("Step name")).toHaveValue("keep_draft");
+	await page.keyboard.press("Escape");
+	await expect(
+		page.locator(".stream-graph:visible").locator(".."),
+	).toBeVisible();
+	await expect(
+		page.locator('section[aria-label="Workflow"]:visible'),
+	).toHaveAttribute("data-stale", "true");
+	await expect(button("Add step from trips")).toBeDisabled();
 });

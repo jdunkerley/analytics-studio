@@ -17,7 +17,7 @@ import {
 	StructuredExample,
 } from "@/features/shell/shell";
 import type { Provider } from "@/projects";
-import { AsyncComponents, type RemotePicker } from "./add-step";
+import { AsyncComponents, Disconnected, type RemotePicker } from "./add-step";
 import { ProjectBar } from "./project-bar";
 import { StructuredProject } from "./structured-project";
 import { Workflow } from "./workflow";
@@ -29,6 +29,7 @@ export function Live({ session }: { session: WorkflowSession }) {
 
 function ProjectView({ provider }: { provider: Provider }) {
 	const [snapshot, setSnapshot] = useState<WorkflowSnapshot>();
+	const [lost, setLost] = useState(false);
 	const [picker, setPicker] = useState<RemotePicker>();
 	const [error, setError] = useState<string>();
 	const [attempt, retry] = useState(1);
@@ -40,7 +41,10 @@ function ProjectView({ provider }: { provider: Provider }) {
 		queueMicrotask(async () => {
 			if (disposed) return;
 			try {
-				project = provider.connect();
+				setLost(false);
+				project = provider.connect(() => {
+					if (!disposed) setLost(true);
+				});
 				const current = project;
 				await current.readWorkflow();
 				function refresh() {
@@ -92,9 +96,17 @@ function ProjectView({ provider }: { provider: Provider }) {
 			</p>
 		);
 	return snapshot ? (
-		<AsyncComponents.Provider value={picker}>
-			<Workflow snapshot={snapshot} />
-		</AsyncComponents.Provider>
+		<Disconnected.Provider value={lost}>
+			{lost && (
+				<p role="alert" className="px-5 py-2">
+					Connection lost. Results are stale. Switch projects in File and reopen{" "}
+					{provider.label} to reconnect.
+				</p>
+			)}
+			<AsyncComponents.Provider value={picker}>
+				<Workflow snapshot={snapshot} />
+			</AsyncComponents.Provider>
+		</Disconnected.Provider>
 	) : (
 		<p role="status" className="p-5 text-muted">
 			Opening {provider.label}…

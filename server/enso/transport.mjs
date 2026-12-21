@@ -92,6 +92,7 @@ export function projectRoutes(open) {
 				"/open",
 				"/close",
 				"/read",
+				"/status",
 				"/discover",
 				"/commit",
 				"/undo",
@@ -155,18 +156,20 @@ export function projectRoutes(open) {
 					return open(signal, key);
 				});
 			}
-			clearTimeout(timer);
-			timer = setTimeout(
-				() =>
-					close().catch((error) =>
-						console.error(
-							"Studio idle cleanup failed",
-							error.code ?? error.name,
+			if (req.url !== "/status") {
+				clearTimeout(timer);
+				timer = setTimeout(
+					() =>
+						close().catch((error) =>
+							console.error(
+								"Studio idle cleanup failed",
+								error.code ?? error.name,
+							),
 						),
-					),
-				15 * 60 * 1000,
-			);
-			timer.unref();
+					15 * 60 * 1000,
+				);
+				timer.unref();
+			}
 			const active = opening;
 			const project = await active;
 			if (closing || active !== opening) return send(409);
@@ -174,6 +177,7 @@ export function projectRoutes(open) {
 				await close();
 				return send(409);
 			}
+if (req.url === "/status") return send(200);
 			const snapshot =
 				req.url === "/discover"
 					? await project.discover(data)

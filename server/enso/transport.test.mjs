@@ -78,6 +78,11 @@ test("local project routes isolate owners, cap bodies and never forward client p
 		{ revision: 1 },
 	);
 	assert.deepEqual(keys, [key]);
+	assert.equal((await send("status")).status, 200);
+	assert.equal(
+		(await send("status", {}, { "x-studio-session": randomUUID() })).status,
+		409,
+	);
 	const edit = { graphId: "g", baseRevision: 1, commands: [] };
 	assert.equal((await send("commit", { ...edit, path: "bad" })).status, 400);
 	assert.equal((await send("commit", { ...edit, commands: null })).status, 400);

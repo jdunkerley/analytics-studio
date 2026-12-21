@@ -262,9 +262,14 @@ Only the two table operations above accept edits, with integer arguments
 or omitted defaults. Changes to the library index require reopening.
 
 Studio sends same-origin JSON POST requests to `/api/studio/open`,
-`/read`, `/discover`, `/commit`, `/undo`, `/redo` and `/close` under the same prefix. A per-tab token identifies the
+`/read`, `/status`, `/discover`, `/commit`, `/undo`, `/redo` and `/close` under the same prefix. A per-tab token identifies the
 owner. Another owner receives HTTP 409 until teardown finishes. Idle
-sessions expire after 15 minutes. Use Vite’s q command to stop Studio.
+sessions expire after 15 minutes. A status check every five seconds does
+not extend this timeout. After connection loss, previews are stale and
+edits are disabled. Copy any open draft before switching away and back
+through File. Reopening restores the last server-confirmed source.
+
+Use Vite’s q command to stop Studio.
 The development and preview close hooks await cleanup. Ctrl+C and abrupt
 termination can bypass those hooks. Failed cleanup is retried before another
 project opens. Studio allows six seconds for normal engine shutdown and
