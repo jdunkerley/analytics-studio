@@ -187,7 +187,11 @@ it("requests one target batch for a pointer click on a connected output", async 
 it.each([true, false])(
 	"uses discovered insert availability and defaults (%s)",
 	async (available) => {
-		const { session, discover } = setup();
+		const { session, discover, evaluate } = setup(
+			evaluateBikeTrips(200)
+				.source.replace(/^busy = .*\n/m, "")
+				.replace("sum(busy", "sum(stations"),
+		);
 		const steps = session.read().snapshot.steps;
 		const total = steps.find((s) => s.id === "total");
 		if (!total) throw Error("Expected sum");
@@ -226,11 +230,22 @@ it.each([true, false])(
 			screen.getByRole("button", { name: /Insert filter before/ }),
 		);
 		expect(discover).toHaveBeenCalledTimes(1);
-		if (available)
-			expect(
-				(screen.getByLabelText("Threshold") as HTMLInputElement).value,
-			).toBe("123");
-		else {
+		if (available) {
+			const pick = screen.getByRole("button", { name: "Insert custom filter" });
+			expect(screen.queryByLabelText("Threshold")).toBeNull();
+			evaluate.mockRejectedValueOnce(Error("Query failed"));
+			const user = userEvent.setup();
+			await user.click(pick);
+			expect((await screen.findByRole("alert")).textContent).toContain(
+				"Query failed",
+			);
+			await user.click(pick);
+			expect(session.read().source).toContain("at_least=123");
+			expect(evaluate).toHaveBeenCalledTimes(2);
+			expect(screen.queryByRole("dialog")).toBeNull();
+			session.undo();
+			expect(session.read().source).toContain("sum(stations");
+		} else {
 			expect(screen.getByRole("alert").textContent).toContain(
 				"Insert unavailable",
 			);

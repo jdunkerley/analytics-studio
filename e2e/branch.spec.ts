@@ -179,7 +179,7 @@ test("add a branch from the next dot and insert on its wire only", async ({
 	await button("Cancel").click();
 	await expect(insert).toBeFocused();
 	await insert.click();
-	await button("Insert").click();
+	await button("Insert filter").click();
 	await expect(card("otherTotal")).toContainText("596");
 	await expect(card("total")).toContainText("855");
 	await expect(button("Trace otherTotal table to busy")).toBeVisible();
@@ -258,12 +258,15 @@ test("split one sum input and safely restore the shared table", async ({
 	await b("Cancel").click();
 	await b("Actions for total").click();
 	await insert.click();
-	await p.getByRole("textbox", { name: "Minimum trips" }).fill("-1");
-	await b("Insert").click();
-	await expect(p.getByRole("alert")).toContainText("non-negative");
-	await p.getByRole("textbox", { name: "Minimum trips" }).fill("200");
-	await b("Insert").click();
+	await b("Insert filter").click();
 	await totals("596", "855");
+	const threshold = card("busy").getByRole("spinbutton");
+	await expect(threshold).toHaveValue("200");
+	await threshold.fill("-1");
+	await threshold.press("Enter");
+	await expect(card("busy").getByRole("alert")).toContainText("non-negative");
+	await threshold.press("Escape");
+	await expect(threshold).toHaveValue("200");
 	await expect(b("Trace total table to busy")).toBeVisible();
 	await expect(b("Trace otherTotal table to stations")).toBeVisible();
 	if (process.env.CAPTURE_WORKFLOW) {

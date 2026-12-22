@@ -151,7 +151,8 @@ In the editable example choose **+ Source**, then **Sum · from stations**.
 The new branch totals 855 alongside the filtered total of 596. Choose
 **Remove** from the busy icon menu and confirm stations as the replacement for every
 consumer. Both sums now show 855. Choose **Insert filter** from either sum’s icon menu
-and enter 200 to filter only that input. This inserts a literal threshold.
+or the wire’s **+**. Selecting the component immediately filters only that input
+with a threshold of 200. Edit the threshold on the new card.
 Select an existing number in **at_least** to connect it. Cancel leaves history unchanged.
 The source cannot be removed without a compatible replacement.
 

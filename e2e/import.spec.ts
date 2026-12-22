@@ -161,8 +161,13 @@ test("paste, profile, filter, reopen and reconnect", async ({
 	).toHaveText(["1", "2", "1", "4", "2"]);
 	await button(p, "Actions for total").click();
 	await button(p, "Insert filter before total").click();
-	await p.getByLabel("Minimum trips").fill("2");
-	await button(p, "Insert").click();
+	await button(p, "Insert filter").click();
+	const threshold = p
+		.getByRole("article", { name: "busy" })
+		.getByRole("spinbutton");
+	await expect(threshold).toHaveValue("200");
+	await threshold.fill("2");
+	await threshold.press("Enter");
 	await expect(total(p)).toHaveText("4");
 	await expect(p.getByRole("article", { name: "busy" })).toContainText(
 		"1 of 1 row",
