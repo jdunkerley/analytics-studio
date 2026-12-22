@@ -218,7 +218,7 @@ export function useCalls(
 	}
 	function change(c: Call, index: number, v: string) {
 		if (c.stale) return;
-		const values = bindArgument(c.op, c.values, index, v);
+		const values = bindArgument(c.op, c.values, index, v, c.choiceGraph, c.id);
 		if (c.values[index] === values[index]) return;
 		const ports = values.map((value, i) =>
 			i !== index && c.ports?.[i]

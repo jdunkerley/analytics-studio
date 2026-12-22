@@ -69,6 +69,11 @@ export function validNumber(value: unknown): value is number {
 		typeof value === "number" && Number.isFinite(value) && !Object.is(value, -0)
 	);
 }
+// A Structured node name can itself be a valid numeric literal.
+const numberPrefix = "From ";
+export function feedChoice(item: Item) {
+	return item.operation === "number" ? numberPrefix + item.name : item.name;
+}
 function check(item: Item, next: number) {
 	if (
 		typeof item.id !== "string" ||
@@ -161,7 +166,10 @@ function dequeue(heap: Candidate[]) {
 }
 
 // Stable dependency order is derived from the native declaration order.
-export function project(doc: Document): GraphSnapshot {
+export function project(
+	doc: Document,
+	mode: "preview" | "snapshot" = "snapshot",
+): GraphSnapshot {
 	if (
 		typeof doc.graphId !== "string" ||
 		!Number.isSafeInteger(doc.next) ||
@@ -195,30 +203,6 @@ export function project(doc: Document): GraphSnapshot {
 			outputs: [{ id: "result", type: spec.type }],
 		};
 
-		if (item.operation === "filter") {
-			const minimum = item.values[1];
-			if (typeof minimum !== "string")
-				Object.assign(node, {
-					parameters: {
-						key: item.operation,
-						name: item.name,
-						label: spec.label,
-						category: "Transform",
-						result: spec.type,
-						aliases: [],
-						arguments: [
-							{
-								label: "minimum",
-								optional: true,
-								widget: "float",
-								literal: true,
-								choices: [],
-							},
-						],
-						defaults: [minimum == null ? "" : String(minimum)],
-					},
-				});
-		}
 		const entry = { index, node };
 		let count = 0;
 		for (const input of node.inputs)
@@ -242,14 +226,52 @@ export function project(doc: Document): GraphSnapshot {
 	}
 	if (nodes.length !== items.size)
 		throw Error("This edit would create a cycle.");
-	const graph = immutableGraph(
-		{
-			graphId: doc.graphId,
-			nodes,
-			capabilities: { source: false, execution: false, history: true },
-		},
-		doc.revision,
-	);
+	const graph: GraphSnapshot = {
+		graphId: doc.graphId,
+		nodes,
+		revision: doc.revision,
+		capabilities: { source: false, execution: false, history: true },
+	};
 	graphEdges(graph);
-	return graph;
+	// Target discovery checks each port independently. Only published graphs need card choices.
+	if (mode === "preview") return graph;
+	const hasNumbers = doc.items.some((n) => n.operation === "number");
+	for (const node of nodes) {
+		const item = items.get(node.id);
+		if (!item || (item.operation !== "filter" && item.operation !== "join"))
+			continue;
+		const spec = operations[item.operation];
+		const value = item.values[1];
+		const producer = typeof value === "string" ? items.get(value) : undefined;
+		const parameters: NonNullable<GraphNode["parameters"]> = {
+			key: item.operation,
+			name: item.name,
+			label: spec.label,
+			category: "Transform",
+			result: spec.type,
+			aliases: [],
+			arguments: [
+				{
+					label: spec.inputs[1].id,
+					type: spec.inputs[1].type,
+					optional: true,
+					choices: producer ? [feedChoice(producer)] : [],
+					outputChoicePrefix:
+						item.operation === "join"
+							? ""
+							: hasNumbers
+								? numberPrefix
+								: undefined,
+					...(item.operation === "join"
+						? { editor: "feed" as const }
+						: { widget: "float" as const, literal: true }),
+				},
+			],
+			defaults: [
+				producer ? feedChoice(producer) : value == null ? "" : String(value),
+			],
+		};
+		Object.assign(node, { parameters });
+	}
+	return immutableGraph(graph, doc.revision);
 }

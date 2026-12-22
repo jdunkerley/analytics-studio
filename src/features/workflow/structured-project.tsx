@@ -469,7 +469,14 @@ export function StructuredProject({ active }: { active: boolean }) {
 								target,
 								binding: { kind: "unbound" },
 							})}
-						{port.id !== "value" && (
+						{inline && binding.kind !== "connection" && (
+							<p>
+								{binding.kind === "unbound"
+									? `Use + on the card to add ${port.id}.`
+									: `Edit ${port.id} on the card.`}
+							</p>
+						)}
+						{!inline && port.id !== "value" && (
 							<>
 								<h2>Connect from</h2>
 								{!nodes.some((n) => n.outputs[0]?.type === port.type) && (

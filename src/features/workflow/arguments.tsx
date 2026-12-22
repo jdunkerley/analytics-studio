@@ -1,4 +1,5 @@
 import {
+	argumentChoices,
 	booleanArgument,
 	feedPort,
 	type GraphSnapshot,
@@ -10,9 +11,28 @@ import {
 import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { Calls } from "./calls";
 
+// Preserve the exact option value even when HTML collapses whitespace in a label.
+function choiceLabel(v: string) {
+	return v
+		.replace(/[\\␠↵␍⇥␌]/g, (marker) => "\\" + marker)
+		.replace(/^ +| +$| {2,}|[\r\n\t\f]/g, (space) =>
+			space
+				.replaceAll(" ", "␠")
+				.replaceAll("\n", "↵")
+				.replaceAll("\r", "␍")
+				.replaceAll("\t", "⇥")
+				.replaceAll("\f", "␌"),
+		)
+		.replace(
+			/(?! )[\p{Z}\p{Cc}\p{Cf}]/gu,
+			(ch) => "\\u{" + ch.codePointAt(0)?.toString(16).toUpperCase() + "}",
+		);
+}
+
 type Parameter = Operation["arguments"][number];
 export function ArgumentWidget({
 	argument: a,
+	consumer,
 	choiceGraph,
 	value,
 	disabled,
@@ -20,12 +40,17 @@ export function ArgumentWidget({
 	cancel,
 }: {
 	argument: Parameter;
+	consumer?: string;
 	choiceGraph?: GraphSnapshot;
 	value: string;
 	disabled: boolean;
 	commit: (v: string) => void;
 	cancel: () => void;
 }) {
+	const [expanded, expand] = useState(false);
+	const choices = expanded
+		? argumentChoices(a, choiceGraph, consumer)
+		: a.choices;
 	const kind =
 		value &&
 		a.widget &&
@@ -68,7 +93,7 @@ export function ArgumentWidget({
 		className:
 			"min-w-0 rounded-md border border-line bg-[var(--surface)] px-2 py-1",
 	};
-	if (/[\r\n]/.test(text))
+	if (!selected && /[\r\n]/.test(text))
 		return (
 			<>
 				<pre>{text}</pre>
@@ -119,8 +144,12 @@ export function ArgumentWidget({
 		</>
 	);
 	if (booleanControl && !a.choices.length) return booleanControl;
-	const select = a.choices.length > 0 || a.editor === "feed";
+	const select =
+		a.outputChoicePrefix !== undefined ||
+		a.choices.length > 0 ||
+		a.editor === "feed";
 	const literal = a.editor !== "feed" && (!select || a.literal);
+	const placeholder = literal ? "Enter a value" : "Connect an output";
 	const type =
 		kind === "integer" || kind === "float"
 			? "number"
@@ -135,7 +164,9 @@ export function ArgumentWidget({
 				<select
 					ref={selector}
 					{...attrs}
-					value={a.choices.includes(entry) ? entry : ""}
+					onFocus={() => expand(true)}
+					onBlur={() => expand(false)}
+					value={choices.includes(entry) ? entry : ""}
 					onChange={(e) => {
 						const v = e.target.value;
 						typedPort.current = undefined;
@@ -144,11 +175,13 @@ export function ArgumentWidget({
 						if (v) commit(v);
 					}}
 				>
-					<option value="">
-						{literal ? "Enter a value" : "Connect an output"}
+					<option value="" disabled={!literal && selected}>
+						{placeholder}
 					</option>
-					{a.choices.map((v) => (
-						<option key={v}>{v}</option>
+					{choices.map((v) => (
+						<option key={v} value={v}>
+							{v === placeholder ? "\\" + v : choiceLabel(v)}
+						</option>
 					))}
 				</select>
 			)}
@@ -277,6 +310,7 @@ export function CardArguments({ id }: { id: string }) {
 						<ArgumentWidget
 							key={id}
 							argument={a}
+							consumer={id}
 							choiceGraph={c.choiceGraph}
 							value={c.values[i] ?? ""}
 							disabled={disabled}

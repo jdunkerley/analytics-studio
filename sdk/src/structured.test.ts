@@ -1,10 +1,14 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
+	argumentChoices,
+	feedPort,
 	type GraphCommand,
 	graphEdges,
 	type PortRef,
+	refreshFeed,
 	StructuredGraph,
 } from "./index";
+import * as snapshots from "./session";
 
 const port = (nodeId: string, portId = "result"): PortRef => ({
 	nodeId,
@@ -392,6 +396,7 @@ it("exposes the same optional input on an existing filter card", async () => {
 		label: "minimum",
 		optional: true,
 		widget: "float",
+		choices: [],
 	});
 	const change = (value: string): GraphCommand => ({
 		kind: "configure",
@@ -403,4 +408,136 @@ it("exposes the same optional input on an existing filter card", async () => {
 	expect(filter().parameters?.defaults).toEqual(["0"]);
 	await commit(session, change(""));
 	expect(filter().inputs[1]?.binding.kind).toBe("unbound");
+});
+
+it("distinguishes connected minimums from numeric names and literals", async () => {
+	const session = await example();
+	const filter = () => session.readGraph().nodes.find((n) => n.id === "n4");
+	const set = (value: string): GraphCommand => ({
+		kind: "configure",
+		operationId: "filter",
+		nodeId: "n4",
+		values: [value],
+	});
+	await commit(session, { kind: "rename", nodeId: "n3", name: "0" });
+	expect(filter()?.parameters?.defaults).toEqual(["From 0"]);
+	expect(filter()?.parameters?.arguments[0]?.choices).toEqual(["From 0"]);
+	expect(
+		session.previewGraphEdit(request(session, set("From orders"))).status,
+	).toBe("rejected");
+	await commit(session, set("0"));
+	expect(filter()?.inputs[1]?.binding).toEqual({ kind: "literal", value: 0 });
+	const arg = filter()?.parameters?.arguments[0];
+	if (!arg) throw Error("Missing minimum");
+	expect(argumentChoices(arg, session.readGraph(), "n4")).toEqual(["From 0"]);
+	expect(feedPort(session.readGraph(), arg, "0")).toBeUndefined();
+	expect(feedPort(session.readGraph(), arg, "From 0")).toEqual(port("n3"));
+	expect(refreshFeed(session.readGraph(), arg, port("n3"), "From limit")).toBe(
+		"From 0",
+	);
+	await commit(session, set("From 0"));
+	expect(filter()?.inputs[1]?.binding).toEqual({
+		kind: "connection",
+		source: port("n3"),
+	});
+	await commit(session, set(""));
+	expect(filter()?.inputs[1]?.binding.kind).toBe("unbound");
+});
+
+it("offers only independent table feeds for Join right and restores bindings on undo", async () => {
+	const session = await example();
+	await commit(
+		session,
+		create("filter", "downstream", "n5"),
+		create("table", "later"),
+	);
+	const join = () => session.readGraph().nodes.find((n) => n.id === "n5");
+	const set = (value: string): GraphCommand => ({
+		kind: "configure",
+		operationId: "join",
+		nodeId: "n5",
+		values: [value],
+	});
+	expect(join()?.parameters?.arguments[0]).toMatchObject({
+		label: "right",
+		optional: true,
+		editor: "feed",
+		choices: ["rates"],
+	});
+	const arg = join()?.parameters?.arguments[0];
+	if (!arg) throw Error("Missing right");
+	expect(argumentChoices(arg, session.readGraph(), "n5")).toEqual([
+		"orders",
+		"rates",
+		"clean",
+		"later",
+	]);
+	expect(feedPort(session.readGraph(), arg, "later")).toEqual(port("n7"));
+	expect(feedPort(session.readGraph(), arg, "downstream")).toBeUndefined();
+	expect(join()?.parameters?.defaults).toEqual(["rates"]);
+	for (const value of ["limit", "report", "downstream", "unknown"])
+		expect(session.previewGraphEdit(request(session, set(value))).status).toBe(
+			"rejected",
+		);
+	await commit(session, set("later"));
+	expect(join()?.inputs[1]?.binding).toEqual({
+		kind: "connection",
+		source: port("n7"),
+	});
+	await commit(session, set(""));
+	expect(join()?.inputs[1]?.binding.kind).toBe("unbound");
+	session.undo();
+	expect(join()?.parameters?.defaults).toEqual(["later"]);
+});
+
+it("validates wire targets without publishing a snapshot per port", async () => {
+	const session = await example();
+	const { graphId, revision } = session.readGraph();
+	const freeze = vi.spyOn(snapshots, "immutableGraph");
+	try {
+		const result = session.discover({
+			graphId,
+			revision,
+			context: { kind: "targets", producer: port("n5") },
+		});
+		if (result.kind !== "targets") throw Error("Missing targets");
+		expect(
+			result.choices.find(
+				(c) => c.target.nodeId === "n4" && c.target.portId === "table",
+			)?.preview.status,
+		).toBe("rejected");
+		session.discover({
+			graphId,
+			revision,
+			context: { kind: "targets", producer: port("n2") },
+		});
+		expect(freeze).not.toHaveBeenCalled();
+	} finally {
+		freeze.mockRestore();
+	}
+});
+
+it("keeps only the selected option on each connected card", () => {
+	const items = [
+		{ id: "n1", name: "left", operation: "table", values: [] },
+		{ id: "n2", name: "other", operation: "table", values: [] },
+		...Array.from({ length: 100 }, (_, i) => ({
+			id: "n" + (i + 3),
+			name: "join" + i,
+			operation: "join",
+			values: ["n1", "n2"],
+		})),
+	];
+	const graph = StructuredGraph.open(
+		JSON.stringify({
+			format: "structured-1",
+			graphId: "wide",
+			revision: 0,
+			next: 103,
+			items,
+		}),
+	).readGraph();
+	expect(
+		graph.nodes.flatMap((n) => n.parameters?.arguments[0]?.choices ?? []),
+	).toEqual(Array(100).fill("other"));
 });

@@ -83,6 +83,15 @@ wherever a card has arguments. Put backend syntax, binding, validation
 and execution in SDK adapters. Never infer an operation from a project name.
 Keep Execute for later.
 
+Structured uses the card selector for optional feeds. The port menu keeps
+swap and insertion actions. The adapter prefixes numeric sources with
+**From** because a source name can also be a valid literal. Store the
+selected native node ID. Preserve exact whitespace in choice values and
+make unusual spacing visible in the labels. Validate prospective wires
+without generating card menus for every target. Keep only the selected
+output on each Structured card and list compatible alternatives on focus.
+Use Remove to clear a connected feed.
+
 ## Interaction
 
 - Drag the output + to empty canvas or click it to open the same picker

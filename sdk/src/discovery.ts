@@ -26,6 +26,11 @@ export interface ComponentDescriptor extends ComponentInfo {
 			| "expression";
 		/** Display only. Omit an optional value to let the backend apply it. */
 		readonly defaultExpression?: string;
+		/** Existing single-output graph ports in dependency order can defer choices until focus.
+		 * Their native ports own drag targets. Use the argument from the current snapshot for lookup.
+		 * Prefix output names by this string (possibly empty) to distinguish literals.
+		 * choices then contains only the connected value, if any. */
+		readonly outputChoicePrefix?: string;
 		readonly choices: readonly string[];
 		readonly literal?: boolean;
 		/** Live argument editor. Text values use JSON strings to distinguish empty from omitted. */

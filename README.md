@@ -20,8 +20,12 @@ Choose **Structured graph** under **File** to edit a graph without
 Code or execution. Add two tables with **+ Source**, add a Filter and Join
 with the **+** on an output, then drag the second table output to the unbound right
 input and confirm the connection. You can also activate the output with the keyboard and choose the
-input. Select an input to clear, swap or insert. Select a name or number to edit it inline. The card menu offers
-delete and, for filters, move and bypass. Moving a filter reconnects
+input. Use the card’s **+** to reveal **minimum** on Filter or **right**
+on Join. Choose a table for Join. For Filter, enter a number or choose
+**From** followed by the source name. Choose **Enter a value** to replace
+a connection with a number. Remove the argument to leave the input unbound.
+Select a port to swap or insert. Select a name or number to edit it inline.
+The card menu offers delete and, for filters, move and bypass. Moving a filter reconnects
 all its old consumers to the upstream table before inserting it on one wire.
 
 Edits, undo and redo save automatically in this browser, separately from Bike.

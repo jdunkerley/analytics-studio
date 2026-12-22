@@ -69,7 +69,10 @@ test("edit and reopen a structured graph without Code or execution", async ({
 	await click("Export project");
 	const path = await (await download).path();
 	await click("minimum · number");
-	await click("Clear input");
+	await expect(b("Clear input")).toHaveCount(0);
+	await expect(b("Set value")).toHaveCount(0);
+	await p.keyboard.press("Escape");
+	await click("Remove minimum");
 	await expect(b("minimum · Unbound")).toBeVisible();
 	const storedGraph = () =>
 		p.evaluate(() => localStorage.getItem("studio.structured"));
@@ -615,7 +618,7 @@ test("adds and removes an optional minimum on the filter card", async ({
 	await expect(dialog).toBeVisible();
 	await expect(dialog.getByRole("spinbutton")).toHaveCount(0);
 	await expect(b("Clear input")).toHaveCount(0);
-	await expect(dialog.getByText("Connect from")).toBeVisible();
+	await expect(dialog.getByText("Connect from")).toHaveCount(0);
 	await page.keyboard.press("Escape");
 	await expect(widget).toHaveValue("0");
 	await widget.fill("1e-7");
@@ -632,6 +635,143 @@ test("adds and removes an optional minimum on the filter card", async ({
 	await expect(dialog).toBeVisible();
 	await expect(dialog.getByRole("spinbutton")).toHaveCount(0);
 	await expect(
-		dialog.getByText("No compatible outputs available."),
+		dialog.getByText("Use + on the card to add minimum."),
 	).toBeVisible();
+});
+
+test("edits connected Filter and Join arguments in place", async ({ page }) => {
+	await page.goto("/");
+	await openExample(page, "structured");
+	const b = (name: string) => page.getByRole("button", { name, exact: true });
+	for (const name of [
+		"Add source",
+		"Number",
+		"Add source",
+		"Table",
+		"Add step from table",
+		"Filter · from table",
+		"Add argument to filter",
+		"minimum",
+	])
+		await b(name).click();
+	const choice = (name: string) =>
+		page.getByRole("combobox", { name, exact: true });
+	await expect(choice("minimum")).toBeFocused();
+	await choice("minimum").selectOption("From number");
+	await expect(b("minimum · number")).toBeVisible();
+	await choice("minimum").selectOption("");
+	const value = page.getByRole("spinbutton", { name: /minimum/ });
+	await value.fill("0");
+	await value.press("Enter");
+	await expect(b("minimum · 0")).toBeVisible();
+	await editAction(page, "Undo");
+	await expect(choice("minimum")).toHaveValue("From number");
+	for (const name of [
+		"Add step from filter",
+		"Join · from filter",
+		"Add argument to join",
+		"right",
+	])
+		await b(name).click();
+	await expect(choice("right")).toBeFocused();
+	await choice("right").selectOption("table");
+	await expect(b("right · table")).toBeVisible();
+	await expect(choice("right").locator('option[value=""]')).toBeDisabled();
+	await b("Remove right").click();
+	await expect(b("right · Unbound")).toBeVisible();
+	await editAction(page, "Undo");
+	await expect(choice("right")).toHaveValue("table");
+	await editAction(page, "Redo");
+	await expect(b("Add argument to join")).toBeVisible();
+});
+
+test("retains exact feed names on imported Structured cards", async ({
+	page,
+}) => {
+	await page.goto("/");
+	await openExample(page, "structured");
+	const items = [
+		["table", "raw sales", []],
+		["table", "raw  sales", []],
+		["number", "min value", [1]],
+		["number", "min  value", [2]],
+		["table", "new\nline", []],
+		["number", "line\nbreak", [3]],
+		["filter", "filtered", ["n1", "n6"]],
+		["join", "joined", ["n7", "n5"]],
+		["table", "raw␠␠sales", []],
+		["table", "Connect an output", []],
+		["table", "raw\u00a0sales", []],
+		["table", "raw\\u{A0}sales", []],
+		["table", "raw\u200bsales", []],
+	].map(([operation, name, values], i) => ({
+		operation,
+		name,
+		values,
+		id: "n" + (i + 1),
+	}));
+	await page.getByLabel("Graph file").setInputFiles({
+		name: "names.json",
+		mimeType: "application/json",
+		buffer: Buffer.from(
+			JSON.stringify({
+				format: "structured-1",
+				graphId: "names",
+				next: items.length + 1,
+				revision: 0,
+				items,
+			}),
+		),
+	});
+	const b = (name: string) => page.getByRole("button", { name, exact: true });
+	await b("Replace graph").click();
+	const feed = (name: string) =>
+		page.getByRole("combobox", { name, exact: true });
+	await expect(feed("right")).toHaveValue("new\nline");
+	await expect(feed("minimum")).toHaveValue("From line\nbreak");
+	await expect(feed("right").locator("option")).toHaveCount(2);
+	await feed("right").click();
+	const options = feed("right").locator("option");
+	await expect(options).toHaveCount(10);
+	const labels = await options.allTextContents();
+	expect(labels).toContain("raw sales");
+	expect(labels).toContain("raw\\u{A0}sales");
+	expect(labels).toContain("raw\\\\u{A0}sales");
+	expect(labels).toContain("raw\\u{200B}sales");
+	expect(labels).toContain("raw␠␠sales");
+	expect(labels).toContain("raw\\␠\\␠sales");
+	expect(new Set(labels).size).toBe(labels.length);
+	await page.keyboard.press("Escape");
+	await feed("right").selectOption({ index: 2 });
+	await feed("minimum").focus();
+	await expect(feed("right").locator("option")).toHaveCount(2);
+	await feed("minimum").selectOption({ index: 2 });
+	const saved = () =>
+		page.evaluate(() =>
+			JSON.parse(localStorage.getItem("studio.structured") ?? "{}")
+				.items?.slice(6, 8)
+				.map((item: { values: string[] }) => item.values[1]),
+		);
+	await expect.poll(saved).toEqual(["n4", "n2"]);
+	await b("right · raw sales").click();
+	await expect(page.getByText("Connect from", { exact: true })).toHaveCount(0);
+	await expect(b("Swap inputs")).toBeVisible();
+
+	await page.keyboard.press("Escape");
+	await b("Remove right").click();
+	await b("Add argument to joined").click();
+	await b("right").click();
+	await expect(options).toHaveCount(10);
+	const names = await options.allTextContents();
+	expect(new Set(names).size).toBe(names.length);
+	await feed("right").selectOption({ value: "Connect an output" });
+	await expect.poll(saved).toEqual(["n4", "n10"]);
+	for (const [name, id] of [
+		["raw\u00a0sales", "n11"],
+		["raw sales", "n1"],
+	] as const) {
+		await feed("right").focus();
+		await feed("right").selectOption({ value: name });
+		await expect.poll(saved).toEqual(["n4", id]);
+	}
 });

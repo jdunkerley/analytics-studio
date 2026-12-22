@@ -16,6 +16,7 @@ import {
 import type { GraphSnapshot, PortRef } from "./graph";
 import {
 	type Document,
+	feedChoice,
 	type Item,
 	type Operation,
 	openDocument,
@@ -165,14 +166,21 @@ function apply(doc: Document, cmd: GraphCommand) {
 			const node = find(doc, cmd.nodeId);
 			const value = cmd.values[0];
 			if (
-				node.operation !== "filter" ||
+				(node.operation !== "filter" && node.operation !== "join") ||
 				cmd.operationId !== node.operation ||
 				cmd.values.length !== 1 ||
-				typeof value !== "string" ||
-				(value !== "" && (!value.trim() || !validNumber(Number(value))))
+				typeof value !== "string"
 			)
-				throw Error("Expected an optional numeric minimum.");
-			node.values[1] = value === "" ? null : Number(value);
+				throw Error("Expected one optional input.");
+			const type = operations[node.operation].inputs[1].type;
+			const producer = doc.items.find(
+				(n) => operations[n.operation].type === type && feedChoice(n) === value,
+			);
+			if (!value) node.values[1] = null;
+			else if (producer) node.values[1] = producer.id;
+			else if (type === "number" && value.trim() && validNumber(Number(value)))
+				node.values[1] = Number(value);
+			else throw Error("Choose a compatible input.");
 			break;
 		}
 		case "setValue": {
@@ -279,7 +287,7 @@ export class StructuredGraph implements GraphEditor, GraphDiscovery {
 			components(this.doc, context),
 		);
 	}
-	private plan(edit: GraphEdit) {
+	private plan(edit: GraphEdit, mode: "preview" | "snapshot") {
 		const { revision, graphId, items } = this.doc;
 		if (edit.graphId !== graphId || edit.baseRevision !== revision)
 			return { status: "conflict" as const, revision };
@@ -292,7 +300,7 @@ export class StructuredGraph implements GraphEditor, GraphDiscovery {
 				items: items.map((i) => ({ ...i, values: [...i.values] })),
 			};
 			for (const command of edit.commands) apply(candidate, command);
-			const graph = project(candidate);
+			const graph = project(candidate, mode);
 			const before = new Map(items.map((i) => [i.id, JSON.stringify(i)]));
 			const after = new Map(
 				candidate.items.map((i) => [i.id, JSON.stringify(i)]),
@@ -317,7 +325,7 @@ export class StructuredGraph implements GraphEditor, GraphDiscovery {
 		}
 	}
 	previewGraphEdit(edit: GraphEdit): EditPreview {
-		const plan = this.plan(edit);
+		const plan = this.plan(edit, "preview");
 		return plan.status === "ready"
 			? {
 					status: "ready",
@@ -327,7 +335,7 @@ export class StructuredGraph implements GraphEditor, GraphDiscovery {
 			: plan;
 	}
 	async commitGraphEdit(edit: GraphEdit): Promise<EditResult> {
-		const plan = this.plan(edit);
+		const plan = this.plan(edit, "snapshot");
 		if (plan.status !== "ready") return plan;
 		this.past.push(this.doc.items);
 		this.future = [];
