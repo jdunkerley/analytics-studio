@@ -8,7 +8,7 @@ export interface ComponentDescriptor extends ComponentInfo {
 	readonly name: string;
 	readonly arguments: readonly {
 		readonly label: string;
-		/** Existing connected input, including positional ports whose IDs differ from the label. */
+		/** Existing input that owns its drag target, including positional ports whose IDs differ from the label. */
 		readonly portId?: string;
 		/** Adapter type for display, including unions. */
 		readonly type?: string;

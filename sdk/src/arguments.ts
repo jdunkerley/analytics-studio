@@ -145,6 +145,7 @@ export function argumentTargets(
 			outputs: c.id === source.id ? source.outputs : [],
 			inputs: c.op.arguments.flatMap((a, i) => {
 				if (
+					a.portId !== undefined ||
 					a.outputChoicePrefix !== undefined ||
 					(!a.feeds && a.editor !== "feed")
 				)

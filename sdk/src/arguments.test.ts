@@ -78,6 +78,14 @@ it("retains the same output on rename and previews incompatible drops", () => {
 			"tail",
 		),
 	).toBe("renamed");
+	for (const portId of ["right", "#1"]) {
+		const bound = { ...sig, arguments: [{ ...mixed, portId }] };
+		expect(
+			argumentTargets(graph, { nodeId: "tail", portId: "result" }, [
+				{ id: "zip", name: "zip", op: bound, values: ["tail"] },
+			]),
+		).toEqual([]);
+	}
 	const same = argumentTargets(graph, { nodeId: "tail", portId: "result" }, [
 		{ id: "zip", name: "zip", op, values: ["tail", ""] },
 	]);

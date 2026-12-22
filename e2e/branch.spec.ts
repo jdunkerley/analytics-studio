@@ -283,7 +283,9 @@ test("split one sum input and safely restore the shared table", async ({
 	await expect(p.locator('[data-history="undo"]')).toBeDisabled();
 	await expect(p.locator('[data-history="redo"]')).toBeDisabled();
 	await expect(b("Rename stations")).toBeDisabled();
-	await expect(b("Reconnect at_least for busy")).toBeDisabled();
+	await expect(
+		p.getByRole("combobox", { name: "at_least", exact: true }),
+	).toBeDisabled();
 	await expect(name).toHaveValue("unfinished");
 	await name.press("Escape");
 	await expect(p.locator('[data-history="redo"]')).toBeEnabled();

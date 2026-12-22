@@ -74,15 +74,15 @@ export function ArgumentWidget({
 	const dirty = useRef(false);
 	const field = useRef<HTMLInputElement>(null);
 	const selector = useRef<HTMLSelectElement>(null);
-	const [submitted, setSubmitted] = useState(false);
+	const [submitted, setSubmitted] = useState<"field" | "selector">();
 	useLayoutEffect(() => {
 		if (!submitted || disabled) return;
-		setSubmitted(false);
+		setSubmitted(undefined);
 		if (
 			(error || rejected || existing) &&
 			document.activeElement === document.body
 		)
-			field.current?.focus();
+			(submitted === "selector" ? selector : field).current?.focus();
 	}, [submitted, disabled, error, rejected, existing]);
 	// A label can be reassigned between typing and blur. Keep the output selected at entry time.
 	const typedPort = useRef<PortRef | undefined>(undefined);
@@ -104,6 +104,7 @@ export function ArgumentWidget({
 				set(text);
 				editLiteral(!selected);
 				report("");
+				if (selected || rejected) selector.current?.focus();
 				cancel();
 			}
 		},
@@ -191,7 +192,11 @@ export function ArgumentWidget({
 						typedPort.current = undefined;
 						editLiteral(!v);
 						set(v);
-						if (v) commit(v);
+						if (v) {
+							if (document.activeElement === e.currentTarget)
+								setSubmitted("selector");
+							commit(v);
+						}
 					}}
 				>
 					<option value="" disabled={!literal && selected}>
@@ -236,19 +241,11 @@ export function ArgumentWidget({
 							set(e.target.value);
 						}}
 						onKeyDown={(e) => {
-							if (e.key === "Escape") {
-								e.stopPropagation();
-								dirty.current = false;
-								typedPort.current = undefined;
-								set(text);
-								editLiteral(!selected);
-								report("");
-								if (selected || rejected) selector.current?.focus();
-								cancel();
-							} else if (e.key === "Enter") {
+							attrs.onKeyDown(e);
+							if (e.key === "Enter") {
 								e.preventDefault();
 								dirty.current = (kind === "string" && !value) || entry !== text;
-								setSubmitted(true);
+								setSubmitted("field");
 								e.currentTarget.blur();
 							}
 						}}

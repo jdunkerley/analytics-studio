@@ -1,5 +1,5 @@
 import type { GraphCommand, WorkflowSnapshot } from "@analytics-studio/sdk";
-import { WorkflowSession } from "@analytics-studio/sdk";
+import { argumentTargets, WorkflowSession } from "@analytics-studio/sdk";
 import { evaluateBikeTrips } from "@analytics-studio/sdk/example";
 import { expect, it } from "vitest";
 import { planBikeEdit } from "./bike-edits";
@@ -557,4 +557,53 @@ it("configures Bike Number cards by identity with the original integer spelling"
 	expect(() => plan(text, { ...edit, nodeId: "total" })).toThrow();
 	expect(() => plan(text, { ...edit, operationId: "bike.filter" })).toThrow();
 	expect(() => plan(text, { ...edit, values: ["3", "4"] })).toThrow();
+});
+
+it("edits only the Bike Filter threshold from the shared card", () => {
+	const text = source.replace("busy =", "higher = 300\r\nbusy =");
+	const filter = (text: string) =>
+		bikeGraph("bike", snapshot(text)).nodes.find((n) => n.id === "busy")
+			?.parameters;
+	expect(filter(text)).toMatchObject({
+		key: "bike.filter",
+		defaults: ["minimum"],
+		arguments: [
+			{
+				label: "at_least",
+				widget: "integer",
+				literal: true,
+				choices: ["minimum", "higher"],
+			},
+		],
+	});
+	const change = (value: string) => ({
+		kind: "configure" as const,
+		nodeId: "busy",
+		operationId: "bike.filter",
+		values: [value],
+	});
+	const graph = { ...bikeGraph("bike", snapshot(text)), revision: 1 };
+	const descriptor = filter(text);
+	if (!descriptor) throw Error("Missing filter");
+	expect(
+		argumentTargets(graph, result("minimum"), [
+			{ id: "busy", name: "busy", op: descriptor, values: descriptor.defaults },
+		]),
+	).toEqual([]);
+	const connected = plan(text, change("higher"));
+	expect(connected).toBe(text.replace("at_least=minimum", "at_least=higher"));
+	const literal = plan(connected, change("00160"));
+	expect(literal).toBe(text.replace("at_least=minimum", "at_least=00160"));
+	expect(filter(literal)?.defaults).toEqual(["00160"]);
+	expect(plan(literal, change("minimum"))).toBe(text);
+	for (const value of [
+		"",
+		"-1",
+		"1.5",
+		"9007199254740992",
+		"stations",
+		"total",
+	])
+		expect(() => plan(text, change(value))).toThrow();
+	expect(() => plan(text, { ...change("0"), nodeId: "total" })).toThrow();
 });

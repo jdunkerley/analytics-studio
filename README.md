@@ -72,7 +72,8 @@ valid versions. Local typing history resets when another edit replaces Code.
 
 The filter accepts a non-negative safe integer or a reference. Add a
 second number such as `higher = 300` before the filter in Code.
-Use **Reconnect** to choose either number or a literal. Each change has
+Use **at_least** on the Filter card to select a number or choose **Enter a value**
+and type a threshold. Each change has
 its own Undo. Activate an input dot with Enter or a click to focus its
 producer. A member call’s receiver dot follows the first line of the expression.
 Folding moves it to the heading. Editing shows the complete call.
@@ -115,7 +116,7 @@ choose **Add**. Use **+ Source** in the next canvas column or a table's
 1. Choose **Number**. The `minimum` card starts at 200. Edit its whole-number
    value directly on the card and press Enter or leave the field.
 2. Search for **Filter** from stations. Keep Trips and select minimum
-   for `at_least`, or choose **Enter a literal** and type 200.
+   for `at_least`, or choose **Enter a value** and type 200.
 3. Choose **Sum** from busy. The result is 596. Toggle **Profile** on
    busy to see a mean of 298.
 
@@ -151,7 +152,7 @@ The new branch totals 855 alongside the filtered total of 596. Choose
 **Remove** from the busy icon menu and confirm stations as the replacement for every
 consumer. Both sums now show 855. Choose **Insert filter** from either sum’s icon menu
 and enter 200 to filter only that input. This inserts a literal threshold.
-Use Reconnect to bind it to an existing number. Cancel leaves history unchanged.
+Select an existing number in **at_least** to connect it. Cancel leaves history unchanged.
 The source cannot be removed without a compatible replacement.
 
 In Code, put the caret inside a table expression and press **Ctrl+Space**

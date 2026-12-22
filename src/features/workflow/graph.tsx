@@ -12,6 +12,7 @@ import {
 	useState,
 } from "react";
 import { Unplug } from "@/ui/icons";
+import { Calls } from "./calls";
 import { CardForm } from "./card-form";
 import { changeStep } from "./graph-edit";
 
@@ -342,7 +343,14 @@ export function Ports({
 	steps: readonly Step[];
 	session?: WorkflowSession;
 }) {
-	const scalar = step.bindings?.find((b) => b.kind === "scalar");
+	const inline = useContext(Calls)?.list.find(
+		(c) => c.id === step.id && c.existing,
+	)?.op.arguments;
+	const scalar = step.bindings?.find(
+		(b) =>
+			b.kind === "scalar" &&
+			!inline?.some((a) => (a.portId ?? a.label) === b.argument),
+	);
 	const trigger = useRef<HTMLButtonElement>(null);
 	return (
 		<>

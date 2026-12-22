@@ -1,6 +1,43 @@
 import type { GraphSnapshot, WorkflowSnapshot } from "@analytics-studio/sdk";
-import { bikeComponents, bikeNumberArgument } from "./bike-operations";
+import {
+	bikeComponents,
+	bikeNumberArgument,
+	thresholdArgument,
+} from "./bike-operations";
 
+function parameters(
+	steps: WorkflowSnapshot["steps"],
+	step: WorkflowSnapshot["steps"][number],
+) {
+	if (step.editableValue)
+		return {
+			...bikeComponents.Number,
+			label: "Number",
+			name: step.name,
+			arguments: [bikeNumberArgument],
+			defaults: [step.expression],
+		};
+	const threshold = step.bindings?.find((b) => b.argument === "at_least");
+	if (step.id !== "busy" || !threshold) return;
+	const value =
+		threshold.literal ?? steps.find((s) => s.id === threshold.stepId)?.name;
+	if (value === undefined) return;
+	const numbers = steps
+		.slice(0, steps.indexOf(step))
+		.filter((s) => s.editableValue);
+	return {
+		...bikeComponents.Filter,
+		label: "Filter",
+		name: step.name,
+		arguments: [
+			{
+				...thresholdArgument(numbers.map((n) => n.name)),
+				portId: threshold.argument,
+			},
+		],
+		defaults: [value],
+	};
+}
 /** Bike declarations each expose one result. References use role IDs, never names. */
 export function bikeGraph(
 	graphId: string,
@@ -13,15 +50,7 @@ export function bikeGraph(
 			id: step.id,
 			name: step.name,
 			expression: step.expression,
-			...(step.editableValue && {
-				parameters: {
-					...bikeComponents.Number,
-					label: "Number",
-					name: step.name,
-					arguments: [bikeNumberArgument],
-					defaults: [step.expression],
-				},
-			}),
+			parameters: parameters(snapshot.steps, step),
 			outputs: [{ id: "result", type: step.result.kind }],
 			inputs: (step.bindings ?? []).map((input) => ({
 				id: input.argument,

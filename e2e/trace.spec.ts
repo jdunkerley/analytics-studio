@@ -164,37 +164,39 @@ test("trace inputs and rewire only the threshold", async ({ page: p }) => {
 	await editor.press("ControlOrMeta+a");
 	await p.keyboard.insertText(lines.join("\n"));
 
-	const reconnect = button("Reconnect at_least for busy");
-	await reconnect.press("Enter");
-	await expect(p.getByRole("combobox", { name: "Source" })).toBeFocused();
-	await button("Cancel").press("Enter");
-	await expect(reconnect).toBeFocused();
-	await reconnect.click();
-	await p
-		.getByRole("combobox", { name: "Source" })
-		.selectOption({ label: "higher" });
-	await button("Connect").click();
+	const threshold = card("busy").getByRole("combobox", {
+		name: "at_least",
+		exact: true,
+	});
+	const literal = card("busy").getByRole("spinbutton");
+	await expect(threshold).toBeEnabled();
+	await expect(button("Reconnect at_least for busy")).toHaveCount(0);
+	await threshold.press("ArrowUp");
+	await expect(literal).toBeVisible();
+	await expect(threshold).toBeFocused();
+	await p.keyboard.press("Escape");
+	await expect(threshold).toHaveValue("minimum");
+	await expect(literal).toHaveCount(0);
+	await threshold.selectOption("");
+	await literal.focus();
+	await p.keyboard.press("Escape");
+	await expect(threshold).toBeFocused();
+	await expect(threshold).toHaveValue("minimum");
+	await p.keyboard.press("ArrowDown");
 	await expect(card("total")).toContainText("384");
-	await expect(reconnect).toBeFocused();
+	await expect(threshold).toBeFocused();
 	await expect(editor).toContainText("at_least=higher");
 	await aligned(3);
-	await reconnect.click();
-	await p
-		.getByRole("combobox", { name: "Source" })
-		.selectOption({ label: "Literal" });
-	await p.getByLabel("Threshold", { exact: true }).fill("-1");
-	await button("Connect").click();
-	await expect(p.getByRole("alert")).toBeVisible();
+	await threshold.selectOption("");
+	await literal.fill("-1");
+	await literal.press("Enter");
+	await expect(card("busy").getByRole("alert")).toBeVisible();
 	await expect(editor).toContainText("at_least=higher");
-	await p.getByLabel("Threshold", { exact: true }).fill("160");
-	await button("Connect").click();
+	await literal.fill("160");
+	await literal.press("Enter");
 	await expect(card("total")).toContainText("757");
 	await aligned(2);
-	await reconnect.click();
-	await p
-		.getByRole("combobox", { name: "Source" })
-		.selectOption({ label: "minimum" });
-	await button("Connect").click();
+	await threshold.selectOption("minimum");
 	await expect(card("total")).toContainText("596");
 	for (const [token, total] of [
 		["160", "757"],
