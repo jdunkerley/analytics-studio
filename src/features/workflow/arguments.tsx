@@ -35,6 +35,7 @@ export function ArgumentWidget({
 	consumer,
 	choiceGraph,
 	rejected,
+	existing,
 	value,
 	disabled,
 	commit,
@@ -44,6 +45,7 @@ export function ArgumentWidget({
 	consumer?: string;
 	choiceGraph?: GraphSnapshot;
 	rejected?: boolean;
+	existing?: boolean;
 	value: string;
 	disabled: boolean;
 	commit: (v: string) => void;
@@ -76,9 +78,12 @@ export function ArgumentWidget({
 	useLayoutEffect(() => {
 		if (!submitted || disabled) return;
 		setSubmitted(false);
-		if ((error || rejected) && document.activeElement === document.body)
+		if (
+			(error || rejected || existing) &&
+			document.activeElement === document.body
+		)
 			field.current?.focus();
-	}, [submitted, disabled, error, rejected]);
+	}, [submitted, disabled, error, rejected, existing]);
 	// A label can be reassigned between typing and blur. Keep the output selected at entry time.
 	const typedPort = useRef<PortRef | undefined>(undefined);
 	// Rediscovery may rename the current feed while its replacement is being typed.
@@ -328,6 +333,7 @@ export function CardArguments({ id }: { id: string }) {
 							consumer={id}
 							choiceGraph={c.choiceGraph}
 							rejected={!!c.error}
+							existing={c.existing}
 							value={c.values[i] ?? ""}
 							disabled={disabled}
 							cancel={() => {

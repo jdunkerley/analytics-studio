@@ -26,6 +26,12 @@ test("profiles follow the full filtered result through stale drafts and discard"
 	};
 	await replace("incomplete");
 	await expect(card).toContainText("All 2 rows · Stale");
+	const minimum = page.getByRole("article", { name: "minimum", exact: true });
+	await expect(minimum.getByRole("spinbutton")).toBeDisabled();
+	await expect(minimum.getByRole("spinbutton")).toHaveValue("200");
+	await expect(
+		minimum.getByRole("button", { name: "Change expression for minimum" }),
+	).toHaveCount(0);
 	await replace(evaluateBikeTrips(500).source);
 	await expect(card).toContainText("All 0 rows · Current");
 	await expect(trips.getByText("Unavailable", { exact: true })).toHaveCount(3);
@@ -40,9 +46,9 @@ test("profiles follow the full filtered result through stale drafts and discard"
 	await page.getByLabel("Name", { exact: true }).fill("cutoff");
 	await page.getByLabel("Name", { exact: true }).press("Enter");
 	await page
-		.getByRole("button", { name: "Change expression for cutoff" })
-		.click();
-	await page.getByLabel("Value", { exact: true }).fill("300");
+		.getByRole("article", { name: "cutoff", exact: true })
+		.getByRole("spinbutton", { name: "Value" })
+		.fill("300");
 	await page.keyboard.press("Enter");
 	await expect(card).toContainText("All 1 row · Current");
 	await expect(trips.getByRole("cell")).toHaveText([

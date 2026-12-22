@@ -12,6 +12,7 @@ import {
 } from "@/ui/icons";
 import { AsyncComponents } from "./add-step";
 import { CardArguments } from "./arguments";
+import { Calls } from "./calls";
 import { CardForm } from "./card-form";
 import { Ports } from "./graph";
 import type { CanvasEditor } from "./graph-edit";
@@ -65,8 +66,12 @@ export function StepView({
 	const rename = canEdit ? session : capabilities?.rename ? remote : undefined;
 	const multiline =
 		capabilities?.setExpression && step && /[\r\n]/.test(step.expression);
+	const calls = useContext(Calls);
+	const inlineValue =
+		step?.editableValue &&
+		calls?.list.some((c) => c.id === step.id && c.existing);
 	const expression =
-		canEdit && (step?.editableExpression || step?.editableValue)
+		canEdit && !inlineValue && (step?.editableExpression || step?.editableValue)
 			? session
 			: capabilities?.setExpression && !multiline
 				? remote

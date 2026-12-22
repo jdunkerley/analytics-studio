@@ -532,3 +532,29 @@ it.each(['sample("Bike trips")', 'input("Stations")'])(
 		);
 	},
 );
+
+it("configures Bike Number cards by identity with the original integer spelling", () => {
+	const text = source.replace("minimum = 200", "minimum = 0200 # retain");
+	const node = bikeGraph("bike", snapshot(text)).nodes.find(
+		(n) => n.id === "minimum",
+	);
+	expect(node?.parameters).toMatchObject({
+		key: "bike.number",
+		defaults: ["0200"],
+		arguments: [{ widget: "integer", label: "Value", literal: true }],
+	});
+	const change = (value: string): GraphCommand => ({
+		kind: "configure",
+		nodeId: "minimum",
+		operationId: "bike.number",
+		values: [value],
+	});
+	expect(plan(text, change("0016"))).toBe(text.replace("0200", "0016"));
+	for (const value of ["", "-1", "1.5", "1e2", "9007199254740992"])
+		expect(() => plan(text, change(value))).toThrow();
+	const edit = change("3");
+	if (edit.kind !== "configure") throw Error("Expected configure");
+	expect(() => plan(text, { ...edit, nodeId: "total" })).toThrow();
+	expect(() => plan(text, { ...edit, operationId: "bike.filter" })).toThrow();
+	expect(() => plan(text, { ...edit, values: ["3", "4"] })).toThrow();
+});

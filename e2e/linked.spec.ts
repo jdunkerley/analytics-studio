@@ -48,9 +48,14 @@ test("links graph edits, Code and document history by stable identity", async ({
 		"false",
 	);
 	await button("Expression for limit").click();
-	await button("Change expression for limit").press("Enter");
-	await page.getByLabel("Value", { exact: true }).fill("300");
-	await page.getByLabel("Value", { exact: true }).press("Enter");
+	await page
+		.getByRole("article", { name: "limit", exact: true })
+		.getByRole("spinbutton", { name: "Value" })
+		.fill("300");
+	await page
+		.getByRole("article", { name: "limit", exact: true })
+		.getByRole("spinbutton", { name: "Value" })
+		.press("Enter");
 	await expect(total).toContainText("384");
 	await button("Expression for limit").click();
 	await expect(total).toContainText("384");

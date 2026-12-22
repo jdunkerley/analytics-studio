@@ -80,8 +80,10 @@ test("open a saved workflow in a fresh context, select its expression, edit and 
 		await expect
 			.poll(() => p.evaluate(() => window.getSelection()?.toString()))
 			.toBe('stations.filter(column="Trips", at_least=minimum)');
-		await button(p, "Change expression for minimum").click();
-		await p.getByLabel("Value").fill("300");
+		await p
+			.getByRole("article", { name: "minimum", exact: true })
+			.getByRole("spinbutton", { name: "Value" })
+			.fill("300");
 		await p.keyboard.press("Enter");
 		await expect(total(p)).toContainText("384");
 		await editAction(p, "Undo");

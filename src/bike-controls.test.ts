@@ -1,18 +1,20 @@
 import { WorkflowSession, type WorkflowSnapshot } from "@analytics-studio/sdk";
 import { evaluateBikeTrips } from "@analytics-studio/sdk/example";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createElement, createRef } from "react";
+import { createElement, createRef, useSyncExternalStore } from "react";
 import { expect, it, vi } from "vitest";
+import { CardArguments } from "@/features/workflow/arguments";
+import { Calls, useCalls } from "@/features/workflow/calls";
 import {
 	appendStep,
+	callAdapter,
 	changeStep,
 	graphChoices,
 	pickerOptions,
 	submit,
 } from "@/features/workflow/graph-edit";
 import { Outputs } from "@/features/workflow/outputs";
-import { StepEdit } from "@/features/workflow/step-edit";
 import { StreamAction } from "@/features/workflow/stream-action";
 import { planBikeEdit } from "./bike-edits";
 import { bikeGraph } from "./bike-graph";
@@ -236,16 +238,28 @@ it.each([true, false])(
 		}
 	},
 );
+function NumberCard({ session }: { session: WorkflowSession }) {
+	const state = useSyncExternalStore(session.subscribe, () => session.read());
+	const calls = useCalls(
+		[],
+		callAdapter(session),
+		state.status !== "applied",
+		() => {},
+	);
+	return createElement(
+		Calls.Provider,
+		{ value: calls },
+		createElement(CardArguments, { id: "minimum" }),
+	);
+}
 it("keeps the typed card value for an in-place retry after evaluation fails", async () => {
 	const { session, evaluate } = setup();
 	const step = session.read().snapshot.steps.find((s) => s.id === "minimum");
 	if (!step) throw Error("Expected minimum");
 	evaluate.mockRejectedValueOnce(Error("Query failed"));
-	render(createElement(StepEdit, { session, step, field: "expression" }));
+	render(createElement(NumberCard, { session }));
 	const user = userEvent.setup();
-	await user.click(
-		screen.getByRole("button", { name: "Change expression for minimum" }),
-	);
+
 	const input = screen.getByLabelText("Value") as HTMLInputElement;
 	await user.clear(input);
 	await user.type(input, "240{Enter}");
@@ -256,7 +270,9 @@ it("keeps the typed card value for an in-place retry after evaluation fails", as
 	await user.clear(input);
 	await user.type(input, "241{Enter}");
 	expect(session.read().source).toContain("minimum = 241");
-	expect(screen.queryByLabelText("Value")).toBeNull();
+	expect((screen.getByLabelText("Value") as HTMLInputElement).value).toBe(
+		"241",
+	);
 	expect(evaluate).toHaveBeenCalledTimes(2);
 });
 
@@ -351,5 +367,53 @@ it.each(["insert", "bypass"])(
 			session.read().snapshot.steps.some((step) => step.id === "busy"),
 		).toBe(insert);
 		expect(evaluate).toHaveBeenCalledTimes(1);
+	},
+);
+
+it.each(["minimum", "stations"])(
+	"keeps the same disabled Number widget during a pending %s rename",
+	async (nodeId) => {
+		const { session, evaluate } = setup();
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const run = evaluate.getMockImplementation();
+		if (!run) throw Error("Missing evaluator");
+		evaluate.mockImplementationOnce(async (text) => {
+			await gate;
+			return run(text);
+		});
+		render(createElement(NumberCard, { session }));
+		const field = screen.getByLabelText("Value") as HTMLInputElement;
+		let pending: Promise<unknown> | undefined;
+		act(() => {
+			pending = session.commitGraphEdit({
+				graphId: "sample",
+				baseRevision: 0,
+				commands: [{ kind: "rename", nodeId, name: "changed" }],
+			});
+		});
+		try {
+			expect(session.read().status).toBe("pending");
+			expect(session.readGraph()).toBeUndefined();
+			expect(field.isConnected).toBe(true);
+			expect(field.disabled).toBe(true);
+			expect(field.value).toBe("200");
+		} finally {
+			await act(async () => {
+				release();
+				await pending;
+			});
+		}
+		expect(screen.getByLabelText("Value")).toBe(field);
+		expect(field.disabled).toBe(false);
+		await act(async () => {
+			await session.edit(session.read().source.replace("200", "300"));
+		});
+		expect(session.read().status).toBe("draft");
+		expect(field.isConnected).toBe(true);
+		expect(field.disabled).toBe(true);
+		expect(field.value).toBe("200");
 	},
 );

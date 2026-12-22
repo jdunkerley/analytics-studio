@@ -41,6 +41,8 @@ export function useCalls(
 		drafts,
 		removed,
 	} = useSyncExternalStore(store.subscribe, store.read);
+	// Only the failed submission that restored the same snapshot can retry at its new revision.
+	const [retry] = useState(() => new WeakMap<Call["values"], GraphSnapshot>());
 	const pending = pendingId !== undefined;
 	useLayoutEffect(() => store.sync(graph, position), [graph, position, store]);
 	useEffect(() => {
@@ -49,6 +51,10 @@ export function useCalls(
 		const retries = new Set<ReturnType<typeof setTimeout>>();
 		async function refresh(c: Call, g: GraphSnapshot, attempt = 0) {
 			try {
+				if (c.existing && c.error && retry.get(c.values) === g) {
+					store.refresh(g, c, { ...c, revision: g.revision, choiceGraph: g });
+					return;
+				}
 				if (c.graphId !== g.graphId || c.existing)
 					throw Error("Workflow changed. Discard and edit this card again.");
 				const producer = c.op.producer;
@@ -132,8 +138,9 @@ export function useCalls(
 			active = false;
 			for (const timer of retries) clearTimeout(timer);
 		};
-	}, [drafts, graph, discovery, pending, store, local, immediate]);
-	const existing: Call[] = (graph?.nodes ?? []).flatMap((node) => {
+	}, [drafts, graph, discovery, pending, store, local, immediate, retry]);
+	const display = graph ?? (locked ? adapter.displayGraph : undefined);
+	const existing: Call[] = (display?.nodes ?? []).flatMap((node) => {
 		const d = node.parameters;
 		if (!d) return [];
 		const input = node.inputs.find((i) => i.id === "self")?.binding;
@@ -143,9 +150,9 @@ export function useCalls(
 			{
 				id: node.id,
 				existing: true,
-				revision: graph?.revision,
-				graphId: graph?.graphId,
-				choiceGraph: graph,
+				revision: display?.revision,
+				graphId: display?.graphId,
+				choiceGraph: display,
 				name: node.name,
 				values: d.defaults,
 				op: {
@@ -195,7 +202,12 @@ export function useCalls(
 								? preview.message
 								: "Workflow changed. Try again.",
 						);
-					const result = await submit(writer, edit);
+					const result =
+						c.existing && adapter.submitExisting
+							? await adapter.submitExisting(edit, (g) =>
+									retry.set(c.values, g),
+								)
+							: await submit(writer, edit);
 					changed?.();
 					if (!c.existing && result?.affected[0] && !local)
 						focus(result.affected[0]);

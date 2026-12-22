@@ -1,4 +1,5 @@
 import type { GraphSnapshot, WorkflowSnapshot } from "@analytics-studio/sdk";
+import { bikeComponents, bikeNumberArgument } from "./bike-operations";
 
 /** Bike declarations each expose one result. References use role IDs, never names. */
 export function bikeGraph(
@@ -12,6 +13,15 @@ export function bikeGraph(
 			id: step.id,
 			name: step.name,
 			expression: step.expression,
+			...(step.editableValue && {
+				parameters: {
+					...bikeComponents.Number,
+					label: "Number",
+					name: step.name,
+					arguments: [bikeNumberArgument],
+					defaults: [step.expression],
+				},
+			}),
 			outputs: [{ id: "result", type: step.result.kind }],
 			inputs: (step.bindings ?? []).map((input) => ({
 				id: input.argument,

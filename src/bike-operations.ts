@@ -34,6 +34,12 @@ export const bikeComponents = {
 	},
 };
 
+export const bikeNumberArgument = {
+	label: "Value",
+	choices: [],
+	literal: true,
+	widget: "integer" as const,
+};
 export function bikeOperations({
 	source,
 	steps,
@@ -117,7 +123,7 @@ export function bikeOperations({
 		offer(
 			"Number",
 			numbers.length ? "higher" : "minimum",
-			[{ label: "Value", choices: [], literal: true }],
+			[bikeNumberArgument],
 			(v) => String(v[0]),
 		);
 	const column = { label: "Column", choices: ["Trips"] };

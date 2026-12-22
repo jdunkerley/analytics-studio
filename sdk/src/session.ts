@@ -290,6 +290,10 @@ export class WorkflowSession implements GraphEditor, ObservableEditor {
 	}
 	read = () => this.state;
 	private lastGraph?: GraphSnapshot;
+	/** Last projected graph for disabled controls. Only readGraph authorizes edits. */
+	get lastConfirmedGraph() {
+		return this.closed ? undefined : this.lastGraph;
+	}
 	/** Only applied revisions are addressable for graph edits. */
 	readGraph(): GraphSnapshot | undefined {
 		if (this.closed || this.state.status !== "applied" || !this.adapter.graph)

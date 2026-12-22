@@ -112,7 +112,8 @@ From the **File** menu beside the title choose **New Project** and
 choose **Add**. Use **+ Source** in the next canvas column or a table's
 **+** for compatible steps.
 
-1. Choose **Number**, keep the name `minimum` and enter 200.
+1. Choose **Number**. The `minimum` card starts at 200. Edit its whole-number
+   value directly on the card and press Enter or leave the field.
 2. Search for **Filter** from stations. Keep Trips and select minimum
    for `at_least`, or choose **Enter a literal** and type 200.
 3. Choose **Sum** from busy. The result is 596. Toggle **Profile** on

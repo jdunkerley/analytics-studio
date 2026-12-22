@@ -25,6 +25,18 @@ function numberText(value: unknown) {
 		throw Error("Enter a non-negative safe integer.");
 	return String(value);
 }
+function cardEdit(command: GraphCommand): GraphCommand {
+	if (command.kind !== "configure") return command;
+	const [value] = command.values;
+	if (
+		command.operationId !== bikeComponents.Number.key ||
+		command.producer ||
+		command.values.length !== 1 ||
+		typeof value !== "string"
+	)
+		throw Error("Expected a Number value.");
+	return { kind: "setValue", nodeId: command.nodeId, value };
+}
 export function planBikeEdit(
 	snapshot: WorkflowSnapshot,
 	commands: readonly GraphCommand[],
@@ -35,7 +47,8 @@ export function planBikeEdit(
 	const affected = new Set<string>();
 	const removed = new Set<string>();
 	const descriptions: string[] = [];
-	for (const cmd of commands) {
+	for (const command of commands) {
+		const cmd = cardEdit(command);
 		const steps = bikeSteps(parseBikeSource(source, external));
 		const doc = { source, steps };
 		function find(id: string) {
