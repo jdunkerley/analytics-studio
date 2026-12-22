@@ -541,3 +541,37 @@ it("keeps only the selected option on each connected card", () => {
 		graph.nodes.flatMap((n) => n.parameters?.arguments[0]?.choices ?? []),
 	).toEqual(Array(100).fill("other"));
 });
+
+it("edits the required Number literal on the card through history", async () => {
+	const session = await example();
+	const card = () =>
+		session.readGraph().nodes.find((n) => n.id === "n3")?.parameters;
+	expect(card()).toMatchObject({
+		defaults: ["12"],
+		arguments: [
+			{ label: "value", widget: "float", optional: false, choices: [] },
+		],
+	});
+	const change = (value: string): GraphCommand => ({
+		kind: "configure",
+		nodeId: "n3",
+		operationId: "number",
+		values: [value],
+	});
+	for (const invalid of ["", " ", "-0", "NaN", "Infinity", "From limit"])
+		expect(
+			session.previewGraphEdit(request(session, change(invalid))),
+		).toMatchObject({
+			status: "rejected",
+			message: "Enter a finite number other than negative zero.",
+		});
+	await commit(session, change("0"));
+	expect(card()?.defaults).toEqual(["0"]);
+	expect(session.previewGraphEdit(request(session, change("0"))).status).toBe(
+		"unchanged",
+	);
+	session.undo();
+	expect(card()?.defaults).toEqual(["12"]);
+	session.redo();
+	expect(card()?.defaults).toEqual(["0"]);
+});

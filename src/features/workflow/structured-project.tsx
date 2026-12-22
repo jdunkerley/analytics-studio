@@ -22,7 +22,6 @@ type Panel =
 			context: InsertContext;
 			items: readonly ComponentDescriptor[];
 	  }
-	| { kind: "configure"; context: InsertContext; item: ComponentDescriptor }
 	| { kind: "node"; node: GraphNode }
 	| { kind: "input"; target: PortRef }
 	| { kind: "connect"; choices: readonly TargetChoice[] }
@@ -52,12 +51,14 @@ function restore() {
 		};
 	}
 }
-const field = "mt-1 w-full rounded-md border border-line bg-white p-2";
 const button = "disclosure disabled:opacity-50";
 function label(node: GraphNode) {
 	if (node.inputs.some((p) => p.id === "right")) return "Join";
 	if (node.inputs.some((p) => p.id === "minimum")) return "Filter";
 	return node.outputs[0]?.type === "number" ? "Number" : "Table";
+}
+function inlineArgument(node: GraphNode, id: string) {
+	return node.parameters?.arguments.some((a) => a.label === id);
 }
 export function StructuredProject({ active }: { active: boolean }) {
 	const menuSlot = useContext(FileSlot);
@@ -300,7 +301,12 @@ export function StructuredProject({ active }: { active: boolean }) {
 									component: item,
 									inputs: item.arguments.map((a) => a.label).join(", "),
 									select: () =>
-										open({ kind: "configure", item, context: view.context }),
+										void commit({
+											kind: "insert",
+											target: view.context.target,
+											operationId: item.key,
+											values: item.defaults,
+										}),
 								}))}
 							/>
 						) : (
@@ -308,48 +314,6 @@ export function StructuredProject({ active }: { active: boolean }) {
 						)}
 					</>
 				);
-			case "configure": {
-				const { item, context } = view;
-				return (
-					<form
-						className="grid gap-3"
-						onSubmit={(event) => {
-							event.preventDefault();
-							const data = new FormData(event.currentTarget);
-							const values = item.arguments.map((_, i) =>
-								String(data.get(String(i))),
-							);
-							const operationId = item.key;
-							void commit({
-								kind: "insert",
-								target: context.target,
-								operationId,
-								values,
-							});
-						}}
-					>
-						<h2>{item.label}</h2>
-
-						{item.arguments.map((a, i) => (
-							<label key={a.label}>
-								{a.label}
-								{a.optional ? " (optional)" : ""}
-								<input
-									className={field}
-									type="number"
-									step="any"
-									name={String(i)}
-									required={!a.optional}
-									defaultValue={item.defaults[i]}
-								/>
-							</label>
-						))}
-						<button className={button} disabled={locked} type="submit">
-							Insert
-						</button>
-					</form>
-				);
-			}
 			case "connect":
 				return (
 					<>
@@ -396,49 +360,13 @@ export function StructuredProject({ active }: { active: boolean }) {
 				const port = node?.inputs.find((p) => p.id === target.portId);
 				if (!port) return null;
 				const { binding } = port;
-				const inline = node?.parameters?.arguments.some(
-					(a) => a.label === port.id,
-				);
+				const inline = node && inlineArgument(node, port.id);
 				return (
 					<>
 						<h2>
 							{names.get(target.nodeId)} · {port.id}
 						</h2>
-						{!inline && port.type === "number" && (
-							<form
-								className="grid gap-2"
-								onSubmit={(e) => {
-									e.preventDefault();
-									void commit({
-										kind: "setInput",
-										target,
-										binding: {
-											kind: "literal",
-											value: Number(
-												new FormData(e.currentTarget).get("literal"),
-											),
-										},
-									});
-								}}
-							>
-								<label>
-									Value
-									<input
-										className={field}
-										name="literal"
-										type="number"
-										step="any"
-										required
-										defaultValue={
-											binding.kind === "literal" ? String(binding.value) : ""
-										}
-									/>
-								</label>
-								<button disabled={locked} className={button} type="submit">
-									Set value
-								</button>
-							</form>
-						)}
+
 						{binding.kind === "connection" && port.type === "table" && (
 							<button
 								className={button}
@@ -462,13 +390,7 @@ export function StructuredProject({ active }: { active: boolean }) {
 								Swap inputs
 							</button>
 						)}
-						{!inline &&
-							!port.required &&
-							action("Clear input", {
-								kind: "setInput",
-								target,
-								binding: { kind: "unbound" },
-							})}
+
 						{inline && binding.kind !== "connection" && (
 							<p>
 								{binding.kind === "unbound"
@@ -476,7 +398,7 @@ export function StructuredProject({ active }: { active: boolean }) {
 									: `Edit ${port.id} on the card.`}
 							</p>
 						)}
-						{!inline && port.id !== "value" && (
+						{!inline && (
 							<>
 								<h2>Connect from</h2>
 								{!nodes.some((n) => n.outputs[0]?.type === port.type) && (
@@ -576,7 +498,14 @@ export function StructuredProject({ active }: { active: boolean }) {
 					...projectNode(node),
 					kind: node.outputs[0]?.type === "table" ? "table" : "scalar",
 					label: label(node),
-					inputs: node.inputs,
+					inputs: node.inputs.filter(
+						(p) =>
+							!(
+								p.required &&
+								p.binding.kind === "literal" &&
+								inlineArgument(node, p.id)
+							),
+					),
 					onActions: () => open({ kind: "node", node }),
 					onInput: (target) => open({ kind: "input", target }),
 					onInsert: (target) => pick({ kind: "insert", target }),

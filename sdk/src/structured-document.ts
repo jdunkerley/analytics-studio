@@ -64,6 +64,20 @@ export function operation(key: string): Operation {
 		throw Error("Unknown component.");
 	return key as Operation;
 }
+export function numberArgument(key: "number" | "filter") {
+	const input =
+		key === "number"
+			? operations.number.inputs[0]
+			: operations.filter.inputs[1];
+	return {
+		label: input.id,
+		type: input.type,
+		widget: "float" as const,
+		literal: true,
+		optional: !input.required,
+		choices: [],
+	};
+}
 export function validNumber(value: unknown): value is number {
 	return (
 		typeof value === "number" && Number.isFinite(value) && !Object.is(value, -0)
@@ -238,35 +252,39 @@ export function project(
 	const hasNumbers = doc.items.some((n) => n.operation === "number");
 	for (const node of nodes) {
 		const item = items.get(node.id);
-		if (!item || (item.operation !== "filter" && item.operation !== "join"))
-			continue;
+		if (!item || item.operation === "table") continue;
+		const source = item.operation === "number";
 		const spec = operations[item.operation];
-		const value = item.values[1];
+		const value = item.values[source ? 0 : 1];
 		const producer = typeof value === "string" ? items.get(value) : undefined;
 		const parameters: NonNullable<GraphNode["parameters"]> = {
 			key: item.operation,
 			name: item.name,
 			label: spec.label,
-			category: "Transform",
+			category: source ? "Sources" : "Transform",
 			result: spec.type,
 			aliases: [],
-			arguments: [
-				{
-					label: spec.inputs[1].id,
-					type: spec.inputs[1].type,
-					optional: true,
-					choices: producer ? [feedChoice(producer)] : [],
-					outputChoicePrefix:
-						item.operation === "join"
-							? ""
-							: hasNumbers
-								? numberPrefix
-								: undefined,
-					...(item.operation === "join"
-						? { editor: "feed" as const }
-						: { widget: "float" as const, literal: true }),
-				},
-			],
+			arguments: source
+				? [numberArgument("number")]
+				: [
+						{
+							...(item.operation === "join"
+								? {
+										label: operations.join.inputs[1].id,
+										type: operations.join.inputs[1].type,
+										optional: true,
+										editor: "feed" as const,
+									}
+								: numberArgument("filter")),
+							choices: producer ? [feedChoice(producer)] : [],
+							outputChoicePrefix:
+								item.operation === "join"
+									? ""
+									: hasNumbers
+										? numberPrefix
+										: undefined,
+						},
+					],
 			defaults: [
 				producer ? feedChoice(producer) : value == null ? "" : String(value),
 			],

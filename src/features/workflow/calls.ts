@@ -310,6 +310,7 @@ export function useCalls(
 		removed,
 		undo,
 		restore,
+		cancelArgument: store.cancelArgument,
 		cancelRedo: store.cancelRedo,
 		rename: (c: Call, name: string) => update({ ...c, name }),
 	};

@@ -18,6 +18,7 @@ import {
 	type Document,
 	feedChoice,
 	type Item,
+	numberArgument,
 	type Operation,
 	openDocument,
 	operation,
@@ -81,16 +82,7 @@ function components(
 }
 function descriptor(doc: Document, key: Operation): ComponentDescriptor {
 	const args =
-		key === "number" || key === "filter"
-			? [
-					{
-						label: key === "number" ? "Value" : "Minimum",
-						literal: true,
-						optional: key === "filter",
-						choices: [],
-					},
-				]
-			: [];
+		key === "number" || key === "filter" ? [numberArgument(key)] : [];
 	return {
 		key,
 		label: operations[key].label,
@@ -166,12 +158,22 @@ function apply(doc: Document, cmd: GraphCommand) {
 			const node = find(doc, cmd.nodeId);
 			const value = cmd.values[0];
 			if (
-				(node.operation !== "filter" && node.operation !== "join") ||
+				node.operation === "table" ||
 				cmd.operationId !== node.operation ||
 				cmd.values.length !== 1 ||
 				typeof value !== "string"
 			)
-				throw Error("Expected one optional input.");
+				throw Error("Expected one card input.");
+			if (node.operation === "number") {
+				const number = Number(value);
+				if (!value.trim() || !validNumber(number))
+					throw Error("Enter a finite number other than negative zero.");
+				return apply(doc, {
+					kind: "setValue",
+					nodeId: node.id,
+					value: number,
+				});
+			}
 			const type = operations[node.operation].inputs[1].type;
 			const producer = doc.items.find(
 				(n) => operations[n.operation].type === type && feedChoice(n) === value,

@@ -57,10 +57,24 @@ test("edit and reopen a structured graph without Code or execution", async ({
 	await expect(card("join").getByText("right · filter")).toBeVisible();
 	await editAction(p, "Undo");
 	await expect(card("join").getByText("right · table2")).toBeVisible();
-	await click("Change value for number");
-	await p.getByLabel("Value", { exact: true }).fill("12");
-	await p.keyboard.press("Enter");
-	await expect(card("number").getByText("12")).toBeVisible();
+	const value = card("number").getByRole("spinbutton", {
+		name: "value",
+		exact: true,
+	});
+	await expect(value).toHaveValue("0");
+	await expect(b("Change value for number")).toHaveCount(0);
+	await expect(b("Remove value")).toHaveCount(0);
+	await value.fill("42");
+	await value.press("Escape");
+	await expect(value).toHaveValue("0");
+	await value.fill("");
+	await value.press("Enter");
+	await expect(card("number").getByRole("alert")).toContainText(
+		"Enter a valid value",
+	);
+	await value.fill("12");
+	await value.press("Enter");
+	await expect(value).toHaveValue("12");
 	await click("Actions for table");
 	await expect(b("Delete")).toBeEnabled();
 	await click("Cancel");
@@ -112,8 +126,18 @@ test("edit and reopen a structured graph without Code or execution", async ({
 	await click("right · table2");
 	await click("Insert step");
 	await click("Filter");
-	await click("Insert");
+	await expect(p.getByRole("dialog")).toHaveCount(0);
+	await expect(b("Add argument to filter2")).toBeVisible();
 	await expect(card("filter2")).toBeVisible();
+	await click("right · filter2");
+	await click("Insert step");
+	await click("Join");
+	await expect(p.getByRole("dialog")).toHaveCount(0);
+	await expect(b("Add argument to join2")).toBeVisible();
+	await expect(card("join").getByText("right · join2")).toBeVisible();
+	await expect(card("join2").getByText("table · filter2")).toBeVisible();
+	await editAction(p, "Undo");
+	await expect(b("right · filter2")).toBeVisible();
 	await click("Rename filter2");
 	await p.getByLabel("Name", { exact: true }).fill("clean");
 	await p.keyboard.press("Enter");
@@ -774,4 +798,36 @@ test("retains exact feed names on imported Structured cards", async ({
 		await feed("right").selectOption({ value: name });
 		await expect.poll(saved).toEqual(["n4", id]);
 	}
+});
+
+test("Escape cancels a rejected Number and blur commits through history", async ({
+	page: p,
+}) => {
+	await p.goto("/");
+	await openExample(p, "structured");
+	const click = (name: string) =>
+		p.getByRole("button", { name, exact: true }).click();
+	await click("Add source");
+	await click("Number");
+	const card = p.getByRole("article", { name: "number", exact: true });
+	const field = card.getByRole("spinbutton");
+	await field.fill("-0");
+	await field.press("Enter");
+	await expect(card.getByRole("alert")).toBeVisible();
+	await expect(field).toBeFocused();
+	await p.keyboard.press("Escape");
+	await expect(field).toHaveValue("0");
+	await expect(p.locator('[data-history="redo"]')).toBeDisabled();
+	await expect(card.getByRole("alert")).toHaveCount(0);
+	await field.fill("25");
+	await field.blur();
+	await editAction(p, "Undo");
+	await expect(field).toHaveValue("0");
+	await field.fill("-0");
+	await field.press("Enter");
+	await expect(card.getByRole("alert")).toBeVisible();
+	await p.keyboard.press("Escape");
+	await expect(field).toHaveValue("0");
+	await editAction(p, "Redo");
+	await expect(field).toHaveValue("25");
 });

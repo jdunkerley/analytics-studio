@@ -377,3 +377,32 @@ it("keeps an empty card ID pending through overlapping edits and history actions
 	await again();
 	expect(writes).toBe(1);
 });
+
+it("cancels only the rejected field on an existing call without creating a redo entry", async () => {
+	const session = new CallSession();
+	const reject = async () => {
+		throw Error("Rejected");
+	};
+	const existing = {
+		...zipDraft,
+		existing: true,
+		op: { ...zipDraft.op, defaults: ["tail", ""] },
+	};
+	await session.update({ ...existing, values: ["tail", '"bad"'] }, reject);
+	function rejectedDraft() {
+		const draft = session.read().drafts[0];
+		if (!draft) throw Error("Expected a rejected edit");
+		return draft;
+	}
+	const failed = rejectedDraft();
+	expect(failed.error).toBe("Rejected");
+	session.cancelArgument(failed, 0);
+	expect(session.read().drafts).toEqual([failed]);
+	session.cancelArgument(failed, 1);
+	expect(session.read().drafts).toEqual([]);
+	expect(session.read().removed).toEqual([]);
+	expect(session.restore()).toBe(false);
+	await session.update({ ...existing, values: ["other", '"bad"'] }, reject);
+	session.cancelArgument(rejectedDraft(), 1);
+	expect(session.read().drafts).toHaveLength(1);
+});

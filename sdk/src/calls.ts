@@ -82,6 +82,24 @@ export class CallSession {
 		if (pending === undefined && drafts.includes(before))
 			this.publish({ drafts: drafts.map((c) => (c === before ? after : c)) });
 	}
+	/** Escape cancels a rejected replacement without putting it in Redo.
+	 * Keep the draft if cancelling would lose edits to another argument. */
+	cancelArgument = (card: CallDraft, index: number) => {
+		const { drafts, pending } = this.state;
+		const confirmed = card.op.defaults;
+		if (
+			pending !== undefined ||
+			!drafts.includes(card) ||
+			!card.existing ||
+			!card.error ||
+			!confirmed ||
+			confirmed.length !== card.values.length ||
+			card.values[index] === confirmed[index] ||
+			card.values.some((v, i) => i !== index && v !== confirmed[i])
+		)
+			return;
+		this.publish({ drafts: drafts.filter((c) => c !== card) });
+	};
 	discard = (card: CallDraft) => {
 		const { drafts, removed, pending } = this.state;
 		if (pending === undefined && drafts.includes(card))

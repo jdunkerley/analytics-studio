@@ -24,7 +24,10 @@ input. Use the card’s **+** to reveal **minimum** on Filter or **right**
 on Join. Choose a table for Join. For Filter, enter a number or choose
 **From** followed by the source name. Choose **Enter a value** to replace
 a connection with a number. Remove the argument to leave the input unbound.
-Select a port to swap or insert. Select a name or number to edit it inline.
+A Number starts at zero. Edit its value on the card and press Enter or
+leave the field to commit. Escape restores the previous value.
+Select a port to swap or insert. Choosing Filter or Join inserts it
+immediately. Use **+** on the new card to add optional inputs.
 The card menu offers delete and, for filters, move and bypass. Moving a filter reconnects
 all its old consumers to the upstream table before inserting it on one wire.
 
