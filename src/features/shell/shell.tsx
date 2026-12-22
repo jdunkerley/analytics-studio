@@ -5,8 +5,9 @@ import {
 	useRef,
 	useState,
 } from "react";
-
+import { type Provider, providers } from "@/projects";
 import { ChartNoAxesCombined, Monitor, Moon, Sun } from "@/ui/icons";
+export const ActiveProvider = createContext<Provider | undefined>(undefined);
 export const ProjectSlot = createContext<HTMLDivElement | null>(null);
 export const StatusSlot = createContext<HTMLDivElement | null>(null);
 export const StructuredExample = createContext(false);
@@ -14,10 +15,13 @@ export const EditableExample = createContext(false);
 
 export const FileSlot = createContext<HTMLDivElement | null>(null);
 export const EditSlot = createContext<HTMLDivElement | null>(null);
-const examples = {
+const examples: Record<string, string> = {
 	original: "Bike trips",
 	filter: "Filtered bike trips",
 	structured: "Structured graph",
+	...Object.fromEntries(
+		Object.entries(providers).map(([key, p]) => [key, p.label]),
+	),
 };
 function Menu({ name, children }: { name: string; children: ReactNode }) {
 	const root = useRef<HTMLDetailsElement>(null);
@@ -119,6 +123,7 @@ export function Shell({ children }: { children: ReactNode }) {
 	const [file, setFile] = useState<HTMLDivElement | null>(null);
 	const [edit, setEdit] = useState<HTMLDivElement | null>(null);
 	const editable = example === "filter";
+	const provider = providers[example];
 	return (
 		<div className="studio flex h-dvh flex-col">
 			<header className="studio-heading">
@@ -151,7 +156,7 @@ export function Shell({ children }: { children: ReactNode }) {
 				</Menu>
 				<Menu name="Edit">
 					<div ref={setEdit} />
-					{example === "original" && (
+					{(example === "original" || provider) && (
 						<span className="text-muted text-sm">Read-only workflow</span>
 					)}
 				</Menu>
@@ -161,7 +166,7 @@ export function Shell({ children }: { children: ReactNode }) {
 					className="flex items-center gap-2 text-muted text-sm"
 					role="status"
 				/>
-				{example === "original" && (
+				{(example === "original" || provider) && (
 					<span className="text-muted">Read-only</span>
 				)}
 				<ThemeControl />
@@ -173,7 +178,9 @@ export function Shell({ children }: { children: ReactNode }) {
 							<ProjectSlot.Provider value={menu}>
 								<StatusSlot.Provider value={editable ? slot : null}>
 									<StructuredExample.Provider value={example === "structured"}>
-										{children}
+										<ActiveProvider.Provider value={provider}>
+											{children}
+										</ActiveProvider.Provider>
 									</StructuredExample.Provider>
 								</StatusSlot.Provider>
 							</ProjectSlot.Provider>

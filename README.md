@@ -229,6 +229,51 @@ pnpm dev
 
 Open the local URL printed by Vite.
 
+### Try a local Enso project
+
+The optional adapter needs a trusted Enso engine and a compiled Enso IDE
+checkout. It was tested with engine 2026.1.1-dev and the embedded Ydoc
+protocol. Set `ENSO_BIN` to the engine executable and `ENSO_IDE_ROOT` to
+the checkout containing the built `app/ydoc-shared`, `app/ydoc-channel`
+and `app/ydoc-server` packages and installed GUI dependencies. Then run
+`pnpm dev --host 127.0.0.1` and use the printed IPv4 loopback URL.
+
+Choose **File → Enso tables**. Studio creates a disposable local project,
+opens its main module and shows the evaluated table and its row count in
+the same canvas as Bike trips. Select a card and open **Inspector** to
+inspect the result. Switching away closes the session and removes the
+temporary project. This first integration is read-only. It supports one
+tab at a time and does not open arbitrary files.
+
+Studio sends same-origin JSON POST requests to `/api/studio/open`,
+`/read` and `/close` under the same prefix. A per-tab token identifies the
+owner. Another owner receives HTTP 409 until teardown finishes. Idle
+sessions expire after 15 minutes. Use Vite’s q command to stop Studio.
+The development and preview close hooks await cleanup. Ctrl+C and abrupt
+termination can bypass those hooks. Failed cleanup is retried before another
+project opens. Studio allows six seconds for normal engine shutdown and
+six more for forced termination. Project creation has a 30-second deadline
+and skips the grace period on cancellation. If termination fails, Studio
+keeps the directory. While Studio is running, a failed project close
+(including idle expiry) schedules one automatic retry after ten seconds.
+A new open or shutdown also retries pending cleanup. A replacement project
+cannot start until cleanup succeeds. After switching away or leaving the
+page, check the server console for failures. The closed view cannot show
+a cleanup notification.
+A persistent failure can interrupt a Vite restart. Check the
+server console for the temporary directory and remove it only after its
+engine has exited.
+
+The example only accepts complete primitive tables so that partial rows cannot distort profiles. The shared
+Inspector now works even when a project has no undo history.
+
+Run `pnpm test:server` and `pnpm exec playwright test e2e/enso.spec.ts`
+with both variables set to exercise the real engine. Without them the
+normal build omits the menu entry and the engine tests report skips.
+Only enable this on a trusted local machine. The adapter requires a
+same-origin client on loopback, but the engine's own local ports are
+accessible to other processes on this machine.
+
 ## Project structure
 
 | Location                     | Responsibility                                                                                                                            |

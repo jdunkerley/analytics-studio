@@ -1,0 +1,166 @@
+// Local, opt-in, single owner. The trusted server provisions the fixture.
+export function projectRoutes(open) {
+	let owner, opening, timer, closing, controller, pendingCleanup;
+	let stopped = false;
+	let cleaning, retryTimer;
+	function scheduleRetry() {
+		if (!pendingCleanup || stopped || retryTimer) return;
+		// Retry once even when the tab has gone away. A concurrent open or
+		// shutdown shares the same cleanup promise and cannot skip it.
+		retryTimer = setTimeout(() => {
+			// Keep the spent timer until cleanup succeeds. A joined open may
+			// fail with this same cleanup and must not schedule another retry.
+			finishCleanup().catch((error) =>
+				console.error(
+					"Studio background cleanup failed",
+					error.code ?? error.name,
+				),
+			);
+		}, 10000);
+		retryTimer.unref();
+	}
+	function finishCleanup() {
+		if (!pendingCleanup) return Promise.resolve();
+		cleaning ??= Promise.resolve()
+			.then(pendingCleanup)
+			.then(() => {
+				pendingCleanup = undefined;
+				clearTimeout(retryTimer);
+				retryTimer = undefined;
+			})
+			.finally(() => {
+				cleaning = undefined;
+			});
+		return cleaning;
+	}
+	// A pagehide keepalive can overtake an earlier open on another socket.
+	const cancelled = new Set();
+	function close() {
+		clearTimeout(timer);
+		if (!opening) return finishCleanup();
+		controller.abort();
+		closing ??= opening
+			.then(
+				(project) => {
+					pendingCleanup = () => project.close();
+					return finishCleanup();
+				},
+				(error) => {
+					// A failed retry can carry a narrower fixture-only callback.
+					if (typeof error?.retryCleanup === "function")
+						pendingCleanup ??= error.retryCleanup;
+					if (
+						error !== controller.signal.reason &&
+						error?.name !== "AbortError"
+					)
+						throw error;
+				},
+			)
+			.finally(() => {
+				owner = undefined;
+				opening = undefined;
+				closing = undefined;
+				scheduleRetry();
+			});
+		return closing;
+	}
+	async function handle(req, res) {
+		function send(status, data = {}) {
+			res.writeHead(status, {
+				"Content-Type": "application/json",
+				"Cache-Control": "no-store",
+			});
+			res.end(JSON.stringify(data));
+		}
+		const host = `127.0.0.1:${req.socket.localPort}`;
+		const token = req.headers["x-studio-session"];
+		if (
+			req.socket.remoteAddress !== "127.0.0.1" ||
+			req.headers.host !== host ||
+			req.headers.origin !== `http://${host}` ||
+			req.method !== "POST" ||
+			req.headers["content-type"] !== "application/json" ||
+			typeof token !== "string" ||
+			!/^[a-f0-9-]{36}$/.test(token)
+		)
+			return send(403);
+		if (!["/open", "/close", "/read"].includes(req.url)) return send(404);
+		let size = 0;
+		const chunks = [];
+		try {
+			for await (const chunk of req) {
+				size += chunk.length;
+				if (size > 65536) return send(413);
+				chunks.push(chunk);
+			}
+			const data = JSON.parse(Buffer.concat(chunks).toString());
+			if (
+				data === null ||
+				typeof data !== "object" ||
+				Array.isArray(data) ||
+				Object.keys(data).length
+			)
+				return send(400);
+		} catch {
+			return send(400);
+		}
+		if (stopped) return send(503);
+		if (req.url === "/close") {
+			cancelled.add(token);
+			if (cancelled.size > 1024)
+				cancelled.delete(cancelled.values().next().value);
+		} else if (cancelled.has(token)) return send(409);
+		if (owner !== undefined && token !== owner) return send(409);
+		try {
+			if (req.url === "/close") {
+				await close();
+				return send(200);
+			}
+			if (closing) return send(409);
+			if (!opening) {
+				if (req.url !== "/open") return send(409);
+				owner = token;
+				controller = new AbortController();
+				const { signal } = controller;
+				opening = finishCleanup().then(() => {
+					signal.throwIfAborted();
+					return open(signal);
+				});
+			}
+			clearTimeout(timer);
+			timer = setTimeout(
+				() =>
+					close().catch((error) =>
+						console.error(
+							"Studio idle cleanup failed",
+							error.code ?? error.name,
+						),
+					),
+				15 * 60 * 1000,
+			);
+			timer.unref();
+			const active = opening;
+			const project = await active;
+			if (closing || active !== opening) return send(409);
+			const snapshot = await project.read();
+			if (closing || active !== opening) return send(409);
+			return send(200, snapshot);
+		} catch (error) {
+			if (req.url !== "/close" && cancelled.has(token)) return send(409);
+			console.error(
+				"Studio project request failed",
+				error.name,
+				error.code ?? "",
+			);
+			if (owner === token) await close().catch(() => {});
+			return send(503);
+		}
+	}
+	return Object.assign(handle, {
+		close() {
+			stopped = true;
+			clearTimeout(retryTimer);
+			return close();
+		},
+	});
+}
