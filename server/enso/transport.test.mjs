@@ -8,12 +8,25 @@ import { projectRoutes } from "./transport.mjs";
 test("local project routes isolate owners, cap bodies and never forward client paths", async (t) => {
 	const release = Promise.withResolvers();
 	const closing = Promise.withResolvers();
+	let edits = 0;
+	const keys = [];
 	let opened = 0,
 		closed = 0;
-	const routes = projectRoutes(async () => {
+	const routes = projectRoutes(async (_, key) => {
+		keys.push(key);
 		opened++;
 		return {
 			read: () => ({ revision: 1 }),
+			commit() {
+				if (!edits++)
+					throw Object.assign(Error("restored"), {
+						code: "ENSO_EDIT_REVERTED",
+					});
+				return { status: "committed" };
+			},
+			history() {
+				return { status: "committed" };
+			},
 			discover: (request) => ({
 				kind: "components",
 				components: [request.context.producer.nodeId],
@@ -21,6 +34,7 @@ test("local project routes isolate owners, cap bodies and never forward client p
 			async close() {
 				closed++;
 				closing.resolve();
+				if (edits === 1) return;
 				await release.promise;
 			},
 		};
@@ -54,7 +68,36 @@ test("local project routes isolate owners, cap bodies and never forward client p
 	assert.equal((await send("close", {}, cancelled)).status, 200);
 	assert.equal((await send("open", {}, cancelled)).status, 409);
 	assert.equal(opened, 0);
-	assert.deepEqual(await (await send("open")).json(), { revision: 1 });
+	assert.equal(
+		(await send("open", {}, { "x-studio-project": "not-a-key" })).status,
+		403,
+	);
+	const key = randomUUID();
+	assert.deepEqual(
+		await (await send("open", {}, { "x-studio-project": key })).json(),
+		{ revision: 1 },
+	);
+	assert.deepEqual(keys, [key]);
+	assert.equal((await send("status")).status, 200);
+	assert.equal(
+		(await send("status", {}, { "x-studio-session": randomUUID() })).status,
+		409,
+	);
+	const edit = { graphId: "g", baseRevision: 1, commands: [] };
+	assert.equal((await send("commit", { ...edit, path: "bad" })).status, 400);
+	assert.equal((await send("commit", { ...edit, commands: null })).status, 400);
+	assert.equal((await send("undo", edit)).status, 400);
+	assert.equal((await send("redo", edit)).status, 400);
+	const failed = await send("commit", edit);
+	if (failed.status !== 200) release.resolve();
+	assert.equal((await failed.json()).status, "rejected");
+	assert.equal(closed, 0);
+	assert.equal((await (await send("commit", edit)).json()).status, "committed");
+	assert.equal(
+		(await (await send("undo", { graphId: "g", baseRevision: 2 })).json())
+			.status,
+		"committed",
+	);
 	const query = {
 		graphId: "g",
 		revision: 1,
@@ -541,4 +584,26 @@ test("discovery rejects disconnected sessions and releases ownership", async (t)
 		409,
 	);
 	assert.equal(closed, 2);
+});
+
+test("temporary project storage isolates keys and evicts the least recently edited", async () => {
+	const { temporaryProjects } = await import("./project.mjs");
+	const open = temporaryProjects(async (_signal, source, save) => ({
+		source,
+		save,
+	}));
+	const { signal } = new AbortController();
+	for (let i = 0; i < 8; i++) (await open(signal, i)).save(String(i));
+	const first = await open(signal, 0);
+	assert.equal(first.source, "0");
+	first.save("new");
+	(await open(signal, 8)).save("ninth");
+	assert.equal((await open(signal, 1)).source, undefined);
+	assert.equal((await open(signal, 0)).source, "new");
+	assert.equal((await open(signal, 8)).source, "ninth");
+	const controller = new AbortController();
+	const cancelled = await open(controller.signal, 0);
+	controller.abort();
+	cancelled.save("lost");
+	assert.equal((await open(signal, 0)).source, "new");
 });
