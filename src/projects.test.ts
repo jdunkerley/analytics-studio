@@ -412,3 +412,66 @@ it("refreshes missing controls on a heartbeat only for the confirmed graph and r
 		vi.unstubAllEnvs();
 	}
 });
+
+it("ignores an obsolete unavailable response after a fresh source menu", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	const graph = {
+		graphId: "g",
+		revision: 1,
+		capabilities: { editSource: true, createSource: true },
+		nodes: [],
+	};
+	let release!: (r: Response) => void;
+	let first = true;
+	vi.stubGlobal("fetch", async (url: string) => {
+		if (!url.endsWith("/discover"))
+			return Response.json({
+				graph,
+				snapshot: { source: "", steps: [], logs: [] },
+			});
+		if (first) {
+			first = false;
+			return new Promise<Response>((done) => {
+				release = done;
+			});
+		}
+		return Response.json({
+			kind: "components",
+			components: [{ key: "fresh" }],
+		});
+	});
+	const { providers } = await import("./projects");
+	const project = providers.enso?.connect();
+	if (!project) throw Error();
+	try {
+		await project.readWorkflow();
+		const query = {
+			graphId: "g",
+			revision: 1,
+			context: { kind: "source" as const },
+		};
+		const old = project.discovery.discover(query);
+		await project.discovery.discover(query);
+		release(
+			Response.json({
+				kind: "unavailable",
+				retryable: true,
+				message: "waiting",
+			}),
+		);
+		await old;
+		expect(
+			await project.previewGraphEdit({
+				graphId: "g",
+				baseRevision: 1,
+				commands: [
+					{ kind: "create", operationId: "fresh", name: "x", values: [] },
+				],
+			}),
+		).toMatchObject({ status: "ready" });
+	} finally {
+		project.close();
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	}
+});

@@ -220,8 +220,13 @@ export function Outputs({
 		};
 	}, [enabled, cancel]);
 	useLayoutEffect(() => {
-		if (menu) dialog.current?.showModal();
-		else if (focusAfterSwap.current) {
+		if (menu) {
+			if (!dialog.current?.open) dialog.current?.showModal();
+			else if (menu.length)
+				dialog.current
+					.querySelector<HTMLButtonElement>(".connection-option:enabled")
+					?.focus();
+		} else if (focusAfterSwap.current) {
 			focusAfterSwap.current = false;
 			add.current?.focus();
 		}
