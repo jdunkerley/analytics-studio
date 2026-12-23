@@ -130,16 +130,19 @@ export function projectRoutes(open) {
 					? Object.keys(data).some(
 							(key) => !["graphId", "revision", "context"].includes(key),
 						) || !["append", "source"].includes(data.context?.kind)
-					: req.url === "/undo" || req.url === "/redo"
-						? Object.keys(data).some(
-								(k) => !["graphId", "baseRevision"].includes(k),
-							)
-						: req.url === "/commit"
+					: req.url === "/status"
+						? Object.keys(data).some((k) => k !== "revision") ||
+							("revision" in data && !Number.isSafeInteger(data.revision))
+						: req.url === "/undo" || req.url === "/redo"
 							? Object.keys(data).some(
-									(key) =>
-										!["graphId", "baseRevision", "commands"].includes(key),
-								) || !Array.isArray(data.commands)
-							: Object.keys(data).length)
+									(k) => !["graphId", "baseRevision"].includes(k),
+								)
+							: req.url === "/commit"
+								? Object.keys(data).some(
+										(key) =>
+											!["graphId", "baseRevision", "commands"].includes(key),
+									) || !Array.isArray(data.commands)
+								: Object.keys(data).length)
 			)
 				return send(400);
 		} catch {
@@ -189,7 +192,7 @@ export function projectRoutes(open) {
 				await close();
 				return send(409);
 			}
-			if (req.url === "/status") return send(200, project.status?.());
+			if (req.url === "/status") return send(200, project.status?.(data));
 			const snapshot =
 				req.url === "/discover"
 					? await project.discover(data)

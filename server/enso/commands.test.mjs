@@ -190,6 +190,38 @@ test("editable discovery accepts general functions, required feeds and omitted a
 	assert.equal(make(["absent"]).status, "rejected");
 	assert.equal(make(["other", "trips"]).status, "rejected");
 	assert.equal(make(["other", "False"]).status, "ready");
+	const existing = {
+		...editable,
+		nodes: [
+			...editable.nodes,
+			{
+				id: "t",
+				name: "t",
+				call: {
+					callee: "trips.combine",
+					args: [
+						{ name: "right", code: "other" },
+						{ name: "flag", code: "trips" },
+					],
+				},
+			},
+		],
+	};
+	const configure = (flag) =>
+		adapter.plan(session, existing, {
+			...edit,
+			commands: [
+				{
+					kind: "configure",
+					nodeId: "t",
+					producer,
+					operationId: d.key,
+					values: ["other", flag, JSON.stringify("changed")],
+				},
+			],
+		});
+	assert.equal(configure("trips").status, "ready");
+	assert.equal(configure("other").status, "rejected");
 	assert.equal(
 		make(["other"], { ...editable, capabilities: {} }).status,
 		"rejected",
@@ -590,4 +622,28 @@ test("rollback compares confirmed graph and results independent of live paramete
 		sameProjection(saved, { ...restored, graph: { ...graph, nodes: [] } }),
 		false,
 	);
+});
+
+test("controls refresh when a late descriptor arrives and only for an installed revision", async () => {
+	const { controlRefresh } = await import("./project.mjs");
+	let receive;
+	const session = {
+		snapshot: { entries: [] },
+		on: (_, fn) => {
+			receive = fn;
+		},
+	};
+	const graph = { revision: 3, nodes: [{}] };
+	const controls = controlRefresh(session, (g) => {
+		g.nodes[0].parameters = session.snapshot.entries[0];
+	});
+	controls.configure(graph);
+	session.snapshot.entries.push({ key: "new" });
+	receive();
+	assert.equal(controls.status(graph, 2, false), undefined);
+	assert.equal(controls.status(graph, 3, true), undefined);
+	assert.deepEqual(controls.status(graph, 3, false).graph.nodes[0].parameters, {
+		key: "new",
+	});
+	assert.equal(controls.status(graph, 3, false), undefined);
 });

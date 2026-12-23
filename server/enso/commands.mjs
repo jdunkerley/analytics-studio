@@ -167,7 +167,8 @@ export function plan(session, graph, edit) {
 				}
 				if (
 					(arg.editor === "feed" && !arg.choices.includes(value)) ||
-					(graph.nodes.some((n) => n.name === value.trim()) &&
+					((!existing || value !== descriptor.defaults[i]) &&
+						graph.nodes.some((n) => n.name === value.trim()) &&
 						!arg.feeds?.includes(value.trim()))
 				)
 					throw Error("Choose a compatible input for " + arg.label + ".");
