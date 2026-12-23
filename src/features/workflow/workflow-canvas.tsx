@@ -20,7 +20,7 @@ import {
 	EditSlot,
 	StructuredExample,
 } from "@/features/shell/shell";
-import { AddStep } from "./add-step";
+import { AddStep, AsyncComponents, Disconnected } from "./add-step";
 import { CardForm } from "./card-form";
 import { Graph, streamLayout } from "./graph";
 import { type CanvasEditor, request, submit } from "./graph-edit";
@@ -102,7 +102,8 @@ export function WorkflowCanvas({
 	const sourceSteps = nodes.flatMap((node) =>
 		node.source ? [node.source] : [],
 	);
-	const stale = status === "invalid" || status === "pending";
+	const disconnected = useContext(Disconnected);
+	const stale = disconnected || status === "invalid" || status === "pending";
 	const count = nodes.length;
 	const lastAppliedCount = useRef(count);
 	useLayoutEffect(() => {
@@ -138,7 +139,10 @@ export function WorkflowCanvas({
 				}
 			/>
 		);
-	const commands = history && (
+	const remote = useContext(AsyncComponents);
+	const actions = history ?? remote?.history;
+	const [moving, move] = useState(false);
+	const commands = actions && (
 		<>
 			{(["undo", "redo"] as const).map((action) => (
 				<button
@@ -149,10 +153,26 @@ export function WorkflowCanvas({
 					disabled={
 						locked ||
 						!!form ||
-						!(action === "undo" ? history.canUndo : history.canRedo)
+						moving ||
+						disconnected ||
+						!(action === "undo" ? actions.canUndo : actions.canRedo)
 					}
 					onClick={() => {
-						history[action]();
+						if (remote?.history) {
+							move(true);
+							report("");
+							void remote.history[action]()
+								.catch((error) =>
+									report(
+										error instanceof Error
+											? error.message
+											: "History failed. Reopen the project.",
+									),
+								)
+								.finally(() => move(false));
+							return;
+						}
+						history?.[action]();
 						if (session && "editor" in session) session.changed();
 					}}
 				>
@@ -162,10 +182,10 @@ export function WorkflowCanvas({
 		</>
 	);
 	return (
-		<CardForm.Provider value={{ open: !!form, register }}>
+		<CardForm.Provider value={{ open: !!form || moving, register }}>
 			{editSlot
-				? session &&
-					("editor" in session ? structured : filtered) &&
+				? (remote?.history ||
+						(session && ("editor" in session ? structured : filtered))) &&
 					createPortal(commands, editSlot)
 				: commands}
 			{tools && <div className="history-tools">{tools}</div>}

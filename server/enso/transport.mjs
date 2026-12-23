@@ -74,7 +74,10 @@ export function projectRoutes(open) {
 		}
 		const host = `127.0.0.1:${req.socket.localPort}`;
 		const token = req.headers["x-studio-session"];
+		const key = req.headers["x-studio-project"] ?? token;
 		if (
+			typeof key !== "string" ||
+			!/^[a-f0-9-]{36}$/.test(key) ||
 			req.socket.remoteAddress !== "127.0.0.1" ||
 			req.headers.host !== host ||
 			req.headers.origin !== `http://${host}` ||
@@ -84,7 +87,18 @@ export function projectRoutes(open) {
 			!/^[a-f0-9-]{36}$/.test(token)
 		)
 			return send(403);
-		if (!["/open", "/close", "/read", "/discover"].includes(req.url))
+		if (
+			![
+				"/open",
+				"/close",
+				"/read",
+				"/status",
+				"/discover",
+				"/commit",
+				"/undo",
+				"/redo",
+			].includes(req.url)
+		)
 			return send(404);
 		let data;
 		let size = 0;
@@ -104,7 +118,16 @@ export function projectRoutes(open) {
 					? Object.keys(data).some(
 							(key) => !["graphId", "revision", "context"].includes(key),
 						) || data.context?.kind !== "append"
-					: Object.keys(data).length)
+					: req.url === "/undo" || req.url === "/redo"
+						? Object.keys(data).some(
+								(k) => !["graphId", "baseRevision"].includes(k),
+							)
+						: req.url === "/commit"
+							? Object.keys(data).some(
+									(key) =>
+										!["graphId", "baseRevision", "commands"].includes(key),
+								) || !Array.isArray(data.commands)
+							: Object.keys(data).length)
 			)
 				return send(400);
 		} catch {
@@ -130,21 +153,23 @@ export function projectRoutes(open) {
 				const { signal } = controller;
 				opening = finishCleanup().then(() => {
 					signal.throwIfAborted();
-					return open(signal);
+					return open(signal, key);
 				});
 			}
-			clearTimeout(timer);
-			timer = setTimeout(
-				() =>
-					close().catch((error) =>
-						console.error(
-							"Studio idle cleanup failed",
-							error.code ?? error.name,
+			if (req.url !== "/status") {
+				clearTimeout(timer);
+				timer = setTimeout(
+					() =>
+						close().catch((error) =>
+							console.error(
+								"Studio idle cleanup failed",
+								error.code ?? error.name,
+							),
 						),
-					),
-				15 * 60 * 1000,
-			);
-			timer.unref();
+					15 * 60 * 1000,
+				);
+				timer.unref();
+			}
 			const active = opening;
 			const project = await active;
 			if (closing || active !== opening) return send(409);
@@ -152,10 +177,15 @@ export function projectRoutes(open) {
 				await close();
 				return send(409);
 			}
+			if (req.url === "/status") return send(200);
 			const snapshot =
 				req.url === "/discover"
 					? await project.discover(data)
-					: await project.read();
+					: req.url === "/commit"
+						? await project.commit(data)
+						: req.url === "/undo" || req.url === "/redo"
+							? await project.history(req.url.slice(1), data)
+							: await project.read();
 			if (closing || active !== opening) return send(409);
 			if (project.disconnected) {
 				await close();
@@ -164,6 +194,15 @@ export function projectRoutes(open) {
 			return send(200, snapshot);
 		} catch (error) {
 			if (req.url !== "/close" && cancelled.has(token)) return send(409);
+			if (
+				error.code === "ENSO_EDIT_REVERTED" &&
+				["/commit", "/undo", "/redo"].includes(req.url)
+			)
+				return send(200, {
+					status: "rejected",
+					message:
+						"Enso could not evaluate this change. The previous source was restored.",
+				});
 			console.error(
 				"Studio project request failed",
 				error.name,

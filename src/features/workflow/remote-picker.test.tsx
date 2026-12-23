@@ -303,3 +303,79 @@ it("starts fresh discovery when reopened before the queued close event", async (
 	reopen();
 	await screen.findByText("Third request");
 });
+it("allows a writable provider to validate a non-numeric choice through SDK preview", async () => {
+	const previewGraphEdit = vi.fn(() => ({
+		status: "ready" as const,
+		description: "Choose",
+		affected: [],
+	}));
+	const commitGraphEdit = vi.fn(async () => ({
+		status: "rejected" as const,
+		message: "Retain draft",
+	}));
+	const discovery = {
+		discover: async (): Promise<DiscoveryResult> => ({
+			kind: "components",
+			components: [
+				{
+					name: "sort",
+					label: "Sort",
+					key: "sort",
+					result: "Table",
+					category: "Ordering",
+					aliases: [],
+					arguments: [{ label: "Order", choices: ["Ascending", "Descending"] }],
+					defaults: [""],
+				},
+			],
+		}),
+	};
+	const graph = {
+		graphId: "g",
+		revision: 1,
+		capabilities: { history: false, execution: true, source: true },
+		nodes: [
+			{
+				id: "a",
+				name: "table",
+				inputs: [],
+				outputs: [{ id: "out", type: "Table" }],
+			},
+		],
+	};
+	const session = {
+		discovery,
+		graph,
+		writer: { previewGraphEdit, commitGraphEdit },
+	};
+	render(
+		<AddStep
+			trigger={createRef()}
+			producer="a"
+			session={session}
+			disabled={false}
+			focusAdded={() => {}}
+		/>,
+	);
+	const dialog = document.querySelector("dialog");
+	if (!dialog) throw Error("Missing picker");
+	dialog.showModal = () => {
+		dialog.open = true;
+	};
+	fireEvent.click(screen.getByRole("button", { name: "Add step from table" }));
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Sort · from table" }),
+	);
+	expect((screen.getByRole("combobox") as HTMLSelectElement).value).toBe("");
+	fireEvent.change(screen.getByRole("combobox"), {
+		target: { value: "Descending" },
+	});
+	expect(previewGraphEdit).toHaveBeenLastCalledWith(
+		expect.objectContaining({
+			commands: [expect.objectContaining({ values: ["Descending"] })],
+		}),
+	);
+	fireEvent.click(screen.getByRole("button", { name: "Add" }));
+	expect((await screen.findByRole("alert")).textContent).toBe("Retain draft");
+	expect(commitGraphEdit).toHaveBeenCalledOnce();
+});

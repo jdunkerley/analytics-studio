@@ -19,7 +19,10 @@ export function request(
 ): GraphEdit {
 	return { graphId: graph.graphId, baseRevision: graph.revision, commands };
 }
-export async function submit(editor: GraphEditor, edit: GraphEdit) {
+export async function submit(
+	editor: Pick<GraphEditor, "commitGraphEdit">,
+	edit: GraphEdit,
+) {
 	const result = await editor.commitGraphEdit(edit);
 	switch (result.status) {
 		case "committed":

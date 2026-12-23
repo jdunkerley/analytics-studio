@@ -12,7 +12,7 @@ export function reportRetained(dir) {
 	);
 }
 
-export async function createFixture(engine, signal, remove = rm) {
+export async function createFixture(engine, signal, saved, remove = rm) {
 	const dir = await mkdtemp(join(tmpdir(), "studio-project-"));
 	const project = join(dir, "Studio");
 	let child, exited;
@@ -60,14 +60,15 @@ export async function createFixture(engine, signal, remove = rm) {
 		if (code !== 0) throw new Error("Enso project creation failed.");
 		await writeFile(
 			join(project, "src", "Main.enso"),
-			await trackSource(`from Standard.Base import all
+			saved ??
+				(await trackSource(`from Standard.Base import all
 from Standard.Table import all
 
 main =
     trips = Table.new [["Trips", [384, 212, 161, 98]], ["Station", ["North", "East", "West", "South"]]]
     count = trips.row_count
     count + 0
-`),
+`)),
 		);
 		return { project, close };
 	} catch (error) {

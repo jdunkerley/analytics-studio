@@ -1,6 +1,8 @@
 import {
 	DiscoveryCursor,
+	type DiscoveryResult,
 	type GraphDiscovery,
+	type GraphEditor,
 	type GraphSnapshot,
 	type Operation,
 	type WorkflowSession,
@@ -8,6 +10,7 @@ import {
 import {
 	createContext,
 	type RefObject,
+	useContext,
 	useEffect,
 	useId,
 	useLayoutEffect,
@@ -23,11 +26,60 @@ import {
 	singleOutput,
 	submit,
 } from "./graph-edit";
-export type RemotePicker = { discovery: GraphDiscovery; graph: GraphSnapshot };
+export type RemotePicker = {
+	discovery: GraphDiscovery;
+	graph: GraphSnapshot;
+	writer?: GraphEditor;
+	changed?: () => void;
+	history?: {
+		canUndo: boolean;
+		canRedo: boolean;
+		undo(): Promise<void>;
+		redo(): Promise<void>;
+	};
+};
+export const Disconnected = createContext(false);
 export const AsyncComponents = createContext<RemotePicker | undefined>(
 	undefined,
 );
 
+type Choice = Operation | Omit<Operation, "append">;
+function choicesFor(
+	result: DiscoveryResult,
+	graph: GraphSnapshot,
+	producer: string | undefined,
+	writer?: GraphEditor,
+): readonly Choice[] {
+	if (result.kind !== "components")
+		throw Error(
+			result.kind === "unavailable"
+				? result.message
+				: "Workflow changed. Try again.",
+		);
+	return result.components.map((d) => ({
+		...d,
+		id: d.key,
+		producer,
+		component: d,
+		validate: (name, values) => {
+			if (!writer) return "This project is read-only.";
+			const preview = writer.previewGraphEdit(
+				request(graph, {
+					kind: "create",
+					operationId: d.key,
+					name,
+					values,
+					producer: producer ? singleOutput(graph, producer) : undefined,
+				}),
+			);
+			return preview.status === "ready"
+				? undefined
+				: preview.status === "rejected"
+					? preview.message
+					: "Workflow changed. Choose again.";
+		},
+	}));
+}
 export function AddStep({
 	session,
 	trigger,
@@ -43,6 +95,7 @@ export function AddStep({
 	trigger: RefObject<HTMLButtonElement | null>;
 	disabled: boolean;
 }) {
+	const disconnected = useContext(Disconnected);
 	const hint = useId();
 	const native = "editor" in session ? session : undefined;
 	const remote = "discovery" in session ? session : undefined;
@@ -63,7 +116,7 @@ export function AddStep({
 	const [editingCard, setEditingCard] = useState(false);
 	const [pending, setPending] = useState(false);
 	const [menu, setMenu] = useState<readonly Choice[]>();
-	type Choice = Operation | Omit<Operation, "append">;
+
 	function available(): readonly Choice[] | undefined {
 		if ("editor" in session && graph) {
 			const result = session.editor.discover({
@@ -73,30 +126,7 @@ export function AddStep({
 					? { kind: "append", producer: singleOutput(graph, producer) }
 					: { kind: "source" },
 			});
-			if (result.kind !== "components")
-				throw Error(
-					result.kind === "unavailable"
-						? result.message
-						: "Workflow changed. Try again.",
-				);
-			return result.components.map((d) => ({
-				...d,
-				id: d.key,
-				producer,
-				component: d,
-				validate: (name, values) => {
-					const result = session.editor.previewGraphEdit(
-						request(graph, {
-							kind: "create",
-							operationId: d.key,
-							producer: producer ? singleOutput(graph, producer) : undefined,
-							name,
-							values,
-						}),
-					);
-					return result.status === "rejected" ? result.message : undefined;
-				},
-			}));
+			return choicesFor(result, graph, producer, session.editor);
 		}
 		return "operations" in session
 			? session.operations?.filter(
@@ -114,21 +144,7 @@ export function AddStep({
 					producer: singleOutput(target.graph, id),
 				});
 				if (!result) return;
-				if (result.kind !== "components")
-					throw Error(
-						result.kind === "unavailable"
-							? result.message
-							: "Workflow changed. Try again.",
-					);
-				setMenu(
-					result.components.map((d) => ({
-						...d,
-						id: d.key,
-						producer: id,
-						component: d,
-						validate: () => d.unavailable ?? "This project is read-only.",
-					})),
-				);
+				setMenu(choicesFor(result, target.graph, id, target.writer));
 			} catch (reason) {
 				if (active)
 					report(
@@ -170,10 +186,12 @@ export function AddStep({
 	}, [open, choice, editingCard, onlyConnections, loading]);
 	if (!options || (!open && producer && !options.length && !connect && !remote))
 		return null;
-	const issue =
-		choice?.component?.unavailable ?? choice?.validate(name, values);
+	const issue = disconnected
+		? "Connection lost. Close this dialog and reopen the project."
+		: (choice?.component?.unavailable ?? choice?.validate(name, values));
 	const valid = choice && !issue;
-	const inspectOnly = !!remote;
+	const inspectOnly =
+		!!remote && (!remote.writer || !!choice?.component?.unavailable);
 	const field = "block w-full mt-1 p-2 rounded-md border border-line bg-white";
 	return (
 		<>
@@ -196,7 +214,9 @@ export function AddStep({
 				}
 				type="button"
 				disabled={
-					disabled || (!native && !remote && !options.length && !connect)
+					disconnected ||
+					disabled ||
+					(!native && !remote && !options.length && !connect)
 				}
 				title={
 					connect
@@ -253,7 +273,7 @@ export function AddStep({
 				}}
 				aria-describedby={editingCard ? hint : undefined}
 				onCancel={(e) => {
-					if (pending) e.preventDefault();
+					if (pending && !disconnected) e.preventDefault();
 				}}
 				className="component-panel"
 			>
@@ -325,17 +345,20 @@ export function AddStep({
 						className="space-y-3"
 						onSubmit={async (e) => {
 							e.preventDefault();
-							if (!valid || pending || "discovery" in session) return;
+							if (!valid || pending) return;
 							setPending(true);
 							report("");
 							try {
-								if ("editor" in session) {
+								if ("editor" in session || "discovery" in session) {
+									const writer =
+										"editor" in session ? session.editor : session.writer;
+									if (!writer) return;
 									if (!graph || graph.revision !== openedAt.current)
 										throw Error(
 											"Workflow changed. Choose the component again.",
 										);
-									await submit(
-										session.editor,
+									const result = await submit(
+										writer,
 										request(graph, {
 											kind: "create",
 											operationId: choice.id,
@@ -346,14 +369,22 @@ export function AddStep({
 												: undefined,
 										}),
 									);
-									session.changed();
+									if (!result) throw Error("Step was not created.");
+									session.changed?.();
+									if ("discovery" in session) {
+										dialog.current?.close();
+										if (result.affected[0]) focusAdded(result.affected[0]);
+										return;
+									}
 								} else if ("append" in choice)
 									await appendStep(session, choice, name, values, openedAt);
 								dialog.current?.close();
 								const added = (
 									"editor" in session
 										? session.editor.readGraph().nodes
-										: session.read().snapshot.steps
+										: "read" in session
+											? session.read().snapshot.steps
+											: []
 								).find((step) => step.name === name);
 								if (added) focusAdded(added.id);
 							} catch (reason) {
@@ -429,6 +460,9 @@ export function AddStep({
 												value={a.choices.includes(value) ? value : ""}
 												onChange={(e) => update(e.target.value)}
 											>
+												{remote && !a.literal && (
+													<option value="">Choose a value</option>
+												)}
 												{a.choices.map((v) => (
 													<option key={v}>{v}</option>
 												))}
@@ -480,7 +514,7 @@ export function AddStep({
 				)}
 				<button
 					type="button"
-					disabled={pending}
+					disabled={pending && !disconnected}
 					className="disclosure mt-3"
 					onClick={() => dialog.current?.close()}
 				>

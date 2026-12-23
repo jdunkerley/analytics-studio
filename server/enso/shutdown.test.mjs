@@ -42,6 +42,7 @@ test("failed startup retains a way to remove its temporary directory", async () 
 	const failure = await createFixture(
 		"missing-engine-for-studio-test",
 		undefined,
+		undefined,
 		async (dir, options) => {
 			if (++attempts === 1)
 				throw Object.assign(Error("busy"), { code: "EBUSY" });
@@ -111,6 +112,7 @@ for (const reason of ["abort", "timeout"]) {
 			createFixture(
 				process.execPath,
 				controller.signal,
+				undefined,
 				async (dir, options) => {
 					events.push("remove");
 					await rm(dir, options);
