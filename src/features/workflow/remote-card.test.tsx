@@ -485,7 +485,8 @@ it("handles Escape on False and on Remove for an optional password", async () =>
 	expect(document.activeElement).toBe(button("Add argument to trips"));
 	expect(writer.commitGraphEdit).not.toHaveBeenCalled();
 });
-function inlineCanvas() {
+function inlineCanvas(initial = "2") {
+	const bound = initial === "feed";
 	const { source, remote } = fixture();
 	const onCalls = vi.fn();
 	const parameters = {
@@ -498,12 +499,12 @@ function inlineCanvas() {
 		arguments: [
 			{
 				label: "count rows",
-				choices: [],
+				choices: bound ? ["feed"] : [],
 				literal: true,
 				widget: "integer" as const,
 			},
 		],
-		defaults: ["2"],
+		defaults: [initial],
 	};
 	const graph = {
 		...remote.graph,
@@ -548,4 +549,64 @@ it("locks inline arguments while remote history is pending", async () => {
 	expect(field.disabled).toBe(true);
 	finish();
 	await waitFor(() => expect(field.disabled).toBe(false));
+});
+
+it("keeps a rejected draft over a feed until Escape", () => {
+	const { onCalls, field } = inlineCanvas("feed");
+	fireEvent.change(field, { target: { value: "" } });
+	const number = screen.getByRole("spinbutton") as HTMLInputElement;
+	fireEvent.change(number, { target: { value: "1.5" } });
+	fireEvent.blur(number);
+	expect(onCalls).toHaveBeenLastCalledWith("draft");
+	fireEvent.focus(number);
+	fireEvent.blur(number);
+	expect(number.value).toBe("1.5");
+	expect(screen.getByRole("alert").textContent).toContain("valid value");
+	expect(onCalls).toHaveBeenLastCalledWith("draft");
+	fireEvent.keyDown(number, { key: "Escape" });
+	expect(screen.queryByRole("spinbutton")).toBeNull();
+	expect(screen.queryByRole("alert")).toBeNull();
+	expect(onCalls).toHaveBeenLastCalledWith("idle");
+});
+
+it("restores the feed when an opened value is left untouched", () => {
+	const { onCalls, field } = inlineCanvas("feed");
+	fireEvent.change(field, { target: { value: "" } });
+	fireEvent.blur(screen.getByRole("spinbutton"));
+	expect(screen.queryByRole("spinbutton")).toBeNull();
+	expect(onCalls).toHaveBeenLastCalledWith("idle");
+});
+
+// jsdom does not report badInput. Browsers leave the value empty for "-" or "1e".
+function partial(field: HTMLElement, badInput: boolean) {
+	Object.defineProperty(field, "validity", {
+		configurable: true,
+		value: { badInput, valid: !badInput },
+	});
+	fireEvent.input(field);
+}
+it.each(["", "feed"])(
+	"guards an incomplete number and releases it when cleared from %j",
+	(initial) => {
+		const { onCalls, field } = inlineCanvas(initial);
+		if (initial) fireEvent.change(field, { target: { value: "" } });
+		const number = screen.getByRole("spinbutton");
+		partial(number, true);
+		expect(onCalls).toHaveBeenLastCalledWith("draft");
+		partial(number, false);
+		expect(onCalls).toHaveBeenLastCalledWith("idle");
+		fireEvent.blur(number);
+		expect(screen.queryByRole("alert")).toBeNull();
+		expect(onCalls).toHaveBeenLastCalledWith("idle");
+	},
+);
+
+it("explains an incomplete number on Enter and keeps its guard", () => {
+	const { onCalls } = inlineCanvas("");
+	const number = screen.getByRole("spinbutton");
+	number.focus();
+	partial(number, true);
+	fireEvent.keyDown(number, { key: "Enter" });
+	expect(screen.getByRole("alert").textContent).toContain("valid value");
+	expect(onCalls).toHaveBeenLastCalledWith("draft");
 });
