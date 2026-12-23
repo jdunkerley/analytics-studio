@@ -59,15 +59,54 @@ export function methods(snapshot, { receivers, modules }) {
 export function discoverMethods(session, graph, request) {
 	if (request.context?.kind !== "append")
 		return { kind: "unavailable", message: "Output unavailable." };
+	const snapshot = session.snapshot;
+	if (!snapshot) {
+		const validation = discoverGraph(graph, request, undefined, () => []);
+		if (validation.kind !== "components") return validation;
+		return {
+			kind: "unavailable",
+			message: session.refreshing
+				? "Suggestions are refreshing. Try again shortly."
+				: "Suggestions out of sync. Reopen the project.",
+		};
+	}
 	return discoverGraph(graph, request, undefined, ({ producer }) => {
-		const receivers = session.types.get(producer.nodeId) ?? [];
+		const parents = new Map();
+		for (const { suggestion: s } of snapshot.entries) {
+			if (s.type === "type" && s.parentType && !s.fromCatalogue)
+				parents.set(`${s.module}.${s.name}`, s.parentType);
+		}
+		const direct = session.types.get(producer.nodeId) ?? [];
+		const types = new Set(direct);
+		for (const type of types) {
+			const parent = parents.get(type);
+			if (parent) types.add(parent);
+		}
+		const receivers = [...types];
 		const modules = [
 			"Standard.Base",
 			"Standard.Table",
 			"local.Studio.Main",
 			...receivers.map((t) => t.slice(0, t.lastIndexOf("."))),
 		];
-		return methods(session.snapshot, { receivers, modules }).map((d) => ({
+		const choices = methods(snapshot, { receivers, modules });
+		const byType = new Map();
+		for (const choice of choices) {
+			if (!byType.has(choice.receiverType)) byType.set(choice.receiverType, []);
+			byType.get(choice.receiverType).push(choice);
+		}
+		const visible = new Set();
+		for (const receiver of direct) {
+			const seenTypes = new Set(),
+				names = new Set();
+			for (let t = receiver; t && !seenTypes.has(t); t = parents.get(t)) {
+				seenTypes.add(t);
+				const local = byType.get(t) ?? [];
+				for (const d of local) if (!names.has(d.name)) visible.add(d);
+				for (const d of local) names.add(d.name);
+			}
+		}
+		return [...visible].map((d) => ({
 			...d,
 			arguments: d.arguments.map((a) => ({
 				...a,

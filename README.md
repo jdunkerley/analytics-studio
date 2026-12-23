@@ -256,10 +256,11 @@ in the same page opens a new session with the last confirmed edits.
 The local server keeps up to eight recently edited examples in memory.
 Reloading the page, restarting Studio or eviction starts a fresh example.
 
-Studio lists direct receiver methods from the initial Enso suggestions
-for this fixture's imports. Other methods are available for inspection.
+Each time you open the picker, Studio reads Enso's latest suggestions for
+the receiver and its parent types within the fixture's imports. Reopen
+the picker to see methods added, changed or removed during the session.
 Only the two table operations above accept edits, with integer arguments
-or omitted defaults. Changes to the library index require reopening.
+or omitted defaults. Other methods are available for inspection.
 
 Studio sends same-origin JSON POST requests to `/api/studio/open`,
 `/read`, `/status`, `/discover`, `/commit`, `/undo`, `/redo` and `/close` under the same prefix. A per-tab token identifies the
