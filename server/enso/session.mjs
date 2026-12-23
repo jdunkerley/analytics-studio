@@ -305,10 +305,11 @@ export function liveSuggestions(index, load, needsTable = () => true) {
 	let streamed = false;
 	let required = needsTable();
 	function checkImports() {
-		if (!streamed || required === needsTable()) return;
+		if (pendingProject || !streamed || required === needsTable()) return;
 		required = needsTable();
 		rebuildingUntil = ready(index.entries) ? 0 : Date.now() + 30000;
 	}
+	let pendingProject;
 	let queued,
 		failed = false;
 	async function receive(batch) {
@@ -331,22 +332,68 @@ export function liveSuggestions(index, load, needsTable = () => true) {
 			failed = true;
 			return;
 		}
+		// During reset the engine can report the same final version for a
+		// project update and a concurrent library insert. Hold an apparent
+		// one-version gap until the next batch accounts for that increment.
+		if (pendingProject) {
+			const project = pendingProject;
+			pendingProject = undefined;
+			if (
+				batch.currentVersion === project.currentVersion &&
+				batch.updates.length &&
+				batch.updates.every(
+					(u) =>
+						u?.type === "Add" &&
+						u.suggestion?.module?.startsWith?.("Standard."),
+				)
+			) {
+				index.merge({ ...project, currentVersion: project.currentVersion - 1 });
+			} else {
+				batch = {
+					currentVersion: Math.max(
+						project.currentVersion,
+						batch.currentVersion,
+					),
+					updates: [],
+				};
+			}
+		} else if (
+			rebuildingUntil &&
+			index.hasGap(batch) &&
+			batch.updates.length &&
+			!gap(index.currentVersion + 1, batch, index.entries) &&
+			batch.updates.some((u) => u?.suggestion?.module === "local.Studio.Main")
+		) {
+			pendingProject = batch;
+			return;
+		}
 		if (!index.hasGap(batch)) {
 			index.merge(batch);
 			if (rebuildingUntil && ready(index.entries)) rebuildingUntil = 0;
 			return;
 		}
-		queued = [];
 		try {
-			const boundary = replyBoundary(queued);
-			const fresh = await load(boundary.dispatch);
-			if (fresh.entries.length && fresh.currentVersion < batch.currentVersion)
-				throw Error("Incomplete suggestion snapshot");
-			index = initialSuggestions(fresh, queued, boundary.covered);
-			streamed = !fresh.entries.length;
-			required = needsTable();
-			rebuildingUntil =
-				!fresh.entries.length && !ready(index.entries) ? Date.now() + 30000 : 0;
+			let minimum = batch.currentVersion;
+			for (let attempt = 0; attempt < 2; attempt++) {
+				queued = [];
+				const boundary = replyBoundary(queued);
+				const fresh = await load(boundary.dispatch);
+				if (fresh.entries.length && fresh.currentVersion < minimum)
+					throw Error("Incomplete suggestion snapshot");
+				const candidate = initialSuggestions(fresh, queued, boundary.covered);
+				if (candidate.invalid) {
+					for (const update of queued)
+						minimum = Math.max(minimum, update.currentVersion);
+					continue;
+				}
+				index = candidate;
+				streamed = !fresh.entries.length;
+				required = needsTable();
+				rebuildingUntil =
+					streamed && !ready(index.entries) ? Date.now() + 30000 : 0;
+				return;
+			}
+			failed = true;
 		} catch {
 			failed = true;
 		} finally {

@@ -63,13 +63,16 @@ export function discoverMethods(session, graph, request) {
 	if (!source && request.context?.kind !== "append")
 		return { kind: "unavailable", message: "Output unavailable." };
 	const snapshot = session.snapshot;
-	if (!snapshot)
+	if (!snapshot) {
+		const validation = discoverGraph(graph, request, undefined, () => []);
+		if (validation.kind !== "components") return validation;
 		return {
 			kind: "unavailable",
 			message: session.refreshing
 				? "Suggestions are refreshing. Try again shortly."
 				: "Suggestions out of sync. Reopen the project.",
 		};
+	}
 	if (source) {
 		return discoverGraph(graph, request, undefined, () =>
 			methods(snapshot, {

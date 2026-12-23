@@ -252,7 +252,15 @@ test("a new project method enters discovery without reopening the project", {
 	const copy = liveSuggestions(initialSuggestions(prior, []), (reply) =>
 		session.request("search/getSuggestionsDatabase", {}, reply),
 	);
-	const off = session.on("search/suggestionsDatabaseUpdates", copy.receive);
+	const batches = [];
+	const off = session.on("search/suggestionsDatabaseUpdates", (batch) => {
+		batches.push([
+			batch.currentVersion,
+			batch.updates.length,
+			batch.updates[0]?.suggestion?.module,
+		]);
+		return copy.receive(batch);
+	});
 	try {
 		const resync = copy.receive({
 			currentVersion: prior.currentVersion + 2,
@@ -262,6 +270,10 @@ test("a new project method enters discovery without reopening the project", {
 		await resync;
 		for (let i = 0; i < 300 && !copy.snapshot && copy.refreshing; i++)
 			await delay(100);
+		assert.ok(
+			copy.snapshot,
+			"Incomplete refresh. Received " + JSON.stringify(batches),
+		);
 		for (const module of ["Standard.Base.Data.Numbers", "local.Studio.Main"])
 			assert.ok(
 				copy.snapshot?.entries.some(
