@@ -336,10 +336,10 @@ export function initialSuggestions(
 }
 // A streamed reset has no completion event. Wait for the project and the
 // receiver families the example exposes, regardless of notification order.
-function suggestionsReady(entries, needsTable = true) {
+function suggestionsReady(entries, needsTable, editable) {
 	let project = false,
 		number = !needsTable,
-		source = !needsTable,
+		source = !needsTable || !editable,
 		table = !needsTable;
 	for (const { suggestion: s } of entries.values()) {
 		if (s.type !== "method" || s.fromCatalogue) continue;
@@ -362,7 +362,12 @@ function suggestionsReady(entries, needsTable = true) {
 }
 // Equal-version notifications can contain distinct changes. When versions
 // jump, never offer a partial index to discovery or commit validation.
-export function liveSuggestions(index, load, needsTable = () => true) {
+export function liveSuggestions(
+	index,
+	load,
+	needsTable = () => true,
+	editable = false,
+) {
 	let rebuildingUntil = 0;
 	let streamed = index.streamed;
 	let required = needsTable();
@@ -380,7 +385,7 @@ export function liveSuggestions(index, load, needsTable = () => true) {
 	function ready() {
 		return (
 			index.pendingVersion === undefined &&
-			suggestionsReady(index.entries, needsTable())
+			suggestionsReady(index.entries, needsTable(), editable)
 		);
 	}
 
@@ -562,7 +567,12 @@ export async function startupSuggestions(request, updates, retries = 1) {
 	}
 	return { index, processed: updates.length, retries };
 }
-export async function openSession({ engine, project, signal }) {
+export async function openSession({
+	engine,
+	project,
+	signal,
+	editable = false,
+}) {
 	signal?.throwIfAborted();
 	const port = await freePort(),
 		rootId = randomUUID(),
@@ -716,7 +726,11 @@ export async function openSession({ engine, project, signal }) {
 			startup,
 			(entries) =>
 				nodes.every((n) => types.has(n.id)) &&
-				suggestionsReady(entries, imports.includes("Standard.Table.Table")),
+				suggestionsReady(
+					entries,
+					imports.includes("Standard.Table.Table"),
+					editable,
+				),
 			timers.setTimeout,
 			(index) => {
 				stop();
@@ -724,6 +738,7 @@ export async function openSession({ engine, project, signal }) {
 					index,
 					(reply) => request("search/getSuggestionsDatabase", {}, reply),
 					() => file.imports.includes("Standard.Table.Table"),
+					editable,
 				);
 				on("search/suggestionsDatabaseUpdates", live.receive);
 				on("closed", live.stop);
