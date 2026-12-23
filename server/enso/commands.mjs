@@ -83,9 +83,10 @@ export function plan(session, graph, edit) {
 					...node,
 					inputs: node.inputs.map((input) => ({
 						...input,
-						// During recovery a known receiver exclusion still applies.
+						// During recovery known exclusions still apply.
 						compatibleSources:
-							!snapshot && input.id === "self"
+							!snapshot &&
+							(input.id === "self" || !input.compatibleSources?.length)
 								? input.compatibleSources?.filter(
 										(id) =>
 											graph.nodes.find((n) => n.id === id)?.outputs[0]?.type ===

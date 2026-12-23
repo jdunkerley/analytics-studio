@@ -333,9 +333,19 @@ export function wireSources(snapshot, graph) {
 		}
 		return cache.get(node.id);
 	}
+	const competingSources = (callee) =>
+		methods(snapshot, {
+			sources: true,
+			receivers: [],
+			modules: graph.imports ?? [],
+		}).filter((d) => d.label === callee).length > 1;
 	return (node, descriptor) => {
 		if (!descriptor) {
 			const input = node.inputs.find((p) => p.id === "self");
+			const reject = () => {
+				for (const input of node.inputs) input.compatibleSources = [];
+			};
+			if (!input && competingSources(node.call.callee)) reject();
 			const receiver = graph.nodes.find(
 				(n) => n.id === input?.binding?.source?.nodeId,
 			);
@@ -344,12 +354,12 @@ export function wireSources(snapshot, graph) {
 				// Missing metadata permits a type fallback. Competing methods do not.
 				const ambiguous = (n) =>
 					receiverKeys(n).has(name) && receiverKeys(n).get(name) === undefined;
-				input.compatibleSources = ambiguous(receiver)
-					? []
-					: graph.nodes
-							.slice(0, graph.nodes.indexOf(node))
-							.filter((n) => n.outputs[0]?.type === input.type && !ambiguous(n))
-							.map((n) => n.id);
+				if (ambiguous(receiver)) reject();
+				else
+					input.compatibleSources = graph.nodes
+						.slice(0, graph.nodes.indexOf(node))
+						.filter((n) => n.outputs[0]?.type === input.type && !ambiguous(n))
+						.map((n) => n.id);
 			}
 			return;
 		}

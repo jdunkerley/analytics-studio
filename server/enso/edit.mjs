@@ -25,16 +25,17 @@ async function evaluate(
 	let complete = false,
 		grace;
 	const ready = () => {
-		clearTimeout(grace);
 		if (!complete) return;
 		if (errors.size) {
 			if (!restoredTypes) return failed();
 			// Enso batches card updates every second but sends completion at once.
 			// A candidate error can therefore arrive during the restore. Give the
-			// restored value time to replace it.
-			grace = setTimeout(failed, 5000);
+			// restored value time to replace it, however many updates arrive.
+			grace ??= setTimeout(failed, 5000);
 			return;
 		}
+		clearTimeout(grace);
+		grace = undefined;
 		if (!needed.size) done.resolve();
 	};
 	const listen = (method, f) =>
@@ -105,6 +106,7 @@ export async function replaceSource(
 	writing.add(session);
 	const path = { rootId: session.rootId, segments: ["src", "Main.enso"] };
 	let opened;
+	let saving = false;
 	let reverted, closeError;
 	try {
 		opened = await session.request("text/openFile", { path });
@@ -200,11 +202,14 @@ export async function replaceSource(
 						{ previewFailed: true },
 					);
 				}
+				saving = true;
 				await session.request("text/save", {
 					path,
 					currentVersion: edit.newVersion,
 				});
 			} catch (error) {
+				// Enso may have saved this verified edit before the session closed.
+				if (saving && session.closed) onSaved?.(content);
 				if (!(error instanceof EvaluationFailed)) throw resync(error);
 				try {
 					// The candidate has reached its terminal event. Check errors on

@@ -18,9 +18,10 @@ Do not imply that Escape can cancel code already executing.
 
 Use the existing development-only execution gate. Before the first user
 execution, explain that edits run automatically after a pause with the
-user's file and network permissions and that Undo cannot reverse external
-effects. Keep the saved-code warning on reopen. Declining must leave the
-text editable and unexecuted. Never prompt or retry in a loop.
+user's file and network permissions, that a failed edit may run the
+previous code again and that Undo cannot reverse external effects.
+Keep the saved-code warning on reopen. Declining must leave the text
+editable and unexecuted. Never prompt or retry in a loop.
 
 ## Data flow and failures
 

@@ -88,6 +88,9 @@ function localProject(onLost?: () => void): Project {
 		// A different owner means this token no longer holds the project.
 		if (method === "close" && response.status === 409) return;
 		if (method === "commit" && response.status === 413) return oversized;
+		// A server from before control refreshes accepts only an empty status check.
+		if (method === "status" && response.status === 400 && json !== "{}")
+			return request(method);
 		if (!response.ok)
 			throw Error(
 				response.status === 409

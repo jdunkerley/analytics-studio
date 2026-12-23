@@ -262,7 +262,7 @@ On the edge of **trips**, choose **+**, search for **take** and enter
 **row_count** to the resulting table to see its size. Use **Edit → Undo**
 and **Edit → Redo** to replay these edits. Enso saves to the disposable
 project only. Switching away clears undo history. Returning through File
-in the same page opens a new session with the last confirmed edits.
+in the same page opens a new session with the last edits the server saved.
 The local server keeps up to eight recently edited examples in memory.
 Reloading the page, restarting Studio or eviction starts a fresh example.
 
@@ -325,7 +325,7 @@ Removing the argument restores its default. Multiline expressions stay in
 Code. Password binding is unavailable without a secure credential provider.
 Date and time fields use local values. Explicit zones and higher precision
 stay in expressions. Use the sample's unaliased imports for **+ Source**. Changing to an alias
-requires writing the constructor in Code. Reopening runs the confirmed
+requires writing the constructor in Code. Reopening runs the last saved
 module again, including any external effects. Studio never automatically
 recomputes a slow saved module at startup. If that module no longer runs,
 Studio shows the last Code the server saved so you can copy it. This never
@@ -345,7 +345,9 @@ sends the project's private key. It never starts or closes a session. Idle
 sessions expire after 15 minutes. A status check every five seconds does
 not extend this timeout. After connection loss, previews are stale and
 edits are disabled. Copy any open draft before switching away and back
-through File. Reopening restores the last source the server saved.
+through File. Reopening restores the last source the server saved. If the
+connection to Enso closes while it saves an edit that ran successfully,
+the server keeps that edit.
 
 Use Vite’s q command to stop Studio.
 The development and preview close hooks await cleanup. Ctrl+C and abrupt

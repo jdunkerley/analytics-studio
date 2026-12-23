@@ -282,13 +282,18 @@ async function openProject(signal, saved, save, editable) {
 export function temporaryProjects(open) {
 	// Keep only confirmed modules, never unexecuted drafts or client paths.
 	const saved = new Map();
-	const start = (signal, key) =>
-		open(signal, saved.get(key), (content) => {
-			if (signal.aborted) return;
+	// The routes run one session at a time.
+	let latest;
+	const start = (signal, key) => {
+		latest = signal;
+		return open(signal, saved.get(key), (content) => {
+			// A closing session can still save, but never over a newer session.
+			if (latest !== signal) return;
 			saved.delete(key);
 			saved.set(key, content);
 			if (saved.size > 8) saved.delete(saved.keys().next().value);
 		});
+	};
 	return Object.assign(start, { saved: (key) => saved.get(key) });
 }
 export function routes(editable = false) {
