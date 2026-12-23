@@ -536,3 +536,28 @@ test("startup discards old Table entries at a zero reset before the next notific
 	);
 	assert.deepEqual([...db.entries.keys()], [2]);
 });
+
+test("a scalar project recovers without Table", async () => {
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 2, entries: [] }, []),
+		async () => ({ currentVersion: 0, entries: [] }),
+		() => false,
+	);
+	await db.receive({ currentVersion: 5, updates: [] });
+	await db.receive({
+		currentVersion: 1,
+		updates: [
+			{
+				type: "Add",
+				id: 1,
+				suggestion: {
+					module: "local.Studio.Main",
+					name: "main",
+					type: "method",
+					arguments: [],
+				},
+			},
+		],
+	});
+	assert.equal(db.snapshot?.currentVersion, 1);
+});

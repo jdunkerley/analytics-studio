@@ -142,7 +142,7 @@ export function Workflow({
 	const locked = pending || moving || lost || !!form;
 	const guard = useContext(LeaveGuard);
 	const dirty = !!draft;
-	const blockSwitch = pending || moving || (!!form && !lost);
+	const blockSwitch = pending || moving;
 	useLayoutEffect(() => {
 		if (!dirty && !blockSwitch && !form) return;
 		function warn(event: BeforeUnloadEvent) {

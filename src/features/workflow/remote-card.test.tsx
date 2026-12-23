@@ -128,6 +128,15 @@ it("guards a disconnected write until it settles, then permits discarding the dr
 	);
 	try {
 		const ui = render(view(false));
+		fireEvent.click(button("Change expression for trips"));
+		const draft = screen.getByLabelText("Expression");
+		fireEvent.change(draft, { target: { value: "table.take 7" } });
+		fireEvent.blur(draft);
+		expect(guard.current?.()).toBe(false);
+		expect(guard.current?.()).toBe(true);
+		expect(writer.commitGraphEdit).not.toHaveBeenCalled();
+		confirm.mockClear().mockReturnValueOnce(false);
+		fireEvent.keyDown(draft, { key: "Escape" });
 		fireEvent.click(button("Rename trips"));
 		const input = screen.getByLabelText("Name") as HTMLInputElement;
 		fireEvent.change(input, { target: { value: "rides" } });

@@ -297,3 +297,28 @@ test(
 		}
 	},
 );
+
+test(
+	"creation cannot capture a reference in the final result",
+	real,
+	async () => {
+		const source = await trackSource(
+			code.replace("    count\n", "    helper count\n"),
+		);
+		await assert.rejects(
+			editSource(source, { kind: "create", name: "helper", values: ["[]"] }),
+			/result/,
+		);
+	},
+);
+test("derive unaliased module paths from imports", real, async () => {
+	const { imports } = await projectGraph(
+		await trackSource(
+			"import Standard.Base.Data.Vector\nfrom Standard.Base.Data import Map\n" +
+				code,
+		),
+		identity,
+	);
+	assert.ok(imports.includes("Standard.Base.Data.Vector"));
+	assert.ok(imports.includes("Standard.Base.Data.Map"));
+});

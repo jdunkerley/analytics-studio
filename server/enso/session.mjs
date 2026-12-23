@@ -285,7 +285,13 @@ function tableReady(entries) {
 }
 // Equal-version notifications can contain distinct changes. When versions
 // jump, never offer a partial index to discovery or commit validation.
-export function liveSuggestions(index, load) {
+export function liveSuggestions(index, load, needsTable = () => true) {
+	const ready = (entries) =>
+		needsTable()
+			? tableReady(entries)
+			: [...entries.values()].some(
+					(e) => e.suggestion.module === "local.Studio.Main",
+				);
 	let rebuildingUntil = 0;
 	let queued,
 		failed = false;
@@ -310,7 +316,7 @@ export function liveSuggestions(index, load) {
 		}
 		if (!index.hasGap(batch)) {
 			index.merge(batch);
-			if (rebuildingUntil && tableReady(index.entries)) rebuildingUntil = 0;
+			if (rebuildingUntil && ready(index.entries)) rebuildingUntil = 0;
 			return;
 		}
 		queued = [];
@@ -334,9 +340,7 @@ export function liveSuggestions(index, load) {
 				index.merge(update);
 			}
 			rebuildingUntil =
-				!fresh.entries.length && !tableReady(index.entries)
-					? Date.now() + 30000
-					: 0;
+				!fresh.entries.length && !ready(index.entries) ? Date.now() + 30000 : 0;
 		} catch {
 			failed = true;
 		} finally {
@@ -528,6 +532,7 @@ export async function openSession({ engine, project, signal }) {
 			graphId: rootId,
 			revision: 0,
 		});
+		file.imports = imports;
 		const { contextId } = await request("executionContext/create");
 		const types = new Map();
 		on("executionContext/expressionUpdates", (message) => {
@@ -556,8 +561,10 @@ export async function openSession({ engine, project, signal }) {
 			await timers.setTimeout(100, undefined, { signal: startup });
 		}
 		stop();
-		const live = liveSuggestions(index, (reply) =>
-			request("search/getSuggestionsDatabase", {}, reply),
+		const live = liveSuggestions(
+			index,
+			(reply) => request("search/getSuggestionsDatabase", {}, reply),
+			() => file.imports.includes("Standard.Table.Table"),
 		);
 		on("search/suggestionsDatabaseUpdates", live.receive);
 		starting = false;
