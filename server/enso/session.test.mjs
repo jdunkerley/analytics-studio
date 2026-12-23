@@ -244,8 +244,8 @@ test("a new project method enters discovery without reopening the project", {
 	// Inject a version gap into a second consumer of the real notification stream.
 	const { liveSuggestions, initialSuggestions } = await import("./session.mjs");
 	const prior = session.snapshot;
-	const copy = liveSuggestions(initialSuggestions(prior, []), () =>
-		session.request("search/getSuggestionsDatabase"),
+	const copy = liveSuggestions(initialSuggestions(prior, []), (reply) =>
+		session.request("search/getSuggestionsDatabase", {}, reply),
 	);
 	const off = session.on("search/suggestionsDatabaseUpdates", copy.receive);
 	try {
