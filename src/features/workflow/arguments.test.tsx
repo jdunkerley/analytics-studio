@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { ArgumentWidget } from "./arguments";
 
@@ -327,4 +327,95 @@ it("still commits erased text over a connected output as empty text", () => {
 	fireEvent.change(field, { target: { value: "" } });
 	fireEvent.blur(field);
 	expect(commit.mock.calls).toEqual([['""']]);
+});
+
+it.each([true, false])(
+	"returns focus to the selector when Enter restores a feed on existing=%s",
+	(existing) => {
+		render(
+			<ArgumentWidget
+				argument={{
+					widget: "integer",
+					label: "count",
+					literal: true,
+					choices: ["feed"],
+					feeds: ["feed"],
+				}}
+				existing={existing}
+				value="feed"
+				disabled={false}
+				commit={vi.fn()}
+				cancel={vi.fn()}
+			/>,
+		);
+		const select = screen.getByRole("combobox") as HTMLSelectElement;
+		fireEvent.change(select, { target: { value: "" } });
+		const number = screen.getByRole("spinbutton");
+		number.focus();
+		fireEvent.keyDown(number, { key: "Enter" });
+		expect(screen.queryByRole("spinbutton")).toBeNull();
+		expect(select.value).toBe("feed");
+		expect(document.activeElement).toBe(select);
+	},
+);
+
+it("keeps showing a rejected deferred output in the selector", () => {
+	const port = (id: string) => ({ id, type: "table" });
+	const node = (id: string) => ({
+		id,
+		name: id,
+		inputs: [],
+		outputs: [port("result")],
+	});
+	const graph = {
+		graphId: "g",
+		revision: 1,
+		capabilities: { source: false, history: true, execution: false },
+		nodes: [
+			node("A"),
+			node("B"),
+			{
+				...node("join"),
+				inputs: [
+					{
+						id: "right",
+						type: "table",
+						role: "secondary" as const,
+						required: true,
+						binding: {
+							kind: "connection" as const,
+							source: { nodeId: "A", portId: "result" },
+						},
+					},
+				],
+			},
+		],
+	};
+	const view = (value: string, rejected = false) => (
+		<ArgumentWidget
+			argument={{
+				label: "right",
+				portId: "right",
+				type: "table",
+				editor: "feed",
+				outputChoicePrefix: "",
+				choices: ["A"],
+			}}
+			consumer="join"
+			choiceGraph={graph}
+			existing
+			rejected={rejected}
+			value={value}
+			disabled={false}
+			commit={vi.fn()}
+			cancel={vi.fn()}
+		/>
+	);
+	const { rerender } = render(view("A"));
+	const select = screen.getByRole("combobox") as HTMLSelectElement;
+	act(() => select.focus());
+	expect([...select.options].map((o) => o.value)).toContain("B");
+	fireEvent.change(select, { target: { value: "B" } });
+	rerender(view("B", true));
+	expect(select.value).toBe("B");
 });

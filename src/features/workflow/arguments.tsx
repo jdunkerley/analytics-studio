@@ -85,11 +85,13 @@ export function ArgumentWidget({
 	useLayoutEffect(() => {
 		if (!submitted || disabled) return;
 		setSubmitted(undefined);
+		// Restoring a feed removes the field that submitted it.
+		const removed = submitted === "field" && !field.current;
 		if (
-			(error || rejected || existing) &&
+			(error || rejected || existing || removed) &&
 			document.activeElement === document.body
 		)
-			(submitted === "selector" ? selector : field).current?.focus();
+			(submitted === "selector" || removed ? selector : field).current?.focus();
 	}, [submitted, disabled, error, rejected, existing]);
 	// A label can be reassigned between typing and blur. Keep the output selected at entry time.
 	const typedPort = useRef<PortRef | undefined>(undefined);
@@ -182,6 +184,9 @@ export function ArgumentWidget({
 		a.editor === "feed";
 	const literal = a.editor !== "feed" && (!select || a.literal);
 	const placeholder = literal ? "Enter a value" : "Connect an output";
+	// Only an unprefixed feed can share its spelling with a literal.
+	const typing =
+		literal && editingLiteral && a.outputChoicePrefix === undefined;
 	const type =
 		kind === "integer" || kind === "float"
 			? "number"
@@ -198,7 +203,7 @@ export function ArgumentWidget({
 					{...attrs}
 					onFocus={() => expand(true)}
 					onBlur={() => expand(false)}
-					value={!editingLiteral && choices.includes(entry) ? entry : ""}
+					value={!typing && choices.includes(entry) ? entry : ""}
 					onChange={(e) => {
 						const v = e.target.value;
 						typedPort.current = undefined;

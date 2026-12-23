@@ -126,7 +126,9 @@ choices, default, current binding and editability. Each adapter resolves
 its real metadata. Route edits through the existing revision-checked
 preview and commit flow. Commit valid field changes on Enter or blur and
 direct selections immediately. Preserve rejected drafts without resubmitting
-unchanged rejected text. Keep pending, disconnected and stale protections.
+unchanged rejected text. An adapter that restores the same graph after a
+failed evaluation, such as Bike, can allow Enter to retry that value.
+Keep pending, disconnected and stale protections.
 Update source, ports, previews, Inspector and history from confirmed state.
 Keep live Code as the escape hatch for complex expressions.
 
