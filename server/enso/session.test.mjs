@@ -108,3 +108,123 @@ test("startup cleanup defers fixture removal while the engine is still running",
 	await outer.retryCleanup();
 	assert.equal(removed, true);
 });
+
+test("a new project method enters discovery without reopening the project", {
+	skip: !engine && "Requires the Enso engine and IDE",
+	timeout: 150000,
+}, async (t) => {
+	const { createFixture } = await import("./fixture.mjs");
+	const { openSession } = await import("./session.mjs");
+	const { loadTooling, projectGraph, trackSource } = await import(
+		"./graph.mjs"
+	);
+	const { replaceSource } = await import("./edit.mjs");
+	const { discoverMethods } = await import("./discovery.mjs");
+	const { setTimeout: delay } = await import("node:timers/promises");
+	const fixture = await createFixture(engine);
+	let session;
+	t.after(async () => {
+		try {
+			await session?.close();
+		} finally {
+			await fixture.close();
+		}
+	});
+	session = await openSession({ engine, project: fixture.project });
+
+	const graph = await projectGraph(session.file.content, {
+		graphId: session.rootId,
+		revision: 0,
+		types: session.types,
+	});
+	const hasMethod = () =>
+		discoverMethods(session, graph, {
+			graphId: graph.graphId,
+			revision: 0,
+			context: {
+				kind: "append",
+				producer: { nodeId: graph.nodes[0].id, portId: "result" },
+			},
+		}).components?.some((d) => d.name === "studio_rows");
+	assert.equal(hasMethod(), false);
+	const { file } = await loadTooling();
+	const original = session.file.content;
+	const parts = file.splitFileContents(original);
+	const received = [];
+	session.on("search/suggestionsDatabaseUpdates", (u) => {
+		for (const change of u.updates)
+			if (change.suggestion?.name === "studio_rows")
+				received.push(change.suggestion.module);
+	});
+	const addMethod = async () =>
+		replaceSource(
+			session,
+			await trackSource(
+				file.combineFileParts({
+					...parts,
+					code: parts.code + "\nTable.studio_rows self = self.row_count\n",
+				}),
+			),
+		);
+	await addMethod();
+	for (let i = 0; i < 60 && !hasMethod(); i++) await delay(100);
+	assert.ok(received.length, "The raw engine never announced the method");
+	assert.ok(hasMethod(), received.join(","));
+	await replaceSource(session, original);
+	for (let i = 0; i < 60 && hasMethod() !== false; i++) await delay(100);
+	assert.equal(hasMethod(), false);
+	await addMethod();
+	for (let i = 0; i < 60 && !hasMethod(); i++) await delay(100);
+	assert.equal(hasMethod(), true);
+	// The engine reset is global. Use the production subscriber so exactly
+	// one consumer can trigger a reset and own the rebuilt suggestion IDs.
+	const batches = [];
+	const off = session.on("search/suggestionsDatabaseUpdates", (batch) => {
+		batches.push([
+			batch.currentVersion,
+			batch.updates.length,
+			batch.updates[0]?.suggestion?.module,
+		]);
+	});
+	try {
+		const resync = session.refreshSuggestions();
+		assert.equal(session.snapshot, undefined);
+		await resync;
+		for (let i = 0; i < 300 && !session.snapshot && session.refreshing; i++)
+			await delay(100);
+		assert.ok(
+			session.snapshot,
+			"Incomplete refresh. Received " + JSON.stringify(batches),
+		);
+		for (const module of ["Standard.Base.Data.Numbers", "local.Studio.Main"])
+			assert.ok(
+				session.snapshot?.entries.some(
+					(e) =>
+						e.suggestion.module === module &&
+						e.suggestion.type === "method" &&
+						(module === "local.Studio.Main"
+							? e.suggestion.name === "studio_rows"
+							: e.suggestion.selfType?.endsWith(".Number")),
+				),
+				module,
+			);
+		assert.ok(
+			session.snapshot?.entries.some(
+				(e) =>
+					e.suggestion.module === "Standard.Table.Table" &&
+					e.suggestion.name === "take",
+			),
+			"A refreshed index must include table methods",
+		);
+		assert.equal(hasMethod(), true);
+		await replaceSource(session, original);
+		for (let i = 0; i < 60 && hasMethod() !== false; i++) await delay(100);
+		assert.equal(
+			hasMethod(),
+			false,
+			"removed project method remains available: " + JSON.stringify(batches),
+		);
+	} finally {
+		off();
+	}
+});
