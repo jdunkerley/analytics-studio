@@ -178,6 +178,10 @@ function editableChoices(components, graph, context, parents) {
 					)
 				)
 					args[i].portId = port;
+				if (args[i].editor === "text" && args[i].feeds.includes(arg.code)) {
+					defaults[i] = arg.code;
+					continue;
+				}
 				if (args[i].widget === "password") {
 					d.unavailable = "Secure binding unavailable.";
 					break;

@@ -185,10 +185,16 @@ it("omits circular adapter metadata at every graph boundary", () => {
 	}
 	const source = { nodeId: "split", portId: "matched", metadata };
 	const binding = { kind: "connection" as const, source, metadata };
+	const flags = {
+		rename: true,
+		setExpression: true,
+		createSource: true,
+		editSource: false,
+	};
 	const projection = {
 		...graph,
 		metadata,
-		capabilities: { ...graph.capabilities, metadata },
+		capabilities: { ...graph.capabilities, ...flags, metadata },
 		nodes: [
 			{
 				...split,
@@ -218,7 +224,10 @@ it("omits circular adapter metadata at every graph boundary", () => {
 		},
 	);
 	const snapshot = session.readGraph();
-	expect(JSON.parse(JSON.stringify(snapshot))).toEqual(graph);
+	expect(JSON.parse(JSON.stringify(snapshot))).toEqual({
+		...graph,
+		capabilities: { ...graph.capabilities, ...flags },
+	});
 	expect(Object.isFrozen(metadata)).toBe(false);
 	session.close();
 });
