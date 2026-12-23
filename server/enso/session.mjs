@@ -721,7 +721,6 @@ export async function openSession({
 			updates,
 			startup,
 			(entries) =>
-				nodes.every((n) => types.has(n.id)) &&
 				suggestionsReady(
 					entries,
 					imports.includes("Standard.Table.Table"),
@@ -742,6 +741,7 @@ export async function openSession({
 				updates.length = 0;
 				return live;
 			},
+			() => nodes.every((n) => types.has(n.id)),
 		);
 		return {
 			pid: child.pid,
@@ -906,6 +906,7 @@ export async function waitForSuggestions(
 	ready,
 	pause = timers.setTimeout,
 	handoff = (index) => index,
+	typesReady = () => true,
 ) {
 	let { index, processed, retries } = await startupSuggestions(
 		request,
@@ -935,14 +936,24 @@ export async function waitForSuggestions(
 				heldSince = undefined;
 				continue;
 			}
-			if (index.pendingVersion === undefined && ready(index.entries)) break;
+			if (
+				index.pendingVersion === undefined &&
+				ready(index.entries) &&
+				typesReady()
+			)
+				break;
 			await pause(100, undefined, { signal: startup });
 		}
 	} catch (error) {
 		if (startup.aborted && startup.reason?.name === "TimeoutError")
 			throw Object.assign(
 				Error("Suggestion readiness deadline exceeded.", { cause: error }),
-				{ code: "suggestion readiness timeout" },
+				{
+					code:
+						index.pendingVersion === undefined && ready(index.entries)
+							? "card type readiness timeout"
+							: "suggestion readiness timeout",
+				},
 			);
 		throw error;
 	}

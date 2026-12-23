@@ -1254,3 +1254,22 @@ test("a valid incomplete index labels its readiness deadline without logging sou
 		},
 	);
 });
+
+test("a complete suggestion index with missing card types reports the type deadline", async () => {
+	const controller = new AbortController();
+	await assert.rejects(
+		session.waitForSuggestions(
+			async () => ({ currentVersion: 1, entries: [] }),
+			[],
+			controller.signal,
+			() => true,
+			async () => {
+				controller.abort(new DOMException("private", "TimeoutError"));
+				controller.signal.throwIfAborted();
+			},
+			undefined,
+			() => false,
+		),
+		{ code: "card type readiness timeout" },
+	);
+});

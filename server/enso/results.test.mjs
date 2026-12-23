@@ -66,7 +66,7 @@ test(
 	},
 );
 test(
-	"a partially ready initial batch keeps its slots and original deadline",
+	"only pending initial slots are replaced, preserving completed values and order",
 	upstream,
 	async (t) => {
 		const { view, nodes, vis } = await createView(t);
@@ -75,14 +75,23 @@ test(
 		const ids = [...vis.slots.keys()];
 		vis.recordResponse(ids[0], new TextEncoder().encode("42"));
 		t.mock.timers.tick(10000);
-		assert.deepEqual([...vis.slots.keys()], ids);
-		t.mock.timers.tick(20000);
-		await assert.rejects(read, /timed out/);
+		assert.ok(vis.getSlot(ids[0]));
+		assert.equal(vis.getSlot(ids[1]), null);
+		const replacement = [...vis.entries()].find(
+			(slot) => slot.requestId !== ids[0],
+		);
+		assert.equal(replacement.nodeExternalId, nodes[1].id);
+		vis.recordResponse(replacement.requestId, new TextEncoder().encode("7"));
+		const results = await read;
+		assert.deepEqual(
+			results.map((r) => r.preview),
+			[decodePreview(42), decodePreview(7)],
+		);
 		assert.equal(vis.slots.size, 0);
 	},
 );
 test(
-	"stalled initial previews reattach once without repeating execution",
+	"stalled initial previews reattach once under the original deadline",
 	upstream,
 	async (t) => {
 		const { view, nodes, vis } = await createView(t);
@@ -358,3 +367,18 @@ test(
 		}
 	},
 );
+
+for (const phase of ["sync", "pending", "partial"])
+	test("preview deadline labels " + phase, upstream, async (t) => {
+		const { view, nodes, vis, provider } = await createView(t);
+		t.mock.timers.enable({ apis: ["setTimeout"] });
+		provider.synced = phase !== "sync";
+		const read = view.read({ nodes });
+		if (phase === "partial")
+			vis.recordResponse(
+				[...vis.slots.keys()][0],
+				new TextEncoder().encode("42"),
+			);
+		t.mock.timers.tick(30000);
+		await assert.rejects(read, { code: "visualization timeout: " + phase });
+	});
