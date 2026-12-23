@@ -99,6 +99,7 @@ export class CallSession {
 		)
 			return;
 		this.publish({ drafts: drafts.filter((c) => c !== card) });
+		return { value: confirmed[index] };
 	};
 	discard = (card: CallDraft) => {
 		const { drafts, removed, pending } = this.state;

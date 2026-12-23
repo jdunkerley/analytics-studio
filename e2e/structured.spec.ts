@@ -681,6 +681,15 @@ test("edits connected Filter and Join arguments in place", async ({ page }) => {
 	const choice = (name: string) =>
 		page.getByRole("combobox", { name, exact: true });
 	await expect(choice("minimum")).toBeFocused();
+	const unbound = page.getByRole("spinbutton", { name: /minimum/ });
+	await unbound.fill("-0");
+	await unbound.press("Enter");
+	await expect(unbound).toBeFocused();
+	await unbound.press("Escape");
+	await expect(b("Add argument to filter")).toBeFocused();
+	await expect(unbound).toHaveCount(0);
+	await b("Add argument to filter").click();
+	await b("minimum").click();
 	await choice("minimum").selectOption("From number");
 	await expect(b("minimum · number")).toBeVisible();
 	await choice("minimum").selectOption("");

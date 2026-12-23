@@ -331,8 +331,8 @@ export function CardArguments({ id }: { id: string }) {
 							value={c.values[i] ?? ""}
 							disabled={disabled}
 							cancel={() => {
-								actions.cancelArgument(c, i);
-								if (!c.values[i] && a.optional) {
+								const restored = actions.cancelArgument(c, i);
+								if (a.optional && !(restored ? restored.value : c.values[i])) {
 									focus.current = -1;
 									hide(i);
 								}
