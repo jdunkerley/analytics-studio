@@ -28,6 +28,8 @@ export interface Project
 export interface Provider {
 	label: string;
 	connect(onLost?: () => void): Project;
+	/** Last confirmed workflow in this page. Reading it never runs code. */
+	lastConfirmed?(): WorkflowSnapshot | undefined;
 }
 
 // Project identity survives File switches, while each connection has its own owner.
@@ -36,6 +38,8 @@ let retryClose: (() => Promise<void>) | undefined;
 let projectKey: string | undefined;
 // A write can checkpoint code even if its response never reaches the page.
 let mayHaveSavedCode = false;
+// Keep edited code readable if the project cannot run again.
+let lastConfirmed: WorkflowSnapshot | undefined;
 const oversized = {
 	status: "rejected",
 	message:
@@ -163,6 +167,7 @@ function localProject(onLost?: () => void): Project {
 	}) {
 		menus.clear();
 		({ graph, snapshot, canUndo, canRedo } = data);
+		if (graph.capabilities.editSource) lastConfirmed = snapshot;
 		state = {
 			snapshot,
 			source: snapshot.source,
@@ -319,5 +324,11 @@ function localProject(onLost?: () => void): Project {
 	};
 }
 export const providers: Record<string, Provider> = import.meta.env.STUDIO_LOCAL
-	? { enso: { label: "Enso tables", connect: localProject } }
+	? {
+			enso: {
+				label: "Enso tables",
+				connect: localProject,
+				lastConfirmed: () => lastConfirmed,
+			},
+		}
 	: {};

@@ -597,3 +597,53 @@ test(
 		assert.deepEqual(saved, ["old"]);
 	},
 );
+for (const recovers of [true, false])
+	test(
+		"a restored value clears a late candidate error: " + recovers,
+		upstream,
+		async () => {
+			const { session, original, events } = await simulated();
+			const { nodes, resultId } = await projectGraph(original, {
+				graphId: "test",
+				revision: 1,
+			});
+			const nodeId = nodes[0].id;
+			session.types.set(nodeId, ["Integer"]);
+			const candidate = await editSource(original, {
+				kind: "setExpression",
+				nodeId,
+				expression: "missing",
+			});
+			const rpc = session.request;
+			let count = 0,
+				verified = false;
+			const emit = (name, data = {}) =>
+				events.emit(`executionContext/${name}`, { contextId: "ctx", ...data });
+			const update = (type, ...ids) =>
+				emit("expressionUpdates", {
+					updates: ids.map((expressionId) => ({
+						expressionId,
+						type: ["Integer"],
+						payload: { type },
+					})),
+				});
+			session.request = async (name, params) => {
+				if (name !== "text/applyEdit") return rpc(name, params);
+				if (++count === 1) return emit("executionFailed");
+				// Enso batches card updates but sends completion immediately.
+				update("Panic", nodeId);
+				emit("executionComplete");
+				setImmediate(() =>
+					update("Value", ...(recovers ? [nodeId] : []), resultId),
+				);
+			};
+			await assert.rejects(
+				replaceSource(session, candidate, async () => {
+					verified = true;
+				}),
+				{ code: recovers ? "ENSO_EDIT_REVERTED" : "ENSO_RESYNC_REQUIRED" },
+			);
+			assert.equal(verified, recovers);
+			assert.equal(count, 2);
+		},
+	);

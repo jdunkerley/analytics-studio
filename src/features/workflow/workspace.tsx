@@ -21,7 +21,7 @@ import type { Project, Provider } from "@/projects";
 import { AsyncComponents, Disconnected, type RemotePicker } from "./add-step";
 import { ProjectBar } from "./project-bar";
 import { StructuredProject } from "./structured-project";
-import { Workflow } from "./workflow";
+import { ReadOnlyCode, Workflow } from "./workflow";
 
 export function Live({ session }: { session: WorkflowSession }) {
 	const state = useSyncExternalStore(session.subscribe, session.read);
@@ -104,19 +104,34 @@ function ProjectView({ provider }: { provider: Provider }) {
 			project?.close();
 		};
 	}, [provider, attempt]);
-	if (error)
+	if (error) {
+		const saved = provider.lastConfirmed?.();
 		return (
-			<p role="alert" className="p-5">
-				{error}{" "}
-				<button
-					type="button"
-					className="disclosure"
-					onClick={() => retry((n) => n + 1)}
-				>
-					Retry
-				</button>
-			</p>
+			<div className="min-h-0 flex-1 overflow-auto p-5">
+				<p role="alert">
+					{error}{" "}
+					<button
+						type="button"
+						className="disclosure"
+						onClick={() => retry((n) => n + 1)}
+					>
+						Retry
+					</button>
+				</p>
+				{saved && (
+					<section aria-label="Last confirmed Code" className="pt-5">
+						<p className="text-muted">
+							Your last confirmed Code. Copy anything you need before you reload
+							the page.
+						</p>
+						<div className="expression font-mono overflow-auto">
+							<ReadOnlyCode snapshot={saved} />
+						</div>
+					</section>
+				)}
+			</div>
 		);
+	}
 	return active ? (
 		<Connected project={active} label={provider.label} lost={lost} />
 	) : (

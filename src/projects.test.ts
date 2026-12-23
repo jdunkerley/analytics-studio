@@ -163,7 +163,7 @@ it("waits for a closing local project before opening another session", async () 
 		calls.push(url);
 		if (url.endsWith("/close")) await gate;
 		return Response.json({
-			graph: { revision: 0 },
+			graph: { revision: 0, capabilities: {} },
 			snapshot: { source: "", logs: [], steps: [] },
 		});
 	});
@@ -197,7 +197,7 @@ it("retries an offline close with its original owner before reopening", async ()
 		calls.push([url, token]);
 		if (calls.length === 2) throw new TypeError("offline");
 		return Response.json({
-			graph: { revision: 0 },
+			graph: { revision: 0, capabilities: {} },
 			snapshot: { source: "", logs: [], steps: [] },
 		});
 	});
@@ -323,3 +323,42 @@ it.each(["undo", "redo", "commit"] as const)(
 		}
 	},
 );
+
+it("keeps the last confirmed Code readable without reopening the project", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+	let opens = 0;
+	vi.stubGlobal("fetch", async (url: string) => {
+		if (url.endsWith("/open") && ++opens > 1)
+			return new Response(null, { status: 503 });
+		const committed = url.endsWith("/commit");
+		return Response.json({
+			graph: {
+				graphId: "demo",
+				revision: committed ? 2 : 1,
+				capabilities: { editSource: true },
+			},
+			status: "committed",
+			snapshot: { source: committed ? "mine" : "old", logs: [], steps: [] },
+		});
+	});
+	try {
+		const { providers } = await import("./projects");
+		const local = providers.enso;
+		if (!local) throw Error("Missing local provider");
+		expect(local.lastConfirmed?.()).toBeUndefined();
+		const first = local.connect();
+		await first.readWorkflow();
+		await first.applySource("mine", 1);
+		first.close();
+		const next = local.connect();
+		await expect(next.readWorkflow()).rejects.toThrow();
+		next.close();
+		expect(local.lastConfirmed?.()?.source).toBe("mine");
+		expect(opens).toBe(2);
+	} finally {
+		confirm.mockRestore();
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	}
+});

@@ -20,12 +20,22 @@ async function evaluate(
 	watched = new Set(needed),
 	restoredTypes,
 ) {
-	let invalid = false;
+	const errors = new Set();
 	const done = Promise.withResolvers();
-	let complete = false;
+	let complete = false,
+		grace;
 	const ready = () => {
-		if (complete && invalid) return failed();
-		if (complete && !needed.size) done.resolve();
+		clearTimeout(grace);
+		if (!complete) return;
+		if (errors.size) {
+			if (!restoredTypes) return failed();
+			// Enso batches card updates every second but sends completion at once.
+			// A candidate error can therefore arrive during the restore. Give the
+			// restored value time to replace it.
+			grace = setTimeout(failed, 5000);
+			return;
+		}
+		if (!needed.size) done.resolve();
 	};
 	const listen = (method, f) =>
 		session.on(`executionContext/${method}`, (event) => {
@@ -44,15 +54,17 @@ async function evaluate(
 			for (const u of updates) {
 				if (!watched.has(u.expressionId)) continue;
 				if (u.payload?.type === "Panic" || u.payload?.type === "DataflowError")
-					invalid = true;
+					errors.add(u.expressionId);
 				// A late candidate notification can share the restored card ID.
 				else if (
 					u.type?.length &&
 					u.payload?.type === "Value" &&
 					(!restoredTypes?.has(u.expressionId) ||
 						isDeepStrictEqual(restoredTypes.get(u.expressionId), u.type))
-				)
+				) {
 					needed.delete(u.expressionId);
+					if (restoredTypes) errors.delete(u.expressionId);
+				}
 			}
 			ready();
 		}),
@@ -74,6 +86,7 @@ async function evaluate(
 		await done.promise;
 	} finally {
 		clearTimeout(timeout);
+		clearTimeout(grace);
 		for (const stop of dispose) stop();
 	}
 }

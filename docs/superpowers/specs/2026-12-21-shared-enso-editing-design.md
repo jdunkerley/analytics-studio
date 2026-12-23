@@ -36,6 +36,8 @@ expressions and module text. Show a visible warning before first execution
 in the session, including before reopening potentially saved user code.
 Wait for execution completion and a typed final value before publishing
 the reopened workflow. Never retry saved code automatically on a slow start.
+If the project cannot reopen, show the last Code confirmed in the page as
+read-only text without running it.
 Enso code may access files or the network with the engine
 user's permissions. A disposable project is not a sandbox. Never enable
 this on a shared host or in the ordinary preview build. Preserve same-origin,
