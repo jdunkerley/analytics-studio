@@ -436,18 +436,29 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 	await page.getByLabel("Edit", { exact: true }).click();
 	await button("Add step from trips").click();
 	await dialog.getByRole("searchbox").fill("take");
-	await page.route("**/api/studio/status", (route) => route.abort());
-	await expect(button("Add step from trips")).toBeDisabled({ timeout: 13000 });
-	await page.keyboard.press("Escape");
-	await expect.soft(dialog).not.toBeVisible({ timeout: 1500 });
+	try {
+		await page.route("**/api/studio/status", (route) => route.abort());
+		await expect(button("Add step from trips")).toBeDisabled({
+			timeout: 13000,
+		});
+		await page.keyboard.press("Escape");
+		await expect.soft(dialog).not.toBeVisible({ timeout: 1500 });
 
-	await expect(
-		page.locator(".stream-graph:visible").locator(".."),
-	).toBeVisible();
-	await expect(
-		page.locator('section[aria-label="Workflow"]:visible'),
-	).toHaveAttribute("data-stale", "true");
-	await expect(button("Add step from trips")).toBeDisabled();
+		await expect(
+			page.locator(".stream-graph:visible").locator(".."),
+		).toBeVisible();
+		await expect(
+			page.locator('section[aria-label="Workflow"]:visible'),
+		).toHaveAttribute("data-stale", "true");
+		await expect(button("Add step from trips")).toBeDisabled();
+	} finally {
+		if (await dialog.isVisible()) await page.keyboard.press("Escape");
+		// Release the owner before another browser context starts on this server.
+		const closed = page.waitForResponse("**/api/studio/close");
+		await page.getByLabel("File", { exact: true }).click();
+		await button("Bike trips").click();
+		expect((await closed).ok()).toBe(true);
+	}
 });
 
 test("live editing functions with feeds and optional arguments", async ({
