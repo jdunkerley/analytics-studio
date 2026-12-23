@@ -121,8 +121,8 @@ function ProjectView({ provider }: { provider: Provider }) {
 				{saved && (
 					<section aria-label="Last confirmed Code" className="pt-5">
 						<p className="text-muted">
-							Your last confirmed Code. Copy anything you need before you reload
-							the page.
+							Your last confirmed Code. Copy anything you need before you retry
+							or reload the page.
 						</p>
 						<div className="expression font-mono overflow-auto">
 							<ReadOnlyCode snapshot={saved} />

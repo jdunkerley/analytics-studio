@@ -29,6 +29,7 @@ it("shows the last confirmed Code after a failed reopen without running it", asy
 	);
 	const code = screen.getByRole("region", { name: "Last confirmed Code" });
 	expect(code.textContent).toContain("mine = 42");
+	expect(code.textContent).toContain("before you retry or reload");
 	expect(readWorkflow).toHaveBeenCalledOnce();
 });
 

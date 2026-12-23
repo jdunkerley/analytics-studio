@@ -51,8 +51,9 @@ async function evaluate(
 			ready();
 		}),
 		listen("expressionUpdates", ({ updates }) => {
-			for (const u of updates) {
-				if (!watched.has(u.expressionId)) continue;
+			const relevant = updates.filter((u) => watched.has(u.expressionId));
+			if (!relevant.length) return;
+			for (const u of relevant) {
 				if (u.payload?.type === "Panic" || u.payload?.type === "DataflowError")
 					errors.add(u.expressionId);
 				// A late candidate notification can share the restored card ID.

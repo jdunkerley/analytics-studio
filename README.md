@@ -298,8 +298,9 @@ sample's supported tables and integers. The source picker offers
 requires writing the constructor in Code. Reopening runs the confirmed
 module again, including any external effects. Studio never automatically
 recomputes a slow saved module at startup. If that module no longer runs,
-Studio shows your last confirmed Code so you can copy it. Then reload the
-page to reset to the sample and lose the temporary edits.
+Studio shows your last confirmed Code so you can copy it. Copy it before you
+retry, because a restarted server opens the sample instead. Reload the page
+to reset to the sample and lose the temporary edits.
 Run the editing scenario with
 `pnpm exec playwright test e2e/enso.spec.ts -g "live editing"` with all
 three variables set. Unset `STUDIO_ENSO_EDIT` for the preview suite.

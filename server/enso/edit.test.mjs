@@ -601,7 +601,8 @@ for (const recovers of [true, false])
 	test(
 		"a restored value clears a late candidate error: " + recovers,
 		upstream,
-		async () => {
+		async (t) => {
+			if (!recovers) t.mock.timers.enable({ apis: ["setTimeout"] });
 			const { session, original, events } = await simulated();
 			const { nodes, resultId } = await projectGraph(original, {
 				graphId: "test",
@@ -633,15 +634,30 @@ for (const recovers of [true, false])
 				// Enso batches card updates but sends completion immediately.
 				update("Panic", nodeId);
 				emit("executionComplete");
-				setImmediate(() =>
-					update("Value", ...(recovers ? [nodeId] : []), resultId),
-				);
+				setImmediate(() => {
+					update("Value", ...(recovers ? [nodeId] : []), resultId);
+					if (recovers) return;
+					// Steady traffic for other expressions must not extend the wait to
+					// the overall 30-second limit.
+					for (let i = 0; i < 8; i++) {
+						t.mock.timers.tick(4000);
+						update("Value", "unrelated");
+					}
+				});
 			};
 			await assert.rejects(
 				replaceSource(session, candidate, async () => {
 					verified = true;
 				}),
-				{ code: recovers ? "ENSO_EDIT_REVERTED" : "ENSO_RESYNC_REQUIRED" },
+				(error) => {
+					assert.equal(
+						error.code,
+						recovers ? "ENSO_EDIT_REVERTED" : "ENSO_RESYNC_REQUIRED",
+					);
+					if (!recovers)
+						assert.equal(error.cause.message, "Enso evaluation failed.");
+					return true;
+				},
 			);
 			assert.equal(verified, recovers);
 			assert.equal(count, 2);
