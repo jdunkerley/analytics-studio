@@ -415,6 +415,26 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 	await button("Add argument to take").click();
 	await button("range").click();
 	const explicit = first.getByRole("spinbutton", { name: "range" });
+	const guarded = () =>
+		page.evaluate(
+			() =>
+				!window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+		);
+	await explicit.press("-");
+	expect(await guarded()).toBe(true);
+	await explicit.press("Backspace");
+	expect(await guarded()).toBe(false);
+	await explicit.pressSequentially("1e");
+	expect(
+		await explicit.evaluate((el) => (el as HTMLInputElement).validity.badInput),
+	).toBe(true);
+	expect(await guarded()).toBe(true);
+	await explicit.blur();
+	expect(await guarded()).toBe(true);
+	await explicit.press("Escape");
+	expect(await guarded()).toBe(false);
+	await button("Add argument to take").click();
+	await button("range").click();
 	await explicit.fill("2");
 	await explicit.press("Enter");
 	await expect(first.getByRole("table")).toContainText("East", {
