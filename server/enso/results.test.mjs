@@ -73,19 +73,19 @@ test(
 		t.mock.timers.enable({ apis: ["setTimeout"] });
 		const read = view.read({ nodes });
 		const ids = [...vis.slots.keys()];
-		vis.recordResponse(ids[0], new TextEncoder().encode("42"));
+		vis.recordResponse(ids[1], new TextEncoder().encode("42"));
 		t.mock.timers.tick(10000);
-		assert.ok(vis.getSlot(ids[0]));
-		assert.equal(vis.getSlot(ids[1]), null);
+		assert.ok(vis.getSlot(ids[1]));
+		assert.equal(vis.getSlot(ids[0]), null);
 		const replacement = [...vis.entries()].find(
-			(slot) => slot.requestId !== ids[0],
+			(slot) => slot.requestId !== ids[1],
 		);
-		assert.equal(replacement.nodeExternalId, nodes[1].id);
+		assert.equal(replacement.nodeExternalId, nodes[0].id);
 		vis.recordResponse(replacement.requestId, new TextEncoder().encode("7"));
 		const results = await read;
 		assert.deepEqual(
 			results.map((r) => r.preview),
-			[decodePreview(42), decodePreview(7)],
+			[decodePreview(7), decodePreview(42)],
 		);
 		assert.equal(vis.slots.size, 0);
 	},

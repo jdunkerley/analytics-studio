@@ -908,12 +908,13 @@ export async function waitForSuggestions(
 	handoff = (index) => index,
 	typesReady = () => true,
 ) {
-	let { index, processed, retries } = await startupSuggestions(
-		request,
-		updates,
-	);
-	let heldSince, heldVersion;
+	let index, processed, retries, heldSince, heldVersion;
+	let waitingForTypes = false;
 	try {
+		({ index, processed, retries } = await startupSuggestions(
+			request,
+			updates,
+		));
 		while (true) {
 			startup.throwIfAborted();
 			while (processed < updates.length)
@@ -927,6 +928,7 @@ export async function waitForSuggestions(
 				(retries && heldSince !== undefined && Date.now() - heldSince >= 1000)
 			) {
 				if (!retries) throw Error("Incomplete initial suggestion stream.");
+				waitingForTypes = false;
 				({ index, processed, retries } = await startupSuggestions(
 					request,
 					updates,
@@ -936,12 +938,9 @@ export async function waitForSuggestions(
 				heldSince = undefined;
 				continue;
 			}
-			if (
-				index.pendingVersion === undefined &&
-				ready(index.entries) &&
-				typesReady()
-			)
-				break;
+			waitingForTypes =
+				index.pendingVersion === undefined && ready(index.entries);
+			if (waitingForTypes && typesReady()) break;
 			await pause(100, undefined, { signal: startup });
 		}
 	} catch (error) {
@@ -949,10 +948,9 @@ export async function waitForSuggestions(
 			throw Object.assign(
 				Error("Suggestion readiness deadline exceeded.", { cause: error }),
 				{
-					code:
-						index.pendingVersion === undefined && ready(index.entries)
-							? "card type readiness timeout"
-							: "suggestion readiness timeout",
+					code: waitingForTypes
+						? "card type readiness timeout"
+						: "suggestion readiness timeout",
 				},
 			);
 		throw error;
