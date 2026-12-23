@@ -375,7 +375,7 @@ route changes so a clean checkout can type-check immediately.
 
 ## Verify changes
 
-Before opening a pull request, follow the [Council review guide](.agents/skills/council/SKILL.md).
+Start [Council review](.agents/skills/council/SKILL.md) and open the pull request while review runs.
 It includes a review brief you can use with or without a skill runner.
 
 ```sh
