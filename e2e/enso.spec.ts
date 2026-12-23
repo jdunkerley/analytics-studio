@@ -538,6 +538,7 @@ test("live editing functions with feeds and optional arguments", async ({
 		name: /Connect .*trips → zip.right/,
 	});
 	await expect(confirmMove).toBeVisible();
+	await page.screenshot({ path: test.info().outputPath("enso-move.png") });
 	await expect(button("Trace zip right to drop")).toBeAttached();
 	const request = page.waitForRequest("**/api/studio/commit");
 	await confirmMove.click();
@@ -562,6 +563,7 @@ test("live editing functions with feeds and optional arguments", async ({
 	await expect(
 		dialog.getByRole("button", { name: /Swap inputs.*zip.right/ }),
 	).toBeVisible();
+	await page.screenshot({ path: test.info().outputPath("enso-swap.png") });
 	await page.keyboard.press("Escape");
 	await dot.dragTo(button("Trace zip right to drop"));
 	await dialog.getByRole("button", { name: /Swap inputs.*zip.right/ }).click();
