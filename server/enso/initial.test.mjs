@@ -846,7 +846,7 @@ test("unknown Modify triggers bounded resync without a version gap", async () =>
 			};
 		},
 	);
-	await db.receive({
+	const pending = db.receive({
 		currentVersion: 2,
 		updates: [
 			{
@@ -856,6 +856,32 @@ test("unknown Modify triggers bounded resync without a version gap", async () =>
 			},
 		],
 	});
+	assert.equal(db.refreshing, true);
+	assert.equal(db.snapshot, undefined);
+	await pending;
 	assert.equal(loads, 1);
 	assert.equal(db.snapshot?.entries[0].id, 3);
+});
+
+test("startup retries one skipped removal with a newer snapshot", async () => {
+	const changes = [
+		{ currentVersion: 13, updates: [{ id: 1, type: "Remove" }] },
+	];
+	for (const repair of [true, false]) {
+		let calls = 0;
+		const request = async () =>
+			++calls === 2 && repair
+				? {
+						currentVersion: 13,
+						entries: [{ id: 2, suggestion: { name: "current" } }],
+					}
+				: {
+						currentVersion: 10,
+						entries: [{ id: 1, suggestion: { name: "stale" } }],
+					};
+		const result = session.startupSuggestions(request, [...changes]);
+		if (repair) assert.deepEqual([...(await result).index.entries.keys()], [2]);
+		else await assert.rejects(result, /Incomplete/);
+		assert.equal(calls, 2);
+	}
 });
