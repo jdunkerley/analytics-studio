@@ -1,0 +1,235 @@
+# Architecture
+
+This page describes how Analytics Studio is built today and where the
+current structure falls short of the product goals. It is a map for
+contributors. Feature-level decisions live in the [design specs](README.md).
+
+## Goals
+
+Analytics Studio is a new interface for building analytics workflows with
+capabilities similar to or better than the Enso IDE.
+
+- **Backend independence.** The interface talks to an engine through a
+  neutral contract. Enso is the first engine. A Python or C# engine must
+  be able to replace it without interface changes.
+- **Four ways to build.** The same workflow can be edited as a graph, as
+  code, through chat and through a data explorer.
+- **Live evaluation.** Results update as the workflow changes, and the
+  user controls when outputs run.
+- **Typed argument widgets** for boolean, integer, float, string, date,
+  time, datetime, file, enum and array values. An expression editor
+  comes later.
+- **Visualisations on every node**, with a simple way to add new ones.
+- **One implementation** of the shell, graph editor, cards and widgets,
+  with one look and feel.
+
+The [status table](#status-against-the-goals) records how far each goal
+has been met.
+
+## Layers
+
+```text
+┌───────────────────────────────────────────────────────────────┐
+│ Shell            header, File and Edit menus, theme, slots    │
+│ src/features/shell                                            │
+├───────────────────────────────────────────────────────────────┤
+│ Workflow         canvas, cards, ports, wires, component       │
+│ src/features/    browser, argument widgets, Code, Logs,       │
+│ workflow         Inspector                                    │
+├───────────────────────────────────────────────────────────────┤
+│ SDK              graph snapshot, edit commands, discovery,    │
+│ sdk/src          results, sessions, drafts, incomplete calls  │
+├──────────────────┬───────────────────┬────────────────────────┤
+│ Bike adapter     │ Structured graph  │ Enso client            │
+│ src/bike-*.ts    │ sdk/src/          │ src/projects.ts        │
+│ DuckDB-Wasm      │ structured*.ts    │ HTTP, same origin      │
+│ worker           │ no execution      │                        │
+└──────────────────┴───────────────────┴───────────┬────────────┘
+                                                   │ /api/studio/*
+                                       ┌───────────┴────────────┐
+                                       │ Enso adapter           │
+                                       │ server/enso            │
+                                       │ Vite middleware        │
+                                       └───────────┬────────────┘
+                                                   │ JSON-RPC and Ydoc
+                                       ┌───────────┴────────────┐
+                                       │ Enso engine            │
+                                       └────────────────────────┘
+```
+
+### Shell
+
+[shell.tsx](../src/features/shell/shell.tsx) renders the header, the File
+and Edit menus and the theme selector. It also chooses the active project
+from a fixed list of examples plus the providers registered in
+[projects.ts](../src/projects.ts). Feature code adds menu items and status
+through React context slots.
+
+### Workflow
+
+One canvas and one card component serve every backend.
+
+| File                                                                    | Responsibility                                                  |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------- |
+| [workspace.tsx](../src/features/workflow/workspace.tsx)                 | Opens the active project and mounts its view.                   |
+| [workflow.tsx](../src/features/workflow/workflow.tsx)                   | Canvas host, Inspector, Code and Logs drawer, live Code drafts. |
+| [workflow-canvas.tsx](../src/features/workflow/workflow-canvas.tsx)     | Card list, undo and redo, delete, empty state.                  |
+| [graph.tsx](../src/features/workflow/graph.tsx)                         | Layout rules, wire drawing, input ports.                        |
+| [step-view.tsx](../src/features/workflow/step-view.tsx)                 | The card.                                                       |
+| [arguments.tsx](../src/features/workflow/arguments.tsx)                 | Argument widgets shown on a card.                               |
+| [calls.ts](../src/features/workflow/calls.ts)                           | Binds incomplete cards to the SDK call session.                 |
+| [outputs.tsx](../src/features/workflow/outputs.tsx)                     | Output ports, drag to connect, connection choices.              |
+| [add-step.tsx](../src/features/workflow/add-step.tsx)                   | Component picker.                                               |
+| [component-browser.tsx](../src/features/workflow/component-browser.tsx) | Search, categories and favourites.                              |
+| [source-editor.tsx](../src/features/workflow/source-editor.tsx)         | CodeMirror editor.                                              |
+| [data-table.tsx](../src/components/data-table.tsx)                      | Table preview and column profile.                               |
+
+**Layout.** Positions are derived from the graph and never stored.
+`streamLayout` in graph.tsx places each main stream top to bottom on a
+CSS grid. Secondary sources sit just above their first use. Wires are SVG
+paths measured from the rendered ports. The canvas scrolls and has no pan
+or zoom.
+
+**Code.** CodeMirror 6 with a small regular-expression tokeniser in
+[syntax.ts](../src/features/workflow/syntax.ts). The Bike example applies
+each valid edit as you type. The Enso example shows Code read-only unless
+the development server was started on 127.0.0.1 with
+`STUDIO_ENSO_EDIT=1`. With it, Studio sends a
+debounced draft once the user has enabled live editing.
+
+### SDK
+
+The [SDK](../sdk/README.md) is framework-independent TypeScript. The
+interface should depend on nothing else to talk to an engine.
+
+| Module                                    | Contract                                                                             |
+| ----------------------------------------- | ------------------------------------------------------------------------------------ |
+| [graph.ts](../sdk/src/graph.ts)           | `GraphSnapshot`: nodes in dependency order, typed ports, bindings, capability flags. |
+| [edits.ts](../sdk/src/edits.ts)           | `GraphEdit`: a batch of commands against a base revision, with preview and commit.   |
+| [discovery.ts](../sdk/src/discovery.ts)   | `ComponentDescriptor`, argument metadata and contextual discovery.                   |
+| [arguments.ts](../sdk/src/arguments.ts)   | Argument values, feeds from other outputs and connection targets.                    |
+| [calls.ts](../sdk/src/calls.ts)           | `CallSession`: cards that are not yet complete enough to run.                        |
+| [results.ts](../sdk/src/results.ts)       | `GraphResults`: one preview per output, scoped to a graph revision.                  |
+| [table.ts](../sdk/src/table.ts)           | `TablePreview`: up to 100 rows plus a profile for each column.                       |
+| [session.ts](../sdk/src/session.ts)       | `WorkflowSession`: revisions, history and evaluation for a source-backed adapter.    |
+| [draft.ts](../sdk/src/draft.ts)           | `DraftSession`: Code drafts applied against the revision where editing began.        |
+| [structured.ts](../sdk/src/structured.ts) | `StructuredGraph`: a graph document with no source text and no execution.            |
+
+Three rules hold across the SDK.
+
+1. **Revisions guard every write.** An edit names the graph ID and the
+   revision it was planned against. A stale edit returns `conflict`.
+2. **Preview before commit.** A preview validates a whole batch without
+   running it. A commit plans again and publishes one undo entry.
+3. **Late replies are ignored.** Results and discovery responses only
+   decorate the revision that requested them.
+
+### Backends
+
+| Backend          | Where                                                               | Source text | Execution               | Persistence                                                                     |
+| ---------------- | ------------------------------------------------------------------- | ----------- | ----------------------- | ------------------------------------------------------------------------------- |
+| Example client   | [example.ts](../sdk/src/example.ts)                                 | Read-only   | None. A fixed snapshot  | None                                                                            |
+| Bike adapter     | [bike-session.ts](../src/bike-session.ts) and siblings              | Yes         | DuckDB-Wasm in a worker | Browser storage and JSON export                                                 |
+| Structured graph | [structured.ts](../sdk/src/structured.ts)                           | No          | None                    | Browser storage and JSON export                                                 |
+| Enso             | [projects.ts](../src/projects.ts) and [server/enso](../server/enso) | Yes         | Local Enso engine       | Disposable project. Last saved source for up to eight projects in server memory |
+
+The example client backs the read-only **Bike trips** project. The Bike
+adapter backs **Filtered bike trips**. It owns its source grammar, planner
+and SQL, and recalculates only the steps downstream of a change.
+
+The Enso adapter runs inside the Vite development and preview servers. It
+starts one engine per project, parses modules with Enso's own syntax tree
+and reads results through Enso's visualisation channel. The browser client
+talks to it over the [Studio HTTP protocol](protocol.md).
+[Local Enso projects](enso-local.md) covers setup and session behaviour.
+
+### Add a backend or a screen
+
+A read-only backend implements `WorkflowClient` and is injected in
+[main.tsx](../src/main.tsx) with a fresh query cache. Its optional
+`openSession` method provides a revisioned editing session. A remote
+backend registers a provider in [projects.ts](../src/projects.ts).
+
+Add a screen under `src/features` and wire it into `src/routes`. Running
+Vite or building regenerates `src/routeTree.gen.ts`. Commit that file with
+route changes so a clean checkout can type-check immediately.
+
+## Data flow for an edit
+
+1. A card, wire or menu builds a `GraphEdit` holding the current graph ID
+   and revision.
+2. The interface asks for a preview. A rejection is shown beside the
+   control and nothing is sent.
+3. The backend commits. A source-backed adapter rewrites the source,
+   evaluates it and, on success, publishes a new snapshot with the next
+   revision.
+4. Subscribers re-read the session. Cards show the previews attached to
+   the new revision. Results that belong to an older revision are dropped.
+   Results are marked stale while a draft is pending or invalid, or when
+   the connection is lost.
+5. If evaluation fails, the previous document stays in place. The Enso
+   adapter restores the previous module, which can run it again.
+
+Cards that are missing a required argument stay in the `CallSession`.
+They appear on the canvas but never reach the engine or the undo history
+until they are complete.
+
+## Decisions on record
+
+| Decision                                                                                                                                                                           | Evidence                                                                                  |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| CodeMirror over Monaco. About a ninth of the JavaScript.                                                                                                                           | [experiments/editing](../experiments/editing/README.md)                                   |
+| HTML cards with SVG wires over React Flow. Wires track ports on the first frame. Revisit for pan and zoom.                                                                         | [experiments/graph](../experiments/graph/README.md)                                       |
+| DuckDB-Wasm with incremental recalculation for the Bike example. The experiment recommended a small evaluator, and no rationale for choosing DuckDB is recorded in the repository. | [experiments/runtime](../experiments/runtime/README.md)                                   |
+| Positions are derived, never stored. Manual layout is deferred.                                                                                                                    | [Issue 36](https://github.com/jdunkerley/analytics-studio/issues/36) decision log         |
+| A small command vocabulary with atomic batches.                                                                                                                                    | [SDK graph edits](../sdk/README.md#graph-edits)                                           |
+| Base UI primitives through shadcn, added only when a control is missing.                                                                                                           | [Enso components](superpowers/specs/2026-12-20-enso-components-design.md)                 |
+| A real engine session for discovery. No static catalogue.                                                                                                                          | Same spec                                                                                 |
+| Code edits run live after a 400 ms pause once trusted.                                                                                                                             | [Live Enso Code](superpowers/specs/2026-12-21-live-enso-code-design.md)                   |
+| Cards appear immediately and are configured in place.                                                                                                                              | [Inline argument widgets](superpowers/specs/2026-12-21-inline-argument-widgets-design.md) |
+
+## Status against the goals
+
+| Goal                 | State   | Detail                                                                                                                                                                                                                                                                                                      |
+| -------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Backend independence | Partial | The graph, edit and discovery types are neutral. The Enso wire format is untyped, unversioned and carries Enso source ranges. Enso validation runs in the browser client.                                                                                                                                   |
+| Graph editing        | Partial | Add, connect, swap, insert, bypass, move, delete and rename exist, but each backend offers a subset. Move is Structured only, and a confirmed Enso card cannot be deleted, bypassed or moved, nor a step inserted before it. No free positioning, pan, zoom, multi-select, clipboard, grouping or comments. |
+| Code editing         | Partial | Live for Bike, and for Enso with trusted editing on. No Code view for Structured. No language grammar or inline diagnostics. Completion only appends whole Bike operations.                                                                                                                                 |
+| Chat                 | Missing |                                                                                                                                                                                                                                                                                                             |
+| Data explorer        | Missing | A table preview and column profile exist.                                                                                                                                                                                                                                                                   |
+| Live evaluation      | Partial | Every committed edit evaluates. No pause, per-node control, progress or cancel. A failing node rejects the whole edit.                                                                                                                                                                                      |
+| Output control       | Missing | No execution mode and no control over side effects.                                                                                                                                                                                                                                                         |
+| Widgets              | Partial | Boolean, integer, float, string, date, time, datetime, enum choices and connections. Most kinds are only supplied by the Enso adapter with trusted editing on. Bike supplies integer and Structured supplies float. File and array are missing. Values travel as strings.                                   |
+| Expression editor    | Later   | A single-line text field stands in.                                                                                                                                                                                                                                                                         |
+| Visualisations       | Missing | Results are a table or a scalar chosen by a fixed branch. There is no registry.                                                                                                                                                                                                                             |
+| One implementation   | Partial | One canvas, card and widget. The Structured example has its own host, dialogs and menus. Shared components branch on three session shapes.                                                                                                                                                                  |
+| One look and feel    | Partial | Colour tokens cover light and dark. Controls mix Base UI, native selects, native dialogs and `details` menus.                                                                                                                                                                                               |
+
+## Known structural gaps
+
+These are the changes that most affect the goals above.
+
+1. **One session interface.** Shared components tell backends apart by
+   testing for `editor`, `read` or `discovery` on the object they
+   receive. A single asynchronous session interface in the SDK would
+   remove those branches and the legacy step-edit paths.
+2. **Structured host.** [structured-project.tsx](../src/features/workflow/structured-project.tsx)
+   mounts the canvas directly with its own dialogs, File items and
+   persistence. It should run through the same host as the other
+   backends.
+3. **Typed protocol.** The server is untyped JavaScript and the client
+   reads responses without validation. The wire format needs a shared
+   schema, a version and a structured error.
+4. **Typed values.** Arguments are strings with reserved tokens such as
+   `boolean:true`. Arrays, files and nested values need a typed value
+   model.
+5. **Execution state per node.** The contract has no way to say that one
+   node failed, is running or carries warnings.
+6. **Visualisation contract.** A node needs to offer several views, and a
+   view needs to request its own data.
+7. **Deployable engine service.** The Enso adapter only exists inside
+   Vite and depends on a compiled Enso IDE checkout. Continuous
+   integration covers its transport, ownership, cleanup and discovery
+   logic. Tests that need the compiled IDE checkout or a real engine are
+   skipped there, which includes source rewriting, rollback of failed
+   edits and preview reading.
