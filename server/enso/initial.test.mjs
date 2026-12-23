@@ -806,7 +806,13 @@ function tableNew() {
 			isStatic: true,
 			module: "Standard.Table.Table",
 			selfType: "Standard.Table.Table.Table",
-			arguments: [{ name: "columns" }],
+			arguments: [
+				{
+					name: "columns",
+					reprType:
+						"Standard.Base.Data.Vector.Vector Standard.Base.Data.Vector.Vector | Standard.Table.Column.Column",
+				},
+			],
 		},
 	};
 }
@@ -1543,5 +1549,39 @@ for (const source of ["missing", "unsupported"])
 				false,
 			);
 			db.stop();
+		},
+	);
+
+for (const remaining of [500, 100000])
+	test(
+		"unrelated traffic cannot block receiver-ready startup with " +
+			remaining +
+			"ms remaining",
+		async (t) => {
+			t.mock.timers.enable({ apis: ["Date"] });
+			const entries = [
+				...coreMethods(),
+				...concurrentBatches(false)[2].updates.filter((u) => u.id !== 103),
+			].map(({ id, suggestion }) => ({ id, suggestion }));
+			const updates = [];
+			const db = await session.waitForSuggestions(
+				async () => ({ currentVersion: 1, entries }),
+				updates,
+				new AbortController().signal,
+				(items, settled) =>
+					session.suggestionsReady(items, true, true, settled),
+				async () => {
+					t.mock.timers.tick(100);
+					assert.ok(
+						Date.now() < remaining && Date.now() <= 5000,
+						"source wait exceeded budget",
+					);
+					updates.push({ currentVersion: 1, updates: [] });
+				},
+				undefined,
+				undefined,
+				remaining,
+			);
+			assert.equal(db.entries.size, entries.length);
 		},
 	);

@@ -335,11 +335,16 @@ export function initialSuggestions(
 }
 // A streamed reset has no completion event. Wait for the project and the
 // receiver families the example exposes, regardless of notification order.
-export function suggestionsReady(entries, needsTable, editable, quiet = false) {
+export function suggestionsReady(
+	entries,
+	needsTable,
+	editable,
+	allowMissingSource = false,
+) {
 	let project = false,
 		number = !needsTable,
 		// A missing constructor limits source creation, not confirmed results.
-		source = !needsTable || !editable || quiet,
+		source = !needsTable || !editable || allowMissingSource,
 		table = !needsTable;
 	for (const { suggestion: s } of entries.values()) {
 		if (!source && s.name === "new") {
@@ -632,6 +637,7 @@ export async function openSession({
 		},
 	);
 	const controller = new AbortController();
+	const startupDeadline = Date.now() + 100000;
 	const startup = AbortSignal.any([
 		...(signal ? [signal] : []),
 		controller.signal,
@@ -749,12 +755,12 @@ export async function openSession({
 			request,
 			updates,
 			startup,
-			(entries, quiet) =>
+			(entries, allowMissingSource) =>
 				suggestionsReady(
 					entries,
 					imports.includes("Standard.Table.Table"),
 					editable,
-					quiet,
+					allowMissingSource,
 				),
 			timers.setTimeout,
 			(index) => {
@@ -772,6 +778,7 @@ export async function openSession({
 				return live;
 			},
 			() => nodes.every((n) => types.has(n.id)),
+			startupDeadline,
 		);
 		return {
 			pid: child.pid,
@@ -937,7 +944,10 @@ export async function waitForSuggestions(
 	pause = timers.setTimeout,
 	handoff = (index) => index,
 	typesReady = () => true,
+	startupDeadline = Infinity,
 ) {
+	// Reserve time for the required workflow even if unrelated libraries keep arriving.
+	const sourceDeadline = Math.min(Date.now() + 5000, startupDeadline - 1000);
 	let index, processed, retries, heldSince, heldVersion;
 	let waitingForTypes = false;
 	let incompleteSince;
@@ -960,7 +970,7 @@ export async function waitForSuggestions(
 			waitingForTypes =
 				!index.invalid &&
 				heldVersion === undefined &&
-				ready(index.entries, quiet);
+				ready(index.entries, Date.now() >= sourceDeadline);
 			if (waitingForTypes && typesReady()) break;
 			// The first library stream may be slow. Reserve one database-only reload
 			// for missing suggestions, never for outstanding execution types.
