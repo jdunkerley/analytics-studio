@@ -17,19 +17,33 @@ test("live editing keeps member links, source, previews and history together", a
 		if (response.ok() && response.url().endsWith("/api/studio/close"))
 			owned = false;
 	});
+	let failed = false;
+	async function cleanup() {
+		if (owned && !page.isClosed()) {
+			try {
+				// Allow for both graceful and forced shutdown with a modal open.
+				const [closed] = await Promise.all([
+					page.waitForResponse("**/api/studio/close", { timeout: 20000 }),
+					page.evaluate(() =>
+						window.dispatchEvent(new PageTransitionEvent("pagehide")),
+					),
+				]);
+				expect(closed.ok()).toBe(true);
+			} catch (error) {
+				if (!failed) throw error;
+				console.warn(
+					"Project cleanup also failed after the live editing failure.",
+				);
+			}
+		}
+	}
 	try {
 		await editLiveProject(page);
+	} catch (error) {
+		failed = true;
+		throw error;
 	} finally {
-		if (owned && !page.isClosed()) {
-			// Exercise normal tab teardown even when a failed assertion leaves a modal open.
-			const closed = page.waitForResponse("**/api/studio/close", {
-				timeout: 5000,
-			});
-			await page.evaluate(() =>
-				window.dispatchEvent(new PageTransitionEvent("pagehide")),
-			);
-			expect((await closed).ok()).toBe(true);
-		}
+		await cleanup();
 	}
 });
 async function editLiveProject(page: Page) {
@@ -98,6 +112,14 @@ async function editLiveProject(page: Page) {
 	expect(warnings[0]).toContain("files and the network");
 	await button("Add source").click();
 	const dialog = page.getByRole("dialog");
+	await dialog.getByRole("searchbox").fill("Table.new");
+	await dialog
+		.getByRole("button", { name: /^Table\.new/ })
+		.first()
+		.click();
+	await button("Cancel").click();
+	await expect(button("Add source")).toBeFocused();
+	await button("Add source").click();
 	await dialog.getByRole("searchbox").fill("Table.new");
 	await dialog
 		.getByRole("button", { name: /^Table\.new/ })
@@ -325,6 +347,11 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 	await expect(take).toContainText("Standard.Table.Table.take");
 	await take.click();
 	await expect(dialog).toContainText("Default · First");
+	await page.keyboard.press("Escape");
+	await expect(button("Add step from trips")).toBeFocused();
+	await button("Add step from trips").click();
+	await dialog.getByRole("searchbox").fill("take");
+	await take.click();
 	await dialog.getByLabel("Step name").fill("first");
 	await dialog.getByRole("textbox", { name: /whole number/ }).fill("2");
 	await dialog.getByLabel("Step name").fill("trips");
