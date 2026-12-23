@@ -177,6 +177,7 @@ export function editingContract(name: string, open: () => EditingFixture) {
 	});
 	it(`${name}: resolves a refused edit with a reason and keeps the document`, async () => {
 		const { session, edit, refused } = open();
+		const first = session.read().graph.nodes;
 		await session.commit(edit());
 		const { graph, history } = session.read();
 		const result = await session.commit(refused());
@@ -184,6 +185,10 @@ export function editingContract(name: string, open: () => EditingFixture) {
 		expect(result.message.trim()).not.toBe("");
 		expect(session.read().graph.nodes).toEqual(graph.nodes);
 		expect(session.read().history).toEqual(history);
+		// A refused edit must not leave a hidden step in front of the real one.
+		expect((await session.undo()).status).toBe("committed");
+		expect(session.read().graph.nodes).toEqual(first);
+		expect(await session.undo()).toEqual({ status: "unchanged" });
 	});
 	it(`${name}: reports the undo's own revision when a subscriber edits during it`, async () => {
 		const { session, edit } = open();
