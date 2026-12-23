@@ -88,6 +88,9 @@ test("live editing keeps member links, source, previews and history together", a
 	await button("Change expression for sample").click();
 	const sampleInput = page.getByLabel("Expression", { exact: true });
 	await sampleInput.fill("7");
+	await sampleInput.press("Tab");
+	await expect(sampleInput).toBeEnabled();
+	await sampleInput.focus();
 	await sampleInput.press("Enter");
 	await expect(card("sample").locator("p")).toHaveText("7", { timeout: 40000 });
 	await checkSwitchDuringWrite("undo", () => editAction(page, "Undo"));
@@ -120,7 +123,16 @@ test("live editing keeps member links, source, previews and history together", a
 	);
 	await button("Code").click();
 	const editor = page.getByRole("textbox", { name: "Workflow source" });
-	const source = await editor.innerText();
+	const original = await editor.innerText();
+	const source = "import Standard.Base.Data.Vector\n" + original;
+	await editor.press("ControlOrMeta+a");
+	await page.keyboard.insertText(source);
+	const applied = page.waitForResponse((r) => r.url().endsWith("/commit"));
+	await button("Apply").click();
+	const receipt = await applied;
+	expect(receipt.status()).toBe(200);
+	expect(await receipt.json()).toMatchObject({ status: "committed" });
+	await expect(card("size")).toContainText("3");
 	expect(source).toContain("rides.take 3");
 	expect(source).not.toContain("#### METADATA");
 	const inspector = page.getByLabel("Inspector", { exact: true });

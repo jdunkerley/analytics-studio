@@ -407,6 +407,7 @@ for (const change of [
 						},
 			);
 			const candidateId = (await projectGraph(content, options)).resultId;
+			let staged;
 			function value(expressionId, ...type) {
 				session.types.set(expressionId, type);
 				events.emit("executionContext/expressionUpdates", {
@@ -421,7 +422,19 @@ for (const change of [
 						currentVersion: "old",
 						writeCapability: {},
 					};
-				if (name !== "text/applyEdit") return;
+				if (change === "imports" && name === "text/applyEdit") {
+					assert.equal(params.execute, false);
+					staged = params;
+					return;
+				}
+				if (change === "imports" && name === "executionContext/recompute") {
+					assert.deepEqual(params, {
+						contextId: "ctx",
+						invalidatedExpressions: "all",
+					});
+					params = staged;
+					staged = undefined;
+				} else if (name !== "text/applyEdit") return;
 				events.emit("executionContext/executionComplete", { contextId: "ctx" });
 				const restoring = params.edit.newVersion === "old";
 				if (change === "late candidate" && !restoring) {

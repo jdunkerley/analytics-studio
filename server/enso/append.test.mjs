@@ -119,3 +119,29 @@ test(
 		assert.equal(node.inputs[0].binding.source.nodeId, producerId);
 	},
 );
+
+test(
+	"reject append shadowing an earlier function before execution",
+	real,
+	async () => {
+		const source = await trackSource(
+			code
+				.split("helper arg")[0]
+				.replace("trips.row_count", "helper trips.row_count"),
+		);
+		const before = await graph(source);
+		const { prepareEdit } = await import("./project.mjs");
+		const result = await prepareEdit(
+			source,
+			{
+				kind: "create",
+				producer: { nodeId: before.nodes[0].id },
+				name: "helper",
+				values: ["2"],
+			},
+			descriptor,
+		);
+		assert.equal(result.status, "rejected");
+		assert.match(result.message, /ambiguous binding/);
+	},
+);

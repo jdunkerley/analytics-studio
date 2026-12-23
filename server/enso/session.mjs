@@ -87,14 +87,28 @@ export async function duringStartup(pending, signal, execution) {
 		signal.removeEventListener("abort", abort);
 	}
 }
-export async function sendRpc(ws, pending, method, params, startup, execution) {
+export async function sendRpc(
+	ws,
+	pending,
+	method,
+	params,
+	startup,
+	execution,
+	onReply,
+) {
 	const id = randomUUID();
 	const response = Promise.withResolvers();
 	const timer = setTimeout(
 		() => response.reject(Error(`Enso request timed out: ${method}`)),
 		30000,
 	);
-	pending.set(id, response);
+	pending.set(id, {
+		...response,
+		resolve(value) {
+			onReply?.(value);
+			response.resolve(value);
+		},
+	});
 	try {
 		ws.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
 		return startup
@@ -136,16 +150,37 @@ function modify(source, changes) {
 // An empty version-zero streaming reply has no baseline. Its first notification
 // establishes one, including on engines that keep a running counter.
 // The version may advance once per change, or once for a whole batch.
-function gap(baseline, batch) {
-	return (
+function gap(baseline, batch, entries) {
+	if (
 		!Number.isSafeInteger(batch?.currentVersion) ||
-		!Array.isArray(batch.updates) ||
-		(baseline !== undefined &&
-			batch.currentVersion > baseline + Math.max(1, batch.updates.length))
-	);
+		!Array.isArray(batch.updates)
+	)
+		return true;
+	if (baseline === undefined || batch.currentVersion <= baseline + 1)
+		return false;
+	if (batch.currentVersion > baseline + batch.updates.length) return true;
+	// Project batches may add and then modify the same entry.
+	const introduced = new Set();
+	for (const change of batch.updates) {
+		if (
+			change?.type === "Add" &&
+			change.suggestion?.module === "local.Studio.Main"
+		)
+			introduced.add(change.id);
+		else if (
+			!introduced.has(change?.id) &&
+			entries.get(change?.id)?.suggestion.module !== "local.Studio.Main"
+		)
+			return true;
+	}
+	return false;
 }
 function validFields(s) {
 	return (
+		(s.reexports == null ||
+			(Array.isArray(s.reexports) &&
+				s.reexports.every((v) => typeof v === "string"))) &&
+		(s.parentType == null || typeof s.parentType === "string") &&
 		(!s.arguments ||
 			(Array.isArray(s.arguments) &&
 				s.arguments.every(
@@ -163,7 +198,7 @@ function validFields(s) {
 export function initialSuggestions(initial, buffered) {
 	const entries = new Map();
 	let baseline;
-	const hasGap = (batch) => gap(baseline, batch);
+	const hasGap = (batch) => gap(baseline, batch, entries);
 	let currentVersion = 0,
 		invalid =
 			!Number.isSafeInteger(initial.currentVersion) ||
@@ -227,9 +262,20 @@ export function initialSuggestions(initial, buffered) {
 		},
 	};
 }
+function tableReady(entries) {
+	for (const { suggestion } of entries.values())
+		if (
+			suggestion.module === "Standard.Table.Table" &&
+			suggestion.type === "method" &&
+			!suggestion.fromCatalogue
+		)
+			return true;
+	return false;
+}
 // Equal-version notifications can contain distinct changes. When versions
 // jump, never offer a partial index to discovery or commit validation.
 export function liveSuggestions(index, load) {
+	let rebuildingUntil = 0;
 	let queued,
 		failed = false;
 	async function receive(batch) {
@@ -245,16 +291,28 @@ export function liveSuggestions(index, load) {
 			queued.push(batch);
 			return;
 		}
+		// Enso increments once per library batch but per change in a local
+		// module tree. A library batch cannot account for skipped versions.
+		if (rebuildingUntil && Date.now() >= rebuildingUntil) {
+			failed = true;
+			return;
+		}
 		if (!index.hasGap(batch)) {
 			index.merge(batch);
+			if (rebuildingUntil && tableReady(index.entries)) rebuildingUntil = 0;
 			return;
 		}
 		queued = [];
 		try {
-			const fresh = await load();
+			// The RPC handler marks the reset synchronously, before more messages arrive.
+			const fresh = await load((reply) => {
+				if (reply?.currentVersion === 0 && reply.entries?.length === 0)
+					queued = [];
+			});
 			if (fresh.entries.length && fresh.currentVersion < batch.currentVersion)
 				throw Error("Incomplete suggestion snapshot");
 			index = initialSuggestions(fresh, []);
+
 			for (const update of queued) {
 				if (
 					fresh.entries.length &&
@@ -264,6 +322,10 @@ export function liveSuggestions(index, load) {
 				if (index.hasGap(update)) throw Error("Suggestion stream interrupted");
 				index.merge(update);
 			}
+			rebuildingUntil =
+				!fresh.entries.length && !tableReady(index.entries)
+					? Date.now() + 30000
+					: 0;
 		} catch {
 			failed = true;
 		} finally {
@@ -272,8 +334,19 @@ export function liveSuggestions(index, load) {
 	}
 	return {
 		receive,
+		get refreshing() {
+			return (
+				!failed && !index.invalid && (!!queued || Date.now() < rebuildingUntil)
+			);
+		},
 		get snapshot() {
-			if (failed || queued || index.invalid || !index.entries.size)
+			if (
+				failed ||
+				rebuildingUntil ||
+				queued ||
+				index.invalid ||
+				!index.entries.size
+			)
 				return undefined;
 			return {
 				currentVersion: index.currentVersion,
@@ -365,7 +438,7 @@ export async function openSession({ engine, project, signal }) {
 		events.on(method, listener);
 		return () => events.off(method, listener);
 	};
-	async function request(method, params = {}) {
+	async function request(method, params = {}, onReply) {
 		if (closed) throw Error("Enso session closed.");
 		return sendRpc(
 			ws,
@@ -374,6 +447,7 @@ export async function openSession({ engine, project, signal }) {
 			params,
 			starting ? startup : undefined,
 			execution,
+			onReply,
 		);
 	}
 	try {
@@ -452,19 +526,14 @@ export async function openSession({ engine, project, signal }) {
 			if (index.invalid) throw Error("Incomplete initial suggestion stream.");
 			if (
 				nodes.every((n) => types.has(n.id)) &&
-				(!imports.includes("Standard.Table.Table") ||
-					[...entries.values()].some(
-						(e) =>
-							e.suggestion.module === "Standard.Table.Table" &&
-							e.suggestion.type === "method",
-					))
+				(!imports.includes("Standard.Table.Table") || tableReady(entries))
 			)
 				break;
 			await timers.setTimeout(100, undefined, { signal: startup });
 		}
 		stop();
-		const live = liveSuggestions(index, () =>
-			request("search/getSuggestionsDatabase"),
+		const live = liveSuggestions(index, (reply) =>
+			request("search/getSuggestionsDatabase", {}, reply),
 		);
 		on("search/suggestionsDatabaseUpdates", live.receive);
 		starting = false;
@@ -477,6 +546,9 @@ export async function openSession({ engine, project, signal }) {
 			request,
 			close,
 			on,
+			get refreshing() {
+				return live.refreshing;
+			},
 			get snapshot() {
 				return live.snapshot;
 			},
