@@ -203,7 +203,8 @@ function validFields(s) {
 							(Array.isArray(a.tagValues) &&
 								a.tagValues.every((v) => typeof v === "string"))),
 				))) &&
-		(s.type !== "method" || Array.isArray(s.arguments))
+		((s.type !== "method" && s.type !== "constructor") ||
+			Array.isArray(s.arguments))
 	);
 }
 export function initialSuggestions(
@@ -336,6 +337,7 @@ export function initialSuggestions(
 function suggestionsReady(entries, needsTable = true) {
 	let project = false,
 		number = !needsTable,
+		source = !needsTable,
 		table = !needsTable;
 	for (const { suggestion: s } of entries.values()) {
 		if (s.type !== "method" || s.fromCatalogue) continue;
@@ -346,7 +348,9 @@ function suggestionsReady(entries, needsTable = true) {
 		)
 			number = true;
 		if (s.module === "Standard.Table.Table" && s.name === "take") table = true;
-		if (project && number && table) return true;
+		if (s.module === "Standard.Table.Table" && s.name === "new" && s.isStatic)
+			source = true;
+		if (project && number && table && source) return true;
 	}
 	return false;
 }
@@ -481,7 +485,8 @@ export function liveSuggestions(index, load, needsTable = () => true) {
 		get refreshing() {
 			checkImports();
 			return (
-				!failed && !index.invalid && (!!queued || Date.now() < rebuildingUntil)
+				!failed &&
+				(!!queued || (!index.invalid && Date.now() < rebuildingUntil))
 			);
 		},
 		get snapshot() {
@@ -529,17 +534,19 @@ function replyBoundary(updates) {
 		},
 	};
 }
-export async function startupSuggestions(request, updates) {
+export async function startupSuggestions(request, updates, retries = 1) {
 	const boundary = replyBoundary(updates);
 	const initial = await request(
 		"search/getSuggestionsDatabase",
 		{},
 		boundary.dispatch,
 	);
-	return {
-		index: initialSuggestions(initial, updates, boundary.covered),
-		processed: updates.length,
-	};
+	const index = initialSuggestions(initial, updates, boundary.covered);
+	if (index.invalid) {
+		if (!retries) throw Error("Incomplete initial suggestion stream.");
+		return startupSuggestions(request, updates, 0);
+	}
+	return { index, processed: updates.length, retries };
 }
 export async function openSession({ engine, project, signal }) {
 	signal?.throwIfAborted();
@@ -689,17 +696,38 @@ export async function openSession({ engine, project, signal }) {
 		await startMain(request, contextId, executionComplete);
 		// Request the snapshot only after imports have executed. This engine
 		// invalidates its index and delivers library entries as notifications.
-		let { index, processed } = await startupSuggestions(request, updates);
-		const { entries, merge } = index;
+		let { index, processed, retries } = await startupSuggestions(
+			request,
+			updates,
+		);
+		let heldSince;
 
 		while (true) {
 			startup.throwIfAborted();
-			while (processed < updates.length) merge(updates[processed++], true);
-			if (index.invalid) throw Error("Incomplete initial suggestion stream.");
+			while (processed < updates.length)
+				index.merge(updates[processed++], true);
+			if (index.pendingVersion === undefined) heldSince = undefined;
+			else heldSince ??= Date.now();
+			if (
+				index.invalid ||
+				(heldSince !== undefined && Date.now() - heldSince >= 1000)
+			) {
+				if (!retries) throw Error("Incomplete initial suggestion stream.");
+				({ index, processed, retries } = await startupSuggestions(
+					request,
+					updates,
+					0,
+				));
+				heldSince = undefined;
+				continue;
+			}
 			if (
 				index.pendingVersion === undefined &&
 				nodes.every((n) => types.has(n.id)) &&
-				suggestionsReady(entries, imports.includes("Standard.Table.Table"))
+				suggestionsReady(
+					index.entries,
+					imports.includes("Standard.Table.Table"),
+				)
 			)
 				break;
 			await timers.setTimeout(100, undefined, { signal: startup });
