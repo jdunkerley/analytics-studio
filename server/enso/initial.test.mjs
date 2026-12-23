@@ -885,3 +885,42 @@ test("startup retries one skipped removal with a newer snapshot", async () => {
 		assert.equal(calls, 2);
 	}
 });
+
+test("a stale populated snapshot retries against the observed version", async () => {
+	let loads = 0;
+	const entries = [{ id: 1, suggestion: { name: "current" } }];
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 1, entries }, []),
+		async () => ({ entries, currentVersion: ++loads === 1 ? 2 : 8 }),
+	);
+	await db.receive({ currentVersion: 8, updates: [] });
+	assert.equal(db.snapshot?.currentVersion, 8);
+	assert.equal(loads, 2);
+});
+test("a second startup hold waits for its matching library until the startup deadline", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"] });
+	let loads = 0,
+		second = 0;
+	const updates = [];
+	const [base, main, table] = concurrentBatches(false);
+	const db = await session.waitForSuggestions(
+		async (_m, _p, reply) => {
+			loads++;
+			second = Date.now();
+			const reset = { currentVersion: 0, entries: [] };
+			reply(reset);
+			updates.push(base, main);
+			return reset;
+		},
+		updates,
+		new AbortController().signal,
+		() => true,
+		async () => {
+			t.mock.timers.tick(100);
+			if (loads === 2 && Date.now() - second >= 1500) updates.push(table);
+			assert.ok(Date.now() < 5000);
+		},
+	);
+	assert.equal(loads, 2);
+	assert.equal(db.entries.size, 7);
+});

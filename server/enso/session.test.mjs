@@ -145,7 +145,7 @@ test("a new project method enters discovery without reopening the project", {
 				kind: "append",
 				producer: { nodeId: graph.nodes[0].id, portId: "result" },
 			},
-		}).components.some((d) => d.name === "studio_rows");
+		}).components?.some((d) => d.name === "studio_rows");
 	assert.equal(hasMethod(), false);
 	const { file } = await loadTooling();
 	const original = session.file.content;
@@ -171,7 +171,7 @@ test("a new project method enters discovery without reopening the project", {
 	assert.ok(received.length, "The raw engine never announced the method");
 	assert.ok(hasMethod(), received.join(","));
 	await replaceSource(session, original);
-	for (let i = 0; i < 60 && hasMethod(); i++) await delay(100);
+	for (let i = 0; i < 60 && hasMethod() !== false; i++) await delay(100);
 	assert.equal(hasMethod(), false);
 	await addMethod();
 	for (let i = 0; i < 60 && !hasMethod(); i++) await delay(100);
@@ -218,7 +218,7 @@ test("a new project method enters discovery without reopening the project", {
 		);
 		assert.equal(hasMethod(), true);
 		await replaceSource(session, original);
-		for (let i = 0; i < 60 && hasMethod(); i++) await delay(100);
+		for (let i = 0; i < 60 && hasMethod() !== false; i++) await delay(100);
 		assert.equal(
 			hasMethod(),
 			false,
