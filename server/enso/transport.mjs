@@ -148,11 +148,19 @@ export function projectRoutes(open) {
 			const active = opening;
 			const project = await active;
 			if (closing || active !== opening) return send(409);
+			if (project.disconnected) {
+				await close();
+				return send(409);
+			}
 			const snapshot =
 				req.url === "/discover"
 					? await project.discover(data)
 					: await project.read();
 			if (closing || active !== opening) return send(409);
+			if (project.disconnected) {
+				await close();
+				return send(409);
+			}
 			return send(200, snapshot);
 		} catch (error) {
 			if (req.url !== "/close" && cancelled.has(token)) return send(409);

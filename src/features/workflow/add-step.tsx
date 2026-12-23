@@ -52,7 +52,9 @@ export function AddStep({
 	const revision = graph?.revision ?? state?.revision ?? 0;
 	const openedAt = useRef(revision);
 	const dialog = useRef<HTMLDialogElement>(null);
-	const [open, setOpen] = useState(false);
+	// A native close event can arrive after the same dialog has reopened.
+	const [opening, setOpening] = useState<number>();
+	const open = opening !== undefined;
 	useAnchor(dialog, trigger, open);
 	const [choice, choose] = useState<Choice>();
 	const [name, rename] = useState("");
@@ -103,7 +105,7 @@ export function AddStep({
 			: undefined;
 	}
 	useEffect(() => {
-		if (!open || !remote || !producer || editingCard) return;
+		if (opening === undefined || !remote || !producer || editingCard) return;
 		const cursor = new DiscoveryCursor(remote.discovery, () => remote.graph);
 		async function load(target: RemotePicker, id: string) {
 			try {
@@ -148,7 +150,7 @@ export function AddStep({
 			active = false;
 			cursor.cancel();
 		};
-	}, [remote, open, producer, editingCard]);
+	}, [remote, opening, producer, editingCard]);
 	const options = open ? menu : native || remote ? [] : available();
 	const onlyConnections = !!connect && !options?.length;
 	const steps = graph?.nodes ?? state?.snapshot.steps ?? [];
@@ -230,7 +232,7 @@ export function AddStep({
 							?.querySelector(".step form:not(dialog form)"),
 					);
 					openedAt.current = revision;
-					setOpen(true);
+					setOpening((previous) => (previous ?? 0) + 1);
 					choose(undefined);
 					dialog.current?.showModal();
 				}}
@@ -247,7 +249,7 @@ export function AddStep({
 				onClose={(event) => {
 					if (event.currentTarget.open) return;
 					choose(undefined);
-					setOpen(false);
+					setOpening(undefined);
 				}}
 				aria-describedby={editingCard ? hint : undefined}
 				onCancel={(e) => {
@@ -296,7 +298,7 @@ export function AddStep({
 										component: op.component,
 										inputs: op.arguments
 											.map((a) =>
-												remote && a.type
+												a.type
 													? `${a.label}: ${a.type}${a.defaultExpression ? ` = ${a.defaultExpression}` : ""}`
 													: a.label,
 											)
@@ -413,18 +415,20 @@ export function AddStep({
 												: "Required"}
 										</p>
 									)}
-									{a.choices.length > 0 && (
+									{inspectOnly && a.choices.length > 0 && (
+										<p className="text-xs break-words">
+											{a.label} choices · <span>{a.choices.join(", ")}</span>
+										</p>
+									)}
+									{!inspectOnly && a.choices.length > 0 && (
 										<label>
 											{a.label}
 											<select
 												className={field}
-												disabled={pending || inspectOnly}
+												disabled={pending}
 												value={a.choices.includes(value) ? value : ""}
 												onChange={(e) => update(e.target.value)}
 											>
-												{remote && !a.literal && (
-													<option value="">Choose a value</option>
-												)}
 												{a.choices.map((v) => (
 													<option key={v}>{v}</option>
 												))}

@@ -268,3 +268,47 @@ it("discards partial choices and surfaces current conflicts for refresh", async 
 	});
 	expect(calls).toBe(2);
 });
+
+it("supports read-only discovery without an edit planner and rejects wire previews", () => {
+	const list = vi.fn(components);
+	const append = { ...request, context: { kind: "append" as const, producer } };
+	expect(discoverGraph(graph, append, undefined, list)).toEqual({
+		kind: "components",
+		components: components(),
+	});
+	for (const stale of [
+		{ ...append, revision: 0 },
+		{ ...append, graphId: "other" },
+	]) {
+		expect(discoverGraph(graph, stale, undefined, list)).toEqual({
+			kind: "conflict",
+		});
+	}
+	expect(
+		discoverGraph(
+			graph,
+			{
+				...append,
+				context: {
+					kind: "append",
+					producer: { ...producer, portId: "missing" },
+				},
+			},
+			undefined,
+			list,
+		).kind,
+	).toBe("unavailable");
+	expect(discoverGraph(graph, request, undefined, list).kind).toBe(
+		"unavailable",
+	);
+	expect(list).toHaveBeenCalledTimes(1);
+});
+it("rejects missing append producers before invoking the descriptor provider", () => {
+	const list = vi.fn(components);
+	const malformed = JSON.parse('{"kind":"append"}');
+	expect(
+		discoverGraph(graph, { ...request, context: malformed }, undefined, list)
+			.kind,
+	).toBe("unavailable");
+	expect(list).not.toHaveBeenCalled();
+});

@@ -114,7 +114,13 @@ export async function openResults(session) {
 			});
 		}
 	}
-	return { read, close };
+	return {
+		read,
+		close,
+		get closed() {
+			return closed || project.visualizationsDoc !== doc;
+		},
+	};
 }
 const scalar = (value) => Number.isFinite(value) || typeof value === "string";
 export function decodePreview(value) {

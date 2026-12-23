@@ -471,3 +471,74 @@ test("a failed launcher kill retains the directory and retries before replacemen
 	assert.equal(attempts, 3);
 	await routes.close();
 });
+
+test("discovery rejects disconnected sessions and releases ownership", async (t) => {
+	let disconnected = false,
+		reads = 0,
+		closed = 0;
+	const routes = projectRoutes(async () => ({
+		get disconnected() {
+			return disconnected;
+		},
+		read: () => ({}),
+		discover() {
+			reads++;
+			disconnected = true;
+			return {};
+		},
+		async close() {
+			closed++;
+		},
+	}));
+	const server = createServer(routes);
+	server.listen(0, "127.0.0.1");
+	await once(server, "listening");
+	t.after(async () => {
+		server.close();
+		await routes.close();
+	});
+	const origin = `http://127.0.0.1:${server.address().port}`;
+	const token = randomUUID();
+	const send = (action, body = {}, owner = token) =>
+		fetch(origin + "/" + action, {
+			method: "POST",
+			headers: {
+				origin,
+				"content-type": "application/json",
+				"x-studio-session": owner,
+			},
+			body: JSON.stringify(body),
+		});
+	assert.equal((await send("open")).status, 200);
+	disconnected = true;
+	assert.equal(
+		(
+			await send("discover", {
+				graphId: "g",
+				revision: 1,
+				context: { kind: "append", producer: { nodeId: "n", portId: "out" } },
+			})
+		).status,
+		409,
+	);
+	assert.equal(reads, 0);
+	assert.equal(closed, 1);
+	disconnected = false;
+	const next = randomUUID();
+	assert.equal((await send("open", {}, next)).status, 200);
+	assert.equal(
+		(
+			await send(
+				"discover",
+				{
+					graphId: "g",
+					revision: 1,
+					context: { kind: "append", producer: { nodeId: "n", portId: "out" } },
+				},
+				next,
+			)
+		).status,
+		409,
+	);
+	assert.equal(closed, 2);
+});

@@ -1,3 +1,5 @@
+import { discoverGraph } from "../../sdk/src/discovery.ts";
+
 function argument({ name, reprType, hasDefault, defaultValue, tagValues }) {
 	const optional = hasDefault && !defaultValue?.startsWith("Missing_Argument.");
 	return {
@@ -31,7 +33,9 @@ export function methods(snapshot, { receivers, modules }) {
 		const args = s.arguments
 			.filter((a, i) => i !== 0 || a.name !== "self")
 			.map(argument);
-		const key = JSON.stringify([s.module, s.selfType, s.name, args]);
+		// Defaults and the ordering of suggested values can change independently of a signature.
+		const signature = args.map(({ label, type }) => [label, type]);
+		const key = JSON.stringify([s.module, s.selfType, s.name, signature]);
 		if (seen.has(key)) continue;
 		seen.add(key);
 		choices.push({
@@ -53,24 +57,17 @@ export function methods(snapshot, { receivers, modules }) {
 // The fixture imports Standard.Base and Standard.Table. Include the receiver's
 // defining module, local methods and extensions exported by those imports.
 export function discoverMethods(session, graph, request) {
-	if (request.graphId !== graph.graphId || request.revision !== graph.revision)
-		return { kind: "conflict" };
-	const output = request.context?.producer;
-	const node = graph.nodes.find((n) => n.id === output?.nodeId);
-	if (
-		request.context?.kind !== "append" ||
-		!node?.outputs.some((o) => o.id === output.portId)
-	)
+	if (request.context?.kind !== "append")
 		return { kind: "unavailable", message: "Output unavailable." };
-	const receivers = session.types.get(node.id) ?? [];
-	const modules = [
-		"Standard.Base",
-		"Standard.Table",
-		"local.Studio.Main",
-		...receivers.map((t) => t.slice(0, t.lastIndexOf("."))),
-	];
-	const components = methods(session.snapshot, { receivers, modules }).map(
-		(d) => ({
+	return discoverGraph(graph, request, undefined, ({ producer }) => {
+		const receivers = session.types.get(producer.nodeId) ?? [];
+		const modules = [
+			"Standard.Base",
+			"Standard.Table",
+			"local.Studio.Main",
+			...receivers.map((t) => t.slice(0, t.lastIndexOf("."))),
+		];
+		return methods(session.snapshot, { receivers, modules }).map((d) => ({
 			...d,
 			arguments: d.arguments.map((a) => ({
 				...a,
@@ -78,7 +75,6 @@ export function discoverMethods(session, graph, request) {
 					a.type?.split(" | ").includes("Standard.Base.Data.Numbers.Integer") ??
 					false,
 			})),
-		}),
-	);
-	return { kind: "components", components };
+		}));
+	});
 }

@@ -47,6 +47,9 @@ async function openProject(signal) {
 			};
 		});
 		return {
+			get disconnected() {
+				return session.closed || view.closed;
+			},
 			read: () => ({ graph, snapshot: { source, steps, logs: [] } }),
 			discover: (query) => discoverMethods(session, graph, query),
 			close,

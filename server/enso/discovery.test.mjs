@@ -97,6 +97,15 @@ test("native scope resolves receiver methods, including defaults, without leakin
 		revision: 2,
 		context: { kind: "append", producer: { nodeId: "a", portId: "out" } },
 	};
+	for (const context of [
+		{ kind: "append" },
+		{ kind: "append", producer: null },
+		{ kind: "source" },
+	])
+		assert.equal(
+			discoverMethods(session, graph, { ...request, context }).kind,
+			"unavailable",
+		);
 	const result = discoverMethods(session, graph, request);
 	assert.equal(result.components.length, 1);
 	assert.equal(result.components[0].arguments[0].literal, true);
@@ -118,4 +127,14 @@ test("overloads have distinct keys and repeated signatures appear only once", ()
 	const entries = methods(snapshot(method, overload, method), scope);
 	assert.equal(entries.length, 2);
 	assert.equal(new Set(entries.map((d) => d.key)).size, 2);
+});
+
+test("favourite identity survives default and tag changes but distinguishes argument types", () => {
+	const key = (s) => methods(snapshot(s), scope)[0].key;
+	const updated = structuredClone(method);
+	updated.arguments[2].defaultValue = "..Descending";
+	updated.arguments[2].tagValues.reverse();
+	assert.equal(key(method), key(updated));
+	updated.arguments[2].reprType = "OtherOrder";
+	assert.notEqual(key(method), key(updated));
 });

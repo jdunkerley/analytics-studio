@@ -298,6 +298,9 @@ export async function openSession({ engine, project, signal }) {
 		};
 		return {
 			pid: child.pid,
+			get closed() {
+				return closed;
+			},
 			request,
 			close,
 			on,
