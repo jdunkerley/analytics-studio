@@ -81,14 +81,19 @@ export function immutableGraph(
 				}),
 				...(expression === undefined ? {} : { expression }),
 				inputs: Object.freeze(
-					Array.from(inputs, ({ id, type, role, required, binding }) =>
-						Object.freeze({
-							id,
-							type,
-							role,
-							required,
-							binding: copyBinding(binding),
-						}),
+					Array.from(
+						inputs,
+						({ id, type, role, required, binding, compatibleSources }) =>
+							Object.freeze({
+								id,
+								type,
+								role,
+								required,
+								binding: copyBinding(binding),
+								...(compatibleSources && {
+									compatibleSources: Object.freeze([...compatibleSources]),
+								}),
+							}),
 					),
 				),
 				outputs: Object.freeze(
@@ -104,6 +109,7 @@ export function immutableGraph(
 		setExpression,
 		createSource,
 		editSource,
+		connect,
 	} = graph.capabilities;
 	return Object.freeze({
 		graphId: graph.graphId,
@@ -116,6 +122,7 @@ export function immutableGraph(
 			setExpression,
 			createSource,
 			editSource,
+			connect,
 		}),
 		nodes: Object.freeze(nodes),
 	});

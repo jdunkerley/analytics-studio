@@ -185,7 +185,9 @@ it("omits circular adapter metadata at every graph boundary", () => {
 	}
 	const source = { nodeId: "split", portId: "matched", metadata };
 	const binding = { kind: "connection" as const, source, metadata };
+	const compatibleSources = ["split"];
 	const flags = {
+		connect: true,
 		rename: true,
 		setExpression: true,
 		createSource: true,
@@ -201,7 +203,11 @@ it("omits circular adapter metadata at every graph boundary", () => {
 				metadata,
 				outputs: split.outputs.map((port) => ({ ...port, metadata })),
 			},
-			{ ...select, metadata, inputs: [{ ...input, metadata, binding }] },
+			{
+				...select,
+				metadata,
+				inputs: [{ ...input, metadata, binding, compatibleSources }],
+			},
 		],
 	};
 	const session = new WorkflowSession(
@@ -224,9 +230,17 @@ it("omits circular adapter metadata at every graph boundary", () => {
 		},
 	);
 	const snapshot = session.readGraph();
+	compatibleSources.pop();
+	expect(
+		Object.isFrozen(snapshot?.nodes[1]?.inputs[0]?.compatibleSources),
+	).toBe(true);
 	expect(JSON.parse(JSON.stringify(snapshot))).toEqual({
 		...graph,
 		capabilities: { ...graph.capabilities, ...flags },
+		nodes: [
+			split,
+			{ ...select, inputs: [{ ...input, compatibleSources: ["split"] }] },
+		],
 	});
 	expect(Object.isFrozen(metadata)).toBe(false);
 	session.close();

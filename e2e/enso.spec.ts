@@ -36,6 +36,9 @@ test("live editing keeps member links, source, previews and history together", a
 }) => {
 	test.skip(!editing, "Requires the opt-in Enso development server");
 	test.setTimeout(240000);
+	await withEnsoCleanup(page, editLiveProject);
+});
+async function withEnsoCleanup(page: Page, run: (page: Page) => Promise<void>) {
 	let owned = false;
 	page.on("response", (response) => {
 		if (response.ok() && response.url().endsWith("/api/studio/open"))
@@ -64,14 +67,14 @@ test("live editing keeps member links, source, previews and history together", a
 		}
 	}
 	try {
-		await editLiveProject(page);
+		await run(page);
 	} catch (error) {
 		failed = true;
 		throw error;
 	} finally {
 		await cleanup();
 	}
-});
+}
 async function editLiveProject(page: Page) {
 	const button = (name: string) =>
 		page.getByRole("button", { name, exact: true });
@@ -531,6 +534,9 @@ test("live editing functions with feeds and optional arguments", async ({
 }) => {
 	test.skip(!editing);
 	test.setTimeout(210000);
+	await withEnsoCleanup(page, editLiveWires);
+});
+async function editLiveWires(page: Page) {
 	page.on("dialog", (d) => d.accept());
 	const button = (name: string) =>
 		page.getByRole("button", { name, exact: true });
@@ -748,4 +754,4 @@ test("live editing functions with feeds and optional arguments", async ({
 		timeout: 120000,
 	});
 	await switchTo("Bike trips");
-});
+}

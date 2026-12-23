@@ -803,6 +803,27 @@ test("positional and receiver wires accept sibling types but respect method over
 		ambiguous.choices.find((c) => c.target.portId === "self").preview.status,
 		"rejected",
 	);
+	// Only the proposed receiver exposes competing methods.
+	nodes[0].outputs[0].type =
+		nodes[1].outputs[0].type =
+		pair.inputs[0].type =
+			"Demo.Extra";
+	nodes[1].receiverTypes = ["Demo.Right"];
+	assert.equal(move("self", "Right"), "rejected");
+	const replacement = adapter.discover(db, g, {
+		graphId: g.graphId,
+		revision: g.revision,
+		context: {
+			kind: "targets",
+			producer: { nodeId: "Right", portId: "result" },
+		},
+	});
+	assert.equal(
+		replacement.choices.find((c) => c.target.portId === "self").preview.status,
+		"rejected",
+	);
+	nodes[0].outputs[0].type = pair.inputs[0].type = "Demo.Left";
+	delete nodes[1].receiverTypes;
 	db.snapshot.entries.pop();
 	nodes[1].outputs[0].type = "Demo.Right";
 	const cached = pair.inputs[1].compatibleSources;
