@@ -201,7 +201,7 @@ test("child overrides hide ancestor names and retain distinct same-level extensi
 		{
 			graphId: "g",
 			revision: 1,
-			nodes: [{ id: "n", outputs: [{ id: "out" }] }],
+			nodes: [{ id: "n", outputs: [{ id: "out", type: child }] }],
 		},
 		{
 			graphId: "g",

@@ -202,8 +202,9 @@ export function projectRoutes(open) {
 			)
 				return send(200, {
 					status: "rejected",
-					message:
-						"Enso could not evaluate this change. The previous source was restored.",
+					message: error.previewFailed
+						? "Enso ran this change but could not preview the result. The previous source was restored. External effects may remain."
+						: "Enso could not evaluate this change. The previous source was restored.",
 				});
 			console.error(
 				"Studio project request failed",

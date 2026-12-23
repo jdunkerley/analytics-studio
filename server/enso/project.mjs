@@ -17,6 +17,29 @@ import { openResults } from "./results.mjs";
 import { failStartup, openSession } from "./session.mjs";
 import { projectRoutes } from "./transport.mjs";
 
+export async function prepareEdit(previous, command, descriptor) {
+	const { name, producer, values } = command;
+
+	let content;
+	try {
+		content =
+			command.kind === "create" && producer
+				? await appendMethod(previous, {
+						producerId: producer.nodeId,
+						descriptor,
+						name,
+						values,
+					})
+				: await editSource(previous, command);
+		if (content === previous) return { status: "unchanged" };
+		return { status: "ready", content: await executionSource(content) };
+	} catch (error) {
+		return {
+			status: "rejected",
+			message: error.message || "Invalid workflow.",
+		};
+	}
+}
 async function openProject(signal, saved, save, editable) {
 	const engine = process.env.ENSO_BIN;
 	const fixture = await createFixture(engine, signal, saved);
@@ -81,9 +104,7 @@ async function openProject(signal, saved, save, editable) {
 					"Restored project differs from the last confirmed revision.",
 				);
 		}
-		async function apply(source) {
-			if (source === session.file.content) return;
-			const content = await executionSource(source);
+		async function apply(content) {
 			let candidate;
 			await replaceSource(session, content, verifyRestored, async () => {
 				candidate = await project(state.graph.revision + 1, content);
@@ -112,7 +133,7 @@ async function openProject(signal, saved, save, editable) {
 				busy = true;
 				try {
 					const previous = session.file.content;
-					await apply(from.at(-1));
+					await apply(await executionSource(from.at(-1)));
 					from.pop();
 					to.push(previous);
 					return {
@@ -144,27 +165,15 @@ async function openProject(signal, saved, save, editable) {
 				busy = true;
 				try {
 					const command = edit.commands[0];
-					const { name, producer, values } = command;
 					const previous = session.file.content;
-					let content;
-					try {
-						content =
-							command.kind === "create" && producer
-								? await appendMethod(previous, {
-										producerId: producer.nodeId,
-										descriptor: check.descriptor,
-										name,
-										values,
-									})
-								: await editSource(previous, command);
-					} catch (error) {
-						return {
-							status: "rejected",
-							message: error.message || "Invalid workflow.",
-						};
-					}
-					if (content === previous) return { status: "unchanged" };
-					await apply(content);
+					const { name } = command;
+					const prepared = await prepareEdit(
+						previous,
+						command,
+						check.descriptor,
+					);
+					if (prepared.status !== "ready") return prepared;
+					await apply(prepared.content);
 					past.push(previous);
 					future.length = 0;
 					const added = state.graph.nodes.find((n) => n.name === name);

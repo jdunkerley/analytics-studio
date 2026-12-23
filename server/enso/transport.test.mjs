@@ -21,6 +21,7 @@ test("local project routes isolate owners, cap bodies and never forward client p
 				if (!edits++)
 					throw Object.assign(Error("restored"), {
 						code: "ENSO_EDIT_REVERTED",
+						previewFailed: true,
 					});
 				return { status: "committed" };
 			},
@@ -90,7 +91,9 @@ test("local project routes isolate owners, cap bodies and never forward client p
 	assert.equal((await send("redo", edit)).status, 400);
 	const failed = await send("commit", edit);
 	if (failed.status !== 200) release.resolve();
-	assert.equal((await failed.json()).status, "rejected");
+	const rejection = await failed.json();
+	assert.equal(rejection.status, "rejected");
+	assert.match(rejection.message, /ran.*preview/);
 	assert.equal(closed, 0);
 	assert.equal((await (await send("commit", edit)).json()).status, "committed");
 	assert.equal(

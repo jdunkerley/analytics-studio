@@ -92,7 +92,8 @@ export function discoverMethods(session, graph, request) {
 				parents.set(`${s.module}.${s.name}`, s.parentType);
 		}
 		// Runtime updates can already describe an uncommitted candidate.
-		const types = new Set(node.receiverTypes ?? [node.outputs[0].type]);
+		const direct = node.receiverTypes ?? [node.outputs[0].type];
+		const types = new Set(direct);
 		for (const type of types) {
 			const parent = parents.get(type);
 			if (parent) types.add(parent);

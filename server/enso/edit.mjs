@@ -66,6 +66,11 @@ async function evaluate(
 		// Wait for acknowledgement before attempting any reversal.
 		done.promise.catch(() => {});
 		await session.request("text/applyEdit", params);
+		if (!params.execute)
+			await session.request("executionContext/recompute", {
+				contextId: session.contextId,
+				invalidatedExpressions: "all",
+			});
 		await done.promise;
 	} finally {
 		clearTimeout(timeout);
@@ -154,7 +159,9 @@ export async function replaceSource(
 				watched.add(resultId);
 				needed.add(resultId);
 			}
-			const params = { edit, execute: true, idMap: idMap(content) };
+			// Import edits require fresh types for every binding, even cached ones.
+			const execute = importSource === original.importSource;
+			const params = { edit, execute, idMap: idMap(content) };
 			try {
 				try {
 					await evaluate(session, params, needed, watched);
@@ -170,7 +177,10 @@ export async function replaceSource(
 				try {
 					await verifyCandidate?.();
 				} catch (cause) {
-					throw new EvaluationFailed("Cannot preview this result.", { cause });
+					throw Object.assign(
+						new EvaluationFailed("Cannot preview this result.", { cause }),
+						{ previewFailed: true },
+					);
 				}
 				await session.request("text/save", {
 					path,
@@ -192,7 +202,7 @@ export async function replaceSource(
 								oldVersion: edit.newVersion,
 								newVersion: edit.oldVersion,
 							},
-							execute: true,
+							execute,
 							idMap: idMap(opened.content),
 						},
 						new Set(

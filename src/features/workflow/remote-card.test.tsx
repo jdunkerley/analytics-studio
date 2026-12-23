@@ -216,7 +216,7 @@ it.each([
 	},
 );
 
-it("only retries a rejected expression on explicit submit or changed text", async () => {
+it("requires explicit submit even after changing rejected text", async () => {
 	const { writer, changed } = setup();
 	writer.commitGraphEdit
 		.mockRejectedValueOnce(Error("Rejected"))
@@ -233,6 +233,8 @@ it("only retries a rejected expression on explicit submit or changed text", asyn
 	expect((await screen.findByRole("alert")).textContent).toBe("Again");
 	fireEvent.change(input, { target: { value: "table.take 3" } });
 	fireEvent.blur(input);
+	expect(writer.commitGraphEdit).toHaveBeenCalledTimes(2);
+	fireEvent.submit(input.form);
 	await waitFor(() => expect(changed).toHaveBeenCalledOnce());
 	expect(writer.commitGraphEdit).toHaveBeenCalledTimes(3);
 });
