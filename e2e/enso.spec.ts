@@ -450,4 +450,9 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 		page.locator('section[aria-label="Workflow"]:visible'),
 	).toHaveAttribute("data-stale", "true");
 	await expect(button("Add step from trips")).toBeDisabled();
+	// Release the owner before another browser context starts on this server.
+	const closed = page.waitForResponse("**/api/studio/close");
+	await page.getByLabel("File", { exact: true }).click();
+	await button("Bike trips").click();
+	expect((await closed).ok()).toBe(true);
 });

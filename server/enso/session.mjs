@@ -323,7 +323,6 @@ export function initialSuggestions(
 			return held?.currentVersion;
 		},
 		entries,
-		streamed: !initial.entries.length,
 		hasGap,
 		merge,
 		get invalid() {
@@ -369,15 +368,10 @@ export function liveSuggestions(
 	editable = false,
 ) {
 	let rebuildingUntil = 0;
-	let streamed = index.streamed;
+
 	let required = needsTable();
 	function checkImports() {
-		if (
-			index.pendingVersion !== undefined ||
-			!streamed ||
-			required === needsTable()
-		)
-			return;
+		if (index.pendingVersion !== undefined || required === needsTable()) return;
 		required = needsTable();
 		rebuildingUntil = ready() ? 0 : Date.now() + 30000;
 	}
@@ -474,11 +468,13 @@ export function liveSuggestions(
 					continue;
 				}
 				index = candidate;
-				streamed = !fresh.entries.length;
+
 				required = needsTable();
 
 				rebuildingUntil =
-					!fresh.entries.length && !ready() ? Date.now() + 30000 : 0;
+					(editable || !fresh.entries.length) && !ready()
+						? Date.now() + 30000
+						: 0;
 
 				armRecovery();
 				return;
