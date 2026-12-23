@@ -317,6 +317,7 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 	await page.mouse.down();
 	await page.mouse.move(x + 90, y + 38, { steps: 6 });
 	await expect(page.locator(".connection-drag")).toBeVisible();
+	await page.screenshot({ path: test.info().outputPath("enso-drag.png") });
 	await page.mouse.up();
 	const dialog = page.getByRole("dialog");
 	await dialog.getByRole("searchbox").fill("take", { timeout: 7000 });
