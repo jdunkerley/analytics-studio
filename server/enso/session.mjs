@@ -341,19 +341,21 @@ function suggestionsReady(entries, needsTable, editable) {
 		source = !needsTable || !editable,
 		table = !needsTable;
 	for (const { suggestion: s } of entries.values()) {
-		if (s.type !== "method" || s.fromCatalogue) continue;
-		if (s.module === "local.Studio.Main" && s.name === "main") project = true;
-		if (
-			s.module === "Standard.Base.Data.Numbers" &&
-			s.selfType === "Standard.Base.Data.Numbers.Number"
-		)
-			number = true;
-		if (s.module === "Standard.Table.Table" && s.name === "take") table = true;
-		if (!source && s.name === "new" && s.isStatic) {
+		if (!source && s.name === "new") {
 			source = methods(
 				{ entries: [{ suggestion: s }] },
 				{ modules: ["Standard.Table.Table"], sources: true },
 			).some((d) => supported(d, true));
+		}
+		if (s.type === "method" && !s.fromCatalogue) {
+			if (s.module === "local.Studio.Main" && s.name === "main") project = true;
+			if (
+				s.module === "Standard.Base.Data.Numbers" &&
+				s.selfType === "Standard.Base.Data.Numbers.Number"
+			)
+				number = true;
+			if (s.module === "Standard.Table.Table" && s.name === "take")
+				table = true;
 		}
 		if (project && number && table && source) return true;
 	}
@@ -373,6 +375,7 @@ export function liveSuggestions(
 	function checkImports() {
 		if (index.pendingVersion !== undefined || required === needsTable()) return;
 		required = needsTable();
+		retried = false;
 		rebuildingUntil = ready() ? 0 : Date.now() + 30000;
 	}
 
