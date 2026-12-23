@@ -159,6 +159,10 @@ function editableChoices(components, graph, context, parents) {
 					d.unavailable = "Edit this call in Code.";
 					break;
 				}
+				if (args[i].editor === "text" && args[i].feeds.includes(arg.code)) {
+					defaults[i] = arg.code;
+					continue;
+				}
 				if (args[i].widget === "password") {
 					d.unavailable = "Secure binding unavailable.";
 					break;
