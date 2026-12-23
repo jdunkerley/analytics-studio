@@ -220,6 +220,28 @@ export function initialSuggestions(
 			initial.currentVersion < 0 ||
 			!Array.isArray(initial.entries);
 	let held;
+	function library(batch) {
+		return (
+			batch.updates?.length &&
+			batch.updates.every(
+				(u) =>
+					u?.type === "Add" &&
+					typeof u.suggestion?.module === "string" &&
+					u.suggestion.module.startsWith("Standard."),
+			)
+		);
+	}
+	function projectBatch(batch) {
+		return (
+			batch.updates?.length &&
+			batch.updates.every((u) =>
+				u?.type === "Add"
+					? u.suggestion?.module === "local.Studio.Main"
+					: u?.type === "Modify" || u?.type === "Remove",
+			) &&
+			!gap(baseline + 1, batch, entries)
+		);
+	}
 	function merge(batch, rebuilding = false) {
 		if (invalid) return;
 		// After an empty reset a library and the local module can both report
@@ -227,22 +249,11 @@ export function initialSuggestions(
 		if (held) {
 			const other = held;
 			held = undefined;
-			const library = (b) =>
-				b.updates?.length &&
-				b.updates.every(
-					(u) =>
-						u?.type === "Add" &&
-						typeof u.suggestion?.module === "string" &&
-						u.suggestion.module.startsWith("Standard."),
-				);
 			const [local, lib] = library(other) ? [batch, other] : [other, batch];
 			if (
 				other.currentVersion !== batch.currentVersion ||
 				!library(lib) ||
-				!local.updates?.some(
-					(u) => u?.suggestion?.module === "local.Studio.Main",
-				) ||
-				gap(baseline + 1, local, entries)
+				!projectBatch(local)
 			) {
 				invalid = true;
 				return;
@@ -254,15 +265,7 @@ export function initialSuggestions(
 		if (
 			rebuilding &&
 			hasGap(batch) &&
-			batch.updates?.length &&
-			batch.updates.every((u) => u?.type === "Add" || u?.type === "Modify") &&
-			(batch.updates.every(
-				(u) =>
-					u?.type === "Add" &&
-					typeof u.suggestion?.module === "string" &&
-					u.suggestion.module.startsWith("Standard."),
-			) ||
-				!gap(baseline + 1, batch, entries))
+			(library(batch) || projectBatch(batch))
 		) {
 			held = batch;
 			return;
@@ -416,7 +419,16 @@ export function liveSuggestions(index, load, needsTable = () => true) {
 		}
 		if (!index.hasGap(batch)) {
 			index.merge(batch);
-			return;
+			if (!index.invalid) return;
+			if (
+				!batch.updates.some(
+					(u) =>
+						u?.type === "Modify" &&
+						Number.isSafeInteger(u.id) &&
+						!index.entries.has(u.id),
+				)
+			)
+				return;
 		}
 		retried = false;
 		return refresh(batch.currentVersion);
