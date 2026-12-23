@@ -207,8 +207,8 @@ test("a new project method enters discovery without reopening the project", {
 		revision: 0,
 		types: session.types,
 	});
-	const hasMethod = () =>
-		discoverMethods(session, graph, {
+	const hasMethod = (consumer = session) =>
+		discoverMethods(consumer, graph, {
 			graphId: graph.graphId,
 			revision: 0,
 			context: {
@@ -226,28 +226,41 @@ test("a new project method enters discovery without reopening the project", {
 			if (change.suggestion?.name === "studio_rows")
 				received.push(change.suggestion.module);
 	});
-	await replaceSource(
-		session,
-		await trackSource(
-			file.combineFileParts({
-				...parts,
-				code: parts.code + "\nTable.studio_rows self = self.row_count\n",
-			}),
-		),
-	);
+	const addMethod = async () =>
+		replaceSource(
+			session,
+			await trackSource(
+				file.combineFileParts({
+					...parts,
+					code: parts.code + "\nTable.studio_rows self = self.row_count\n",
+				}),
+			),
+		);
+	await addMethod();
 	for (let i = 0; i < 60 && !hasMethod(); i++) await delay(100);
 	assert.ok(received.length, "The raw engine never announced the method");
 	assert.ok(hasMethod(), received.join(","));
 	await replaceSource(session, original);
 	for (let i = 0; i < 60 && hasMethod(); i++) await delay(100);
-	assert.equal(hasMethod(), false, "removed project method remains available");
+	assert.equal(hasMethod(), false);
+	await addMethod();
+	for (let i = 0; i < 60 && !hasMethod(); i++) await delay(100);
+	assert.equal(hasMethod(), true);
 	// Inject a version gap into a second consumer of the real notification stream.
 	const { liveSuggestions, initialSuggestions } = await import("./session.mjs");
 	const prior = session.snapshot;
 	const copy = liveSuggestions(initialSuggestions(prior, []), (reply) =>
 		session.request("search/getSuggestionsDatabase", {}, reply),
 	);
-	const off = session.on("search/suggestionsDatabaseUpdates", copy.receive);
+	const batches = [];
+	const off = session.on("search/suggestionsDatabaseUpdates", (batch) => {
+		batches.push([
+			batch.currentVersion,
+			batch.updates.length,
+			batch.updates[0]?.suggestion?.module,
+		]);
+		return copy.receive(batch);
+	});
 	try {
 		const resync = copy.receive({
 			currentVersion: prior.currentVersion + 2,
@@ -258,12 +271,43 @@ test("a new project method enters discovery without reopening the project", {
 		for (let i = 0; i < 300 && !copy.snapshot && copy.refreshing; i++)
 			await delay(100);
 		assert.ok(
+			copy.snapshot,
+			"Incomplete refresh. Received " + JSON.stringify(batches),
+		);
+		for (const module of ["Standard.Base.Data.Numbers", "local.Studio.Main"])
+			assert.ok(
+				copy.snapshot?.entries.some(
+					(e) =>
+						e.suggestion.module === module &&
+						e.suggestion.type === "method" &&
+						(module === "local.Studio.Main"
+							? e.suggestion.name === "studio_rows"
+							: e.suggestion.selfType?.endsWith(".Number")),
+				),
+				module,
+			);
+		assert.ok(
 			copy.snapshot?.entries.some(
 				(e) =>
 					e.suggestion.module === "Standard.Table.Table" &&
 					e.suggestion.name === "take",
 			),
 			"A refreshed index must include table methods",
+		);
+		// Only the consumer which requested the reset owns the rebuilt IDs.
+		const refreshed = {
+			get snapshot() {
+				return copy.snapshot;
+			},
+			types: session.types,
+		};
+		assert.equal(hasMethod(refreshed), true);
+		await replaceSource(session, original);
+		for (let i = 0; i < 60 && hasMethod(refreshed); i++) await delay(100);
+		assert.equal(
+			hasMethod(refreshed),
+			false,
+			"removed project method remains available",
 		);
 	} finally {
 		off();

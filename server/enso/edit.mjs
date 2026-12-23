@@ -118,10 +118,13 @@ export async function replaceSource(
 				oldVersion: opened.currentVersion,
 				newVersion: computeTextChecksum(content),
 			};
-			const { nodes, resultId, importSource } = await projectGraph(content, {
-				graphId: session.rootId,
-				revision: 0,
-			});
+			const { nodes, resultId, importSource, imports } = await projectGraph(
+				content,
+				{
+					graphId: session.rootId,
+					revision: 0,
+				},
+			);
 			const watched = new Set(nodes.map((n) => n.id));
 			const original = await projectGraph(opened.content, {
 				graphId: session.rootId,
@@ -226,7 +229,10 @@ export async function replaceSource(
 				}
 				reverted = Object.assign(error, { code: "ENSO_EDIT_REVERTED" });
 			}
-			if (!reverted) session.file.content = content;
+			if (!reverted) {
+				session.file.content = content;
+				session.file.imports = imports;
+			}
 		}
 	} finally {
 		try {

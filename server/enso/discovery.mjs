@@ -58,13 +58,24 @@ export function methods(snapshot, { receivers, modules, sources = false }) {
 // The fixture imports Standard.Base and Standard.Table. Include the receiver's
 // defining module, local methods and extensions exported by those imports.
 export function discoverMethods(session, graph, request) {
-	if (
-		request.context?.kind === "source" &&
-		graph.capabilities?.createSource &&
-		session.snapshot
-	) {
+	const source =
+		request.context?.kind === "source" && graph.capabilities?.createSource;
+	if (!source && request.context?.kind !== "append")
+		return { kind: "unavailable", message: "Output unavailable." };
+	const snapshot = session.snapshot;
+	if (!snapshot) {
+		const validation = discoverGraph(graph, request, undefined, () => []);
+		if (validation.kind !== "components") return validation;
+		return {
+			kind: "unavailable",
+			message: session.refreshing
+				? "Suggestions are refreshing. Try again shortly."
+				: "Suggestions out of sync. Reopen the project.",
+		};
+	}
+	if (source) {
 		return discoverGraph(graph, request, undefined, () =>
-			methods(session.snapshot, {
+			methods(snapshot, {
 				sources: true,
 				receivers: [],
 				modules: graph.imports ?? [],
@@ -74,16 +85,6 @@ export function discoverMethods(session, graph, request) {
 			})),
 		);
 	}
-	if (request.context?.kind !== "append")
-		return { kind: "unavailable", message: "Output unavailable." };
-	const snapshot = session.snapshot;
-	if (!snapshot)
-		return {
-			kind: "unavailable",
-			message: session.refreshing
-				? "Suggestions are refreshing. Try again shortly."
-				: "Suggestions out of sync. Reopen the project.",
-		};
 	return discoverGraph(graph, request, undefined, ({ producer }) => {
 		const node = graph.nodes.find((n) => n.id === producer.nodeId);
 		const parents = new Map();

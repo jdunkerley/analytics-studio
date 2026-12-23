@@ -216,7 +216,7 @@ test("an empty refresh rebuilds from streamed entries without stale results", as
 				id: 2,
 				type: "Add",
 				suggestion: {
-					name: "new",
+					name: "take",
 					type: "method",
 					module: "Standard.Table.Table",
 					arguments: [],
@@ -224,17 +224,21 @@ test("an empty refresh rebuilds from streamed entries without stale results", as
 			},
 		],
 	});
-	assert.deepEqual(db.snapshot?.entries, [
-		{
-			id: 2,
-			suggestion: {
-				name: "new",
-				type: "method",
-				module: "Standard.Table.Table",
-				arguments: [],
+	await db.receive({ currentVersion: 1, updates: coreMethods() });
+	assert.deepEqual(
+		db.snapshot?.entries.filter((e) => e.id < 100),
+		[
+			{
+				id: 2,
+				suggestion: {
+					name: "take",
+					type: "method",
+					module: "Standard.Table.Table",
+					arguments: [],
+				},
 			},
-		},
-	]);
+		],
+	);
 });
 test("invalid snapshot versions and non-text parameter types cannot enter discovery", async () => {
 	const entries = [{ id: 1, suggestion: { arguments: [] } }];
@@ -280,7 +284,7 @@ test("streamed rebuild can keep the old engine version counter", async () => {
 					type: "Add",
 					id,
 					suggestion: {
-						name: "new",
+						name: "take",
 						type: "method",
 						module: "Standard.Table.Table",
 						arguments: [],
@@ -288,9 +292,10 @@ test("streamed rebuild can keep the old engine version counter", async () => {
 				},
 			],
 		});
+	await db.receive({ currentVersion: 22, updates: coreMethods() });
 	assert.equal(loads, 1);
 	assert.deepEqual(
-		db.snapshot.entries.map((e) => e.id),
+		db.snapshot.entries.filter((e) => e.id < 100).map((e) => e.id),
 		[21, 22],
 	);
 });
@@ -369,7 +374,7 @@ test("rebuilding ignores notifications before an unversioned reset and waits for
 				{
 					id,
 					type: "Add",
-					suggestion: { module, type: "method", arguments: [] },
+					suggestion: { module, name: "take", type: "method", arguments: [] },
 				},
 			],
 		});
@@ -382,8 +387,9 @@ test("rebuilding ignores notifications before an unversioned reset and waits for
 	await first;
 	assert.equal(db.snapshot, undefined);
 	await add(2, "Standard.Table.Table");
+	await db.receive({ currentVersion: 2, updates: coreMethods() });
 	assert.deepEqual(
-		db.snapshot.entries.map((e) => e.id),
+		db.snapshot.entries.filter((e) => e.id < 100).map((e) => e.id),
 		[1, 2],
 	);
 });
@@ -480,4 +486,263 @@ test("a project update can modify a binding introduced earlier in the batch", ()
 		},
 	]);
 	assert.equal(db.invalid, false);
+});
+
+test("a synthetic reexport must not conceal a skipped project removal", () => {
+	const updates = [1, 2, 3, 4].map((id) => ({
+		type: "Add",
+		id,
+		suggestion: { module: "local.Studio.Main" },
+	}));
+	updates.push({
+		type: "Modify",
+		id: 2,
+		reexport: { tag: "Set", value: "local.Studio.Main" },
+	});
+	for (const currentVersion of [6, 7]) {
+		const db = session.initialSuggestions(
+			{
+				currentVersion: 2,
+				entries: [{ id: 10, suggestion: { name: "removed" } }],
+			},
+			[{ currentVersion, updates }],
+		);
+		assert.equal(db.invalid, currentVersion === 7);
+	}
+});
+test("startup discards old Table entries at a zero reset before the next notification", async () => {
+	const buffered = [
+		{
+			currentVersion: 12,
+			updates: [
+				{
+					type: "Add",
+					id: 1,
+					suggestion: {
+						name: "old",
+						module: "Standard.Table.Table",
+						type: "method",
+						arguments: [],
+					},
+				},
+			],
+		},
+	];
+	const { index: db } = await session.startupSuggestions(
+		async (_method, _params, dispatch) => {
+			const reset = { currentVersion: 0, entries: [] };
+			dispatch(reset);
+			buffered.push({
+				currentVersion: 1,
+				updates: [{ type: "Add", id: 2, suggestion: { name: "current" } }],
+			});
+			return reset;
+		},
+		buffered,
+	);
+	assert.deepEqual([...db.entries.keys()], [2]);
+});
+
+test("a scalar project recovers without Table", async () => {
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 2, entries: [] }, []),
+		async () => ({ currentVersion: 0, entries: [] }),
+		() => false,
+	);
+	await db.receive({ currentVersion: 5, updates: [] });
+	await db.receive({
+		currentVersion: 1,
+		updates: [
+			{
+				type: "Add",
+				id: 1,
+				suggestion: {
+					module: "local.Studio.Main",
+					name: "main",
+					type: "method",
+					arguments: [],
+				},
+			},
+		],
+	});
+	assert.equal(db.snapshot?.currentVersion, 1);
+});
+for (const phase of ["startup", "refresh"])
+	test(
+		phase + " applies same-version updates only after snapshot dispatch",
+		async () => {
+			const snapshot = {
+				currentVersion: 10,
+				entries: [{ id: 1, suggestion: { name: "initial" } }],
+			};
+			const batch = (id) => ({
+				currentVersion: 10,
+				updates: [{ id, type: "Add", suggestion: { name: "entry" } }],
+			});
+			const rpc = (onUpdate, reply) => {
+				onUpdate(batch(2));
+				reply(snapshot);
+				onUpdate(batch(3));
+				return snapshot;
+			};
+			if (phase === "startup") {
+				const buffer = [];
+				const { index } = await session.startupSuggestions(
+					(_m, _p, reply) => rpc((b) => buffer.push(b), reply),
+					buffer,
+				);
+				assert.deepEqual([...index.entries.keys()], [1, 3]);
+			} else {
+				const live = session.liveSuggestions(
+					session.initialSuggestions({ currentVersion: 1, entries: [] }, []),
+					(reply) => rpc(live.receive, reply),
+				);
+				await live.receive({ currentVersion: 9, updates: [] });
+				assert.deepEqual(
+					live.snapshot.entries.map((e) => e.id),
+					[1, 3],
+				);
+			}
+		},
+	);
+
+function coreMethods() {
+	return ["Standard.Base.Data.Numbers", "local.Studio.Main"].map(
+		(module, i) => ({
+			type: "Add",
+			id: 100 + i,
+			suggestion: {
+				module,
+				name: i ? "main" : "compare",
+				type: "method",
+				selfType: i ? module : module + ".Number",
+				arguments: [],
+			},
+		}),
+	);
+}
+test("Table arriving first leaves the picker refreshing until Number and project methods arrive", async () => {
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 2, entries: [] }, []),
+		async () => ({ currentVersion: 0, entries: [] }),
+	);
+	await db.receive({ currentVersion: 8, updates: [] });
+	await db.receive({
+		currentVersion: 1,
+		updates: [
+			{
+				id: 1,
+				type: "Add",
+				suggestion: {
+					type: "method",
+					module: "Standard.Table.Table",
+					name: "take",
+					arguments: [],
+				},
+			},
+		],
+	});
+	assert.equal(db.refreshing, true);
+	assert.equal(db.snapshot, undefined);
+	const [number, project] = coreMethods();
+	await db.receive({ currentVersion: 2, updates: [number] });
+	assert.equal(db.snapshot, undefined);
+	await db.receive({ currentVersion: 3, updates: [project] });
+	assert.equal(db.snapshot.entries.length, 3);
+});
+
+test("confirmed import changes recheck a streamed reset even without another batch", async () => {
+	let table = true;
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 2, entries: [] }, []),
+		async () => ({ currentVersion: 0, entries: [] }),
+		() => table,
+	);
+	await db.receive({ currentVersion: 5, updates: [] });
+	const [, project] = coreMethods();
+	await db.receive({ currentVersion: 1, updates: [project] });
+	assert.equal(db.refreshing, true);
+	table = false;
+	assert.equal(db.refreshing, false);
+	assert.equal(db.snapshot?.currentVersion, 1);
+	table = true;
+	assert.equal(db.snapshot, undefined);
+	assert.equal(db.refreshing, true);
+});
+test("a gap during recovery requests one newer snapshot even if the stream goes quiet", async () => {
+	const gate = Promise.withResolvers();
+	let loads = 0;
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 1, entries: [] }, []),
+		async () =>
+			++loads === 1
+				? gate.promise
+				: {
+						currentVersion: 12,
+						entries: [{ id: 2, suggestion: { name: "current" } }],
+					},
+	);
+	const recovering = db.receive({ currentVersion: 8, updates: [] });
+	await db.receive({
+		currentVersion: 12,
+		updates: [{ id: 2, type: "Add", suggestion: { module: "Standard.Base" } }],
+	});
+	gate.resolve({
+		currentVersion: 10,
+		entries: [{ id: 1, suggestion: { name: "old" } }],
+	});
+	await recovering;
+	assert.equal(loads, 2);
+	assert.equal(db.snapshot?.entries[0].id, 2);
+});
+
+test("a streamed reset can report the same version for a project batch and concurrent Table load", async () => {
+	let loads = 0;
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 2, entries: [] }, []),
+		async () => {
+			loads++;
+			return { currentVersion: 0, entries: [] };
+		},
+	);
+	await db.receive({ currentVersion: 8, updates: [] });
+	const [number, project] = coreMethods();
+	await db.receive({ currentVersion: 10, updates: [number] });
+	const additions = [
+		project,
+		...[1, 2, 3, 4].map((id) => ({
+			id,
+			type: "Add",
+			suggestion: { module: "local.Studio.Main" },
+		})),
+	];
+	await db.receive({
+		currentVersion: 16,
+		updates: [
+			...additions,
+			{
+				id: 1,
+				type: "Modify",
+				reexport: { tag: "Set", value: "local.Studio.Main" },
+			},
+		],
+	});
+	assert.equal(db.snapshot, undefined);
+	await db.receive({
+		currentVersion: 16,
+		updates: [
+			{
+				id: 5,
+				type: "Add",
+				suggestion: {
+					type: "method",
+					name: "take",
+					arguments: [],
+					module: "Standard.Table.Table",
+				},
+			},
+		],
+	});
+	assert.equal(loads, 1);
+	assert.equal(db.snapshot?.entries.length, 7);
 });
