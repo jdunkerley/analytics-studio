@@ -1453,7 +1453,7 @@ test("an import added during a snapshot load gets a quiet retry", async (t) => {
 	required = true;
 	assert.equal(db.snapshot, undefined);
 	await loading;
-	assert.equal(db.refreshing, true);
+	// Reading a getter here would schedule the retry and hide a missing recheck.
 	t.mock.timers.tick(1000);
 	await Promise.resolve();
 	assert.equal(loads, 2);
