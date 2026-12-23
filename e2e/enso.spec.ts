@@ -327,6 +327,9 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 		"Requires ENSO_BIN and ENSO_IDE_ROOT",
 	);
 	test.setTimeout(270000);
+	await withEnsoCleanup(page, restrictedProject);
+});
+async function restrictedProject(page: Page) {
 	await page.goto("/");
 	const button = (name: string) =>
 		page.getByRole("button", { name, exact: true });
@@ -354,8 +357,11 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 	await expect(trips).toBeFocused();
 	expect(initial.graph.capabilities.editSource).toBeFalsy();
 	const headers = (await opened).request().headers();
+	// Use a supported edit so only the restricted mode can reject it.
+	const source = initial.snapshot.source.replace("count + 0", "count + 1");
+	expect(source).not.toBe(initial.snapshot.source);
 	const denied = await page.evaluate(
-		async ({ headers, graph }) => {
+		async ({ headers, graph, source }) => {
 			const response = await fetch("/api/studio/commit", {
 				method: "POST",
 				headers: {
@@ -366,14 +372,17 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 				body: JSON.stringify({
 					graphId: graph.graphId,
 					baseRevision: graph.revision,
-					commands: [{ kind: "setSource", source: "main = 1" }],
+					commands: [{ kind: "setSource", source }],
 				}),
 			});
 			return response.json();
 		},
-		{ headers, graph: initial.graph },
+		{ headers, graph: initial.graph, source },
 	);
-	expect(denied.status).toBe("rejected");
+	expect(denied).toEqual({
+		status: "rejected",
+		message: "Choose one method and a receiver.",
+	});
 	await expect(trips.getByRole("table")).toContainText("North");
 	await expect(
 		page.getByRole("article", { name: "count", exact: true }),
@@ -516,8 +525,12 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 	).toHaveCount(0);
 
 	await page.getByLabel("File", { exact: true }).click();
-	await button("Enso tables").click();
-	await expect(trips).toBeVisible({ timeout: 120000 });
+	const [reopened] = await Promise.all([
+		page.waitForResponse("**/api/studio/open", { timeout: 120000 }),
+		button("Enso tables").click(),
+	]);
+	expect(reopened.status(), "Enso project reopen").toBe(200);
+	await expect(trips).toBeVisible({ timeout: 10000 });
 	await expect(size).toContainText("2", { timeout: 3500 });
 	await expect(first.getByRole("table")).toContainText("North");
 	await expect(defaultTake).toBeVisible();
@@ -527,30 +540,21 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 	await page.getByLabel("Edit", { exact: true }).click();
 	await button("Add step from trips").click();
 	await dialog.getByRole("searchbox").fill("take");
-	try {
-		await page.route("**/api/studio/status", (route) => route.abort());
-		await expect(button("Add step from trips")).toBeDisabled({
-			timeout: 13000,
-		});
-		await page.keyboard.press("Escape");
-		await expect.soft(dialog).not.toBeVisible({ timeout: 1500 });
+	await page.route("**/api/studio/status", (route) => route.abort());
+	await expect(button("Add step from trips")).toBeDisabled({
+		timeout: 13000,
+	});
+	await page.keyboard.press("Escape");
+	await expect.soft(dialog).not.toBeVisible({ timeout: 1500 });
 
-		await expect(
-			page.locator(".stream-graph:visible").locator(".."),
-		).toBeVisible();
-		await expect(
-			page.locator('section[aria-label="Workflow"]:visible'),
-		).toHaveAttribute("data-stale", "true");
-		await expect(button("Add step from trips")).toBeDisabled();
-	} finally {
-		if (await dialog.isVisible()) await page.keyboard.press("Escape");
-		// Release the owner before another browser context starts on this server.
-		const closed = page.waitForResponse("**/api/studio/close");
-		await page.getByLabel("File", { exact: true }).click();
-		await button("Bike trips").click();
-		expect((await closed).ok()).toBe(true);
-	}
-});
+	await expect(
+		page.locator(".stream-graph:visible").locator(".."),
+	).toBeVisible();
+	await expect(
+		page.locator('section[aria-label="Workflow"]:visible'),
+	).toHaveAttribute("data-stale", "true");
+	await expect(button("Add step from trips")).toBeDisabled();
+}
 
 test("live editing functions with feeds and optional arguments", async ({
 	page,
