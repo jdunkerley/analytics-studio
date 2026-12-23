@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { EventEmitter, once } from "node:events";
 import { createServer } from "node:net";
 import timers from "node:timers/promises";
+import { supported } from "./commands.mjs";
+import { methods } from "./discovery.mjs";
 import { projectGraph, withTooling } from "./graph.mjs";
 
 const host = "127.0.0.1";
@@ -348,8 +350,12 @@ function suggestionsReady(entries, needsTable = true) {
 		)
 			number = true;
 		if (s.module === "Standard.Table.Table" && s.name === "take") table = true;
-		if (s.module === "Standard.Table.Table" && s.name === "new" && s.isStatic)
-			source = true;
+		if (!source && s.name === "new" && s.isStatic) {
+			source = methods(
+				{ entries: [{ suggestion: s }] },
+				{ modules: ["Standard.Table.Table"], sources: true },
+			).some((d) => supported(d, true));
+		}
 		if (project && number && table && source) return true;
 	}
 	return false;

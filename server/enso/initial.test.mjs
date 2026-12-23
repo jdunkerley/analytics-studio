@@ -779,13 +779,19 @@ test("adding Table after scalar startup waits for streamed methods without a gap
 		updates: concurrentBatches(false)[2].updates.filter((u) => u.id !== 103),
 	});
 	assert.equal(db.snapshot, undefined);
-	await db.receive({ currentVersion: 4, updates: [tableNew()] });
+	const unsupported = tableNew();
+	unsupported.id = 104;
+	unsupported.suggestion.arguments = [];
+	await db.receive({ currentVersion: 4, updates: [unsupported] });
+	assert.equal(db.snapshot, undefined);
+	await db.receive({ currentVersion: 5, updates: [tableNew()] });
 	const { methods } = await import("./discovery.mjs");
+	const { supported } = await import("./commands.mjs");
 	assert.equal(
 		methods(db.snapshot, {
 			modules: ["Standard.Table.Table"],
 			sources: true,
-		})[0].label,
+		}).find((d) => supported(d, true))?.label,
 		"Table.new",
 	);
 });
@@ -798,7 +804,8 @@ function tableNew() {
 			name: "new",
 			isStatic: true,
 			module: "Standard.Table.Table",
-			arguments: [],
+			selfType: "Standard.Table.Table.Table",
+			arguments: [{ name: "columns" }],
 		},
 	};
 }
