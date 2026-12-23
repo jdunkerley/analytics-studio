@@ -764,3 +764,98 @@ test("adding Table after scalar startup waits for streamed methods without a gap
 	assert.equal(db.refreshing, true);
 	assert.equal(db.snapshot, undefined);
 });
+function concurrentBatches(reverse) {
+	const [number, project] = coreMethods();
+	const main = {
+		currentVersion: 16,
+		updates: [
+			project,
+			...[1, 2, 3, 4].map((id) => ({
+				id,
+				type: "Add",
+				suggestion: { module: "local.Studio.Main" },
+			})),
+		],
+	};
+	const table = {
+		currentVersion: 16,
+		updates: [
+			{
+				id: 5,
+				type: "Add",
+				suggestion: {
+					type: "method",
+					name: "take",
+					arguments: [],
+					module: "Standard.Table.Table",
+				},
+			},
+		],
+	};
+	return [
+		{ currentVersion: 10, updates: [number] },
+		...(reverse ? [table, main] : [main, table]),
+	];
+}
+for (const reverse of [false, true]) {
+	test(
+		"startup reconciles concurrent batches, reversed=" + reverse,
+		async () => {
+			const buffer = [];
+			const reset = { currentVersion: 0, entries: [] };
+			const { index } = await session.startupSuggestions(
+				async (_m, _p, reply) => {
+					reply(reset);
+					buffer.push(...concurrentBatches(reverse).slice(0, 2));
+					return reset;
+				},
+				buffer,
+			);
+			assert.equal(index.invalid, false);
+			assert.equal(index.pendingVersion, 16);
+			index.merge(concurrentBatches(reverse)[2]);
+			assert.equal(index.invalid, false);
+			assert.equal(index.entries.size, 7);
+		},
+	);
+	test(
+		"buffered refresh reconciles concurrent batches, reversed=" + reverse,
+		async () => {
+			let loads = 0;
+			const db = session.liveSuggestions(
+				session.initialSuggestions({ currentVersion: 2, entries: [] }, []),
+				async (reply) => {
+					loads++;
+					const reset = { currentVersion: 0, entries: [] };
+					reply(reset);
+					for (const b of concurrentBatches(reverse)) db.receive(b);
+					return reset;
+				},
+			);
+			await db.receive({ currentVersion: 8, updates: [] });
+			assert.equal(loads, 1);
+			assert.equal(db.snapshot?.entries.length, 7);
+		},
+	);
+}
+test("quiet stream after a held project batch triggers bounded recovery", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	let loads = 0;
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 2, entries: [] }, []),
+		async () =>
+			++loads === 1
+				? { currentVersion: 0, entries: [] }
+				: {
+						currentVersion: 16,
+						entries: [{ id: 11, suggestion: { name: "new" } }],
+					},
+	);
+	await db.receive({ currentVersion: 8, updates: [] });
+	for (const batch of concurrentBatches(false).slice(0, 2))
+		await db.receive(batch);
+	t.mock.timers.tick(30001);
+	await Promise.resolve();
+	assert.equal(loads, 2);
+	assert.equal(db.snapshot?.entries[0].id, 11);
+});

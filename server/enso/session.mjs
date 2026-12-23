@@ -219,8 +219,54 @@ export function initialSuggestions(
 			!Number.isSafeInteger(initial.currentVersion) ||
 			initial.currentVersion < 0 ||
 			!Array.isArray(initial.entries);
-	function merge(batch) {
+	let held;
+	function merge(batch, rebuilding = false) {
 		if (invalid) return;
+		// After an empty reset a library and the local module can both report
+		// the final version. Reconcile only when both increments are accounted for.
+		if (held) {
+			const other = held;
+			held = undefined;
+			const library = (b) =>
+				b.updates?.length &&
+				b.updates.every(
+					(u) =>
+						u?.type === "Add" &&
+						typeof u.suggestion?.module === "string" &&
+						u.suggestion.module.startsWith("Standard."),
+				);
+			const [local, lib] = library(other) ? [batch, other] : [other, batch];
+			if (
+				other.currentVersion !== batch.currentVersion ||
+				!library(lib) ||
+				!local.updates?.some(
+					(u) => u?.suggestion?.module === "local.Studio.Main",
+				) ||
+				gap(baseline + 1, local, entries)
+			) {
+				invalid = true;
+				return;
+			}
+			merge({ ...local, currentVersion: local.currentVersion - 1 });
+			merge(lib);
+			return;
+		}
+		if (
+			rebuilding &&
+			hasGap(batch) &&
+			batch.updates?.length &&
+			batch.updates.every((u) => u?.type === "Add" || u?.type === "Modify") &&
+			(batch.updates.every(
+				(u) =>
+					u?.type === "Add" &&
+					typeof u.suggestion?.module === "string" &&
+					u.suggestion.module.startsWith("Standard."),
+			) ||
+				!gap(baseline + 1, batch, entries))
+		) {
+			held = batch;
+			return;
+		}
 		if (batch !== initial && hasGap(batch)) {
 			invalid = true;
 			return;
@@ -264,9 +310,12 @@ export function initialSuggestions(
 			!initial.entries.length ||
 			batch.currentVersion > initial.currentVersion
 		)
-			merge(batch);
+			merge(batch, !initial.entries.length);
 	}
 	return {
+		get pendingVersion() {
+			return held?.currentVersion;
+		},
 		entries,
 		streamed: !initial.entries.length,
 		hasGap,
@@ -306,11 +355,27 @@ export function liveSuggestions(index, load, needsTable = () => true) {
 	let streamed = index.streamed;
 	let required = needsTable();
 	function checkImports() {
-		if (pendingProject || !streamed || required === needsTable()) return;
+		if (
+			index.pendingVersion !== undefined ||
+			!streamed ||
+			required === needsTable()
+		)
+			return;
 		required = needsTable();
 		rebuildingUntil = ready(index.entries) ? 0 : Date.now() + 30000;
 	}
-	let pendingProject;
+
+	let timer;
+	let retried = false;
+	function armRecovery() {
+		clearTimeout(timer);
+		if (failed || index.pendingVersion === undefined || retried) return;
+		timer = setTimeout(() => {
+			retried = true;
+			void refresh(index.pendingVersion);
+		}, 1000);
+		timer.unref?.();
+	}
 	let queued,
 		failed = false;
 	async function receive(batch) {
@@ -333,52 +398,37 @@ export function liveSuggestions(index, load, needsTable = () => true) {
 			failed = true;
 			return;
 		}
-		// During reset the engine can report the same final version for a
-		// project update and a concurrent library insert. Hold an apparent
-		// one-version gap until the next batch accounts for that increment.
-		if (pendingProject) {
-			const project = pendingProject;
-			pendingProject = undefined;
-			if (
-				batch.currentVersion === project.currentVersion &&
-				batch.updates.length &&
-				batch.updates.every(
-					(u) =>
-						u?.type === "Add" &&
-						u.suggestion?.module?.startsWith?.("Standard."),
-				)
-			) {
-				index.merge({ ...project, currentVersion: project.currentVersion - 1 });
-			} else {
-				batch = {
-					currentVersion: Math.max(
-						project.currentVersion,
-						batch.currentVersion,
-					),
-					updates: [],
-				};
+		if (rebuildingUntil) {
+			const minimum = Math.max(index.pendingVersion ?? 0, batch.currentVersion);
+			index.merge(batch, true);
+			if (index.invalid) {
+				if (retried) {
+					failed = true;
+					return;
+				}
+				retried = true;
+				return refresh(minimum);
 			}
-		} else if (
-			rebuildingUntil &&
-			index.hasGap(batch) &&
-			batch.updates.length &&
-			!gap(index.currentVersion + 1, batch, index.entries) &&
-			batch.updates.some((u) => u?.suggestion?.module === "local.Studio.Main")
-		) {
-			pendingProject = batch;
+			armRecovery();
+			if (index.pendingVersion === undefined && ready(index.entries))
+				rebuildingUntil = 0;
 			return;
 		}
 		if (!index.hasGap(batch)) {
 			index.merge(batch);
-			if (rebuildingUntil && ready(index.entries)) rebuildingUntil = 0;
 			return;
 		}
+		retried = false;
+		return refresh(batch.currentVersion);
+	}
+	async function refresh(minimum) {
+		clearTimeout(timer);
 		try {
-			let minimum = batch.currentVersion;
 			for (let attempt = 0; attempt < 2; attempt++) {
 				queued = [];
 				const boundary = replyBoundary(queued);
 				const fresh = await load(boundary.dispatch);
+				if (failed) return;
 				if (fresh.entries.length && fresh.currentVersion < minimum)
 					throw Error("Incomplete suggestion snapshot");
 				const candidate = initialSuggestions(fresh, queued, boundary.covered);
@@ -391,7 +441,11 @@ export function liveSuggestions(index, load, needsTable = () => true) {
 				streamed = !fresh.entries.length;
 				required = needsTable();
 				rebuildingUntil =
-					streamed && !ready(index.entries) ? Date.now() + 30000 : 0;
+					streamed &&
+					(index.pendingVersion !== undefined || !ready(index.entries))
+						? Date.now() + 30000
+						: 0;
+				armRecovery();
 				return;
 			}
 			failed = true;
@@ -403,6 +457,15 @@ export function liveSuggestions(index, load, needsTable = () => true) {
 	}
 	return {
 		receive,
+		refresh() {
+			if (failed || queued) throw Error("Suggestions unavailable");
+			retried = false;
+			return refresh(index.currentVersion);
+		},
+		stop() {
+			failed = true;
+			clearTimeout(timer);
+		},
 		get refreshing() {
 			checkImports();
 			return (
@@ -619,9 +682,10 @@ export async function openSession({ engine, project, signal }) {
 
 		while (true) {
 			startup.throwIfAborted();
-			while (processed < updates.length) merge(updates[processed++]);
+			while (processed < updates.length) merge(updates[processed++], true);
 			if (index.invalid) throw Error("Incomplete initial suggestion stream.");
 			if (
+				index.pendingVersion === undefined &&
 				nodes.every((n) => types.has(n.id)) &&
 				suggestionsReady(entries, imports.includes("Standard.Table.Table"))
 			)
@@ -635,6 +699,7 @@ export async function openSession({ engine, project, signal }) {
 			() => file.imports.includes("Standard.Table.Table"),
 		);
 		on("search/suggestionsDatabaseUpdates", live.receive);
+		on("closed", live.stop);
 		starting = false;
 		updates.length = 0;
 		return {
@@ -648,6 +713,7 @@ export async function openSession({ engine, project, signal }) {
 			get refreshing() {
 				return live.refreshing;
 			},
+			refreshSuggestions: live.refresh,
 			get snapshot() {
 				return live.snapshot;
 			},
