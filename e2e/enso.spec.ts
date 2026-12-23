@@ -530,6 +530,14 @@ test("live editing functions with feeds and optional arguments", async ({
 	await page.screenshot({ path: test.info().outputPath("enso-arguments.png") });
 	const zipLine = page.locator(".cm-line").filter({ hasText: "trips.zip" });
 	await button("Code").click();
+	let targetQueries = 0;
+	page.on("request", (req) => {
+		if (
+			req.url().endsWith("/api/studio/discover") &&
+			req.postDataJSON()?.context?.kind === "targets"
+		)
+			targetQueries++;
+	});
 	const beforeMove = await zipLine.innerText();
 	expect(beforeMove).toContain("right=drop");
 	await button("Code").click();
@@ -538,6 +546,7 @@ test("live editing functions with feeds and optional arguments", async ({
 		name: /Connect .*trips → zip.right/,
 	});
 	await expect(confirmMove).toBeVisible();
+	expect(targetQueries).toBeGreaterThan(0);
 	await page.screenshot({ path: test.info().outputPath("enso-move.png") });
 	await expect(button("Trace zip right to drop")).toBeAttached();
 	const request = page.waitForRequest("**/api/studio/commit");
@@ -604,7 +613,9 @@ test("live editing functions with feeds and optional arguments", async ({
 	});
 	await editAction(page, "Undo");
 	await expect(card("zip2")).toHaveCount(0);
+	const beforeKeyboard = targetQueries;
 	await dot.press("Enter");
+	await expect.poll(() => targetQueries).toBeGreaterThan(beforeKeyboard);
 	await dialog
 		.getByRole("button", { name: /Swap inputs.*zip.right/ })
 		.press("Enter");

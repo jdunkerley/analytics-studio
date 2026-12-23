@@ -12,7 +12,6 @@ import type {
 	StructuredGraph,
 	WorkflowSession,
 } from "@analytics-studio/sdk";
-import { discoverGraph } from "@analytics-studio/sdk";
 import type { RemotePicker } from "./add-step";
 
 // Preserve graph identity and revision from the gesture that produced the command.
@@ -178,28 +177,45 @@ export type CanvasEditor = {
 	changed: () => void;
 	locked: boolean;
 };
-export function graphChoices(
-	session: WorkflowSession | StructuredGraph | RemotePicker,
+function targetQuery(
+	graph: GraphSnapshot,
 	start: Pick<Connection, "producer" | "from">,
 ) {
-	const graph = "readGraph" in session ? session.readGraph() : session.graph;
-	if (!graph) throw Error("Workflow changed. Start the edit again.");
 	const producer = singleOutput(graph, start.producer);
 	const from = start.from && {
 		nodeId: start.from.stepId,
 		portId: start.from.argument,
 	};
-	const query = {
+	return {
 		graphId: graph.graphId,
 		revision: graph.revision,
 		context: { kind: "targets" as const, producer, from },
 	};
-	let result: DiscoveryResult;
-	if ("readGraph" in session) result = session.discover(query);
-	else {
-		if (!session.writer) throw Error("This project is read-only.");
-		result = discoverGraph(graph, query, session.writer, () => []);
-	}
+}
+export async function remoteTargets(
+	session: RemotePicker,
+	start: Pick<Connection, "producer" | "from">,
+) {
+	const result = await session.discovery.discover(
+		targetQuery(session.graph, start),
+	);
+	return targetChoices(session, session.graph, start, result);
+}
+export function graphChoices(
+	session: WorkflowSession | StructuredGraph,
+	start: Pick<Connection, "producer" | "from">,
+) {
+	const graph = session.readGraph();
+	if (!graph) throw Error("Workflow changed. Start the edit again.");
+	const query = targetQuery(graph, start);
+	return targetChoices(session, graph, start, session.discover(query));
+}
+function targetChoices(
+	session: WorkflowSession | StructuredGraph | RemotePicker,
+	graph: GraphSnapshot,
+	start: Pick<Connection, "producer" | "from">,
+	result: DiscoveryResult,
+) {
 	if (result.kind !== "targets")
 		throw Error(
 			result.kind === "unavailable"
