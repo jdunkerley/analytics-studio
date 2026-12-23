@@ -44,6 +44,7 @@ export function useCalls(
 	} = useSyncExternalStore(store.subscribe, store.read);
 	// Only the failed submission that restored the same snapshot can retry at its new revision.
 	const [retry] = useState(() => new WeakMap<Call["values"], GraphSnapshot>());
+	const [inlineEdits, trackInline] = useState(0);
 	const [wirePending, setWirePending] = useState(false);
 	const pending = pendingId !== undefined;
 	useLayoutEffect(() => store.sync(graph, position), [graph, position, store]);
@@ -361,6 +362,8 @@ export function useCalls(
 	}
 	return {
 		setWirePending,
+		inlineEdits,
+		trackInline,
 		start,
 		targets,
 		list,

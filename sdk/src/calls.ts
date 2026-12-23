@@ -67,7 +67,14 @@ export class CallSession {
 	}
 	sync(graph?: GraphSnapshot, position = this.position) {
 		const prev = this.state.graph;
-		if (sameRevision(prev, graph) && this.position === position) return;
+		if (this.position === position && sameRevision(prev, graph)) {
+			if (
+				prev?.nodes !== graph?.nodes ||
+				prev?.capabilities !== graph?.capabilities
+			)
+				this.publish({ graph });
+			return;
+		}
 		const branched = position > this.position && !this.redoRequested;
 		this.position = position;
 		this.redoRequested = false;

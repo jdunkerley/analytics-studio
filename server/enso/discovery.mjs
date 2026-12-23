@@ -340,11 +340,16 @@ export function wireSources(snapshot, graph) {
 				(n) => n.id === input?.binding?.source?.nodeId,
 			);
 			if (receiver && node.call.callee.startsWith(receiver.name + ".")) {
-				const keys = receiverKeys(receiver);
 				const name = node.call.callee.slice(receiver.name.length + 1);
 				// Missing metadata permits a type fallback. Competing methods do not.
-				if (keys.has(name) && keys.get(name) === undefined)
-					input.compatibleSources = [];
+				const ambiguous = (n) =>
+					receiverKeys(n).has(name) && receiverKeys(n).get(name) === undefined;
+				input.compatibleSources = ambiguous(receiver)
+					? []
+					: graph.nodes
+							.slice(0, graph.nodes.indexOf(node))
+							.filter((n) => n.outputs[0]?.type === input.type && !ambiguous(n))
+							.map((n) => n.id);
 			}
 			return;
 		}

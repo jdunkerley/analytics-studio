@@ -335,10 +335,16 @@ export function initialSuggestions(
 }
 // A streamed reset has no completion event. Wait for the project and the
 // receiver families the example exposes, regardless of notification order.
-function suggestionsReady(entries, needsTable, editable) {
+export function suggestionsReady(
+	entries,
+	needsTable,
+	editable,
+	allowMissingSource = false,
+) {
 	let project = false,
 		number = !needsTable,
-		source = !needsTable || !editable,
+		// A missing constructor limits source creation, not confirmed results.
+		source = !needsTable || !editable || allowMissingSource,
 		table = !needsTable;
 	for (const { suggestion: s } of entries.values()) {
 		if (!source && s.name === "new") {
@@ -370,31 +376,56 @@ export function liveSuggestions(
 	editable = false,
 ) {
 	let rebuildingUntil = 0;
+	let importRetryAt = 0;
+	let settleAt = 0;
 
 	let required = needsTable();
 	function checkImports() {
-		if (index.pendingVersion !== undefined || required === needsTable()) return;
+		if (failed || queued || required === needsTable()) return;
 		required = needsTable();
 		retried = false;
+		settleAt = 0;
 		rebuildingUntil = ready() ? 0 : Date.now() + 30000;
+		// Unrelated library traffic must not postpone an import retry.
+		importRetryAt = rebuildingUntil ? Date.now() + 1000 : 0;
+		armRecovery();
 	}
 
-	function ready() {
+	function ready(quiet = false) {
 		return (
 			index.pendingVersion === undefined &&
-			suggestionsReady(index.entries, needsTable(), editable)
+			suggestionsReady(index.entries, needsTable(), editable, quiet)
 		);
 	}
 
 	let timer;
 	let retried = false;
+	function settle() {
+		rebuildingUntil = 0;
+		importRetryAt = 0;
+		settleAt = 0;
+	}
 	function armRecovery() {
 		clearTimeout(timer);
-		if (failed || index.pendingVersion === undefined || retried) return;
-		timer = setTimeout(() => {
-			retried = true;
-			void refresh(index.pendingVersion);
-		}, 1000);
+		if (failed) return;
+		if (retried || (!importRetryAt && index.pendingVersion === undefined)) {
+			if (rebuildingUntil && !index.invalid && ready(true)) {
+				// Let a late source batch arrive before exposing just receiver methods.
+				// Later batches must not extend this wait.
+				settleAt ||= Math.min(Date.now() + 5000, rebuildingUntil);
+				timer = setTimeout(settle, Math.max(0, settleAt - Date.now()));
+				timer.unref?.();
+			}
+			return;
+		}
+		timer = setTimeout(
+			() => {
+				if (failed) return;
+				retried = true;
+				void refresh(index.pendingVersion ?? index.currentVersion);
+			},
+			importRetryAt ? Math.max(0, importRetryAt - Date.now()) : 1000,
+		);
 		timer.unref?.();
 	}
 	let queued,
@@ -415,6 +446,11 @@ export function liveSuggestions(
 		// Enso increments once per library batch but per change in a local
 		// module tree. A library batch cannot account for skipped versions.
 		checkImports();
+		// A busy process can deliver a batch before the overdue settle timer.
+		if (settleAt && Date.now() >= settleAt && ready(true)) {
+			clearTimeout(timer);
+			settle();
+		}
 		if (rebuildingUntil && Date.now() >= rebuildingUntil) {
 			failed = true;
 			return;
@@ -430,8 +466,8 @@ export function liveSuggestions(
 				retried = true;
 				return refresh(minimum);
 			}
+			if (ready()) settle();
 			armRecovery();
-			if (ready()) rebuildingUntil = 0;
 
 			return;
 		}
@@ -453,6 +489,7 @@ export function liveSuggestions(
 	}
 	async function refresh(minimum) {
 		clearTimeout(timer);
+		importRetryAt = 0;
 
 		try {
 			for (let attempt = 0; attempt < 2; attempt++) {
@@ -472,8 +509,7 @@ export function liveSuggestions(
 				}
 				index = candidate;
 
-				required = needsTable();
-
+				settleAt = 0;
 				rebuildingUntil =
 					(editable || !fresh.entries.length) && !ready()
 						? Date.now() + 30000
@@ -487,6 +523,7 @@ export function liveSuggestions(
 			failed = true;
 		} finally {
 			queued = undefined;
+			checkImports();
 		}
 	}
 	return {
@@ -606,6 +643,7 @@ export async function openSession({
 		},
 	);
 	const controller = new AbortController();
+	const startupDeadline = Date.now() + 100000;
 	const startup = AbortSignal.any([
 		...(signal ? [signal] : []),
 		controller.signal,
@@ -723,11 +761,12 @@ export async function openSession({
 			request,
 			updates,
 			startup,
-			(entries) =>
+			(entries, allowMissingSource) =>
 				suggestionsReady(
 					entries,
 					imports.includes("Standard.Table.Table"),
 					editable,
+					allowMissingSource,
 				),
 			timers.setTimeout,
 			(index) => {
@@ -745,6 +784,7 @@ export async function openSession({
 				return live;
 			},
 			() => nodes.every((n) => types.has(n.id)),
+			startupDeadline,
 		);
 		return {
 			pid: child.pid,
@@ -910,9 +950,13 @@ export async function waitForSuggestions(
 	pause = timers.setTimeout,
 	handoff = (index) => index,
 	typesReady = () => true,
+	startupDeadline = Infinity,
 ) {
+	// Reserve time for the required workflow even if unrelated libraries keep arriving.
+	const sourceDeadline = Math.min(Date.now() + 5000, startupDeadline - 1000);
 	let index, processed, retries, heldSince, heldVersion;
 	let waitingForTypes = false;
+	let incompleteSince;
 	try {
 		({ index, processed, retries } = await startupSuggestions(
 			request,
@@ -920,14 +964,27 @@ export async function waitForSuggestions(
 		));
 		while (true) {
 			startup.throwIfAborted();
+			if (processed < updates.length) incompleteSince = undefined;
 			while (processed < updates.length)
 				index.merge(updates[processed++], true);
 			if (index.pendingVersion !== heldVersion) {
 				heldVersion = index.pendingVersion;
 				heldSince = heldVersion === undefined ? undefined : Date.now();
 			}
+			const quiet =
+				incompleteSince !== undefined && Date.now() - incompleteSince >= 5000;
+			waitingForTypes =
+				!index.invalid &&
+				heldVersion === undefined &&
+				ready(index.entries, Date.now() >= sourceDeadline);
+			if (waitingForTypes && typesReady()) break;
+			// The first library stream may be slow. Reserve one database-only reload
+			// for missing suggestions, never for outstanding execution types.
+			if (heldVersion !== undefined) incompleteSince = undefined;
+			else incompleteSince ??= Date.now();
 			if (
 				index.invalid ||
+				(retries && quiet && !waitingForTypes) ||
 				(retries && heldSince !== undefined && Date.now() - heldSince >= 1000)
 			) {
 				if (!retries) throw Error("Incomplete initial suggestion stream.");
@@ -937,13 +994,12 @@ export async function waitForSuggestions(
 					updates,
 					0,
 				));
+				incompleteSince = undefined;
 				heldVersion = undefined;
 				heldSince = undefined;
 				continue;
 			}
-			waitingForTypes =
-				index.pendingVersion === undefined && ready(index.entries);
-			if (waitingForTypes && typesReady()) break;
+
 			await pause(100, undefined, { signal: startup });
 		}
 	} catch (error) {
