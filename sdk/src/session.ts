@@ -77,10 +77,11 @@ export function immutableGraph(
 ): GraphSnapshot {
 	const nodes = Array.from(
 		graph.nodes,
-		({ id, name, expression, inputs, outputs, parameters }) =>
+		({ id, name, label, expression, inputs, outputs, parameters }) =>
 			Object.freeze({
 				id,
 				name,
+				...(label === undefined ? {} : { label }),
 				...(parameters && {
 					parameters: Object.freeze({
 						key: parameters.key,

@@ -11,6 +11,7 @@ export {
 	resultFor,
 } from "./results";
 export { StructuredGraph } from "./structured";
+export { structuredSession } from "./structured-session";
 export * from "./studio-session";
 
 import type { TablePreview } from "./table";

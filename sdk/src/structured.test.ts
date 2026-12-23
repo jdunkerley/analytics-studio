@@ -575,3 +575,15 @@ it("edits the required Number literal on the card through history", async () => 
 	session.redo();
 	expect(card()?.defaults).toEqual(["0"]);
 });
+it("labels each card by its operation without storing the label", async () => {
+	const session = await example();
+	const labels = session.readGraph().nodes.map((n) => [n.name, n.label]);
+	expect(Object.fromEntries(labels)).toEqual({
+		orders: "Table",
+		rates: "Table",
+		limit: "Number",
+		clean: "Filter",
+		report: "Join",
+	});
+	expect(session.save()).not.toContain("label");
+});

@@ -36,6 +36,8 @@ export interface GraphInput extends GraphPort {
 export interface GraphNode {
 	readonly id: string;
 	readonly name: string;
+	/** Kind of step to show on the card when it has no expression. */
+	readonly label?: string;
 	readonly expression?: string;
 	/** Current call supports argument discovery. */
 	readonly parameters?: import("./discovery").ComponentDescriptor;
