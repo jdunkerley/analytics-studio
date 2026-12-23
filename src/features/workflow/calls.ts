@@ -255,6 +255,12 @@ export function useCalls(
 		if (c.stale) return;
 		const values = bindArgument(c.op, c.values, index, v, c.choiceGraph, c.id);
 		if (c.values[index] === values[index]) return;
+		if (
+			c.error &&
+			c.op.defaults?.[index] === values[index] &&
+			store.cancelArgument(c, index)
+		)
+			return;
 		const ports = values.map((value, i) =>
 			i !== index && c.ports?.[i]
 				? c.ports[i]

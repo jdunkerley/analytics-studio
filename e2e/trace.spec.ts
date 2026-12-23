@@ -192,6 +192,11 @@ test("trace inputs and rewire only the threshold", async ({ page: p }) => {
 	await literal.press("Enter");
 	await expect(card("busy").getByRole("alert")).toBeVisible();
 	await expect(editor).toContainText("at_least=higher");
+	await threshold.selectOption("higher");
+	await expect(card("busy").getByRole("alert")).toHaveCount(0);
+	await expect(literal).toHaveCount(0);
+	await expect(card("total")).toContainText("384");
+	await threshold.selectOption("");
 	await literal.fill("160");
 	await literal.press("Enter");
 	await expect(card("total")).toContainText("757");
