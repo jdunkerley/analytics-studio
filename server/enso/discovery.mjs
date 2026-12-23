@@ -65,33 +65,33 @@ export function discoverMethods(session, graph, request) {
 			kind: "unavailable",
 			message: "Suggestions out of sync. Reopen the project.",
 		};
-	return discoverGraph(graph,request,undefined,({producer})=>{
-const parents = new Map();
-	for (const { suggestion: s } of snapshot.entries) {
-		if (s.type === "type" && s.parentType && !s.fromCatalogue)
-			parents.set(`${s.module}.${s.name}`, s.parentType);
-	}
-	const direct = session.types.get(producer.nodeId) ?? [];
-	const types = new Set(direct);
-	for (const type of types) {
-		const parent = parents.get(type);
-		if (parent) types.add(parent);
-	}
-	const receivers = [...types];
-	const modules = [
-		"Standard.Base",
-		"Standard.Table",
-		"local.Studio.Main",
-		...receivers.map((t) => t.slice(0, t.lastIndexOf("."))),
-	];
-	return methods(snapshot, { receivers, modules }).map((d) => ({
-		...d,
-		arguments: d.arguments.map((a) => ({
-			...a,
-			literal:
-				a.type?.split(" | ").includes("Standard.Base.Data.Numbers.Integer") ??
-				false,
-		})),
-	}));
+	return discoverGraph(graph, request, undefined, ({ producer }) => {
+		const parents = new Map();
+		for (const { suggestion: s } of snapshot.entries) {
+			if (s.type === "type" && s.parentType && !s.fromCatalogue)
+				parents.set(`${s.module}.${s.name}`, s.parentType);
+		}
+		const direct = session.types.get(producer.nodeId) ?? [];
+		const types = new Set(direct);
+		for (const type of types) {
+			const parent = parents.get(type);
+			if (parent) types.add(parent);
+		}
+		const receivers = [...types];
+		const modules = [
+			"Standard.Base",
+			"Standard.Table",
+			"local.Studio.Main",
+			...receivers.map((t) => t.slice(0, t.lastIndexOf("."))),
+		];
+		return methods(snapshot, { receivers, modules }).map((d) => ({
+			...d,
+			arguments: d.arguments.map((a) => ({
+				...a,
+				literal:
+					a.type?.split(" | ").includes("Standard.Base.Data.Numbers.Integer") ??
+					false,
+			})),
+		}));
 	});
 }
