@@ -60,20 +60,29 @@ export interface EditingFixture {
 	batch?(): GraphEdit;
 }
 
-/** Every state in which the graph changed, to check that each change is announced once. */
+/** Record what subscribers see during one action. Sessions isolate subscriber
+ * errors, so a failed assertion inside the listener would be lost. */
 function follow(session: SessionCore) {
+	const before = session.read();
 	const states: SessionState[] = [];
-	let { graph, history } = session.read();
 	const stop = session.subscribe(() => {
-		const state = session.read();
-		if (state.results)
-			expect(state.results.revision).toBe(state.graph.revision);
-		// A pending write can be announced, but history moves only with the graph.
-		if (state.graph === graph) expect(state.history).toEqual(history);
-		else states.push(state);
-		({ graph, history } = state);
+		states.push(session.read());
 	});
-	return { states, stop };
+	return () => {
+		stop();
+		for (const { graph, results } of states)
+			if (results) expect(results.revision).toBe(graph.revision);
+		// A pending write may be announced first. The change then arrives whole, once and last.
+		const waiting = states.slice(0, -1);
+		for (const state of waiting) {
+			expect(state.graph).toBe(before.graph);
+			expect(state.history).toEqual(before.history);
+		}
+		const last = states.at(-1);
+		expect(last).toBe(session.read());
+		expect(last?.graph).not.toBe(before.graph);
+		expect(last?.history).not.toEqual(before.history);
+	};
 }
 async function undoAndRedo(
 	session: SessionCore,
@@ -86,18 +95,15 @@ async function undoAndRedo(
 	for (const action of ["undo", "redo"] as const) {
 		const undone = action === "undo";
 		const { revision } = session.read().graph;
-		const { states, stop } = follow(session);
+		const checkAnnounced = follow(session);
 		const result = await session[action]();
-		stop();
+		checkAnnounced();
 		const state = session.read();
-		expect(states).toHaveLength(1);
-		expect(states[0]?.graph).toBe(state.graph);
-		expect(states[0]?.history).toEqual({
+		expect(state.history).toEqual({
 			position: undone ? position : position + 1,
 			canUndo: !undone,
 			canRedo: undone,
 		});
-		expect(state.history).toEqual(states[0]?.history);
 		expect(state.graph.revision).toBeGreaterThan(revision);
 		expect(state.graph.nodes).toEqual(undone ? first : after);
 		expect(result).toMatchObject({
@@ -113,17 +119,16 @@ export function editingContract(name: string, open: Open<EditingFixture>) {
 		const { session, edit } = await open();
 		const before = session.read().graph;
 		const { position } = session.read().history;
-		const { states } = follow(session);
+		const checkAnnounced = follow(session);
 		const result = await session.commit(edit());
-		const { graph } = session.read();
+		checkAnnounced();
+		const { graph, history } = session.read();
 		expect(result).toMatchObject({
 			status: "committed",
 			revision: graph.revision,
 		});
 		expect(graph.revision).toBeGreaterThan(before.revision);
-		expect(states).toHaveLength(1);
-		expect(states[0]?.graph).toBe(graph);
-		expect(states[0]?.history.position).toBe(position + 1);
+		expect(history.position).toBe(position + 1);
 	});
 	it(`${name}: previews without changing or announcing anything`, async () => {
 		const { session, edit, refused } = await open();
