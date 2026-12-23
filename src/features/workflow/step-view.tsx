@@ -10,6 +10,7 @@ import {
 	Table2,
 	Trash2,
 } from "@/ui/icons";
+import { AsyncComponents } from "./add-step";
 import { CardForm } from "./card-form";
 import { Ports } from "./graph";
 import type { CanvasEditor } from "./graph-edit";
@@ -58,6 +59,17 @@ export function StepView({
 	const insertTrigger = useRef<HTMLButtonElement>(null);
 	const trigger = useRef<HTMLButtonElement>(null);
 	const canEdit = session?.canPatch;
+	const remote = useContext(AsyncComponents);
+	const capabilities = remote?.writer && remote.graph.capabilities;
+	const rename = canEdit ? session : capabilities?.rename ? remote : undefined;
+	const multiline =
+		capabilities?.setExpression && step && /[\r\n]/.test(step.expression);
+	const expression =
+		canEdit && (step?.editableExpression || step?.editableValue)
+			? session
+			: capabilities?.setExpression && !multiline
+				? remote
+				: undefined;
 	const icon =
 		node.kind === "table" && !node.bindings?.length ? (
 			<FileText size={17} />
@@ -180,8 +192,8 @@ export function StepView({
 							step={{ id: node.id, name: node.name, value: "" }}
 							session={native}
 						/>
-					) : step && canEdit ? (
-						<StepEdit field="name" step={step} session={session} />
+					) : step && rename ? (
+						<StepEdit field="name" step={step} session={rename} />
 					) : (
 						node.name
 					)}
@@ -305,10 +317,15 @@ export function StepView({
 						hidden={!code}
 						className="expression font-mono overflow-auto"
 					>
-						{canEdit && (step.editableExpression || step.editableValue) ? (
-							<StepEdit field="expression" step={step} session={session} />
+						{expression ? (
+							<StepEdit field="expression" step={step} session={expression} />
 						) : (
 							<Expression step={step} steps={steps} />
+						)}
+						{multiline && capabilities?.editSource && (
+							<p className="text-muted text-xs">
+								Edit multiline expressions in Code.
+							</p>
 						)}
 					</div>
 					<div id={`${id}-result`} hidden={!result} className="step-result">

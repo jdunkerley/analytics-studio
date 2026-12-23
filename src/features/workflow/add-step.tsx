@@ -17,6 +17,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { CardForm } from "./card-form";
 import { ComponentBrowser, useAnchor } from "./component-browser";
 import {
 	appendStep,
@@ -109,12 +110,24 @@ export function AddStep({
 	const [opening, setOpening] = useState<number>();
 	const open = opening !== undefined;
 	useAnchor(dialog, trigger, open);
+	const restoreFocus = useRef(false);
+	// Wait for the form to unregister and the opener to become enabled.
+	useLayoutEffect(() => {
+		if (open || disabled || !restoreFocus.current) return;
+		restoreFocus.current = false;
+		if (
+			document.activeElement === document.body ||
+			dialog.current?.contains(document.activeElement)
+		)
+			trigger.current?.focus();
+	}, [open, disabled, trigger]);
 	const [choice, choose] = useState<Choice>();
 	const [name, rename] = useState("");
 	const [values, setValues] = useState<string[]>([]);
 	const [error, report] = useState("");
 	const [editingCard, setEditingCard] = useState(false);
 	const [pending, setPending] = useState(false);
+	const { register } = useContext(CardForm);
 	const [menu, setMenu] = useState<readonly Choice[]>();
 
 	function available(): readonly Choice[] | undefined {
@@ -135,14 +148,18 @@ export function AddStep({
 			: undefined;
 	}
 	useEffect(() => {
-		if (opening === undefined || !remote || !producer || editingCard) return;
+		if (opening === undefined || !remote || editingCard) return;
 		const cursor = new DiscoveryCursor(remote.discovery, () => remote.graph);
-		async function load(target: RemotePicker, id: string) {
+		async function load(target: RemotePicker, id?: string) {
 			try {
-				const result = await cursor.query({
-					kind: "append",
-					producer: singleOutput(target.graph, id),
-				});
+				const result = await cursor.query(
+					id
+						? {
+								kind: "append",
+								producer: singleOutput(target.graph, id),
+							}
+						: { kind: "source" },
+				);
 				if (!result) return;
 				setMenu(choicesFor(result, target.graph, id, target.writer));
 			} catch (reason) {
@@ -193,6 +210,7 @@ export function AddStep({
 	const inspectOnly =
 		!!remote && (!remote.writer || !!choice?.component?.unavailable);
 	const field = "block w-full mt-1 p-2 rounded-md border border-line bg-white";
+	const sourceText = remote && !producer;
 	return (
 		<>
 			<button
@@ -251,6 +269,7 @@ export function AddStep({
 							?.closest(".canvas")
 							?.querySelector(".step form:not(dialog form)"),
 					);
+					restoreFocus.current = false;
 					openedAt.current = revision;
 					setOpening((previous) => (previous ?? 0) + 1);
 					choose(undefined);
@@ -274,6 +293,7 @@ export function AddStep({
 				aria-describedby={editingCard ? hint : undefined}
 				onCancel={(e) => {
 					if (pending && !disconnected) e.preventDefault();
+					else restoreFocus.current = !!remote;
 				}}
 				className="component-panel"
 			>
@@ -342,6 +362,8 @@ export function AddStep({
 				)}
 				{choice && (
 					<form
+						ref={remote && !inspectOnly ? register : undefined}
+						aria-busy={pending}
 						className="space-y-3"
 						onSubmit={async (e) => {
 							e.preventDefault();
@@ -477,12 +499,16 @@ export function AddStep({
 												? "optional" in a && a.optional
 													? "(optional)"
 													: ""
-												: "(whole number)"}
+												: sourceText
+													? ""
+													: "(whole number)"}
 											<input
 												className={field}
 												disabled={pending}
 												readOnly={inspectOnly}
-												inputMode={native ? "decimal" : "numeric"}
+												inputMode={
+													native ? "decimal" : sourceText ? "text" : "numeric"
+												}
 												value={value}
 												onChange={(e) => update(e.target.value)}
 											/>
@@ -516,7 +542,10 @@ export function AddStep({
 					type="button"
 					disabled={pending && !disconnected}
 					className="disclosure mt-3"
-					onClick={() => dialog.current?.close()}
+					onClick={() => {
+						restoreFocus.current = !!remote;
+						dialog.current?.close();
+					}}
 				>
 					Cancel
 				</button>

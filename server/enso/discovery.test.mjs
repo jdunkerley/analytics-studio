@@ -109,6 +109,9 @@ test("native scope resolves receiver methods, including defaults, without leakin
 	assert.equal(result.components.length, 1);
 	assert.equal(result.components[0].arguments[0].literal, true);
 	assert.equal(result.components[0].arguments[0].defaultExpression, "First");
+	// A pending candidate changes the runtime type before the graph commits.
+	session.types.set("a", ["Standard.Base.Data.Numbers.Integer"]);
+	assert.deepEqual(discoverMethods(session, graph, request), result);
 	assert.equal(
 		discoverMethods(session, graph, { ...request, revision: 1 }).kind,
 		"conflict",
@@ -155,7 +158,13 @@ test("include parent receiver methods once even with cyclic type metadata", () =
 	const graph = {
 		graphId: "p",
 		revision: 1,
-		nodes: [{ id: "n", outputs: [{ id: "result" }] }],
+		nodes: [
+			{
+				id: "n",
+				receiverTypes: [child],
+				outputs: [{ id: "result", type: child }],
+			},
+		],
 	};
 	const result = discoverMethods(
 		{ snapshot: db, types: new Map([["n", [child]]]) },
@@ -192,7 +201,7 @@ test("child overrides hide ancestor names and retain distinct same-level extensi
 		{
 			graphId: "g",
 			revision: 1,
-			nodes: [{ id: "n", outputs: [{ id: "out" }] }],
+			nodes: [{ id: "n", outputs: [{ id: "out", type: child }] }],
 		},
 		{
 			graphId: "g",

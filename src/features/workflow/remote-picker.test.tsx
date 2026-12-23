@@ -379,3 +379,89 @@ it("allows a writable provider to validate a non-numeric choice through SDK prev
 	expect((await screen.findByRole("alert")).textContent).toBe("Retain draft");
 	expect(commitGraphEdit).toHaveBeenCalledOnce();
 });
+
+it("discovers independent sources and submits free text without a receiver", async () => {
+	const discover = vi.fn(
+		async (): Promise<DiscoveryResult> => ({
+			kind: "components",
+			components: [
+				{
+					name: "data",
+					label: "New table",
+					key: "Table.new",
+					result: "Table",
+					category: "Tables",
+					aliases: [],
+					arguments: [{ label: "columns", choices: [], literal: true }],
+					defaults: [""],
+				},
+			],
+		}),
+	);
+	const commitGraphEdit = vi.fn(async () => ({
+		status: "rejected" as const,
+		message: "Invalid columns",
+	}));
+	const session = {
+		graph: {
+			graphId: "g",
+			revision: 2,
+			capabilities: {
+				history: true,
+				source: true,
+				execution: true,
+				createSource: true,
+			},
+			nodes: [],
+		},
+		discovery: { discover },
+		writer: {
+			previewGraphEdit: () => ({
+				status: "ready" as const,
+				affected: [],
+				description: "Create",
+			}),
+			commitGraphEdit,
+		},
+	};
+	render(
+		<AddStep
+			trigger={createRef()}
+			session={session}
+			disabled={false}
+			focusAdded={() => {}}
+		/>,
+	);
+	const dialog = document.querySelector("dialog");
+	if (!dialog) throw Error("Missing picker");
+	dialog.showModal = () => {
+		dialog.open = true;
+	};
+	fireEvent.click(screen.getByRole("button", { name: "Add source" }));
+	expect(discover).toHaveBeenCalledWith({
+		graphId: "g",
+		revision: 2,
+		context: { kind: "source" },
+	});
+	fireEvent.click(await screen.findByRole("button", { name: "New table" }));
+	const columns = screen.getByLabelText("columns");
+	expect(columns.getAttribute("inputmode")).toBe("text");
+	fireEvent.change(columns, { target: { value: "[column]" } });
+	fireEvent.click(screen.getByRole("button", { name: "Add" }));
+	expect((await screen.findByRole("alert")).textContent).toBe(
+		"Invalid columns",
+	);
+	expect(commitGraphEdit).toHaveBeenCalledWith({
+		graphId: "g",
+		baseRevision: 2,
+		commands: [
+			{
+				kind: "create",
+				name: "data",
+				operationId: "Table.new",
+				values: ["[column]"],
+			},
+		],
+	});
+	expect(screen.getByDisplayValue("[column]")).toBe(columns);
+});

@@ -10,6 +10,9 @@ import { ChartNoAxesCombined, Monitor, Moon, Sun } from "@/ui/icons";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/ui/select";
 
 export const ActiveProvider = createContext<Provider | undefined>(undefined);
+export const LeaveGuard = createContext<{
+	current: (() => boolean) | null;
+} | null>(null);
 export const ProjectSlot = createContext<HTMLDivElement | null>(null);
 export const StatusSlot = createContext<HTMLDivElement | null>(null);
 export const StructuredExample = createContext(false);
@@ -138,6 +141,7 @@ function ThemeControl() {
 	);
 }
 export function Shell({ children }: { children: ReactNode }) {
+	const guard = useRef<(() => boolean) | null>(null);
 	const [menu, setMenu] = useState<HTMLDivElement | null>(null);
 	const [slot, setSlot] = useState<HTMLDivElement | null>(null);
 	const [example, setExample] = useState<keyof typeof examples>("original");
@@ -168,7 +172,10 @@ export function Shell({ children }: { children: ReactNode }) {
 								type="button"
 								key={key}
 								aria-current={example === key ? "true" : undefined}
-								onClick={() => setExample(key)}
+								onClick={() => {
+									if (key !== example && guard.current?.() !== false)
+										setExample(key);
+								}}
 							>
 								{examples[key]}
 							</button>
@@ -201,7 +208,9 @@ export function Shell({ children }: { children: ReactNode }) {
 								<StatusSlot.Provider value={editable ? slot : null}>
 									<StructuredExample.Provider value={example === "structured"}>
 										<ActiveProvider.Provider value={provider}>
-											{children}
+											<LeaveGuard.Provider value={guard}>
+												{children}
+											</LeaveGuard.Provider>
 										</ActiveProvider.Provider>
 									</StructuredExample.Provider>
 								</StatusSlot.Provider>

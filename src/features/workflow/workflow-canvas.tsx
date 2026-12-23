@@ -48,6 +48,7 @@ type Props = {
 	inspector?: ReactNode;
 	addTrigger: RefObject<HTMLButtonElement | null>;
 	onForm?: (form: HTMLFormElement | null) => void;
+	onHistoryPending?: (pending: boolean) => void;
 };
 export function WorkflowCanvas({
 	nodes,
@@ -61,6 +62,7 @@ export function WorkflowCanvas({
 	inspector,
 	addTrigger,
 	onForm,
+	onHistoryPending,
 }: Props) {
 	const editSlot = useContext(EditSlot);
 	const structured = useContext(StructuredExample);
@@ -128,20 +130,27 @@ export function WorkflowCanvas({
 			?.querySelector<HTMLElement>('[data-node="' + CSS.escape(added) + '"]')
 			?.focus();
 	}, [added, session, addTrigger]);
-	const add = session &&
-		(!count || "editor" in session || session.operations) && (
-			<AddStep
-				trigger={addTrigger}
-				focusAdded={focusAdded}
-				session={session}
-				disabled={
-					locked || status !== "applied" || ("editor" in session && !!form)
-				}
-			/>
-		);
 	const remote = useContext(AsyncComponents);
-	const actions = history ?? remote?.history;
 	const [moving, move] = useState(false);
+	const remoteLocked =
+		!!remote && (moving || status !== "applied" || disconnected);
+	const source = session
+		? (!count || "editor" in session || session.operations) && session
+		: remote?.writer && remote.graph.capabilities.createSource && remote;
+	const add = source && (
+		<AddStep
+			trigger={addTrigger}
+			focusAdded={focusAdded}
+			session={source}
+			disabled={
+				locked ||
+				remoteLocked ||
+				status !== "applied" ||
+				(!("read" in source) && !!form)
+			}
+		/>
+	);
+	const actions = history ?? remote?.history;
 	const commands = actions && (
 		<>
 			{(["undo", "redo"] as const).map((action) => (
@@ -153,13 +162,14 @@ export function WorkflowCanvas({
 					disabled={
 						locked ||
 						!!form ||
-						moving ||
+						remoteLocked ||
 						disconnected ||
 						!(action === "undo" ? actions.canUndo : actions.canRedo)
 					}
 					onClick={() => {
 						if (remote?.history) {
 							move(true);
+							onHistoryPending?.(true);
 							report("");
 							void remote.history[action]()
 								.catch((error) =>
@@ -169,7 +179,10 @@ export function WorkflowCanvas({
 											: "History failed. Reopen the project.",
 									),
 								)
-								.finally(() => move(false));
+								.finally(() => {
+									move(false);
+									onHistoryPending?.(false);
+								});
 							return;
 						}
 						history?.[action]();
@@ -182,7 +195,7 @@ export function WorkflowCanvas({
 		</>
 	);
 	return (
-		<CardForm.Provider value={{ open: !!form || moving, register }}>
+		<CardForm.Provider value={{ open: !!form || remoteLocked, register }}>
 			{editSlot
 				? (remote?.history ||
 						(session && ("editor" in session ? structured : filtered))) &&
@@ -246,7 +259,7 @@ export function WorkflowCanvas({
 					}}
 				>
 					{error && <p role="alert">{error}</p>}
-					{session && !count ? (
+					{(session || source) && !count ? (
 						<div className="mx-auto mt-16 max-w-md rounded-xl border border-line bg-white p-8 text-center shadow-sm">
 							<h2 className="text-lg font-semibold">Start a workflow</h2>
 							<p className="my-3 text-sm text-muted">
@@ -280,9 +293,7 @@ export function WorkflowCanvas({
 											: undefined
 									}
 									select={
-										node.source?.range &&
-										(status === "applied" || status === "draft") &&
-										onSelect
+										node.source?.range && status === "applied" && onSelect
 											? () => onSelect(node.id)
 											: undefined
 									}

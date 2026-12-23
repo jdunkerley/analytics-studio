@@ -224,7 +224,10 @@ test("an empty refresh rebuilds from streamed entries without stale results", as
 			},
 		],
 	});
-	await db.receive({ currentVersion: 1, updates: coreMethods() });
+	await db.receive({
+		currentVersion: 1,
+		updates: [...coreMethods(), tableNew()],
+	});
 	assert.deepEqual(
 		db.snapshot?.entries.filter((e) => e.id < 100),
 		[
@@ -292,7 +295,10 @@ test("streamed rebuild can keep the old engine version counter", async () => {
 				},
 			],
 		});
-	await db.receive({ currentVersion: 22, updates: coreMethods() });
+	await db.receive({
+		currentVersion: 22,
+		updates: [...coreMethods(), tableNew()],
+	});
 	assert.equal(loads, 1);
 	assert.deepEqual(
 		db.snapshot.entries.filter((e) => e.id < 100).map((e) => e.id),
@@ -387,7 +393,10 @@ test("rebuilding ignores notifications before an unversioned reset and waits for
 	await first;
 	assert.equal(db.snapshot, undefined);
 	await add(2, "Standard.Table.Table");
-	await db.receive({ currentVersion: 2, updates: coreMethods() });
+	await db.receive({
+		currentVersion: 2,
+		updates: [...coreMethods(), tableNew()],
+	});
 	assert.deepEqual(
 		db.snapshot.entries.filter((e) => e.id < 100).map((e) => e.id),
 		[1, 2],
@@ -543,6 +552,30 @@ test("startup discards old Table entries at a zero reset before the next notific
 	assert.deepEqual([...db.entries.keys()], [2]);
 });
 
+test("a scalar project recovers without Table", async () => {
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 2, entries: [] }, []),
+		async () => ({ currentVersion: 0, entries: [] }),
+		() => false,
+	);
+	await db.receive({ currentVersion: 5, updates: [] });
+	await db.receive({
+		currentVersion: 1,
+		updates: [
+			{
+				type: "Add",
+				id: 1,
+				suggestion: {
+					module: "local.Studio.Main",
+					name: "main",
+					type: "method",
+					arguments: [],
+				},
+			},
+		],
+	});
+	assert.equal(db.snapshot?.currentVersion, 1);
+});
 for (const phase of ["startup", "refresh"])
 	test(
 		phase + " applies same-version updates only after snapshot dispatch",
@@ -621,12 +654,30 @@ test("Table arriving first leaves the picker refreshing until Number and project
 	assert.equal(db.refreshing, true);
 	assert.equal(db.snapshot, undefined);
 	const [number, project] = coreMethods();
-	await db.receive({ currentVersion: 2, updates: [number] });
+	await db.receive({ currentVersion: 2, updates: [number, tableNew()] });
 	assert.equal(db.snapshot, undefined);
 	await db.receive({ currentVersion: 3, updates: [project] });
-	assert.equal(db.snapshot.entries.length, 3);
+	assert.equal(db.snapshot.entries.length, 4);
 });
 
+test("confirmed import changes recheck a streamed reset even without another batch", async () => {
+	let table = true;
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 2, entries: [] }, []),
+		async () => ({ currentVersion: 0, entries: [] }),
+		() => table,
+	);
+	await db.receive({ currentVersion: 5, updates: [] });
+	const [, project] = coreMethods();
+	await db.receive({ currentVersion: 1, updates: [project] });
+	assert.equal(db.refreshing, true);
+	table = false;
+	assert.equal(db.refreshing, false);
+	assert.equal(db.snapshot?.currentVersion, 1);
+	table = true;
+	assert.equal(db.snapshot, undefined);
+	assert.equal(db.refreshing, true);
+});
 test("a gap during recovery requests one newer snapshot even if the stream goes quiet", async () => {
 	const gate = Promise.withResolvers();
 	let loads = 0;
@@ -689,6 +740,7 @@ test("a streamed reset can report the same version for a project batch and concu
 	await db.receive({
 		currentVersion: 16,
 		updates: [
+			tableNew(),
 			{
 				id: 5,
 				type: "Add",
@@ -702,9 +754,89 @@ test("a streamed reset can report the same version for a project batch and concu
 		],
 	});
 	assert.equal(loads, 1);
-	assert.equal(db.snapshot?.entries.length, 7);
+	assert.equal(db.snapshot?.entries.length, 8);
 });
 
+test("adding Table after scalar startup waits for streamed methods without a gap", async () => {
+	const [, project] = coreMethods();
+	let table = false;
+	const { index } = await session.startupSuggestions(
+		async () => ({ currentVersion: 0, entries: [] }),
+		[{ currentVersion: 1, updates: [project] }],
+	);
+	const db = session.liveSuggestions(
+		index,
+		async () => assert.fail("unexpected reset"),
+		() => table,
+		true,
+	);
+	assert.equal(db.snapshot?.currentVersion, 1);
+	table = true;
+	assert.equal(db.refreshing, true);
+	assert.equal(db.snapshot, undefined);
+	await db.receive({ currentVersion: 2, updates: [coreMethods()[0]] });
+	await db.receive({
+		currentVersion: 3,
+		updates: concurrentBatches(false)[2].updates.filter((u) => u.id !== 103),
+	});
+	assert.equal(db.snapshot, undefined);
+	const unsupported = tableNew();
+	unsupported.id = 104;
+	unsupported.suggestion.arguments = [];
+	await db.receive({ currentVersion: 4, updates: [unsupported] });
+	assert.equal(db.snapshot, undefined);
+	await db.receive({ currentVersion: 5, updates: [tableNew()] });
+	const { methods } = await import("./discovery.mjs");
+	const { supported } = await import("./commands.mjs");
+	assert.equal(
+		methods(db.snapshot, {
+			modules: ["Standard.Table.Table"],
+			sources: true,
+		}).find((d) => supported(d, true))?.label,
+		"Table.new",
+	);
+});
+function tableNew() {
+	return {
+		type: "Add",
+		id: 103,
+		suggestion: {
+			type: "method",
+			name: "new",
+			isStatic: true,
+			module: "Standard.Table.Table",
+			selfType: "Standard.Table.Table.Table",
+			arguments: [
+				{
+					name: "columns",
+					reprType:
+						"Standard.Base.Data.Vector.Vector Standard.Base.Data.Vector.Vector | Standard.Table.Column.Column",
+				},
+			],
+		},
+	};
+}
+test("constructor metadata requires an argument list", () => {
+	assert.equal(
+		session.initialSuggestions(
+			{
+				currentVersion: 1,
+				entries: [
+					{
+						id: 1,
+						suggestion: {
+							type: "constructor",
+							module: "Example",
+							name: "Choice",
+						},
+					},
+				],
+			},
+			[],
+		).invalid,
+		true,
+	);
+});
 function concurrentBatches(reverse) {
 	const [number, project] = coreMethods();
 	const main = {
@@ -721,6 +853,7 @@ function concurrentBatches(reverse) {
 	const table = {
 		currentVersion: 16,
 		updates: [
+			tableNew(),
 			{
 				id: 5,
 				type: "Add",
@@ -756,7 +889,7 @@ for (const reverse of [false, true]) {
 			assert.equal(index.pendingVersion, 16);
 			index.merge(concurrentBatches(reverse)[2]);
 			assert.equal(index.invalid, false);
-			assert.equal(index.entries.size, 7);
+			assert.equal(index.entries.size, 8);
 		},
 	);
 	test(
@@ -775,7 +908,7 @@ for (const reverse of [false, true]) {
 			);
 			await db.receive({ currentVersion: 8, updates: [] });
 			assert.equal(loads, 1);
-			assert.equal(db.snapshot?.entries.length, 7);
+			assert.equal(db.snapshot?.entries.length, 8);
 		},
 	);
 }
@@ -922,7 +1055,7 @@ test("a second startup hold waits for its matching library until the startup dea
 		},
 	);
 	assert.equal(loads, 2);
-	assert.equal(db.entries.size, 7);
+	assert.equal(db.entries.size, 8);
 });
 
 test("startup hands off before the next microtask can remove an entry", async () => {
@@ -1055,4 +1188,516 @@ test("repeated stale versioned resets fail closed after two requests", async () 
 	assert.equal(loads, 2);
 	assert.equal(db.snapshot, undefined);
 	assert.equal(db.refreshing, false);
+});
+
+test("restricted recovery requires receiver methods without an executable source", async () => {
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 1, entries: [] }, []),
+		async () => ({ currentVersion: 0, entries: [] }),
+		() => true,
+		false,
+	);
+	await db.receive({ currentVersion: 8, updates: [] });
+	const unsupported = tableNew();
+	unsupported.suggestion.arguments = [];
+	await db.receive({
+		currentVersion: 1,
+		updates: [
+			...coreMethods(),
+			...concurrentBatches(false)[2].updates.filter((u) => u.id !== 103),
+			unsupported,
+		],
+	});
+	assert.equal(db.snapshot?.currentVersion, 1);
+});
+
+for (const mode of ["editable", "scalar", "restricted"])
+	test(
+		"populated recovery checks required Table sources: " + mode,
+		async () => {
+			let requiresTable = mode !== "scalar";
+			const entries = [
+				...coreMethods(),
+				...concurrentBatches(false)[2].updates.filter((u) => u.id !== 103),
+			].map(({ id, suggestion }) => ({ id, suggestion }));
+			const db = session.liveSuggestions(
+				session.initialSuggestions({ currentVersion: 1, entries: [] }, []),
+				async () => ({ currentVersion: 8, entries }),
+				() => requiresTable,
+				mode !== "restricted",
+			);
+			await db.receive({ currentVersion: 8, updates: [] });
+			if (mode === "scalar") {
+				assert.equal(db.snapshot?.currentVersion, 8);
+				requiresTable = true;
+			}
+			if (mode !== "restricted") {
+				assert.equal(db.refreshing, true);
+				assert.equal(db.snapshot, undefined);
+				await db.receive({ currentVersion: 9, updates: [tableNew()] });
+			}
+			assert.ok(db.snapshot);
+		},
+	);
+
+test("a valid incomplete index labels its readiness deadline without logging source", async () => {
+	const controller = new AbortController();
+	const { failureStage } = await import("./transport.mjs");
+	await assert.rejects(
+		session.waitForSuggestions(
+			async () => ({ currentVersion: 1, entries: [] }),
+			[],
+			controller.signal,
+			() => false,
+			async () => {
+				controller.abort(new DOMException("private", "TimeoutError"));
+				controller.signal.throwIfAborted();
+			},
+		),
+		(e) => {
+			assert.equal(e.code ?? failureStage(e), "suggestion readiness timeout");
+			return true;
+		},
+	);
+});
+
+test("a complete suggestion index with missing card types reports the type deadline", async () => {
+	const controller = new AbortController();
+	await assert.rejects(
+		session.waitForSuggestions(
+			async () => ({ currentVersion: 1, entries: [] }),
+			[],
+			controller.signal,
+			() => true,
+			async () => {
+				controller.abort(new DOMException("private", "TimeoutError"));
+				controller.signal.throwIfAborted();
+			},
+			undefined,
+			() => false,
+		),
+		{ code: "card type readiness timeout" },
+	);
+});
+
+for (const attempt of [1, 2])
+	test("suggestion deadline while loading snapshot " + attempt, async () => {
+		const controller = new AbortController();
+		const updates = [];
+		let loads = 0;
+		await assert.rejects(
+			session.waitForSuggestions(
+				async () => {
+					if (++loads === attempt) {
+						controller.abort(new DOMException("private", "TimeoutError"));
+						controller.signal.throwIfAborted();
+					}
+					return { currentVersion: 1, entries: [] };
+				},
+				updates,
+				controller.signal,
+				() => true,
+				async () => {
+					updates.push({
+						currentVersion: 5,
+						updates: [{ type: "Remove", id: 10 }],
+					});
+				},
+				undefined,
+				() => loads > 0 && updates.length > 0,
+			),
+			{ code: "suggestion readiness timeout" },
+		);
+		assert.equal(loads, attempt);
+	});
+
+test("editable recovery accepts a runnable Table constructor", async () => {
+	const source = tableNew();
+	source.suggestion.type = "constructor";
+	source.suggestion.returnType = source.suggestion.selfType;
+	delete source.suggestion.selfType;
+	delete source.suggestion.isStatic;
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 1, entries: [] }, []),
+		async () => ({ currentVersion: 0, entries: [] }),
+		() => true,
+		true,
+	);
+	await db.refresh();
+	await db.receive({
+		currentVersion: 1,
+		updates: [
+			...coreMethods(),
+			...concurrentBatches(false)[2].updates.filter((u) => u.id !== 103),
+			source,
+		],
+	});
+	assert.equal(db.snapshot?.currentVersion, 1);
+});
+test("an import rebuild has its own recovery after a successful retry", async () => {
+	let loads = 0,
+		required = false;
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 1, entries: [] }, []),
+		async () => {
+			loads++;
+			if (loads === 1) return { currentVersion: 0, entries: [] };
+			const updates =
+				loads === 2
+					? coreMethods()
+					: [...coreMethods(), ...concurrentBatches(false)[2].updates];
+			return {
+				currentVersion: loads,
+				entries: updates.map(({ id, suggestion }) => ({ id, suggestion })),
+			};
+		},
+		() => required,
+		true,
+	);
+	const unknown = {
+		type: "Modify",
+		id: 555,
+		documentation: { tag: "Set", value: "updated" },
+	};
+	await db.refresh();
+	await db.receive({ currentVersion: 1, updates: [unknown] });
+	assert.equal(db.snapshot?.currentVersion, 2);
+	required = true;
+	assert.equal(db.refreshing, true);
+	await db.receive({ currentVersion: 3, updates: [unknown] });
+	assert.equal(loads, 3);
+	assert.equal(db.snapshot?.currentVersion, 3);
+});
+
+test("an incomplete import transition reloads once even without notifications", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	let required = false,
+		loads = 0;
+	const entries = (updates) =>
+		updates.map(({ id, suggestion }) => ({ id, suggestion }));
+	const db = session.liveSuggestions(
+		session.initialSuggestions(
+			{ currentVersion: 1, entries: entries(coreMethods()) },
+			[],
+		),
+		async () => {
+			loads++;
+			return {
+				currentVersion: 2,
+				entries: entries([
+					...coreMethods(),
+					...concurrentBatches(false)[2].updates,
+				]),
+			};
+		},
+		() => required,
+		true,
+	);
+	assert.ok(db.snapshot);
+	required = true;
+	assert.equal(db.snapshot, undefined);
+	assert.ok(db.refreshing);
+	t.mock.timers.tick(1000);
+	await Promise.resolve();
+	assert.equal(loads, 1);
+	assert.equal(db.snapshot?.currentVersion, 2);
+	t.mock.timers.tick(30000);
+	assert.equal(loads, 1);
+	db.stop();
+});
+
+test("quiet startup reloads only the suggestion database once", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"] });
+	let loads = 0;
+	const db = await session.waitForSuggestions(
+		async (method) => {
+			assert.equal(method, "search/getSuggestionsDatabase");
+			return {
+				currentVersion: ++loads,
+				entries: coreMethods()
+					.slice(0, loads)
+					.map(({ id, suggestion }) => ({ id, suggestion })),
+			};
+		},
+		[],
+		new AbortController().signal,
+		(entries) => entries.size === 2,
+		async () => {
+			t.mock.timers.tick(100);
+			assert.ok(Date.now() <= 6000, "quiet startup was never refreshed");
+		},
+	);
+	assert.equal(loads, 2);
+	assert.equal(db.entries.size, 2);
+});
+test("an import added during a snapshot load gets a quiet retry", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	let required = false,
+		loads = 0;
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 0, entries: [] }, []),
+		async () => {
+			const updates =
+				++loads === 1
+					? coreMethods()
+					: [...coreMethods(), ...concurrentBatches(false)[2].updates];
+			return {
+				currentVersion: loads,
+				entries: updates.map(({ id, suggestion }) => ({ id, suggestion })),
+			};
+		},
+		() => required,
+		true,
+	);
+	const loading = db.refresh();
+	required = true;
+	assert.equal(db.snapshot, undefined);
+	await loading;
+	// Reading a getter here would schedule the retry and hide a missing recheck.
+	t.mock.timers.tick(1000);
+	await Promise.resolve();
+	assert.equal(loads, 2);
+	assert.equal(db.snapshot?.currentVersion, 2);
+	db.stop();
+});
+test("active startup batches keep the quiet retry available past five seconds", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"] });
+	const updates = [];
+	let loads = 0;
+	const db = await session.waitForSuggestions(
+		async () => {
+			assert.equal(++loads, 1, "active stream was restarted");
+			return { currentVersion: 1, entries: [] };
+		},
+		updates,
+		new AbortController().signal,
+		(entries) => entries.size === 3,
+		async () => {
+			t.mock.timers.tick(3000);
+			updates.push({
+				currentVersion: updates.length + 2,
+				updates: [[...coreMethods(), tableNew()][updates.length]],
+			});
+			assert.ok(Date.now() <= 9000);
+		},
+	);
+	assert.equal(db.entries.size, 3);
+});
+
+for (const present of [true, false])
+	test(
+		"quiet startup preserves Code with unsupported Table.new present=" +
+			present,
+		async (t) => {
+			t.mock.timers.enable({ apis: ["Date"] });
+			const unsupported = tableNew();
+			unsupported.suggestion.arguments = [];
+			const entries = [
+				...coreMethods(),
+				...concurrentBatches(false)[2].updates.filter((u) => u.id !== 103),
+				...(present ? [unsupported] : []),
+			].map(({ id, suggestion }) => ({ id, suggestion }));
+			const db = await session.waitForSuggestions(
+				async () => ({ currentVersion: 1, entries }),
+				[],
+				new AbortController().signal,
+				(items, quiet) => session.suggestionsReady(items, true, true, quiet),
+				async () => {
+					t.mock.timers.tick(100);
+					assert.ok(
+						Date.now() <= 5100,
+						"unsupported signature blocked startup",
+					);
+				},
+			);
+			assert.equal(Date.now(), 5000);
+			assert.equal(db.entries.has(103), present);
+		},
+	);
+for (const source of ["missing", "unsupported"])
+	test(
+		"live recovery preserves receiver methods when Table.new is " + source,
+		async (t) => {
+			t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+			const unsupported = tableNew();
+			unsupported.suggestion.arguments = [];
+			const entries = [
+				...coreMethods(),
+				...concurrentBatches(false)[2].updates.filter((u) => u.id !== 103),
+				...(source === "missing" ? [] : [unsupported]),
+			].map(({ id, suggestion }) => ({ id, suggestion }));
+			const db = session.liveSuggestions(
+				session.initialSuggestions({ currentVersion: 1, entries: [] }, []),
+				async () => ({ currentVersion: 8, entries }),
+				() => true,
+				true,
+			);
+			await db.receive({ currentVersion: 8, updates: [] });
+			assert.equal(db.snapshot, undefined);
+			t.mock.timers.tick(5000);
+			assert.equal(db.snapshot?.currentVersion, 8);
+			assert.equal(db.refreshing, false);
+			const { methods } = await import("./discovery.mjs");
+			const { supported } = await import("./commands.mjs");
+			const choices = methods(db.snapshot, {
+				sources: true,
+				modules: ["Standard.Table.Table"],
+			});
+			assert.equal(choices.length, source === "missing" ? 0 : 1);
+			assert.equal(
+				choices.some((d) => supported(d, true)),
+				false,
+			);
+			db.stop();
+		},
+	);
+
+for (const remaining of [500, 100000])
+	test(
+		"unrelated traffic cannot block receiver-ready startup with " +
+			remaining +
+			"ms remaining",
+		async (t) => {
+			t.mock.timers.enable({ apis: ["Date"] });
+			const entries = [
+				...coreMethods(),
+				...concurrentBatches(false)[2].updates.filter((u) => u.id !== 103),
+			].map(({ id, suggestion }) => ({ id, suggestion }));
+			const updates = [];
+			const db = await session.waitForSuggestions(
+				async () => ({ currentVersion: 1, entries }),
+				updates,
+				new AbortController().signal,
+				(items, settled) =>
+					session.suggestionsReady(items, true, true, settled),
+				async () => {
+					t.mock.timers.tick(100);
+					assert.ok(
+						Date.now() < remaining && Date.now() <= 5000,
+						"source wait exceeded budget",
+					);
+					updates.push({ currentVersion: 1, updates: [] });
+				},
+				undefined,
+				undefined,
+				remaining,
+			);
+			assert.equal(db.entries.size, entries.length);
+		},
+	);
+
+for (const timers of ["running", "delayed"])
+	test(
+		"live batches cannot hold back receiver methods with timers " + timers,
+		async (t) => {
+			t.mock.timers.enable({
+				apis: timers === "running" ? ["Date", "setTimeout"] : ["Date"],
+			});
+			const entries = [
+				...coreMethods(),
+				...concurrentBatches(false)[2].updates.filter((u) => u.id !== 103),
+			].map(({ id, suggestion }) => ({ id, suggestion }));
+			const db = session.liveSuggestions(
+				session.initialSuggestions({ currentVersion: 1, entries: [] }, []),
+				async () => ({ currentVersion: 8, entries }),
+				() => true,
+				true,
+			);
+			await db.receive({ currentVersion: 8, updates: [] });
+			for (let version = 9; version <= 10; version++) {
+				t.mock.timers.tick(2000);
+				await db.receive({ currentVersion: version, updates: [] });
+				assert.equal(db.snapshot, undefined, "source wait ended early");
+			}
+			// A busy process can deliver this batch before an overdue timer.
+			t.mock.timers.tick(timers === "running" ? 1000 : 26000);
+			if (timers === "delayed")
+				await db.receive({ currentVersion: 11, updates: [] });
+			assert.ok(db.snapshot, "receiver methods stayed unavailable");
+			await db.receive({
+				currentVersion: timers === "running" ? 11 : 12,
+				updates: [tableNew()],
+			});
+			assert.ok(db.snapshot.entries.some(({ id }) => id === 103));
+			db.stop();
+		},
+	);
+
+for (const recovery of ["notification", "quiet"])
+	test(
+		"a populated refresh missing main recovers after its window by " + recovery,
+		async (t) => {
+			t.mock.timers.enable({
+				apis: recovery === "quiet" ? ["Date", "setTimeout"] : ["Date"],
+			});
+			const main = coreMethods()[1];
+			const entries = [
+				coreMethods()[0],
+				...concurrentBatches(false)[2].updates.filter((u) => u.id !== 103),
+				tableNew(),
+			].map(({ id, suggestion }) => ({ id, suggestion }));
+			let loads = 0;
+			const db = session.liveSuggestions(
+				session.initialSuggestions({ currentVersion: 1, entries: [] }, []),
+				async () => ({
+					currentVersion: 8,
+					entries:
+						++loads === 1
+							? entries
+							: [...entries, { id: main.id, suggestion: main.suggestion }],
+				}),
+				() => true,
+				true,
+			);
+			await db.receive({ currentVersion: 8, updates: [] });
+			assert.equal(db.snapshot, undefined);
+			assert.equal(db.refreshing, true);
+			if (recovery === "quiet") {
+				t.mock.timers.tick(29999);
+				assert.equal(loads, 1);
+				t.mock.timers.tick(1);
+				await new Promise((resolve) => setImmediate(resolve));
+				assert.equal(loads, 2);
+			} else {
+				t.mock.timers.tick(31000);
+				await db.receive({ currentVersion: 9, updates: [] });
+				assert.equal(db.snapshot, undefined);
+				await db.receive({ currentVersion: 10, updates: [main] });
+				assert.equal(loads, 1);
+			}
+			assert.ok(db.snapshot);
+			assert.equal(db.refreshing, false);
+			db.stop();
+		},
+	);
+
+test("a refresh that stays incomplete reloads once and never publishes", async (t) => {
+	t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+	const { id, suggestion } = coreMethods()[0];
+	let loads = 0;
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 1, entries: [] }, []),
+		async () => {
+			loads++;
+			return { currentVersion: 8, entries: [{ id, suggestion }] };
+		},
+		() => true,
+		true,
+	);
+	await db.receive({ currentVersion: 8, updates: [] });
+	for (let window = 0; window < 4; window++) {
+		t.mock.timers.tick(30000);
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.equal(loads, 2);
+		assert.equal(db.snapshot, undefined);
+	}
+	assert.equal(db.refreshing, false);
+	await db.receive({
+		currentVersion: 9,
+		updates: [{ type: "Add", id: 200, suggestion: null }],
+	});
+	await db.receive({ currentVersion: 10, updates: coreMethods() });
+	assert.equal(db.snapshot, undefined);
+	assert.equal(loads, 2);
+	db.stop();
 });

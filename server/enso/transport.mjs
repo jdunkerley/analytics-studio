@@ -1,5 +1,17 @@
+import { ensoRequestLimit } from "../../src/enso-transport.ts";
+
+// Engine messages can contain source or values. Log only known failure categories.
+export function failureStage(error) {
+	if (error.message === "Enso visualization timed out.")
+		return "visualization timeout";
+	if (error.message === "Incomplete initial suggestion stream.")
+		return "initial suggestions";
+	if (error.message?.startsWith?.("Enso request timed out: "))
+		return "engine request timeout";
+	return "";
+}
 // Local, opt-in, single owner. The trusted server provisions the fixture.
-export function projectRoutes(open) {
+export function projectRoutes(open, readSaved = async () => undefined) {
 	let owner, opening, timer, closing, controller, pendingCleanup;
 	let stopped = false;
 	let cleaning, retryTimer;
@@ -92,6 +104,7 @@ export function projectRoutes(open) {
 				"/open",
 				"/close",
 				"/read",
+				"/source",
 				"/status",
 				"/discover",
 				"/commit",
@@ -106,7 +119,7 @@ export function projectRoutes(open) {
 		try {
 			for await (const chunk of req) {
 				size += chunk.length;
-				if (size > 65536) return send(413);
+				if (size > ensoRequestLimit) return send(413);
 				chunks.push(chunk);
 			}
 			data = JSON.parse(Buffer.concat(chunks).toString());
@@ -117,7 +130,7 @@ export function projectRoutes(open) {
 				(req.url === "/discover"
 					? Object.keys(data).some(
 							(key) => !["graphId", "revision", "context"].includes(key),
-						) || data.context?.kind !== "append"
+						) || !["append", "source"].includes(data.context?.kind)
 					: req.url === "/undo" || req.url === "/redo"
 						? Object.keys(data).some(
 								(k) => !["graphId", "baseRevision"].includes(k),
@@ -134,6 +147,16 @@ export function projectRoutes(open) {
 			return send(400);
 		}
 		if (stopped) return send(503);
+		if (req.url === "/source") {
+			// The private project key identifies its saved Code. Reading it never
+			// starts or closes a session, so it works after a failed open.
+			try {
+				return send(200, { source: await readSaved(key) });
+			} catch (error) {
+				console.error("Studio saved Code failed", error.name);
+				return send(503);
+			}
+		}
 		if (req.url === "/close") {
 			cancelled.add(token);
 			if (cancelled.size > 1024)
@@ -200,13 +223,14 @@ export function projectRoutes(open) {
 			)
 				return send(200, {
 					status: "rejected",
-					message:
-						"Enso could not evaluate this change. The previous source was restored.",
+					message: error.previewFailed
+						? "Enso ran this change but could not preview the result. The previous source was restored and may have run again. External effects may remain."
+						: "Enso could not evaluate this change. The previous source was restored and may have run again. External effects may remain.",
 				});
 			console.error(
 				"Studio project request failed",
 				error.name,
-				error.code ?? "",
+				error.code ?? failureStage(error),
 			);
 			if (owner === token) await close().catch(() => {});
 			return send(503);

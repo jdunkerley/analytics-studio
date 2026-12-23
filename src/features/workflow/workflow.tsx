@@ -1,10 +1,12 @@
 import type {
 	Preview,
 	SessionState,
+	SourceDraftEditor,
 	Step,
 	WorkflowSession,
 	WorkflowSnapshot,
 } from "@analytics-studio/sdk";
+import { DraftSession, type ObservableEditor } from "@analytics-studio/sdk";
 import {
 	Component,
 	lazy,
@@ -12,17 +14,20 @@ import {
 	Suspense,
 	useContext,
 	useId,
+	useLayoutEffect,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
-import { StatusSlot } from "@/features/shell/shell";
+import { LeaveGuard, StatusSlot } from "@/features/shell/shell";
 import { DisclosureButton } from "@/ui/disclosure-button";
 import { CodeXml, Terminal } from "@/ui/icons";
+import { Disconnected } from "./add-step";
 import { highlights } from "./syntax";
 import { WorkflowCanvas } from "./workflow-canvas";
 
-function ReadOnlyCode({ snapshot }: { snapshot: WorkflowSnapshot }) {
+export function ReadOnlyCode({ snapshot }: { snapshot: WorkflowSnapshot }) {
 	const parts = [];
 	let cursor = 0;
 	for (const mark of highlights(snapshot)) {
@@ -100,13 +105,72 @@ function cardResults(
 	}
 }
 
+const noopSubscribe = () => () => {};
+const noState = () => undefined;
 export function Workflow({
 	snapshot,
 	editing,
+	sourceEditor,
+	sourceRevision,
 }: {
 	snapshot: WorkflowSnapshot;
 	editing?: { session: WorkflowSession; state: SessionState };
+	sourceEditor?: SourceDraftEditor;
+	sourceRevision?: number;
 }) {
+	const [session] = useState(() =>
+		sourceEditor && sourceRevision !== undefined
+			? new DraftSession(sourceEditor, snapshot, sourceRevision)
+			: undefined,
+	);
+	useLayoutEffect(() => {
+		if (sourceRevision !== undefined) session?.sync(snapshot, sourceRevision);
+	}, [session, snapshot, sourceRevision]);
+	const store: ObservableEditor | undefined = editing?.session ?? session;
+	const editorState = useSyncExternalStore(
+		store?.subscribe ?? noopSubscribe,
+		store?.read ?? noState,
+	);
+	const draft =
+		session && editorState?.status !== "applied" ? editorState : undefined;
+	const pending = draft?.status === "pending";
+	const error = editorState?.diagnostic;
+	const [moving, setMoving] = useState(false);
+	const [form, setForm] = useState<HTMLFormElement | null>(null);
+	const lost = useContext(Disconnected);
+	const conflict = !!draft && sourceRevision !== draft.revision;
+	const locked = pending || moving || lost || !!form;
+	const guard = useContext(LeaveGuard);
+	const dirty = !!draft;
+	const blockSwitch = pending || moving;
+	useLayoutEffect(() => {
+		if (!dirty && !blockSwitch && !form) return;
+		function warn(event: BeforeUnloadEvent) {
+			event.preventDefault();
+			event.returnValue = true;
+		}
+		if (guard)
+			guard.current = () =>
+				!blockSwitch &&
+				form?.getAttribute("aria-busy") !== "true" &&
+				window.confirm(
+					form
+						? "Discard the unsaved card edit and switch projects?"
+						: "Discard unapplied changes in Code and switch projects?",
+				);
+		window.addEventListener("beforeunload", warn);
+		return () => {
+			if (guard) guard.current = null;
+			window.removeEventListener("beforeunload", warn);
+		};
+	}, [dirty, guard, blockSwitch, form]);
+	function changeDraft(source: string) {
+		session?.change(source);
+	}
+	function apply() {
+		if (!locked && !conflict) void session?.apply();
+	}
+	const canDraft = !!session;
 	const drawer = useId();
 	const previewFor = cardResults(
 		editing?.state.status === "applied" ? editing.session : undefined,
@@ -120,16 +184,18 @@ export function Workflow({
 		snapshot.steps.find((s) => s.id === (inspected ?? selected)) ??
 		snapshot.steps[0];
 
-	const inspectedResult = current && previewFor(current);
+	const inspectedResult = !lost && !pending && current && previewFor(current);
 	const [request, setRequest] = useState<{ id: string }>();
 	const [panel, setPanel] = useState<"Code" | "Logs" | null>(
 		editing ? "Code" : null,
 	);
-	const status = editing?.state.status;
+	const status = editorState?.status;
 	const addTrigger = useRef<HTMLButtonElement>(null);
 	return (
 		<>
 			<WorkflowCanvas
+				onForm={canDraft ? setForm : undefined}
+				onHistoryPending={setMoving}
 				nodes={snapshot.steps.map((source) => ({
 					id: source.id,
 					name: source.name,
@@ -144,11 +210,15 @@ export function Workflow({
 				addTrigger={addTrigger}
 				selected={selected}
 				onInspect={setInspected}
-				onSelect={(id) => {
-					setSelected(id);
-					setRequest({ id });
-					setPanel("Code");
-				}}
+				onSelect={
+					editorState
+						? (id) => {
+								setSelected(id);
+								setRequest({ id });
+								setPanel("Code");
+							}
+						: undefined
+				}
 				tools={
 					<button
 						type="button"
@@ -201,7 +271,7 @@ export function Workflow({
 				}
 			/>
 			<div className="work-drawer">
-				<div className="flex gap-1 px-3 py-1">
+				<div className="flex flex-wrap items-center gap-1 px-3 py-1">
 					{(["Code", "Logs"] as const).map((name) => (
 						<DisclosureButton
 							label={name}
@@ -214,6 +284,35 @@ export function Workflow({
 							{name}
 						</DisclosureButton>
 					))}
+					{canDraft && panel === "Code" && (
+						<>
+							<button
+								className="disclosure disabled:opacity-50"
+								type="button"
+								disabled={!draft || locked || conflict}
+								onClick={apply}
+							>
+								Apply
+							</button>
+							<button
+								className="disclosure disabled:opacity-50"
+								type="button"
+								disabled={!draft || pending}
+								onClick={() => changeDraft(snapshot.source)}
+							>
+								Discard
+							</button>
+						</>
+					)}
+					{dirty && (
+						<span role="status" className="text-muted text-sm">
+							{pending
+								? "Applying…"
+								: conflict
+									? "Project changed. Copy your draft before discarding it."
+									: "Unapplied Code · showing confirmed results"}
+						</span>
+					)}
 					{editing &&
 						slot &&
 						createPortal(
@@ -230,12 +329,12 @@ export function Workflow({
 							slot,
 						)}
 				</div>
-				{editing?.state.diagnostic && (
+				{error && (
 					<p
 						role="alert"
 						className="bg-amber-50 px-5 py-2 text-sm text-amber-950"
 					>
-						{editing.state.diagnostic}
+						{error}
 					</p>
 				)}
 				<div
@@ -243,17 +342,20 @@ export function Workflow({
 					hidden={panel === null}
 					className="max-h-[35dvh] overflow-auto border-t border-line px-5 py-4 text-sm leading-6"
 				>
-					{editing && (
+					{editorState && (
 						<div hidden={panel !== "Code"}>
 							<EditorBoundary>
 								<Suspense fallback="Opening editor…">
 									<SourceEditor
 										selected={selected}
 										consume={setRequest}
-										session={editing.session}
+										session={editing?.session}
+										onDraft={changeDraft}
+										locked={!!canDraft && locked}
+										formOpen={canDraft ? !!form : undefined}
 										request={request}
 										onSelect={setSelected}
-										state={editing.state}
+										state={editorState}
 									/>
 								</Suspense>
 							</EditorBoundary>
@@ -262,7 +364,7 @@ export function Workflow({
 					{panel === "Logs" ? (
 						<pre>{(editing?.state.logs ?? snapshot.logs).join("\n")}</pre>
 					) : (
-						!editing && <ReadOnlyCode snapshot={snapshot} />
+						!editorState && <ReadOnlyCode snapshot={snapshot} />
 					)}
 				</div>
 			</div>

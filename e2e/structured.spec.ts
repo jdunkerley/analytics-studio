@@ -158,7 +158,7 @@ test("structured edits and file replacement preserve the edited Bike project", a
 	expect(await stored()).toBe(saved);
 	await p.reload();
 	await openExample(p, "filter");
-	await expect(total).toContainText("757");
+	await expect(total).toContainText("757", { timeout: 15000 });
 });
 
 test("structured edits protect newer local work and keep theme at the right edge", async ({

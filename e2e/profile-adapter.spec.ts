@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { createServer } from "vite";
 
@@ -8,10 +9,15 @@ test("DuckDB filters and totals the full input including rows beyond the preview
 }) => {
 	const server = await createServer({
 		configFile: false,
+		// This adapter optimizes a different dependency set from the Studio editor.
+		cacheDir: "node_modules/.vite-profile-adapter",
 		server: { host: "127.0.0.1", port: 0, hmr: false },
 		optimizeDeps: { entries: ["src/bike-session.ts"] },
 	});
 	try {
+		expect(resolve(server.config.cacheDir)).not.toBe(
+			resolve("node_modules/.vite"),
+		);
 		await server.listen();
 		const url = server.resolvedUrls?.local[0];
 		if (!url) throw new Error("Missing adapter test URL");

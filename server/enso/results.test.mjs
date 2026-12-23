@@ -66,6 +66,65 @@ test(
 	},
 );
 test(
+	"only pending initial slots are replaced, preserving completed values and order",
+	upstream,
+	async (t) => {
+		const { view, nodes, vis } = await createView(t);
+		t.mock.timers.enable({ apis: ["setTimeout"] });
+		const read = view.read({ nodes });
+		const ids = [...vis.slots.keys()];
+		vis.recordResponse(ids[1], new TextEncoder().encode("42"));
+		t.mock.timers.tick(10000);
+		assert.ok(vis.getSlot(ids[1]));
+		assert.equal(vis.getSlot(ids[0]), null);
+		const replacement = [...vis.entries()].find(
+			(slot) => slot.requestId !== ids[1],
+		);
+		assert.equal(replacement.nodeExternalId, nodes[0].id);
+		vis.recordResponse(replacement.requestId, new TextEncoder().encode("7"));
+		const results = await read;
+		assert.deepEqual(
+			results.map((r) => r.preview),
+			[decodePreview(7), decodePreview(42)],
+		);
+		assert.equal(vis.slots.size, 0);
+	},
+);
+test(
+	"stalled initial previews reattach once under the original deadline",
+	upstream,
+	async (t) => {
+		const { view, nodes, vis } = await createView(t);
+		t.mock.timers.enable({ apis: ["setTimeout"] });
+		const read = view.read({ nodes });
+		const first = [...vis.entries()];
+		t.mock.timers.tick(10000);
+		const next = [...vis.entries()];
+		assert.equal(next.length, 2);
+		assert.ok(
+			next.every(
+				(slot) => !first.some((old) => old.requestId === slot.requestId),
+			),
+		);
+		t.mock.timers.tick(10000);
+		assert.deepEqual(
+			[...vis.entries()].map((s) => s.requestId),
+			next.map((s) => s.requestId),
+		);
+		for (const slot of next)
+			vis.recordResponse(slot.requestId, new TextEncoder().encode("42"));
+		assert.equal((await read).length, 2);
+		assert.equal(vis.slots.size, 0);
+		const second = view.read({ nodes });
+		const ids = [...vis.slots.keys()];
+		t.mock.timers.tick(10000);
+		assert.deepEqual([...vis.slots.keys()], ids);
+		t.mock.timers.tick(20000);
+		await assert.rejects(second, /timed out/);
+		assert.equal(vis.slots.size, 0);
+	},
+);
+test(
 	"Enso visualization slots correlate out-of-order replies",
 	upstream,
 	async (t) => {
@@ -308,3 +367,18 @@ test(
 		}
 	},
 );
+
+for (const phase of ["sync", "pending", "partial"])
+	test("preview deadline labels " + phase, upstream, async (t) => {
+		const { view, nodes, vis, provider } = await createView(t);
+		t.mock.timers.enable({ apis: ["setTimeout"] });
+		provider.synced = phase !== "sync";
+		const read = view.read({ nodes });
+		if (phase === "partial")
+			vis.recordResponse(
+				[...vis.slots.keys()][0],
+				new TextEncoder().encode("42"),
+			);
+		t.mock.timers.tick(30000);
+		await assert.rejects(read, { code: "visualization timeout: " + phase });
+	});

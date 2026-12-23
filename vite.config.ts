@@ -9,9 +9,12 @@ import { defineConfig } from "vitest/config";
 const local = Boolean(process.env.ENSO_BIN && process.env.ENSO_IDE_ROOT);
 function localProjectPlugin() {
 	let shutdown: (() => Promise<void>) | undefined;
-	async function configure(server: PreviewServer | ViteDevServer) {
+	async function configure(
+		server: PreviewServer | ViteDevServer,
+		editable = false,
+	) {
 		const modulePath = pathToFileURL(resolve("server/enso/project.mjs")).href;
-		const api = (await import(modulePath)).routes();
+		const api = (await import(modulePath)).routes(editable);
 		server.middlewares.use("/api/studio", api);
 		shutdown = () => api.close();
 	}
@@ -28,8 +31,13 @@ function localProjectPlugin() {
 	}
 	return {
 		name: "studio-local",
-		configureServer: configure,
-		configurePreviewServer: configure,
+		configureServer: (server: ViteDevServer) =>
+			configure(
+				server,
+				process.env.STUDIO_ENSO_EDIT === "1" &&
+					server.config?.server.host === "127.0.0.1",
+			),
+		configurePreviewServer: (server: PreviewServer) => configure(server),
 		closeServer: close,
 		closePreviewServer: close,
 	};

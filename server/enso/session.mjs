@@ -2,7 +2,9 @@ import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { EventEmitter, once } from "node:events";
 import { createServer } from "node:net";
-import { setTimeout as delay } from "node:timers/promises";
+import timers from "node:timers/promises";
+import { supported } from "./commands.mjs";
+import { methods } from "./discovery.mjs";
 import { projectGraph, withTooling } from "./graph.mjs";
 
 const host = "127.0.0.1";
@@ -26,13 +28,20 @@ async function tooling() {
 		return { Doc, WebsocketProvider, YjsChannel };
 	});
 }
-export function waitForMain(events, id, signal) {
+export function waitForMain(events, id, signal, resultId) {
 	return new Promise((resolve, reject) => {
-		const finish = ({ contextId }) => {
-			if (contextId === id) {
+		let complete = false;
+		let hasResult = !resultId;
+		const ready = () => {
+			if (complete && hasResult) {
 				clear();
 				resolve(true);
 			}
+		};
+		const finish = ({ contextId }) => {
+			if (contextId !== id) return;
+			complete = true;
+			ready();
 		};
 		const fail = ({ contextId }) => {
 			if (contextId === id) {
@@ -40,17 +49,30 @@ export function waitForMain(events, id, signal) {
 				reject(Error("Enso main execution failed."));
 			}
 		};
+		const observe = ({ contextId, updates }) => {
+			if (contextId !== id) return;
+			for (const update of updates) {
+				if (update.expressionId !== resultId) continue;
+				const kind = update.payload?.type;
+				if (kind === "Panic" || kind === "DataflowError")
+					return fail({ contextId });
+				if (kind === "Value" && update.type?.length) hasResult = true;
+			}
+			ready();
+		};
 		const abort = () => {
 			clear();
 			reject(signal.reason);
 		};
 		function clear() {
 			events.off("executionContext/executionComplete", finish);
+			events.off("executionContext/expressionUpdates", observe);
 			events.off("executionContext/executionFailed", fail);
 			signal.removeEventListener("abort", abort);
 		}
 		signal.throwIfAborted();
 		events.on("executionContext/executionComplete", finish);
+		if (resultId) events.on("executionContext/expressionUpdates", observe);
 		events.on("executionContext/executionFailed", fail);
 		signal.addEventListener("abort", abort, { once: true });
 	});
@@ -183,7 +205,8 @@ function validFields(s) {
 							(Array.isArray(a.tagValues) &&
 								a.tagValues.every((v) => typeof v === "string"))),
 				))) &&
-		(s.type !== "method" || Array.isArray(s.arguments))
+		((s.type !== "method" && s.type !== "constructor") ||
+			Array.isArray(s.arguments))
 	);
 }
 export function initialSuggestions(
@@ -312,36 +335,102 @@ export function initialSuggestions(
 }
 // A streamed reset has no completion event. Wait for the project and the
 // receiver families the example exposes, regardless of notification order.
-function suggestionsReady(entries, needsTable = true) {
+export function suggestionsReady(
+	entries,
+	needsTable,
+	editable,
+	allowMissingSource = false,
+) {
 	let project = false,
 		number = !needsTable,
+		// A missing constructor limits source creation, not confirmed results.
+		source = !needsTable || !editable || allowMissingSource,
 		table = !needsTable;
 	for (const { suggestion: s } of entries.values()) {
-		if (s.type !== "method" || s.fromCatalogue) continue;
-		if (s.module === "local.Studio.Main" && s.name === "main") project = true;
-		if (
-			s.module === "Standard.Base.Data.Numbers" &&
-			s.selfType === "Standard.Base.Data.Numbers.Number"
-		)
-			number = true;
-		if (s.module === "Standard.Table.Table" && s.name === "take") table = true;
-		if (project && number && table) return true;
+		if (!source && s.name === "new") {
+			source = methods(
+				{ entries: [{ suggestion: s }] },
+				{ modules: ["Standard.Table.Table"], sources: true },
+			).some((d) => supported(d, true));
+		}
+		if (s.type === "method" && !s.fromCatalogue) {
+			if (s.module === "local.Studio.Main" && s.name === "main") project = true;
+			if (
+				s.module === "Standard.Base.Data.Numbers" &&
+				s.selfType === "Standard.Base.Data.Numbers.Number"
+			)
+				number = true;
+			if (s.module === "Standard.Table.Table" && s.name === "take")
+				table = true;
+		}
+		if (project && number && table && source) return true;
 	}
 	return false;
 }
 // Equal-version notifications can contain distinct changes. When versions
 // jump, never offer a partial index to discovery or commit validation.
-export function liveSuggestions(index, load) {
+export function liveSuggestions(
+	index,
+	load,
+	needsTable = () => true,
+	editable = false,
+) {
 	let rebuildingUntil = 0;
+	let importRetryAt = 0;
+	let settleAt = 0;
+
+	let required = needsTable();
+	function checkImports() {
+		if (failed || queued || required === needsTable()) return;
+		required = needsTable();
+		retried = false;
+		settleAt = 0;
+		rebuildingUntil = ready() ? 0 : Date.now() + 30000;
+		// Unrelated library traffic must not postpone an import retry.
+		importRetryAt = rebuildingUntil ? Date.now() + 1000 : 0;
+		armRecovery();
+	}
+
+	function ready(quiet = false) {
+		return (
+			index.pendingVersion === undefined &&
+			suggestionsReady(index.entries, needsTable(), editable, quiet)
+		);
+	}
+
 	let timer;
 	let retried = false;
+	function settle() {
+		rebuildingUntil = 0;
+		importRetryAt = 0;
+		settleAt = 0;
+	}
+	function reload() {
+		if (failed) return;
+		retried = true;
+		void refresh(index.pendingVersion ?? index.currentVersion);
+	}
 	function armRecovery() {
 		clearTimeout(timer);
-		if (failed || index.pendingVersion === undefined || retried) return;
-		timer = setTimeout(() => {
-			retried = true;
-			void refresh(index.pendingVersion);
-		}, 1000);
+		if (failed) return;
+		if (retried || (!importRetryAt && index.pendingVersion === undefined)) {
+			if (rebuildingUntil && !index.invalid && ready(true)) {
+				// Let a late source batch arrive before exposing just receiver methods.
+				// Later batches must not extend this wait.
+				settleAt ||= Math.min(Date.now() + 5000, rebuildingUntil);
+				timer = setTimeout(settle, Math.max(0, settleAt - Date.now()));
+				timer.unref?.();
+			} else if (rebuildingUntil && !retried) {
+				// A quiet, incomplete index gets one reload when its window ends.
+				timer = setTimeout(reload, Math.max(0, rebuildingUntil - Date.now()));
+				timer.unref?.();
+			}
+			return;
+		}
+		timer = setTimeout(
+			reload,
+			importRetryAt ? Math.max(0, importRetryAt - Date.now()) : 1000,
+		);
 		timer.unref?.();
 	}
 	let queued,
@@ -361,11 +450,16 @@ export function liveSuggestions(index, load) {
 		}
 		// Enso increments once per library batch but per change in a local
 		// module tree. A library batch cannot account for skipped versions.
-		if (rebuildingUntil && Date.now() >= rebuildingUntil) {
-			failed = true;
-			return;
+		checkImports();
+		// A busy process can deliver a batch before the overdue settle timer.
+		if (settleAt && Date.now() >= settleAt && ready(true)) {
+			clearTimeout(timer);
+			settle();
 		}
 		if (rebuildingUntil) {
+			// Discovery stays unavailable after the window ends, but a later batch
+			// can still complete the index.
+			const expired = Date.now() >= rebuildingUntil;
 			const minimum = Math.max(index.pendingVersion ?? 0, batch.currentVersion);
 			index.merge(batch, true);
 			if (index.invalid) {
@@ -376,9 +470,8 @@ export function liveSuggestions(index, load) {
 				retried = true;
 				return refresh(minimum);
 			}
+			if (ready(expired)) settle();
 			armRecovery();
-			if (index.pendingVersion === undefined && suggestionsReady(index.entries))
-				rebuildingUntil = 0;
 			return;
 		}
 		if (!index.hasGap(batch)) {
@@ -399,6 +492,7 @@ export function liveSuggestions(index, load) {
 	}
 	async function refresh(minimum) {
 		clearTimeout(timer);
+		importRetryAt = 0;
 
 		try {
 			for (let attempt = 0; attempt < 2; attempt++) {
@@ -417,12 +511,13 @@ export function liveSuggestions(index, load) {
 					continue;
 				}
 				index = candidate;
+
+				settleAt = 0;
 				rebuildingUntil =
-					!fresh.entries.length &&
-					(index.pendingVersion !== undefined ||
-						!suggestionsReady(index.entries))
+					(editable || !fresh.entries.length) && !ready()
 						? Date.now() + 30000
 						: 0;
+
 				armRecovery();
 				return;
 			}
@@ -431,6 +526,7 @@ export function liveSuggestions(index, load) {
 			failed = true;
 		} finally {
 			queued = undefined;
+			checkImports();
 		}
 	}
 	return {
@@ -445,12 +541,14 @@ export function liveSuggestions(index, load) {
 			clearTimeout(timer);
 		},
 		get refreshing() {
+			checkImports();
 			return (
 				!failed &&
 				(!!queued || (!index.invalid && Date.now() < rebuildingUntil))
 			);
 		},
 		get snapshot() {
+			checkImports();
 			if (
 				failed ||
 				rebuildingUntil ||
@@ -465,6 +563,20 @@ export function liveSuggestions(index, load) {
 			};
 		},
 	};
+}
+export async function startMain(request, contextId, executionComplete) {
+	const module = "local.Studio.Main";
+	await request("executionContext/push", {
+		contextId,
+		// Push defaults to no execution. Start once, without replaying slow user code.
+		execute: true,
+		stackItem: {
+			type: "ExplicitCall",
+			methodPointer: { module, definedOnType: module, name: "main" },
+			positionalArgumentsExpressions: [],
+		},
+	});
+	await executionComplete;
 }
 // Only notifications already buffered at dispatch can be covered by a snapshot.
 function replyBoundary(updates) {
@@ -494,7 +606,12 @@ export async function startupSuggestions(request, updates, retries = 1) {
 	}
 	return { index, processed: updates.length, retries };
 }
-export async function openSession({ engine, project, signal }) {
+export async function openSession({
+	engine,
+	project,
+	signal,
+	editable = false,
+}) {
 	signal?.throwIfAborted();
 	const port = await freePort(),
 		rootId = randomUUID(),
@@ -529,6 +646,7 @@ export async function openSession({ engine, project, signal }) {
 		},
 	);
 	const controller = new AbortController();
+	const startupDeadline = Date.now() + 100000;
 	const startup = AbortSignal.any([
 		...(signal ? [signal] : []),
 		controller.signal,
@@ -624,10 +742,11 @@ export async function openSession({ engine, project, signal }) {
 			path: { rootId, segments: ["src", "Main.enso"] },
 		});
 		const file = { content: contents };
-		const { nodes } = await projectGraph(contents, {
+		const { nodes, imports, resultId } = await projectGraph(contents, {
 			graphId: rootId,
 			revision: 0,
 		});
+		file.imports = imports;
 		const { contextId } = await request("executionContext/create");
 		const types = new Map();
 		on("executionContext/expressionUpdates", (message) => {
@@ -635,43 +754,31 @@ export async function openSession({ engine, project, signal }) {
 				for (const u of message.updates)
 					if (u.type?.length) types.set(u.expressionId, u.type);
 		});
-		const executionComplete = waitForMain(events, contextId, startup);
+		const executionComplete = waitForMain(events, contextId, startup, resultId);
 		execution = executionComplete;
 		executionComplete.catch(() => {});
-		const module = "local.Studio.Main";
-		await request("executionContext/push", {
-			contextId,
-			stackItem: {
-				type: "ExplicitCall",
-				methodPointer: { module, definedOnType: module, name: "main" },
-				positionalArgumentsExpressions: [],
-			},
-		});
-		// Execution completion, type updates and suggestion batches can arrive
-		// independently. The engine may need a recomputation on a cold start.
-		const done = await Promise.race([
-			executionComplete,
-			delay(12000, false, { ref: false }),
-		]);
-		if (!done && !types.size)
-			await request("executionContext/recompute", {
-				contextId,
-				invalidatedExpressions: "all",
-			});
-		await executionComplete;
+		await startMain(request, contextId, executionComplete);
 		// Request the snapshot only after imports have executed. This engine
 		// invalidates its index and delivers library entries as notifications.
 		const live = await waitForSuggestions(
 			request,
 			updates,
 			startup,
-			(entries) =>
-				nodes.every((n) => types.has(n.id)) && suggestionsReady(entries),
-			delay,
+			(entries, allowMissingSource) =>
+				suggestionsReady(
+					entries,
+					imports.includes("Standard.Table.Table"),
+					editable,
+					allowMissingSource,
+				),
+			timers.setTimeout,
 			(index) => {
 				stop();
-				const live = liveSuggestions(index, (reply) =>
-					request("search/getSuggestionsDatabase", {}, reply),
+				const live = liveSuggestions(
+					index,
+					(reply) => request("search/getSuggestionsDatabase", {}, reply),
+					() => file.imports.includes("Standard.Table.Table"),
+					editable,
 				);
 				on("search/suggestionsDatabaseUpdates", live.receive);
 				on("closed", live.stop);
@@ -679,6 +786,8 @@ export async function openSession({ engine, project, signal }) {
 				updates.length = 0;
 				return live;
 			},
+			() => nodes.every((n) => types.has(n.id)),
+			startupDeadline,
 		);
 		return {
 			pid: child.pid,
@@ -841,38 +950,72 @@ export async function waitForSuggestions(
 	updates,
 	startup,
 	ready,
-	pause = delay,
+	pause = timers.setTimeout,
 	handoff = (index) => index,
+	typesReady = () => true,
+	startupDeadline = Infinity,
 ) {
-	let { index, processed, retries } = await startupSuggestions(
-		request,
-		updates,
-	);
-	let heldSince, heldVersion;
+	// Reserve time for the required workflow even if unrelated libraries keep arriving.
+	const sourceDeadline = Math.min(Date.now() + 5000, startupDeadline - 1000);
+	let index, processed, retries, heldSince, heldVersion;
+	let waitingForTypes = false;
+	let incompleteSince;
+	try {
+		({ index, processed, retries } = await startupSuggestions(
+			request,
+			updates,
+		));
+		while (true) {
+			startup.throwIfAborted();
+			if (processed < updates.length) incompleteSince = undefined;
+			while (processed < updates.length)
+				index.merge(updates[processed++], true);
+			if (index.pendingVersion !== heldVersion) {
+				heldVersion = index.pendingVersion;
+				heldSince = heldVersion === undefined ? undefined : Date.now();
+			}
+			const quiet =
+				incompleteSince !== undefined && Date.now() - incompleteSince >= 5000;
+			waitingForTypes =
+				!index.invalid &&
+				heldVersion === undefined &&
+				ready(index.entries, Date.now() >= sourceDeadline);
+			if (waitingForTypes && typesReady()) break;
+			// The first library stream may be slow. Reserve one database-only reload
+			// for missing suggestions, never for outstanding execution types.
+			if (heldVersion !== undefined) incompleteSince = undefined;
+			else incompleteSince ??= Date.now();
+			if (
+				index.invalid ||
+				(retries && quiet && !waitingForTypes) ||
+				(retries && heldSince !== undefined && Date.now() - heldSince >= 1000)
+			) {
+				if (!retries) throw Error("Incomplete initial suggestion stream.");
+				waitingForTypes = false;
+				({ index, processed, retries } = await startupSuggestions(
+					request,
+					updates,
+					0,
+				));
+				incompleteSince = undefined;
+				heldVersion = undefined;
+				heldSince = undefined;
+				continue;
+			}
 
-	while (true) {
-		startup.throwIfAborted();
-		while (processed < updates.length) index.merge(updates[processed++], true);
-		if (index.pendingVersion !== heldVersion) {
-			heldVersion = index.pendingVersion;
-			heldSince = heldVersion === undefined ? undefined : Date.now();
+			await pause(100, undefined, { signal: startup });
 		}
-		if (
-			index.invalid ||
-			(retries && heldSince !== undefined && Date.now() - heldSince >= 1000)
-		) {
-			if (!retries) throw Error("Incomplete initial suggestion stream.");
-			({ index, processed, retries } = await startupSuggestions(
-				request,
-				updates,
-				0,
-			));
-			heldVersion = undefined;
-			heldSince = undefined;
-			continue;
-		}
-		if (index.pendingVersion === undefined && ready(index.entries)) break;
-		await pause(100, undefined, { signal: startup });
+	} catch (error) {
+		if (startup.aborted && startup.reason?.name === "TimeoutError")
+			throw Object.assign(
+				Error("Suggestion readiness deadline exceeded.", { cause: error }),
+				{
+					code: waitingForTypes
+						? "card type readiness timeout"
+						: "suggestion readiness timeout",
+				},
+			);
+		throw error;
 	}
 	return handoff(index);
 }

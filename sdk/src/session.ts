@@ -5,6 +5,7 @@ import {
 	type DiscoveryResult,
 	discoverGraph,
 } from "./discovery";
+import type { ObservableEditor } from "./draft";
 import type {
 	EditFailure,
 	EditPreview,
@@ -78,11 +79,27 @@ export function immutableGraph(
 				),
 			}),
 	);
-	const { source, execution, history } = graph.capabilities;
+	const {
+		source,
+		execution,
+		history,
+		rename,
+		setExpression,
+		createSource,
+		editSource,
+	} = graph.capabilities;
 	return Object.freeze({
 		graphId: graph.graphId,
 		revision,
-		capabilities: Object.freeze({ source, execution, history }),
+		capabilities: Object.freeze({
+			source,
+			execution,
+			history,
+			rename,
+			setExpression,
+			createSource,
+			editSource,
+		}),
 		nodes: Object.freeze(nodes),
 	});
 }
@@ -154,7 +171,7 @@ function validateRanges(snapshot: WorkflowSnapshot, source: string) {
 }
 
 /** Each input supersedes every outstanding reply, including errors. */
-export class WorkflowSession implements GraphEditor {
+export class WorkflowSession implements GraphEditor, ObservableEditor {
 	get graphControls() {
 		return !!(
 			this.adapter.components &&
