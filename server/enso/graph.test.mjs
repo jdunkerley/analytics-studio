@@ -9,6 +9,10 @@ const real = {
 };
 const code =
 	'from Standard.Table import all\n\nmain =\n    trips = Table.new [["Station", ["East","West"]], ["Trips",[10,20]]]\n    first = trips.take 1\n    count = first.row_count\n    count\n';
+const tablePlan = {
+	callee: "Table.new",
+	descriptor: { arguments: [{ label: "columns" }] },
+};
 const identity = { graphId: "test", revision: 4 };
 test(
 	"every execution gets an independent result identity without changing card IDs or text",
@@ -218,11 +222,15 @@ test(
 		const before = await trackSource(code);
 		const { nodes } = await projectGraph(before, identity);
 		const values = ['[["Age", [21, 22]]]'];
-		const after = await editSource(before, {
-			kind: "create",
-			name: "ages",
-			values,
-		});
+		const after = await editSource(
+			before,
+			{
+				kind: "create",
+				name: "ages",
+				values,
+			},
+			tablePlan,
+		);
 		assert.ok(
 			after.startsWith(
 				code.replace(
@@ -260,7 +268,7 @@ test(
 			"first.take 1",
 			"count.take 2",
 			"x -> x",
-			"trips.take trips",
+			"trips.take (trips.take 1)",
 			"trips.",
 			"(",
 		]) {
@@ -290,11 +298,211 @@ test(
 		]) {
 			await assert.rejects(editSource(before, { kind: "setSource", source }));
 		}
-		for (const value of ["trips", "[] []", "[", "[]\n    evil = 1"]) {
+		for (const value of ["[trips]", "[] []", "[", "[]\n    evil = 1"]) {
 			await assert.rejects(
-				editSource(before, { kind: "create", name: "ages", values: [value] }),
+				editSource(
+					before,
+					{ kind: "create", name: "ages", values: [value] },
+					tablePlan,
+				),
 			);
 		}
+	},
+);
+test(
+	"direct argument feeds have distinct wires, offsets and rename tracking",
+	real,
+	async () => {
+		const before = await trackSource(code);
+		const source = code.replace("first.row_count", "trips.zip right=first");
+		const changed = await editSource(before, { kind: "setSource", source });
+		const { nodes } = await projectGraph(changed, identity);
+		assert.deepEqual(
+			nodes[2].inputs.map((i) => [
+				i.id,
+				i.binding.source.nodeId,
+				i.offset ?? 0,
+			]),
+			[
+				["self", nodes[0].id, 0],
+				["right", nodes[1].id, 16],
+			],
+		);
+		const renamed = await editSource(changed, {
+			kind: "rename",
+			nodeId: nodes[1].id,
+			name: "other",
+		});
+		assert.match(renamed, /trips.zip right=other/);
+	},
+);
+test(
+	"build discovered calls and edit optional parameters without changing identity",
+	real,
+	async () => {
+		const before = await trackSource(code);
+		const spec = {
+			callee: "trips.zip",
+			descriptor: {
+				arguments: [
+					{ label: "right", editor: "feed" },
+					{ label: "keep_unmatched" },
+					{ label: "right_prefix", editor: "text" },
+				],
+			},
+		};
+		const prefix = "a\"b'c";
+		const after = await editSource(
+			before,
+			{
+				kind: "create",
+				name: "pair",
+				values: ["first", "", JSON.stringify(prefix)],
+			},
+			spec,
+		);
+		const node = (await projectGraph(after, identity)).nodes.at(-1);
+		assert.match(node.expression, /^trips.zip right=first right_prefix=/);
+		assert.equal(node.call.args[1].text, prefix);
+		const updated = await editSource(
+			after,
+			{ kind: "configure", nodeId: node.id, values: ["first", "False", ""] },
+			spec,
+		);
+		const changed = (await projectGraph(updated, identity)).nodes.at(-1);
+		assert.equal(changed.id, node.id);
+		assert.equal(
+			changed.expression,
+			"trips.zip right=first keep_unmatched=False",
+		);
+	},
+);
+
+test("grouped operands stay inside a discovered call", real, async () => {
+	const before = await trackSource(code);
+	const after = await editSource(
+		before,
+		{ kind: "create", name: "more", values: ["(1) + 1"] },
+		{ callee: "trips.take", descriptor: { arguments: [{ label: "range" }] } },
+	);
+	assert.equal(
+		(await projectGraph(after, identity)).nodes.at(-1).expression,
+		"trips.take ((1) + 1)",
+	);
+});
+
+test(
+	"autoscoped tags stay selectable, with compound arguments grouped",
+	real,
+	async () => {
+		const before = await trackSource(code);
+		for (const [value, expected] of [
+			["..Ascending", "..Ascending"],
+			["..Last 2", "(..Last 2)"],
+		]) {
+			const after = await editSource(
+				before,
+				{ kind: "create", name: "more", values: [value] },
+				{
+					callee: "trips.sort",
+					descriptor: { arguments: [{ label: "order" }] },
+				},
+			);
+			assert.equal(
+				(await projectGraph(after, identity)).nodes.at(-1).call.args[0].code,
+				expected,
+			);
+		}
+	},
+);
+
+test(
+	"editing another option preserves a multiline argument from Code",
+	real,
+	async () => {
+		const arg = '"""\n        first\n        second';
+		const before = await trackSource(
+			code.replace("trips.take 1", "trips.choose items=" + arg),
+		);
+		const node = (await projectGraph(before, identity)).nodes[1];
+		assert.equal(node.call.args[0].code, arg);
+		const plan = {
+			callee: "trips.choose",
+			descriptor: {
+				arguments: [{ label: "flag" }, { label: "items" }],
+				defaults: ["", arg],
+			},
+		};
+		const updated = await editSource(
+			before,
+			{ kind: "configure", nodeId: node.id, values: ["True", arg] },
+			plan,
+		);
+		const next = (await projectGraph(updated, identity)).nodes[1];
+		assert.equal(next.call.args[1].code, arg);
+		assert.equal(next.call.args[0].code, "True");
+		const later = await editSource(
+			before,
+			{ kind: "configure", nodeId: node.id, values: [arg, "True"] },
+			{
+				callee: "trips.choose",
+				descriptor: {
+					arguments: [{ label: "items" }, { label: "flag" }],
+					defaults: [arg, ""],
+				},
+			},
+		);
+		const call = (await projectGraph(later, identity)).nodes[1].call;
+		assert.equal(call.args.find((a) => a.name === "items").code, arg);
+		assert.equal(call.args.find((a) => a.name === "flag").code, "True");
+	},
+);
+
+test("typed values generate grouped Enso literals", real, async () => {
+	const before = await trackSource(code);
+	for (const [widget, value, expected] of [
+		["date", "2025-02-03", "(Date.new 2025 2 3)"],
+		["time", "12:34:05.010", "(Time_Of_Day.new 12 34 5 10)"],
+		["datetime", "2025-02-03T12:34", "(Date_Time.new 2025 2 3 12 34 0 0)"],
+		["boolean", "boolean:false", "False"],
+	]) {
+		const after = await editSource(
+			before,
+			{ kind: "create", name: "more", values: [value] },
+			{
+				callee: "trips.choose",
+				descriptor: { arguments: [{ label: "value", widget }] },
+			},
+		);
+		assert.equal(
+			(await projectGraph(after, identity)).nodes.at(-1).call.args[0].code,
+			expected,
+		);
+	}
+});
+
+test(
+	"restricted configuration keeps its validated take plan during preparation",
+	real,
+	async () => {
+		const { prepareEdit } = await import("./project.mjs");
+		const source = await trackSource(code);
+		const before = await projectGraph(source, identity);
+		const check = {
+			callee: "trips.take",
+			descriptor: {
+				arguments: [{ label: "range", widget: "integer", optional: true }],
+				defaults: ["1"],
+			},
+		};
+		const result = await prepareEdit(
+			source,
+			{ kind: "configure", nodeId: before.nodes[1].id, values: ["2"] },
+			check,
+			false,
+		);
+		assert.equal(result.status, "ready", result.message);
+		assert.match(result.content, /trips\.take 2/);
 	},
 );
 
@@ -306,7 +514,11 @@ test(
 			code.replace("    count\n", "    helper count\n"),
 		);
 		await assert.rejects(
-			editSource(source, { kind: "create", name: "helper", values: ["[]"] }),
+			editSource(
+				source,
+				{ kind: "create", name: "helper", values: ["[]"] },
+				tablePlan,
+			),
 			/result/,
 		);
 	},
@@ -322,3 +534,57 @@ test("derive unaliased module paths from imports", real, async () => {
 	assert.ok(imports.includes("Standard.Base.Data.Vector"));
 	assert.ok(imports.includes("Standard.Base.Data.Map"));
 });
+
+test(
+	"replace a Text feed with quoted text through discovery and the AST writer",
+	real,
+	async () => {
+		const { discoverMethods } = await import("./discovery.mjs");
+		const table = "Standard.Table.Table.Table",
+			text = "Standard.Base.Data.Text.Text";
+		const before = await trackSource(
+			code.replace(
+				"    first = trips.take 1",
+				'    prefix = "old"\n    first = trips.combine prefix',
+			),
+		);
+		const nodes = (await projectGraph(before, identity)).nodes.map((n) => ({
+			...n,
+			outputs: [{ id: "result", type: n.name === "prefix" ? text : table }],
+		}));
+		const graph = { ...identity, nodes, capabilities: { editSource: true } };
+		const producer = { nodeId: nodes[0].id, portId: "result" };
+		const suggestion = {
+			module: "Standard.Table.Table",
+			type: "method",
+			name: "combine",
+			selfType: table,
+			returnType: table,
+			arguments: [{ name: "prefix", reprType: text }],
+		};
+		const [descriptor] = discoverMethods(
+			{ snapshot: { entries: [{ suggestion }] } },
+			graph,
+			{
+				...identity,
+				context: { kind: "append", producer, configureNodeId: nodes[2].id },
+			},
+		).components;
+		assert.deepEqual(descriptor.defaults, ["prefix"]);
+		assert.equal(descriptor.arguments[0].editor, "text");
+		const replacement = 'C:\\folder\\a"b';
+		const after = await editSource(
+			before,
+			{
+				kind: "configure",
+				nodeId: nodes[2].id,
+				values: [JSON.stringify(replacement)],
+			},
+			{ callee: "trips.combine", descriptor },
+		);
+		assert.equal(
+			(await projectGraph(after, identity)).nodes[2].call.args[0].text,
+			replacement,
+		);
+	},
+);

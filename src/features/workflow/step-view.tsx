@@ -11,6 +11,7 @@ import {
 	Trash2,
 } from "@/ui/icons";
 import { AsyncComponents } from "./add-step";
+import { CardArguments } from "./arguments";
 import { CardForm } from "./card-form";
 import { Ports } from "./graph";
 import type { CanvasEditor } from "./graph-edit";
@@ -251,6 +252,10 @@ export function StepView({
 					</>
 				)}
 			</div>
+			<CardArguments id={node.id} />
+			{!step && !native && node.bindings?.length && steps ? (
+				<Ports step={node} steps={steps} />
+			) : null}
 			{native && (
 				<div className="grid grid-flow-col auto-cols-fr gap-2 py-2">
 					{node.inputs?.map((p, i) => {
@@ -354,12 +359,14 @@ export function StepView({
 					</div>
 				</>
 			)}
-			<Outputs
-				step={node}
-				steps={nodes}
-				session={appendSession}
-				focusAdded={focusAdded}
-			/>
+			{(step || native) && (
+				<Outputs
+					step={node}
+					steps={nodes}
+					session={appendSession}
+					focusAdded={focusAdded}
+				/>
+			)}
 		</article>
 	);
 }

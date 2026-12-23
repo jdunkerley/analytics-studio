@@ -4,6 +4,12 @@ export interface PortRef {
 	readonly portId: string;
 }
 
+/** Reserved argument tokens keep Boolean literals distinct from named output feeds. */
+export const booleanArgument = {
+	true: "boolean:true",
+	false: "boolean:false",
+} as const;
+
 export type GraphBinding =
 	| { readonly kind: "connection"; readonly source: PortRef }
 	| {
@@ -29,6 +35,8 @@ export interface GraphNode {
 	readonly id: string;
 	readonly name: string;
 	readonly expression?: string;
+	/** Current call supports argument discovery. */
+	readonly parameters?: import("./discovery").ComponentDescriptor;
 	readonly inputs: readonly GraphInput[];
 	readonly outputs: readonly GraphPort[];
 }

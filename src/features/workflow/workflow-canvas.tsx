@@ -21,6 +21,7 @@ import {
 	StructuredExample,
 } from "@/features/shell/shell";
 import { AddStep, AsyncComponents, Disconnected } from "./add-step";
+import { Calls, useCalls } from "./calls";
 import { CardForm } from "./card-form";
 import { Graph, streamLayout } from "./graph";
 import { type CanvasEditor, request, submit } from "./graph-edit";
@@ -47,11 +48,12 @@ type Props = {
 	tools?: ReactNode;
 	inspector?: ReactNode;
 	addTrigger: RefObject<HTMLButtonElement | null>;
+	onCalls?: (state: "idle" | "draft" | "pending") => void;
 	onForm?: (form: HTMLFormElement | null) => void;
 	onHistoryPending?: (pending: boolean) => void;
 };
 export function WorkflowCanvas({
-	nodes,
+	nodes: confirmed,
 	session,
 	status = "applied",
 	pendingStepId,
@@ -61,6 +63,7 @@ export function WorkflowCanvas({
 	tools,
 	inspector,
 	addTrigger,
+	onCalls,
 	onForm,
 	onHistoryPending,
 }: Props) {
@@ -81,6 +84,11 @@ export function WorkflowCanvas({
 		!locked &&
 		status === "applied";
 	async function remove(id: string) {
+		const draft = calls.drafts.find((c) => c.id === id && !c.existing);
+		if (draft) {
+			if (!calls.pending) calls.discard(draft);
+			return;
+		}
 		if (!editable || !history || deleting.current) return;
 		deleting.current = true;
 		report("");
@@ -100,12 +108,31 @@ export function WorkflowCanvas({
 			deleting.current = false;
 		}
 	}
+	const remote = useContext(AsyncComponents);
+	const disconnected = useContext(Disconnected);
+	const [added, focusAdded] = useState<string>();
+	const [moving, move] = useState(false);
+	const calls = useCalls(
+		confirmed,
+		session,
+		remote,
+		moving || !!locked || !!form || disconnected || status !== "applied",
+		focusAdded,
+	);
+	const nodes = calls.nodes;
+	const callStatus = calls.pending
+		? "pending"
+		: calls.drafts.length || calls.inlineEdits
+			? "draft"
+			: "idle";
+	useLayoutEffect(() => {
+		onCalls?.(callStatus);
+	}, [callStatus, onCalls]);
 	const positions = streamLayout(nodes);
 	const sourceSteps = nodes.flatMap((node) =>
 		node.source ? [node.source] : [],
 	);
-	const disconnected = useContext(Disconnected);
-	const remote = useContext(AsyncComponents);
+
 	const stale =
 		disconnected ||
 		(!!remote && status === "draft") ||
@@ -113,18 +140,24 @@ export function WorkflowCanvas({
 		status === "pending";
 	const count = nodes.length;
 	const lastAppliedCount = useRef(count);
+	const wasAdding = useRef(false);
 	useLayoutEffect(() => {
+		if (calls.pending) wasAdding.current = true;
 		if (status !== "applied") return;
+		const finished = wasAdding.current && !calls.pending;
+		wasAdding.current = !!calls.pending;
 		const previous = lastAppliedCount.current;
 		lastAppliedCount.current = count;
-		if ((!count || !previous) && document.activeElement === document.body)
+		if (
+			(!count || !previous || (session && "read" in session && finished)) &&
+			document.activeElement === document.body
+		)
 			addTrigger.current?.focus();
-	}, [status, count, addTrigger]);
+	}, [status, count, addTrigger, calls.pending, session]);
 	useLayoutEffect(() => {
 		onForm?.(form);
 		return () => onForm?.(null);
 	}, [form, onForm]);
-	const [added, focusAdded] = useState<string>();
 	useLayoutEffect(() => {
 		if (!added) return;
 		focusAdded(undefined);
@@ -135,19 +168,20 @@ export function WorkflowCanvas({
 			?.querySelector<HTMLElement>('[data-node="' + CSS.escape(added) + '"]')
 			?.focus();
 	}, [added, session, addTrigger]);
-	const [moving, move] = useState(false);
+
 	const remoteLocked =
 		!!remote && (moving || status !== "applied" || disconnected);
 	const source = session
 		? (!count || "editor" in session || session.operations) && session
 		: remote?.writer && remote.graph.capabilities.createSource && remote;
+	const nativeImmediate = session && "editor" in session;
 	const add = source && (
 		<AddStep
 			trigger={addTrigger}
-			focusAdded={focusAdded}
 			session={source}
 			disabled={
 				locked ||
+				(!!calls.pending && !nativeImmediate) ||
 				remoteLocked ||
 				status !== "applied" ||
 				(!("read" in source) && !!form)
@@ -155,159 +189,175 @@ export function WorkflowCanvas({
 		/>
 	);
 	const actions = history ?? remote?.history;
-	const commands = actions && (
-		<>
-			{(["undo", "redo"] as const).map((action) => (
-				<button
-					key={action}
-					data-history={action}
-					className="disclosure disabled:opacity-50"
-					type="button"
-					disabled={
-						locked ||
-						!!form ||
-						remoteLocked ||
-						disconnected ||
-						!(action === "undo" ? actions.canUndo : actions.canRedo)
+	const commands =
+		actions &&
+		(["undo", "redo"] as const).map((action) => (
+			<button
+				key={action}
+				data-history={action}
+				className="disclosure disabled:opacity-50"
+				type="button"
+				disabled={
+					locked ||
+					!!form ||
+					remoteLocked ||
+					disconnected ||
+					!!calls.pending ||
+					!(action === "undo"
+						? calls.drafts.length || actions.canUndo
+						: calls.removed.length || actions.canRedo)
+				}
+				onClick={() => {
+					if (action === "undo" && calls.drafts.length) return calls.undo();
+					if (action === "redo" && calls.removed.length) return calls.restore();
+					if (remote?.history) {
+						move(true);
+						onHistoryPending?.(true);
+						report("");
+						void remote.history[action]()
+							.catch((error) =>
+								report(
+									error instanceof Error
+										? error.message
+										: "History failed. Reopen the project.",
+								),
+							)
+							.finally(() => {
+								move(false);
+								onHistoryPending?.(false);
+							});
+						return;
 					}
-					onClick={() => {
-						if (remote?.history) {
-							move(true);
-							onHistoryPending?.(true);
-							report("");
-							void remote.history[action]()
-								.catch((error) =>
-									report(
-										error instanceof Error
-											? error.message
-											: "History failed. Reopen the project.",
-									),
-								)
-								.finally(() => {
-									move(false);
-									onHistoryPending?.(false);
-								});
-							return;
-						}
-						history?.[action]();
-						if (session && "editor" in session) session.changed();
-					}}
-				>
-					{action === "undo" ? "Undo" : "Redo"}
-				</button>
-			))}
-		</>
-	);
+					history?.[action]();
+					if (session && "editor" in session) session.changed();
+				}}
+			>
+				{action === "undo" ? "Undo" : "Redo"}
+			</button>
+		));
 	return (
-		<CardForm.Provider value={{ open: !!form || remoteLocked, register }}>
-			{editSlot
-				? (remote?.history ||
-						(session && ("editor" in session ? structured : filtered))) &&
-					createPortal(commands, editSlot)
-				: commands}
-			{tools && <div className="history-tools">{tools}</div>}
-			<div className="flex min-h-0 flex-1 gap-3">
-				<section
-					ref={canvas}
-					aria-label="Workflow"
-					inert={locked}
-					aria-busy={status === "pending"}
-					data-stale={stale}
-					className={
-						"canvas min-h-0 flex-1 overflow-auto " +
-						(session ? "" : "read-only")
-					}
-					onKeyDown={(e) => {
-						if (
-							!active ||
-							!editable ||
-							e.key !== "Delete" ||
-							e.repeat ||
-							e.defaultPrevented ||
-							e.ctrlKey ||
-							e.altKey ||
-							e.metaKey ||
-							e.shiftKey ||
-							!(e.target instanceof HTMLElement) ||
-							!e.currentTarget.contains(e.target) ||
-							e.target.closest(
-								"input,textarea,select,dialog,[contenteditable],form",
-							) ||
-							e.target.closest<HTMLElement>("[data-node]")?.dataset.node !==
-								active
-						)
-							return;
-						e.preventDefault();
-						void remove(active);
-					}}
-					onPointerDownCapture={(e) => {
-						if (
-							e.target instanceof Element &&
-							!e.target.closest("[data-node],dialog")
-						)
-							activate(undefined);
-					}}
-					onBlurCapture={(e) => {
-						if (
-							e.relatedTarget instanceof Element &&
-							!e.currentTarget.contains(e.relatedTarget)
-						)
-							activate(undefined);
-					}}
-					onFocusCapture={(e) => {
-						const node = e.target.closest<HTMLElement>("[data-node]");
-						if (node) {
-							if (editable) activate(node.dataset.node);
-							onInspect?.(node.dataset.node);
-						} else if (!e.target.closest("dialog")) activate(undefined);
-					}}
-				>
-					{error && <p role="alert">{error}</p>}
-					{(session || source) && !count ? (
-						<div className="mx-auto mt-16 max-w-md rounded-xl border border-line bg-white p-8 text-center shadow-sm">
-							<h2 className="text-lg font-semibold">Start a workflow</h2>
-							<p className="my-3 text-sm text-muted">
-								Choose a table or number, then add steps to work with it.
-							</p>
-							{add}
-						</div>
-					) : (
-						<Graph steps={nodes} addSource={add}>
-							{nodes.map((node) => (
-								<StepView
-									key={node.id}
-									node={node}
-									nodes={nodes}
-									steps={sourceSteps}
-									appendSession={session}
-									focusAdded={focusAdded}
-									position={positions.get(node.id)}
-									stale={stale}
-									selected={(active ?? selected) === node.id}
-									remove={
-										editable && active === node.id
-											? () => void remove(node.id)
-											: undefined
-									}
-									session={
-										session &&
-										"read" in session &&
-										(status === "applied" || pendingStepId === node.id)
-											? session
-											: undefined
-									}
-									select={
-										node.source?.range && status === "applied" && onSelect
-											? () => onSelect(node.id)
-											: undefined
-									}
-								/>
-							))}
-						</Graph>
-					)}
-				</section>
-				{inspector}
-			</div>
-		</CardForm.Provider>
+		<Calls.Provider value={calls}>
+			<CardForm.Provider
+				value={{ open: !!form || remoteLocked || !!calls.pending, register }}
+			>
+				{editSlot
+					? (remote?.history ||
+							(session && ("editor" in session ? structured : filtered))) &&
+						createPortal(commands, editSlot)
+					: commands}
+				{tools && <div className="history-tools">{tools}</div>}
+				<div className="flex min-h-0 flex-1 gap-3">
+					<section
+						ref={canvas}
+						aria-label="Workflow"
+						inert={locked}
+						aria-busy={status === "pending"}
+						data-stale={stale}
+						className={
+							"canvas min-h-0 flex-1 overflow-auto " +
+							(session ? "" : "read-only")
+						}
+						onKeyDown={(e) => {
+							if (
+								!active ||
+								(!editable &&
+									!calls.drafts.some((c) => c.id === active && !c.existing)) ||
+								e.key !== "Delete" ||
+								e.repeat ||
+								e.defaultPrevented ||
+								e.ctrlKey ||
+								e.altKey ||
+								e.metaKey ||
+								e.shiftKey ||
+								!(e.target instanceof HTMLElement) ||
+								!e.currentTarget.contains(e.target) ||
+								e.target.closest(
+									"input,textarea,select,dialog,[contenteditable],form",
+								) ||
+								e.target.closest<HTMLElement>("[data-node]")?.dataset.node !==
+									active
+							)
+								return;
+							e.preventDefault();
+							void remove(active);
+						}}
+						onPointerDownCapture={(e) => {
+							if (
+								e.target instanceof Element &&
+								!e.target.closest("[data-node],dialog")
+							)
+								activate(undefined);
+						}}
+						onBlurCapture={(e) => {
+							if (
+								e.relatedTarget instanceof Element &&
+								!e.currentTarget.contains(e.relatedTarget)
+							)
+								activate(undefined);
+						}}
+						onFocusCapture={(e) => {
+							const node = e.target.closest<HTMLElement>("[data-node]");
+							if (node) {
+								if (
+									editable ||
+									calls.drafts.some((c) => c.id === node.dataset.node)
+								)
+									activate(node.dataset.node);
+								onInspect?.(node.dataset.node);
+							} else if (!e.target.closest("dialog")) activate(undefined);
+						}}
+					>
+						{error && <p role="alert">{error}</p>}
+						{(session || source) && !count ? (
+							<div className="mx-auto mt-16 max-w-md rounded-xl border border-line bg-white p-8 text-center shadow-sm">
+								<h2 className="text-lg font-semibold">Start a workflow</h2>
+								<p className="my-3 text-sm text-muted">
+									Choose a table or number, then add steps to work with it.
+								</p>
+								{add}
+							</div>
+						) : (
+							<Graph steps={nodes} addSource={add}>
+								{nodes.map((node) => (
+									<StepView
+										key={node.id}
+										node={node}
+										nodes={nodes}
+										steps={sourceSteps}
+										appendSession={session}
+										focusAdded={focusAdded}
+										position={positions.get(node.id)}
+										stale={stale}
+										selected={(active ?? selected) === node.id}
+										remove={
+											(editable ||
+												calls.drafts.some(
+													(c) => c.id === node.id && !c.existing,
+												)) &&
+											active === node.id
+												? () => void remove(node.id)
+												: undefined
+										}
+										session={
+											session &&
+											"read" in session &&
+											(status === "applied" || pendingStepId === node.id)
+												? session
+												: undefined
+										}
+										select={
+											node.source?.range && status === "applied" && onSelect
+												? () => onSelect(node.id)
+												: undefined
+										}
+									/>
+								))}
+							</Graph>
+						)}
+					</section>
+					{inspector}
+				</div>
+			</CardForm.Provider>
+		</Calls.Provider>
 	);
 }

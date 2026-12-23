@@ -194,6 +194,11 @@ export function ComponentBrowser({
 							)}
 							{item.inputs || "No arguments"}
 							{item.component && " → " + item.component.result}
+							{item.component?.documentation && (
+								<span className="block line-clamp-2 whitespace-pre-wrap">
+									{item.component.documentation}
+								</span>
+							)}
 						</small>
 					</button>
 				);

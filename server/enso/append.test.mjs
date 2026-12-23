@@ -139,7 +139,8 @@ test(
 				name: "helper",
 				values: ["2"],
 			},
-			descriptor,
+			{ descriptor },
+			false,
 		);
 		assert.equal(result.status, "rejected");
 		assert.match(result.message, /ambiguous binding/);

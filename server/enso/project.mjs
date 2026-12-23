@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { projectResults } from "../../sdk/src/results.ts";
 import { appendMethod } from "./append.mjs";
-import { plan, supported } from "./commands.mjs";
+import { plan, restrictedTake, supported } from "./commands.mjs";
 import { discoverMethods } from "./discovery.mjs";
 import { replaceSource } from "./edit.mjs";
 import { createFixture, reportRetained } from "./fixture.mjs";
@@ -17,20 +17,20 @@ import { openResults } from "./results.mjs";
 import { failStartup, openSession } from "./session.mjs";
 import { projectRoutes } from "./transport.mjs";
 
-export async function prepareEdit(previous, command, descriptor) {
+export async function prepareEdit(previous, command, check, editable) {
 	const { name, producer, values } = command;
 
 	let content;
 	try {
 		content =
-			command.kind === "create" && producer
+			!editable && command.kind === "create" && producer
 				? await appendMethod(previous, {
 						producerId: producer.nodeId,
-						descriptor,
+						descriptor: check.descriptor,
 						name,
 						values,
 					})
-				: await editSource(previous, command);
+				: await editSource(previous, command, check);
 		if (content === previous) return { status: "unchanged" };
 		return { status: "ready", content: await executionSource(content) };
 	} catch (error) {
@@ -39,6 +39,43 @@ export async function prepareEdit(previous, command, descriptor) {
 			message: error.message || "Invalid workflow.",
 		};
 	}
+}
+// Discovery metadata can change independently of the source and results.
+export function sameProjection(before, after) {
+	const confirmed = ({ graph, ...state }) => ({
+		...state,
+		graph: {
+			...graph,
+			nodes: graph.nodes.map(({ parameters, ...node }) => node),
+		},
+	});
+	return isDeepStrictEqual(confirmed(before), confirmed(after));
+}
+export function controlRefresh(session, projectControls) {
+	let version = 0;
+	session.on("search/suggestionsDatabaseUpdates", () => {
+		version++;
+	});
+	const seen = new WeakMap();
+	function configure(graph) {
+		if (!session.snapshot) return;
+		projectControls(graph);
+		seen.set(graph, version);
+	}
+	return {
+		configure,
+		status(graph, revision, busy) {
+			if (
+				busy ||
+				graph.revision !== revision ||
+				seen.get(graph) === version ||
+				!session.snapshot
+			)
+				return;
+			configure(graph);
+			return { graph };
+		},
+	};
 }
 async function openProject(signal, saved, save, editable) {
 	const engine = process.env.ENSO_BIN;
@@ -55,12 +92,40 @@ async function openProject(signal, saved, save, editable) {
 		view = await openResults(session);
 		signal.throwIfAborted();
 		const graphId = randomUUID();
+		const controls = controlRefresh(session, (graph) => {
+			const { revision } = graph;
+			for (const node of graph.nodes) {
+				if (!node.call) continue;
+				delete node.parameters;
+				const producer = node.inputs.find((input) => input.id === "self")
+					?.binding.source;
+				if (!editable && !producer) continue;
+				const result = discoverMethods(session, graph, {
+					graphId,
+					revision,
+					context: {
+						...(producer ? { kind: "append", producer } : { kind: "source" }),
+						configureNodeId: node.id,
+					},
+				});
+				const descriptor = editable
+					? result.components?.[0]
+					: restrictedTake(
+							node,
+							graph.nodes.find((n) => n.id === producer.nodeId),
+							result.components?.find((d) => supported(d) && d.name === "take"),
+						);
+				if (descriptor?.arguments.length && !descriptor.unavailable)
+					node.parameters = descriptor;
+			}
+		});
 		async function project(revision, content = session.file.content) {
 			const graph = await projectGraph(content, {
 				graphId,
 				revision,
 				types: session.types,
 			});
+
 			if (editable)
 				Object.assign(graph.capabilities, {
 					rename: true,
@@ -68,6 +133,7 @@ async function openProject(signal, saved, save, editable) {
 					createSource: true,
 					editSource: true,
 				});
+			controls.configure(graph);
 			const results = projectResults(graph, await view.read(graph, signal));
 			const previews = new Map(
 				results.outputs.map(({ output, preview }) => [output.nodeId, preview]),
@@ -89,7 +155,7 @@ async function openProject(signal, saved, save, editable) {
 							const stepId = input.binding.source.nodeId;
 							return {
 								argument: input.id,
-								offset: 0,
+								offset: input.offset ?? 0,
 								stepId,
 								kind: previews.get(stepId).kind,
 							};
@@ -104,7 +170,7 @@ async function openProject(signal, saved, save, editable) {
 		let state = await project(0);
 		async function verifyRestored() {
 			const restored = await project(state.graph.revision);
-			if (!isDeepStrictEqual(restored, state))
+			if (!sameProjection(restored, state))
 				throw Error(
 					"Restored project differs from the last confirmed revision.",
 				);
@@ -131,6 +197,7 @@ async function openProject(signal, saved, save, editable) {
 				return session.closed || view.closed;
 			},
 			read: () => ({ ...state, ...history() }),
+			status: ({ revision }) => controls.status(state.graph, revision, busy),
 			async history(action, request) {
 				if (
 					busy ||
@@ -161,7 +228,7 @@ async function openProject(signal, saved, save, editable) {
 			discover(query) {
 				const result = discoverMethods(session, state.graph, query);
 				for (const d of result.components ?? []) {
-					if (!supported(d, query.context.kind === "source"))
+					if (!editable && !supported(d, query.context.kind === "source"))
 						d.unavailable =
 							"This method can be inspected but cannot run in this project.";
 				}
@@ -180,7 +247,8 @@ async function openProject(signal, saved, save, editable) {
 					const prepared = await prepareEdit(
 						previous,
 						command,
-						check.descriptor,
+						check,
+						editable,
 					);
 					if (prepared.status !== "ready") return prepared;
 					await apply(prepared.content);

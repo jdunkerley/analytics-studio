@@ -10,18 +10,36 @@ export interface ComponentDescriptor extends ComponentInfo {
 		readonly label: string;
 		/** Adapter type for display, including unions. */
 		readonly type?: string;
+		readonly feeds?: readonly string[];
+		/** Boolean widgets use booleanArgument tokens for literals and output names for feeds. */
+		readonly widget?:
+			| "boolean"
+			| "integer"
+			| "float"
+			| "date"
+			| "time"
+			| "datetime"
+			| "string"
+			| "password"
+			| "expression";
 		/** Display only. Omit an optional value to let the backend apply it. */
 		readonly defaultExpression?: string;
 		readonly choices: readonly string[];
 		readonly literal?: boolean;
+		/** Live argument editor. Text values use JSON strings to distinguish empty from omitted. */
+		readonly editor?: "text" | "feed" | "expression";
 		/** Blank text leaves this argument unbound. */
 		readonly optional?: boolean;
 	}[];
 	readonly defaults: readonly string[];
 }
 export type ComponentContext =
-	| { readonly kind: "source" }
-	| { readonly kind: "append"; readonly producer: PortRef }
+	| { readonly kind: "source"; readonly configureNodeId?: string }
+	| {
+			readonly kind: "append";
+			readonly configureNodeId?: string;
+			readonly producer: PortRef;
+	  }
 	| { readonly kind: "insert"; readonly target: PortRef };
 export type DiscoveryContext =
 	| ComponentContext
@@ -43,7 +61,11 @@ export interface TargetChoice {
 }
 export type DiscoveryResult =
 	| { readonly kind: "conflict" }
-	| { readonly kind: "unavailable"; readonly message: string }
+	| {
+			readonly kind: "unavailable";
+			readonly message: string;
+			readonly retryable?: boolean;
+	  }
 	| {
 			readonly kind: "components";
 			readonly components: readonly ComponentDescriptor[];

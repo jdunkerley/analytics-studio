@@ -277,3 +277,336 @@ it("keeps a rejected name focused and blocks stale or disconnected retries", asy
 	expect(screen.queryByLabelText("Name")).toBeNull();
 	expect(button("Rename trips").disabled).toBe(true);
 });
+
+it("places zip immediately and waits for right on the card", async () => {
+	const { source, remote, writer } = fixture();
+	let options = ["trips"];
+	const discover = async () => ({
+		kind: "components" as const,
+		components: [
+			{
+				name: "zip",
+				key: "zip",
+				category: "Table",
+				result: "Table",
+				label: "zip",
+				aliases: [],
+				arguments: [
+					{ label: "right", editor: "feed" as const, choices: options },
+					{
+						label: "prefix",
+						optional: true,
+						editor: "text" as const,
+						choices: [],
+					},
+				],
+				defaults: ["", ""],
+			},
+		],
+	});
+	const view = (revision: number) => (
+		<AsyncComponents.Provider
+			value={{
+				...remote,
+				graph: { ...remote.graph, revision },
+				discovery: { discover },
+			}}
+		>
+			<WorkflowCanvas
+				nodes={[{ ...source, source, kind: "table" }]}
+				addTrigger={createRef()}
+			/>
+		</AsyncComponents.Provider>
+	);
+	const { rerender } = render(view(2));
+	for (const d of document.querySelectorAll("dialog")) {
+		d.showModal = () => {
+			d.open = true;
+		};
+		d.close = () => {
+			d.open = false;
+			fireEvent(d, new Event("close"));
+		};
+	}
+	fireEvent.click(button("Add step from trips"));
+	fireEvent.click(
+		await screen.findByRole("button", { name: /^zip .*from trips/ }),
+	);
+	expect(screen.queryByRole("dialog")).toBeNull();
+	expect(screen.getByRole("article", { name: "zip" })).toBeTruthy();
+	expect(button("Trace zip self to trips").dataset.receiver).toBe("true");
+	expect(writer.commitGraphEdit).not.toHaveBeenCalled();
+	const zip = screen.getByRole("article", { name: "zip" });
+	fireEvent.focus(zip);
+	fireEvent.keyDown(zip, { key: "Delete" });
+	expect(screen.queryByRole("article", { name: "zip" })).toBeNull();
+	fireEvent.click(button("Redo"));
+	expect(button("Trace zip self to trips")).toBeTruthy();
+	fireEvent.click(button("Add argument to zip"));
+	fireEvent.click(button("prefix"));
+	const initial = screen.getByRole("textbox", { name: "prefix" });
+	fireEvent.keyDown(initial, { key: "Escape" });
+	expect(screen.queryByLabelText("prefix")).toBeNull();
+	expect(document.activeElement).toBe(button("Add argument to zip"));
+	fireEvent.click(button("Add argument to zip"));
+	fireEvent.click(button("prefix"));
+	const prefix = screen.getByRole("textbox", { name: "prefix" });
+	fireEvent.change(prefix, { target: { value: "Other " } });
+	fireEvent.blur(prefix);
+	expect(writer.commitGraphEdit).not.toHaveBeenCalled();
+	options = ["trips", "later"];
+	rerender(view(3));
+	await screen.findByRole("option", { name: "later" });
+	fireEvent.change(screen.getByRole("combobox", { name: "right" }), {
+		target: { value: "trips" },
+	});
+	await waitFor(() =>
+		expect(writer.commitGraphEdit).toHaveBeenCalledWith(
+			expect.objectContaining({
+				commands: [
+					expect.objectContaining({
+						name: "zip",
+						values: ["trips", JSON.stringify("Other ")],
+					}),
+				],
+			}),
+		),
+	);
+});
+
+it("keeps optional controls on multiline cards without flattening block text", async () => {
+	const code = '"""\n    first\n    second';
+	const { remote, source, writer } = fixture("Table.new " + code);
+	const parameters = {
+		key: "new",
+		name: "new",
+		label: "new",
+		aliases: [],
+		category: "Table",
+		result: "Table",
+		arguments: [
+			{ label: "columns", editor: "expression" as const, choices: [] },
+			{ label: "prefix", editor: "text" as const, optional: true, choices: [] },
+		],
+		defaults: [code, ""],
+	};
+	render(
+		<AsyncComponents.Provider
+			value={{
+				...remote,
+				graph: {
+					...remote.graph,
+					nodes: remote.graph.nodes.map((n) => ({ ...n, parameters })),
+				},
+			}}
+		>
+			<WorkflowCanvas
+				nodes={[{ ...source, source, kind: "table" }]}
+				addTrigger={createRef()}
+			/>
+		</AsyncComponents.Provider>,
+	);
+	expect(screen.queryByLabelText("columns")).toBeNull();
+	fireEvent.click(button("Add argument to trips"));
+	fireEvent.click(button("prefix"));
+	const input = screen.getByLabelText("prefix");
+	fireEvent.change(input, { target: { value: "test" } });
+	fireEvent.blur(input);
+	await waitFor(() =>
+		expect(writer.commitGraphEdit).toHaveBeenCalledWith(
+			expect.objectContaining({
+				commands: [
+					expect.objectContaining({
+						kind: "configure",
+						values: [code, '"test"'],
+					}),
+				],
+			}),
+		),
+	);
+});
+
+it("handles Escape on False and on Remove for an optional password", async () => {
+	const code = '"""\n    first\n    second';
+	const { remote, source, writer } = fixture("Table.new " + code);
+	const parameters = {
+		key: "new",
+		name: "new",
+		label: "new",
+		aliases: [],
+		category: "Table",
+		result: "Table",
+		arguments: [
+			{ label: "columns", editor: "expression" as const, choices: [] },
+			{
+				label: "flag",
+				widget: "boolean" as const,
+				optional: true,
+				choices: [],
+			},
+			{
+				label: "password",
+				widget: "password" as const,
+				optional: true,
+				choices: [],
+			},
+		],
+		defaults: [code, "", ""],
+	};
+	render(
+		<AsyncComponents.Provider
+			value={{
+				...remote,
+				graph: {
+					...remote.graph,
+					nodes: remote.graph.nodes.map((n) => ({ ...n, parameters })),
+				},
+			}}
+		>
+			<WorkflowCanvas
+				nodes={[{ ...source, source, kind: "table" }]}
+				addTrigger={createRef()}
+			/>
+		</AsyncComponents.Provider>,
+	);
+	expect(screen.queryByLabelText("columns")).toBeNull();
+	fireEvent.click(button("Add argument to trips"));
+	fireEvent.click(button("flag"));
+	const off = button("Set flag to false");
+	off.focus();
+	fireEvent.keyDown(off, { key: "Escape" });
+	expect(screen.queryByRole("button", { name: "Remove flag" })).toBeNull();
+	expect(document.activeElement).toBe(button("Add argument to trips"));
+	fireEvent.click(button("Add argument to trips"));
+	fireEvent.click(button("password"));
+	expect(document.activeElement === button("Remove password")).toBe(true);
+	fireEvent.keyDown(button("Remove password"), { key: "Escape" });
+	expect(screen.queryByRole("button", { name: "Remove password" })).toBeNull();
+	expect(document.activeElement).toBe(button("Add argument to trips"));
+	expect(writer.commitGraphEdit).not.toHaveBeenCalled();
+});
+function inlineCanvas(initial = "2") {
+	const bound = initial === "feed";
+	const { source, remote } = fixture();
+	const onCalls = vi.fn();
+	const parameters = {
+		key: "take",
+		name: "take",
+		label: "take",
+		result: "Table",
+		category: "Demo",
+		aliases: [],
+		arguments: [
+			{
+				label: "count rows",
+				choices: bound ? ["feed"] : [],
+				literal: true,
+				widget: "integer" as const,
+			},
+		],
+		defaults: [initial],
+	};
+	const graph = {
+		...remote.graph,
+		nodes: remote.graph.nodes.map((n) => ({ ...n, parameters })),
+	};
+	render(
+		<AsyncComponents.Provider value={{ ...remote, graph }}>
+			<WorkflowCanvas
+				nodes={[{ ...source, source, kind: "scalar" }]}
+				addTrigger={createRef()}
+				status="applied"
+				onCalls={onCalls}
+			/>
+		</AsyncComponents.Provider>,
+	);
+	return {
+		onCalls,
+		remote,
+		field: screen.getByLabelText("count rows") as HTMLInputElement,
+	};
+}
+it("guards unsubmitted and invalid inline arguments until Escape", () => {
+	const { onCalls, field } = inlineCanvas();
+	fireEvent.change(field, { target: { value: "1.5" } });
+	expect(onCalls).toHaveBeenLastCalledWith("draft");
+	fireEvent.blur(field);
+	expect(screen.getByRole("alert").textContent).toContain("valid value");
+	expect(onCalls).toHaveBeenLastCalledWith("draft");
+	fireEvent.keyDown(field, { key: "Escape" });
+	expect(onCalls).toHaveBeenLastCalledWith("idle");
+});
+
+it("locks inline arguments while remote history is pending", async () => {
+	const { field, remote } = inlineCanvas();
+	let finish!: () => void;
+	remote.history.undo.mockReturnValueOnce(
+		new Promise<void>((resolve) => {
+			finish = resolve;
+		}),
+	);
+	fireEvent.click(button("Undo"));
+	expect(field.disabled).toBe(true);
+	finish();
+	await waitFor(() => expect(field.disabled).toBe(false));
+});
+
+it("keeps a rejected draft over a feed until Escape", () => {
+	const { onCalls, field } = inlineCanvas("feed");
+	fireEvent.change(field, { target: { value: "" } });
+	const number = screen.getByRole("spinbutton") as HTMLInputElement;
+	fireEvent.change(number, { target: { value: "1.5" } });
+	fireEvent.blur(number);
+	expect(onCalls).toHaveBeenLastCalledWith("draft");
+	fireEvent.focus(number);
+	fireEvent.blur(number);
+	expect(number.value).toBe("1.5");
+	expect(screen.getByRole("alert").textContent).toContain("valid value");
+	expect(onCalls).toHaveBeenLastCalledWith("draft");
+	fireEvent.keyDown(number, { key: "Escape" });
+	expect(screen.queryByRole("spinbutton")).toBeNull();
+	expect(screen.queryByRole("alert")).toBeNull();
+	expect(onCalls).toHaveBeenLastCalledWith("idle");
+});
+
+it("restores the feed when an opened value is left untouched", () => {
+	const { onCalls, field } = inlineCanvas("feed");
+	fireEvent.change(field, { target: { value: "" } });
+	fireEvent.blur(screen.getByRole("spinbutton"));
+	expect(screen.queryByRole("spinbutton")).toBeNull();
+	expect(onCalls).toHaveBeenLastCalledWith("idle");
+});
+
+// jsdom does not report badInput. Browsers leave the value empty for "-" or "1e".
+function partial(field: HTMLElement, badInput: boolean) {
+	Object.defineProperty(field, "validity", {
+		configurable: true,
+		value: { badInput, valid: !badInput },
+	});
+	fireEvent.input(field);
+}
+it.each(["", "feed"])(
+	"guards an incomplete number and releases it when cleared from %j",
+	(initial) => {
+		const { onCalls, field } = inlineCanvas(initial);
+		if (initial) fireEvent.change(field, { target: { value: "" } });
+		const number = screen.getByRole("spinbutton");
+		partial(number, true);
+		expect(onCalls).toHaveBeenLastCalledWith("draft");
+		partial(number, false);
+		expect(onCalls).toHaveBeenLastCalledWith("idle");
+		fireEvent.blur(number);
+		expect(screen.queryByRole("alert")).toBeNull();
+		expect(onCalls).toHaveBeenLastCalledWith("idle");
+	},
+);
+
+it("explains an incomplete number on Enter and keeps its guard", () => {
+	const { onCalls } = inlineCanvas("");
+	const number = screen.getByRole("spinbutton");
+	number.focus();
+	partial(number, true);
+	fireEvent.keyDown(number, { key: "Enter" });
+	expect(screen.getByRole("alert").textContent).toContain("valid value");
+	expect(onCalls).toHaveBeenLastCalledWith("draft");
+});

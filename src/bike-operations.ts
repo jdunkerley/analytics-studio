@@ -129,6 +129,8 @@ export function bikeOperations({
 				column,
 				{
 					label: "at_least",
+					feeds: numbers.map((s) => s.name),
+					widget: "integer",
 					choices: numbers.map((s) => s.name),
 					literal: true,
 				},

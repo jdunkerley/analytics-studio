@@ -135,11 +135,6 @@ async function editLiveProject(page: Page) {
 	expect(warnings[0]).toContain("files and the network");
 	await button("Add source").click();
 	const dialog = page.getByRole("dialog");
-	await dialog.getByRole("searchbox").fill("Table.new");
-	await dialog
-		.getByRole("button", { name: /^Table\.new/ })
-		.first()
-		.click();
 	await button("Cancel").click();
 	await expect(button("Add source")).toBeFocused();
 	await button("Add source").click();
@@ -148,11 +143,12 @@ async function editLiveProject(page: Page) {
 		.getByRole("button", { name: /^Table\.new/ })
 		.first()
 		.click();
-	await dialog.getByLabel("Step name").fill("sample");
-	await dialog
-		.getByRole("textbox", { name: /columns/i })
-		.fill('[["Value", [10, 20, 30]]]');
-	await checkSwitchDuringWrite("commit", () => button("Add").click(), true);
+	const draft = page.getByLabel(/^Name for /);
+	await draft.fill("sample");
+	await draft.blur();
+	const columns = card("sample").getByRole("textbox", { name: /columns/i });
+	await columns.fill('[["Value", [10, 20, 30]]]');
+	await checkSwitchDuringWrite("commit", () => columns.press("Enter"), true);
 	await expect(card("sample").getByRole("table")).toContainText("30", {
 		timeout: 40000,
 	});
@@ -175,10 +171,20 @@ async function editLiveProject(page: Page) {
 		await button("Add step from " + from).click();
 		await dialog.getByRole("searchbox").fill(method);
 		await button(method + " · from " + from).click();
-		await dialog.getByLabel("Step name").fill(to);
-		if (method === "take")
-			await dialog.getByRole("textbox", { name: /whole number/ }).fill("2");
-		await button("Add").click();
+		await button("Rename " + method).click({ timeout: 40000 });
+		await name.fill(to);
+		await name.press("Enter");
+		await expect(button("Rename " + to)).toBeVisible({ timeout: 40000 });
+		if (method === "take") {
+			await button("Add argument to first").click();
+			await button("range").click();
+			const range = card(to).getByRole("textbox", { name: /range/i });
+			await range.fill("2");
+			await range.press("Enter");
+			await expect(card(to).getByRole("table")).toContainText("East", {
+				timeout: 40000,
+			});
+		}
 		await expect(card(to)).toBeVisible({ timeout: 40000 });
 	}
 	await expect(card("size")).toContainText("2");
@@ -423,38 +429,53 @@ async function restrictedProject(page: Page) {
 	await dialog.getByRole("searchbox").fill("take", { timeout: 7000 });
 	const take = button("take · from trips");
 	await expect(take).toContainText("Standard.Table.Table.take");
-	await take.click();
-	await expect(dialog).toContainText("Default · First");
 	await page.keyboard.press("Escape");
 	await expect(button("Add step from trips")).toBeFocused();
 	await button("Add step from trips").click();
 	await dialog.getByRole("searchbox").fill("take");
 	await take.click();
-	await dialog.getByLabel("Step name").fill("first");
-	await dialog.getByRole("textbox", { name: /whole number/ }).fill("2");
-	await dialog.getByLabel("Step name").fill("trips");
-	await expect(button("Add")).toBeDisabled();
-	await expect(dialog).toContainText("Name already exists.");
-	await expect(
-		dialog.getByRole("textbox", { name: /whole number/ }),
-	).toHaveValue("2");
-	await dialog.getByLabel("Step name").fill("first");
-	await expect(button("Add")).toBeEnabled();
-	await button("Add").click();
-	const first = page.getByRole("article", { name: "first", exact: true });
+	await expect(dialog).toHaveCount(0);
+	const first = page.getByRole("article", { name: "take", exact: true });
+	await expect(first.getByRole("table")).toContainText("North", {
+		timeout: 40000,
+	});
+	await expect(first.getByRole("table")).not.toContainText("East");
+	await button("Add argument to take").click();
+	await button("range").click();
+	const explicit = first.getByRole("spinbutton", { name: "range" });
+	const guarded = () =>
+		page.evaluate(
+			() =>
+				!window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+		);
+	await explicit.press("-");
+	expect(await guarded()).toBe(true);
+	await explicit.press("Backspace");
+	expect(await guarded()).toBe(false);
+	await explicit.pressSequentially("1e");
+	expect(
+		await explicit.evaluate((el) => (el as HTMLInputElement).validity.badInput),
+	).toBe(true);
+	expect(await guarded()).toBe(true);
+	await explicit.blur();
+	expect(await guarded()).toBe(true);
+	await explicit.press("Escape");
+	expect(await guarded()).toBe(false);
+	await button("Add argument to take").click();
+	await button("range").click();
+	await explicit.fill("2");
+	await explicit.press("Enter");
 	await expect(first.getByRole("table")).toContainText("East", {
 		timeout: 40000,
 	});
-	await expect(first.getByRole("table")).not.toContainText("West");
-	await button("Add step from first").click({ timeout: 5000 });
+	await button("Add step from take").click({ timeout: 5000 });
 	await dialog.getByRole("searchbox").fill("row_count");
-	await button("row_count · from first").click({ timeout: 5000 });
-	await dialog.getByLabel("Step name").fill("size");
-	await button("Add").click();
+	await button("row_count · from take").click({ timeout: 5000 });
+
 	await expect(
-		page.getByRole("article", { name: "size", exact: true }),
+		page.getByRole("article", { name: "row_count", exact: true }),
 	).toContainText("2", { timeout: 40000 });
-	const size = page.getByRole("article", { name: "size", exact: true });
+	const size = page.getByRole("article", { name: "row_count", exact: true });
 	await expect(page.getByText("Read-only", { exact: true })).toHaveCount(0);
 	const undo = page.waitForRequest("**/api/studio/undo");
 	let releaseUndo!: () => void;
@@ -482,15 +503,15 @@ async function restrictedProject(page: Page) {
 	await button("Add step from trips").click({ timeout: 5000 });
 	await dialog.getByRole("searchbox").fill("take");
 	await take.click();
-	await dialog.getByLabel("Step name").fill("default_take");
-	await button("Add").click({ timeout: 5000 });
+
 	const defaultTake = page.getByRole("article", {
-		name: "default_take",
+		name: "take2",
 		exact: true,
 	});
 	await expect(defaultTake.getByRole("table")).toContainText("North", {
 		timeout: 35000,
 	});
+	await expect(defaultTake.getByRole("table")).not.toContainText("East");
 	await button("Add step from count").click({ timeout: 5000 });
 	await expect(dialog.getByRole("searchbox")).toBeVisible();
 	await expect(dialog.locator(".component-choice").first()).toBeVisible();
@@ -530,7 +551,7 @@ async function restrictedProject(page: Page) {
 	expect(reopened.status(), "Enso project reopen").toBe(200);
 	await expect(trips).toBeVisible({ timeout: 10000 });
 	await expect(size).toContainText("2", { timeout: 3500 });
-	await expect(first.getByRole("table")).toContainText("East");
+	await expect(first.getByRole("table")).toContainText("North");
 	await expect(defaultTake).toBeVisible();
 	await page.getByLabel("Edit", { exact: true }).click();
 	await expect(button("Undo")).toBeDisabled();
@@ -538,39 +559,121 @@ async function restrictedProject(page: Page) {
 	await page.getByLabel("Edit", { exact: true }).click();
 	await button("Add step from trips").click();
 	await dialog.getByRole("searchbox").fill("take");
-	await take.click();
-	await dialog.getByLabel("Step name").fill("keep_draft");
-	const adding = page.waitForRequest("**/api/studio/commit");
-	let releaseAdd!: () => void;
-	const holdAdd = new Promise<void>((resolve) => {
-		releaseAdd = resolve;
+	await page.route("**/api/studio/status", (route) => route.abort());
+	await expect(button("Add step from trips")).toBeDisabled({
+		timeout: 13000,
 	});
-	await page.route(
-		"**/api/studio/commit",
-		async (route) => {
-			await holdAdd;
-			await route.abort();
-		},
-		{ times: 1 },
-	);
-	try {
-		await button("Add").click();
-		await adding;
-		await page.route("**/api/studio/status", (route) => route.abort());
-		await expect(dialog).toContainText("Connection lost", { timeout: 13000 });
-		await expect.soft(button("Cancel")).toBeEnabled({ timeout: 1500 });
-		await expect(button("Add")).toBeDisabled({ timeout: 13000 });
-		await expect(dialog.getByLabel("Step name")).toHaveValue("keep_draft");
-		await page.keyboard.press("Escape");
-		await expect.soft(dialog).not.toBeVisible({ timeout: 1500 });
-		await expect(
-			page.locator(".stream-graph:visible").locator(".."),
-		).toBeVisible();
-		await expect(
-			page.locator('section[aria-label="Workflow"]:visible'),
-		).toHaveAttribute("data-stale", "true");
-		await expect(button("Add step from trips")).toBeDisabled();
-	} finally {
-		releaseAdd();
+	await page.keyboard.press("Escape");
+	await expect.soft(dialog).not.toBeVisible({ timeout: 1500 });
+
+	await expect(
+		page.locator(".stream-graph:visible").locator(".."),
+	).toBeVisible();
+	await expect(
+		page.locator('section[aria-label="Workflow"]:visible'),
+	).toHaveAttribute("data-stale", "true");
+	await expect(button("Add step from trips")).toBeDisabled();
+}
+
+test("live editing functions with feeds and optional arguments", async ({
+	page,
+}) => {
+	test.skip(!editing);
+	test.setTimeout(210000);
+	await withEnsoCleanup(page, editLiveFunctions);
+});
+async function editLiveFunctions(page: Page) {
+	page.on("dialog", (d) => d.accept());
+	const button = (name: string) =>
+		page.getByRole("button", { name, exact: true });
+	const dialog = page.getByRole("dialog");
+	const card = (name: string) =>
+		page.getByRole("article", { name, exact: true });
+	const switchTo = async (name: string) => {
+		await page.getByLabel("File", { exact: true }).click();
+		await button(name).click();
+	};
+	await page.goto("/");
+	await switchTo("Enso tables");
+	async function choose(method: string) {
+		await button("Add step from trips").click({ timeout: 120000 });
+		await dialog.getByRole("searchbox").fill(method);
+		await button(method + " · from trips").click();
+		await expect(dialog).toHaveCount(0);
 	}
+	async function option(id: string, label: string) {
+		await button("Add argument to " + id).click({ timeout: 40000 });
+		await button(label).click();
+	}
+	await choose("zip");
+	await expect(card("zip")).toContainText("Missing right");
+	await expect(button("Trace zip self to trips")).toHaveAttribute(
+		"data-receiver",
+		"true",
+	);
+	await choose("drop");
+	await expect(button("Add argument to count")).toHaveCount(0);
+	await option("drop", "range");
+	const range = card("drop").getByRole("textbox", { name: /range/i });
+	await range.fill("1");
+	await range.press("Enter");
+	await expect(card("drop")).toContainText("drop 1", { timeout: 40000 });
+	const right = card("zip").getByRole("combobox", {
+		name: "right",
+		exact: true,
+	});
+	await expect(right.locator("option", { hasText: "drop" })).toHaveCount(1);
+	await button("Add step from count").dragTo(right);
+	await expect(page.getByText("count cannot connect to right.")).toBeVisible();
+	await expect(right).toHaveValue("");
+	await button("Add step from drop").dragTo(right);
+	await expect(card("zip").getByRole("table")).toContainText("Right Station", {
+		timeout: 40000,
+	});
+	await option("zip", "right_prefix");
+	const prefix = card("zip").getByRole("textbox", { name: /right_prefix/ });
+	await expect(prefix).toBeFocused();
+	await prefix.fill("Other ");
+	await prefix.press("Enter");
+	await expect(card("zip")).toContainText("Other Station", { timeout: 40000 });
+	await expect(button("Trace zip right to drop")).toBeVisible();
+	await expect(button("Trace zip self to trips")).toBeVisible();
+	await button("Code").click();
+	await expect(
+		page.getByRole("textbox", { name: "Workflow source" }),
+	).toContainText("trips.zip right=drop right_prefix=");
+	await button("Code").click();
+	await expect(
+		card("zip").getByRole("combobox", { name: "right", exact: true }),
+	).toHaveValue("drop");
+	await option("zip", "keep_unmatched");
+	// Enso declares this as Boolean | Report_Unmatched, so preserve the union choices.
+	await card("zip")
+		.getByRole("combobox", { name: /keep_unmatched/ })
+		.selectOption("False");
+	await expect(card("zip")).toContainText("keep_unmatched=False", {
+		timeout: 40000,
+	});
+	await card("zip").scrollIntoViewIfNeeded();
+	await page.screenshot({ path: test.info().outputPath("enso-arguments.png") });
+	await button("Remove right_prefix").click();
+	await expect(card("zip")).toContainText("Right Station", { timeout: 40000 });
+	await editAction(page, "Undo");
+	await expect(card("zip")).toContainText("Other Station", { timeout: 40000 });
+	await editAction(page, "Redo");
+	await expect(card("zip")).toContainText("Right Station", { timeout: 40000 });
+	await expect(card("zip").getByRole("row")).toHaveCount(4);
+	await button("Rename drop").click();
+	const name = page.getByLabel("Name", { exact: true });
+	await name.fill("rest");
+	await name.press("Enter");
+	await expect(button("Trace zip right to rest")).toBeVisible({
+		timeout: 40000,
+	});
+	await switchTo("Bike trips");
+	await switchTo("Enso tables");
+	await expect(button("Trace zip right to rest")).toBeVisible({
+		timeout: 120000,
+	});
+	await switchTo("Bike trips");
 }

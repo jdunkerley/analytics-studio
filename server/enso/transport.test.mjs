@@ -17,6 +17,7 @@ test("local project routes isolate owners, cap bodies and never forward client p
 		opened++;
 		return {
 			read: () => ({ revision: 1 }),
+			status: ({ revision }) => ({ graph: { revision } }),
 			commit() {
 				if (!edits++)
 					throw Object.assign(Error("restored"), {
@@ -79,7 +80,9 @@ test("local project routes isolate owners, cap bodies and never forward client p
 		{ revision: 1 },
 	);
 	assert.deepEqual(keys, [key]);
-	assert.equal((await send("status")).status, 200);
+	assert.deepEqual(await (await send("status", { revision: 1 })).json(), {
+		graph: { revision: 1 },
+	});
 	assert.equal(
 		(await send("status", {}, { "x-studio-session": randomUUID() })).status,
 		409,

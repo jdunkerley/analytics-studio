@@ -50,7 +50,7 @@ test("wide output rows and skipped connections stay clear of adjacent cards", as
 
 	await button("Add step from stations").click();
 	await button("Sum · from stations").click();
-	await button("Add").click();
+
 	await expect(card("otherTotal")).toContainText("855");
 	// Model two consumers that also depend on a step in the middle row.
 	await card("minimum").evaluate((node) => {
@@ -132,7 +132,7 @@ test("add a branch from the next dot and insert on its wire only", async ({
 	const next = await add.evaluate(center);
 	await add.click();
 	await button("Sum · from stations").click();
-	await button("Add").click();
+
 	await expect(card("otherTotal")).toContainText("855");
 	await expect(dots).toHaveCount(2);
 	expect(await dots.nth(1).evaluate(center)).toBeCloseTo(next, 0);

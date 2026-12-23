@@ -161,6 +161,20 @@ function apply(doc: Document, cmd: GraphCommand) {
 		case "insert":
 			add(doc, cmd);
 			break;
+		case "configure": {
+			const node = find(doc, cmd.nodeId);
+			const value = cmd.values[0];
+			if (
+				node.operation !== "filter" ||
+				cmd.operationId !== node.operation ||
+				cmd.values.length !== 1 ||
+				typeof value !== "string" ||
+				(value !== "" && (!value.trim() || !validNumber(Number(value))))
+			)
+				throw Error("Expected an optional numeric minimum.");
+			node.values[1] = value === "" ? null : Number(value);
+			break;
+		}
 		case "setValue": {
 			const node = find(doc, cmd.nodeId);
 			if (node.operation !== "number" || !validNumber(cmd.value))

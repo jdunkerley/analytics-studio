@@ -307,6 +307,51 @@ it("previews only methods discovered for the current output and validates names 
 		vi.unstubAllEnvs();
 	}
 });
+it("previews restricted take configuration with the same integer limit as creation", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	vi.stubGlobal("fetch", async () =>
+		Response.json({
+			graph: {
+				graphId: "g",
+				revision: 1,
+				capabilities: {},
+				nodes: [{ id: "t", parameters: { key: "take" } }],
+			},
+			snapshot: { steps: [], logs: [], source: "" },
+		}),
+	);
+	try {
+		const { providers } = await import("./projects");
+		const p = providers.enso?.connect();
+		if (!p) throw Error("Missing provider");
+		try {
+			await p.readWorkflow();
+			const preview = (value: string) =>
+				p.previewGraphEdit({
+					graphId: "g",
+					baseRevision: 1,
+					commands: [
+						{
+							kind: "configure",
+							operationId: "take",
+							nodeId: "t",
+							producer: { nodeId: "trips", portId: "result" },
+							values: [value],
+						},
+					],
+				}).status;
+			expect(preview("9007199254740992")).toBe("rejected");
+			expect(preview("1.5")).toBe("rejected");
+			expect(preview("")).toBe("ready");
+			expect(preview("-2")).toBe("ready");
+		} finally {
+			p.close();
+		}
+	} finally {
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	}
+});
 
 it.each(["undo", "redo", "commit"] as const)(
 	"ends a disconnected %s session and prevents retries",
@@ -342,6 +387,50 @@ it.each(["undo", "redo", "commit"] as const)(
 		}
 	},
 );
+
+it("refreshes missing controls on a heartbeat only for the confirmed graph and revision", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	vi.useFakeTimers();
+	const graph = { graphId: "g", revision: 1, nodes: [], capabilities: {} };
+	const ready = {
+		...graph,
+		nodes: [{ id: "card", parameters: { label: "take" } }],
+	};
+	const replies = [
+		{ ...ready, graphId: "other" },
+		{ ...ready, revision: 0 },
+		ready,
+	];
+	vi.stubGlobal("fetch", async (url: string) =>
+		Response.json(
+			url.endsWith("/status")
+				? { graph: replies.shift() }
+				: { graph, snapshot: { source: "confirmed", steps: [], logs: [] } },
+		),
+	);
+	try {
+		const { providers } = await import("./projects");
+		const project = providers.enso?.connect(vi.fn());
+		if (!project) throw Error("Missing provider");
+		try {
+			await project.readWorkflow();
+			const notify = vi.fn();
+			project.subscribe(notify);
+			await vi.advanceTimersByTimeAsync(10000);
+			expect(notify).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(project.readGraph()).toEqual(ready);
+			expect(project.read().source).toBe("confirmed");
+			expect(notify).toHaveBeenCalledTimes(1);
+		} finally {
+			project.close();
+		}
+	} finally {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	}
+});
 
 it("keeps the last confirmed Code readable without reopening the project", async () => {
 	vi.stubEnv("STUDIO_LOCAL", "1");

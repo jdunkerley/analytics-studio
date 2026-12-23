@@ -376,3 +376,31 @@ it("does not treat a missing table as a wire for insertion, move or bypass", asy
 			"rejected",
 		);
 });
+
+it("exposes the same optional input on an existing filter card", async () => {
+	const session = StructuredGraph.create("example");
+	await commit(session, create("table", "table"), {
+		...create("filter", "filter", "n1"),
+		values: [""],
+	} as GraphCommand);
+	const filter = () => {
+		const n = session.readGraph().nodes.find((n) => n.name === "filter");
+		if (!n) throw Error("No filter");
+		return n;
+	};
+	expect(filter().parameters?.arguments[0]).toMatchObject({
+		label: "minimum",
+		optional: true,
+		widget: "float",
+	});
+	const change = (value: string): GraphCommand => ({
+		kind: "configure",
+		operationId: "filter",
+		nodeId: filter().id,
+		values: [value],
+	});
+	await commit(session, change("0"));
+	expect(filter().parameters?.defaults).toEqual(["0"]);
+	await commit(session, change(""));
+	expect(filter().inputs[1]?.binding.kind).toBe("unbound");
+});

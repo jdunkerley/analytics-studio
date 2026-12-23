@@ -11,7 +11,7 @@ import type {
 	WorkflowSnapshot,
 } from "@analytics-studio/sdk";
 import { SourceConflict } from "@analytics-studio/sdk";
-import { validateAppend } from "./enso-append";
+import { ensoInteger, validateAppend } from "./enso-append";
 import { ensoRequestLimit } from "./enso-transport";
 export interface Project
 	extends WorkflowClient,
@@ -126,7 +126,22 @@ function localProject(onLost?: () => void): Project {
 	function monitor() {
 		if (!closed && !stale && onLost)
 			timer = setTimeout(() => {
-				void send("status").then(monitor, () => {});
+				void send("status", { revision: graph.revision }).then(
+					(data) => {
+						const next = data.graph;
+						if (
+							next &&
+							next.graphId === graph.graphId &&
+							next.revision === graph.revision
+						) {
+							graph = next;
+							state = { ...state };
+							for (const notify of listeners) notify();
+						}
+						monitor();
+					},
+					() => {},
+				);
 			}, 5000);
 	}
 	let closed = false,
@@ -299,10 +314,31 @@ function localProject(onLost?: () => void): Project {
 				};
 			if (
 				edit.commands.length !== 1 ||
-				command?.kind !== "create" ||
+				(command?.kind !== "create" &&
+					!(
+						command?.kind === "configure" &&
+						(graph.capabilities.editSource ||
+							graph.nodes.some(
+								(n) =>
+									n.id === command.nodeId &&
+									n.parameters?.key === command.operationId,
+							))
+					)) ||
 				(!command.producer && !graph.capabilities.createSource)
 			)
 				return { status: "rejected", message: "Choose a method and receiver." };
+			if (
+				!graph.capabilities.editSource &&
+				command.producer &&
+				command.values.some((v) => v !== "" && ensoInteger(v) === undefined)
+			)
+				return { status: "rejected", message: "Enter a whole number." };
+			if (command.kind === "configure")
+				return {
+					status: "ready",
+					description: "Update arguments",
+					affected: [command.nodeId],
+				};
 			if (!command.name.trim())
 				return { status: "rejected", message: "Enter a step name." };
 			const method = menus
@@ -313,21 +349,22 @@ function localProject(onLost?: () => void): Project {
 					status: "rejected",
 					message: method?.unavailable ?? "Choose an available method.",
 				};
-			try {
-				validateAppend(
-					graph.nodes,
-					command.name,
-					method.arguments,
-					command.values,
-					!command.producer,
-				);
-			} catch (error) {
-				return {
-					status: "rejected",
-					message:
-						error instanceof Error ? error.message : "Invalid arguments.",
-				};
-			}
+			if (!graph.capabilities.editSource)
+				try {
+					validateAppend(
+						graph.nodes,
+						command.name,
+						method.arguments,
+						command.values,
+						!command.producer,
+					);
+				} catch (error) {
+					return {
+						status: "rejected",
+						message:
+							error instanceof Error ? error.message : "Invalid arguments.",
+					};
+				}
 			return {
 				status: "ready",
 				description: "Add " + command.name,

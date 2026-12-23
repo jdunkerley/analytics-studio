@@ -92,7 +92,7 @@ test("empty drops browse with source and moving a dot swaps two table inputs", a
 	await p.mouse.up();
 	await expect(b("Sum · from stations")).toBeVisible();
 	await b("Sum · from stations").click();
-	await b("Add").click();
+
 	await expect(card(p, "otherTotal")).toContainText("855");
 	const dot = b("Move busy connection to total table");
 	await drag(p, dot, b("Trace otherTotal table to stations"));

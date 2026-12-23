@@ -20,7 +20,7 @@ test("edit and reopen a structured graph without Code or execution", async ({
 		if (from) await b("Add step from " + from).press("Enter");
 		else await b("Add source").press("Enter");
 		await b(from ? name + " · from " + from : name).press("Enter");
-		await click("Add");
+
 		await expect(p.getByRole("dialog")).toHaveCount(0);
 	};
 	await expect(p.getByText("Start a workflow")).toBeVisible();
@@ -148,7 +148,7 @@ test("structured edits and file replacement preserve the edited Bike project", a
 	const path = await (await download).path();
 	await b("Add source").click();
 	await b("Table").click();
-	await b("Add").click();
+
 	await expect(b("Actions for table")).toBeVisible();
 	await p.getByLabel("Graph file").setInputFiles(path);
 	await b("Replace graph").click();
@@ -180,7 +180,7 @@ test("structured edits protect newer local work and keep theme at the right edge
 	await page.evaluate(() =>
 		localStorage.setItem("studio.structured", "newer work"),
 	);
-	for (const name of ["Add source", "Table", "Add"])
+	for (const name of ["Add source", "Table"])
 		await page.getByRole("button", { name, exact: true }).click();
 	await expect(page.getByRole("alert")).toContainText("Graph not saved");
 	expect(
@@ -200,7 +200,7 @@ test("only a confirmed replacement recovers an unreadable saved graph", async ({
 	await p.reload();
 	await select();
 	await expect(p.getByRole("alert")).toContainText("Could not restore");
-	for (const name of ["Add source", "Table", "Add"]) await b(name).click();
+	for (const name of ["Add source", "Table"]) await b(name).click();
 	await expect(b("Rename table")).toBeVisible();
 	expect(await stored()).toBe("broken");
 	await p.getByLabel("Graph file").setInputFiles({
@@ -220,7 +220,7 @@ test("only a confirmed replacement recovers an unreadable saved graph", async ({
 	expect(await stored()).toBe("broken");
 	await b("Replace graph").click();
 	await expect.poll(stored).toContain("recovery");
-	for (const name of ["Add source", "Number", "Add"]) await b(name).click();
+	for (const name of ["Add source", "Number"]) await b(name).click();
 	await expect.poll(stored).toContain("number");
 	await p.reload();
 	await select();
@@ -235,10 +235,10 @@ test("a rejected inline rename can be corrected without competing graph actions"
 	for (const name of [
 		"Add source",
 		"Table",
-		"Add",
+
 		"Add step from table",
 		"Filter · from table",
-		"Add",
+
 		"Rename filter",
 	])
 		await b(name).click();
@@ -285,7 +285,7 @@ test("queued structured writes protect reload until saved", async ({
 			}),
 	);
 	expect(await canLeave()).toBe(true);
-	for (const name of ["Add source", "Table", "Add"])
+	for (const name of ["Add source", "Table"])
 		await p.getByRole("button", { name, exact: true }).click();
 	await expect(
 		p.getByRole("button", { name: "Rename table", exact: true }),
@@ -400,7 +400,7 @@ test("first activation reads the latest graph and later switches preserve undo",
 	const example = other.getByLabel("File", { exact: true });
 	await expect(example).toBeVisible();
 	await openExample(page, "structured");
-	for (const name of ["Add source", "Table", "Add"])
+	for (const name of ["Add source", "Table"])
 		await page.getByRole("button", { name, exact: true }).click();
 	await expect
 		.poll(() => page.evaluate(() => localStorage.getItem("studio.structured")))
@@ -408,7 +408,7 @@ test("first activation reads the latest graph and later switches preserve undo",
 	await openExample(other, "structured");
 	const b = (name: string) => other.getByRole("button", { name, exact: true });
 	await expect(b("Rename table")).toBeVisible();
-	for (const name of ["Add source", "Number", "Add"]) await b(name).click();
+	for (const name of ["Add source", "Number"]) await b(name).click();
 	await expect(b("Rename number")).toBeVisible();
 	await openExample(other, "original");
 	await openExample(other, "structured");
@@ -429,10 +429,10 @@ test("shared selection deletes by key and icon, preserves gaps and supports undo
 	const card = (name: string) => p.getByRole("article", { name, exact: true });
 	await b("Add source").click();
 	await b("Table").click();
-	await b("Add").click();
+
 	await b("Add step from table").click();
 	await b("Filter · from table").click();
-	await b("Add").click();
+
 	await card("table").click({ position: { x: 10, y: 12 } });
 	await expect(b("Delete table")).toBeVisible();
 	await p.keyboard.press("Delete");
@@ -441,7 +441,7 @@ test("shared selection deletes by key and icon, preserves gaps and supports undo
 	await editAction(p, "Redo");
 	await b("Add source").click();
 	await b("Table").click();
-	await b("Add").click();
+
 	await b("Add step from table").click();
 	await b("Connect table to an input…").click();
 	await b("Connect · filter.table").click();
@@ -499,10 +499,7 @@ test("adding a source cannot steal focus from the next keyboard activation", asy
 	const source = page.getByRole("button", { name: "Add source", exact: true });
 	for (let index = 0; index < 2; index++) {
 		await source.press("Enter");
-		await page
-			.getByRole("button", { name: "Table", exact: true })
-			.press("Enter");
-		const add = page.getByRole("button", { name: "Add", exact: true });
+		const add = page.getByRole("button", { name: "Table", exact: true });
 		if (index === 0) {
 			await add.click();
 			await expect(
@@ -562,7 +559,7 @@ test("protects an unsubmitted structured rename from reload", async ({
 		p.evaluate(() =>
 			window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
 		);
-	for (const name of ["Add source", "Table", "Add", "Rename table"])
+	for (const name of ["Add source", "Table", "Rename table"])
 		await p.getByRole("button", { name, exact: true }).click();
 	await p.getByLabel("Name", { exact: true }).fill("draft");
 	await p.evaluate(() =>
@@ -592,4 +589,49 @@ test("rejects oversized graphs before reading the file", async ({
 		element.dispatchEvent(new Event("change", { bubbles: true }));
 	});
 	await expect(p.getByRole("alert")).toContainText("Project file too large.");
+});
+
+test("adds and removes an optional minimum on the filter card", async ({
+	page,
+}) => {
+	await page.goto("/");
+	await openExample(page, "structured");
+	const b = (name: string) => page.getByRole("button", { name, exact: true });
+	for (const name of [
+		"Add source",
+		"Table",
+		"Add step from table",
+		"Filter · from table",
+		"Add argument to filter",
+		"minimum",
+	])
+		await b(name).click();
+	const widget = page.getByRole("spinbutton", { name: "minimum" });
+	await expect(widget).toBeFocused();
+	await widget.fill("0");
+	await widget.press("Enter");
+	await b("minimum · 0").click();
+	const dialog = page.getByRole("dialog", { name: "Graph actions" });
+	await expect(dialog).toBeVisible();
+	await expect(dialog.getByRole("spinbutton")).toHaveCount(0);
+	await expect(b("Clear input")).toHaveCount(0);
+	await expect(dialog.getByText("Connect from")).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(widget).toHaveValue("0");
+	await widget.fill("1e-7");
+	await widget.press("Enter");
+	await expect(b("minimum · 1e-7")).toBeVisible();
+	await editAction(page, "Undo");
+	await expect(widget).toHaveValue("0");
+	await editAction(page, "Redo");
+	await expect(widget).toHaveValue("1e-7");
+	await b("Remove minimum").click();
+	await expect(b("minimum · Unbound")).toBeVisible();
+	await expect(widget).toHaveCount(0);
+	await b("minimum · Unbound").click();
+	await expect(dialog).toBeVisible();
+	await expect(dialog.getByRole("spinbutton")).toHaveCount(0);
+	await expect(
+		dialog.getByText("No compatible outputs available."),
+	).toBeVisible();
 });

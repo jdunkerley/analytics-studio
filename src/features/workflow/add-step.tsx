@@ -17,16 +17,9 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { CardForm } from "./card-form";
+import { Calls } from "./calls";
 import { ComponentBrowser, useAnchor } from "./component-browser";
-import {
-	appendStep,
-	type CanvasEditor,
-	pickerOptions,
-	request,
-	singleOutput,
-	submit,
-} from "./graph-edit";
+import { type CanvasEditor, pickerOptions, singleOutput } from "./graph-edit";
 export type RemotePicker = {
 	discovery: GraphDiscovery;
 	graph: GraphSnapshot;
@@ -47,9 +40,7 @@ export const AsyncComponents = createContext<RemotePicker | undefined>(
 type Choice = Operation | Omit<Operation, "append">;
 function choicesFor(
 	result: DiscoveryResult,
-	graph: GraphSnapshot,
-	producer: string | undefined,
-	writer?: GraphEditor,
+	producer?: string,
 ): readonly Choice[] {
 	if (result.kind !== "components")
 		throw Error(
@@ -62,23 +53,7 @@ function choicesFor(
 		id: d.key,
 		producer,
 		component: d,
-		validate: (name, values) => {
-			if (!writer) return "This project is read-only.";
-			const preview = writer.previewGraphEdit(
-				request(graph, {
-					kind: "create",
-					operationId: d.key,
-					name,
-					values,
-					producer: producer ? singleOutput(graph, producer) : undefined,
-				}),
-			);
-			return preview.status === "ready"
-				? undefined
-				: preview.status === "rejected"
-					? preview.message
-					: "Workflow changed. Choose again.";
-		},
+		validate: () => undefined,
 	}));
 }
 export function AddStep({
@@ -86,16 +61,16 @@ export function AddStep({
 	trigger,
 	producer,
 	connect,
-	focusAdded,
 	disabled,
 }: {
 	session: WorkflowSession | CanvasEditor | RemotePicker;
-	focusAdded: (id: string) => void;
+
 	producer?: string;
 	connect?: () => void;
 	trigger: RefObject<HTMLButtonElement | null>;
 	disabled: boolean;
 }) {
+	const calls = useContext(Calls);
 	const disconnected = useContext(Disconnected);
 	const hint = useId();
 	const native = "editor" in session ? session : undefined;
@@ -110,24 +85,9 @@ export function AddStep({
 	const [opening, setOpening] = useState<number>();
 	const open = opening !== undefined;
 	useAnchor(dialog, trigger, open);
-	const restoreFocus = useRef(false);
-	// Wait for the form to unregister and the opener to become enabled.
-	useLayoutEffect(() => {
-		if (open || disabled || !restoreFocus.current) return;
-		restoreFocus.current = false;
-		if (
-			document.activeElement === document.body ||
-			dialog.current?.contains(document.activeElement)
-		)
-			trigger.current?.focus();
-	}, [open, disabled, trigger]);
 	const [choice, choose] = useState<Choice>();
-	const [name, rename] = useState("");
-	const [values, setValues] = useState<string[]>([]);
 	const [error, report] = useState("");
 	const [editingCard, setEditingCard] = useState(false);
-	const [pending, setPending] = useState(false);
-	const { register } = useContext(CardForm);
 	const [menu, setMenu] = useState<readonly Choice[]>();
 
 	function available(): readonly Choice[] | undefined {
@@ -139,7 +99,7 @@ export function AddStep({
 					? { kind: "append", producer: singleOutput(graph, producer) }
 					: { kind: "source" },
 			});
-			return choicesFor(result, graph, producer, session.editor);
+			return choicesFor(result, producer);
 		}
 		return "operations" in session
 			? session.operations?.filter(
@@ -147,8 +107,27 @@ export function AddStep({
 				)
 			: undefined;
 	}
+	const lastQuery = useRef<
+		| {
+				opening: number;
+				producer?: string;
+				graph: GraphSnapshot;
+				discovery: GraphDiscovery;
+		  }
+		| undefined
+	>(undefined);
+	const [browsing, browse] = useState(false);
+	const [updating, setUpdating] = useState(false);
 	useEffect(() => {
 		if (opening === undefined || !remote || editingCard) return;
+		const last = lastQuery.current;
+		const preserve =
+			last?.opening === opening &&
+			last.producer === producer &&
+			last.discovery === remote.discovery &&
+			last.graph.graphId === remote.graph.graphId &&
+			last.graph.revision === remote.graph.revision;
+		let retry: ReturnType<typeof setTimeout> | undefined;
 		const cursor = new DiscoveryCursor(remote.discovery, () => remote.graph);
 		async function load(target: RemotePicker, id?: string) {
 			try {
@@ -156,13 +135,44 @@ export function AddStep({
 					id
 						? {
 								kind: "append",
+
 								producer: singleOutput(target.graph, id),
 							}
 						: { kind: "source" },
 				);
-				if (!result) return;
-				setMenu(choicesFor(result, target.graph, id, target.writer));
+				if (!result || !active) return;
+				if (result.kind === "unavailable" && result.retryable) {
+					retry = setTimeout(() => {
+						retry = undefined;
+						if (active) void load(target, id);
+					}, 1000);
+					return;
+				}
+				const next = choicesFor(result, id);
+				lastQuery.current = {
+					opening: opening as number,
+					producer,
+					graph: target.graph,
+					discovery: target.discovery,
+				};
+				report("");
+				if (next.length) browse(true);
+				setMenu(next);
+				choose(
+					(previous) =>
+						previous &&
+						next.find(
+							(o) =>
+								o.id === previous.id &&
+								(o.component?.unavailable ||
+									(!target.writer && !previous.component?.unavailable)),
+						),
+				);
 			} catch (reason) {
+				if (active) {
+					choose(undefined);
+					setMenu([]);
+				}
 				if (active)
 					report(
 						reason instanceof Error
@@ -170,22 +180,42 @@ export function AddStep({
 							: "Components unavailable.",
 					);
 			} finally {
-				if (active) setLoading(false);
+				if (active && !retry) {
+					setLoading(false);
+					setUpdating(false);
+				}
 			}
 		}
 		let active = true;
-		setLoading(true);
-		setMenu([]);
-		choose(undefined);
+		setUpdating(true);
+		if (!preserve) {
+			browse(false);
+			setLoading(true);
+			setMenu([]);
+			choose(undefined);
+		}
 		report("");
 		void load(remote, producer);
 		return () => {
 			active = false;
+			clearTimeout(retry);
 			cursor.cancel();
 		};
 	}, [remote, opening, producer, editingCard]);
+	useLayoutEffect(() => {
+		if (
+			!updating &&
+			browsing &&
+			!choice &&
+			dialog.current?.open &&
+			document.activeElement === document.body
+		)
+			dialog.current
+				.querySelector<HTMLInputElement>("input[type=search]")
+				?.focus();
+	}, [updating, browsing, choice]);
 	const options = open ? menu : native || remote ? [] : available();
-	const onlyConnections = !!connect && !options?.length;
+	const onlyConnections = !!connect && !options?.length && !browsing;
 	const steps = graph?.nodes ?? state?.snapshot.steps ?? [];
 	useLayoutEffect(() => {
 		if (open && !loading && dialog.current?.open)
@@ -194,7 +224,7 @@ export function AddStep({
 					editingCard
 						? "button"
 						: choice
-							? "form input"
+							? ".back"
 							: onlyConnections
 								? ".connect-input"
 								: "input[type=search]",
@@ -203,14 +233,6 @@ export function AddStep({
 	}, [open, choice, editingCard, onlyConnections, loading]);
 	if (!options || (!open && producer && !options.length && !connect && !remote))
 		return null;
-	const issue = disconnected
-		? "Connection lost. Close this dialog and reopen the project."
-		: (choice?.component?.unavailable ?? choice?.validate(name, values));
-	const valid = choice && !issue;
-	const inspectOnly =
-		!!remote && (!remote.writer || !!choice?.component?.unavailable);
-	const field = "block w-full mt-1 p-2 rounded-md border border-line bg-white";
-	const sourceText = remote && !producer;
 	return (
 		<>
 			<button
@@ -269,7 +291,8 @@ export function AddStep({
 							?.closest(".canvas")
 							?.querySelector(".step form:not(dialog form)"),
 					);
-					restoreFocus.current = false;
+					browse(false);
+					lastQuery.current = undefined;
 					openedAt.current = revision;
 					setOpening((previous) => (previous ?? 0) + 1);
 					choose(undefined);
@@ -284,17 +307,12 @@ export function AddStep({
 			<dialog
 				ref={dialog}
 				aria-label="Add step"
-				// A closed picker form would still trip the open card edit guard.
 				onClose={(event) => {
 					if (event.currentTarget.open) return;
 					choose(undefined);
 					setOpening(undefined);
 				}}
 				aria-describedby={editingCard ? hint : undefined}
-				onCancel={(e) => {
-					if (pending && !disconnected) e.preventDefault();
-					else restoreFocus.current = !!remote;
-				}}
 				className="component-panel"
 			>
 				<h2 className="mb-4 text-lg font-semibold">
@@ -323,12 +341,12 @@ export function AddStep({
 								input…
 							</button>
 						)}
-						{error && <p role="alert">{error}</p>}
+						{!choice && error && <p role="alert">{error}</p>}
 						{loading && <p role="status">Loading components…</p>}
 						{!loading && !error && !options.length && !connect && (
 							<p role="alert">No compatible operations available.</p>
 						)}
-						{!onlyConnections && options.length > 0 && (
+						{!onlyConnections && (options.length > 0 || browsing) && (
 							<ComponentBrowser
 								entries={options.map((op) => {
 									const parent = steps.find((s) => s.id === op.producer)?.name;
@@ -344,15 +362,28 @@ export function AddStep({
 											)
 											.join(", "),
 										select: () => {
+											if (updating) {
+												report("Refreshing components. Try again shortly.");
+												return;
+											}
+											if (
+												disconnected ||
+												openedAt.current !== revision ||
+												calls?.blocked
+											) {
+												report("Workflow changed. Choose again.");
+												return;
+											}
+											if (
+												calls &&
+												!op.component?.unavailable &&
+												(!remote || remote.writer)
+											) {
+												dialog.current?.close();
+												calls.start(op);
+												return;
+											}
 											choose(op);
-											rename(op.name);
-											setValues(
-												op.arguments.map((a, i) =>
-													native || remote
-														? (op.defaults?.[i] ?? "")
-														: (a.choices[0] ?? ""),
-												),
-											);
 										},
 									};
 								})}
@@ -361,191 +392,48 @@ export function AddStep({
 					</div>
 				)}
 				{choice && (
-					<form
-						ref={remote && !inspectOnly ? register : undefined}
-						aria-busy={pending}
-						className="space-y-3"
-						onSubmit={async (e) => {
-							e.preventDefault();
-							if (!valid || pending) return;
-							setPending(true);
-							report("");
-							try {
-								if ("editor" in session || "discovery" in session) {
-									const writer =
-										"editor" in session ? session.editor : session.writer;
-									if (!writer) return;
-									if (!graph || graph.revision !== openedAt.current)
-										throw Error(
-											"Workflow changed. Choose the component again.",
-										);
-									const result = await submit(
-										writer,
-										request(graph, {
-											kind: "create",
-											operationId: choice.id,
-											name,
-											values,
-											producer: producer
-												? singleOutput(graph, producer)
-												: undefined,
-										}),
-									);
-									if (!result) throw Error("Step was not created.");
-									session.changed?.();
-									if ("discovery" in session) {
-										dialog.current?.close();
-										if (result.affected[0]) focusAdded(result.affected[0]);
-										return;
-									}
-								} else if ("append" in choice)
-									await appendStep(session, choice, name, values, openedAt);
-								dialog.current?.close();
-								const added = (
-									"editor" in session
-										? session.editor.readGraph().nodes
-										: "read" in session
-											? session.read().snapshot.steps
-											: []
-								).find((step) => step.name === name);
-								if (added) focusAdded(added.id);
-							} catch (reason) {
-								report(
-									reason instanceof Error
-										? reason.message
-										: "Could not add this step.",
-								);
-							} finally {
-								setPending(false);
-							}
-						}}
-					>
+					<div>
+						<p role="alert">
+							{choice.component?.unavailable ?? "This project is read-only."}
+						</p>
 						{choice.component && (
-							<p className="text-muted">Result · {choice.component.result}</p>
-						)}
-						{choice.component?.qualifiedName && (
-							<p className="break-all">{choice.component.qualifiedName}</p>
-						)}
-						{choice.component?.receiverType && (
-							<p className="break-all">On {choice.component.receiverType}</p>
-						)}
-						{choice.component?.documentation && (
-							<details>
-								<summary>Documentation</summary>
-								<p className="whitespace-pre-wrap break-words">
-									{choice.component.documentation}
-								</p>
-							</details>
-						)}
-						<label className="block">
-							Step name
-							<input
-								className={field}
-								value={name}
-								readOnly={inspectOnly}
-								onChange={(e) => rename(e.target.value)}
-								disabled={pending}
-							/>
-						</label>
-						{issue && (
-							<p aria-live="polite" className="text-muted">
-								{issue}
+							<p>
+								{choice.component.qualifiedName} → {choice.component.result}
 							</p>
 						)}
-						{choice.arguments.map((a, i) => {
-							const update = (value: string) =>
-								setValues(values.map((v, j) => (i === j ? value : v)));
-							const value = values[i] ?? "";
-							return (
-								<div key={a.label}>
-									{a.type && (
-										<p className="text-xs text-muted break-words">
-											{a.label} · {a.type} ·{" "}
-											{a.optional
-												? a.defaultExpression
-													? "Default · " + a.defaultExpression
-													: "Optional"
-												: "Required"}
-										</p>
-									)}
-									{inspectOnly && a.choices.length > 0 && (
-										<p className="text-xs break-words">
-											{a.label} choices · <span>{a.choices.join(", ")}</span>
-										</p>
-									)}
-									{!inspectOnly && a.choices.length > 0 && (
-										<label>
-											{a.label}
-											<select
-												className={field}
-												disabled={pending}
-												value={a.choices.includes(value) ? value : ""}
-												onChange={(e) => update(e.target.value)}
-											>
-												{remote && !a.literal && (
-													<option value="">Choose a value</option>
-												)}
-												{a.choices.map((v) => (
-													<option key={v}>{v}</option>
-												))}
-												{a.literal && <option value="">Enter a literal</option>}
-											</select>
-										</label>
-									)}
-									{a.literal && !a.choices.includes(value) && (
-										<label className="block mt-2">
-											{a.label}{" "}
-											{native
-												? "optional" in a && a.optional
-													? "(optional)"
-													: ""
-												: sourceText
-													? ""
-													: "(whole number)"}
-											<input
-												className={field}
-												disabled={pending}
-												readOnly={inspectOnly}
-												inputMode={
-													native ? "decimal" : sourceText ? "text" : "numeric"
-												}
-												value={value}
-												onChange={(e) => update(e.target.value)}
-											/>
-										</label>
-									)}
-								</div>
-							);
-						})}
-						{error && <p role="alert">{error}</p>}
+						{choice.component?.receiverType && (
+							<p>On {choice.component.receiverType}</p>
+						)}
+						{choice.arguments.map((a) => (
+							<p key={a.label}>
+								{a.label} · {a.type}{" "}
+								{a.choices.length > 0 && <span>{a.choices.join(", ")}</span>}{" "}
+								{a.defaultExpression && (
+									<span>Default · {a.defaultExpression}</span>
+								)}
+							</p>
+						))}
+						{choice.component?.documentation && (
+							<>
+								<h3>Documentation</h3>
+								<p className="whitespace-pre-wrap">
+									{choice.component.documentation}
+								</p>
+							</>
+						)}
 						<button
-							type="submit"
-							disabled={!valid || pending}
-							className="rounded-md bg-brand px-4 py-2 font-medium text-white cursor-pointer disabled:opacity-50"
-						>
-							Add
-						</button>
-						<button
-							className="ml-2"
 							type="button"
-							disabled={pending}
-							onClick={() => {
-								choose(undefined);
-								report("");
-							}}
+							className="back disclosure"
+							onClick={() => choose(undefined)}
 						>
 							Back
 						</button>
-					</form>
+					</div>
 				)}
 				<button
 					type="button"
-					disabled={pending && !disconnected}
 					className="disclosure mt-3"
-					onClick={() => {
-						restoreFocus.current = !!remote;
-						dialog.current?.close();
-					}}
+					onClick={() => dialog.current?.close()}
 				>
 					Cancel
 				</button>

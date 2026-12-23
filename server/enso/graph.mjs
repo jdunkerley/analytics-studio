@@ -3,6 +3,7 @@ import { registerHooks } from "node:module";
 import { resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { identifier, insertAssignment } from "./binding.mjs";
+import { literalCode } from "./literals.mjs";
 
 // Upstream compiles its workspace packages for bundlers. Supply missing
 // relative extensions only during loading and only inside that workspace.
@@ -82,10 +83,16 @@ export async function trackSource(content) {
 	});
 }
 
-function receiverOf(ast, expression) {
+function callParts(ast, expression) {
+	const args = [];
 	let method = expression;
-	while (method instanceof ast.App) method = method.function;
-	return method instanceof ast.PropertyAccess ? method.lhs : expression;
+	while (method instanceof ast.App) {
+		args.unshift({ name: method.argumentName?.code(), value: method.argument });
+		method = method.function;
+	}
+	const receiver =
+		method instanceof ast.PropertyAccess ? method.lhs : expression;
+	return { receiver, method, args };
 }
 
 export async function projectGraph(
@@ -108,7 +115,7 @@ export async function projectGraph(
 			throw Error("Missing or duplicate expression identity.");
 		if (!(s.pattern instanceof ast.Ident) || assignments.has(name))
 			throw Error("Unsupported binding in main.");
-		const receiver = receiverOf(ast, s.expression);
+		const { receiver, method, args } = callParts(ast, s.expression);
 		const upstream =
 			receiver instanceof ast.Ident
 				? assignments.get(receiver.code())
@@ -129,12 +136,42 @@ export async function projectGraph(
 			: [];
 		const expression = s.expression.code();
 		const { from, to } = span(s.expression.id);
+		for (const [index, { name: label, value }] of args.entries()) {
+			const feed = value instanceof ast.Ident && assignments.get(value.code());
+			if (!feed) continue;
+			const port = label ?? "#" + (index + 1);
+			if (inputs.some((i) => i.id === port)) throw Error("Duplicate input.");
+			inputs.push({
+				id: port,
+				role: "secondary",
+				type: feed.outputs[0].type,
+				required: true,
+				offset: span(value.id).from - from,
+				binding: {
+					kind: "connection",
+					source: { nodeId: feed.id, portId: "result" },
+				},
+			});
+		}
 		const receiverTypes = [...(types.get(id) ?? [])];
 		assignments.set(name, {
 			id,
 			name,
 			expression,
 			range: { from, to },
+			...(method instanceof ast.PropertyAccess && {
+				call: {
+					callee: method.code(),
+					args: args.map(({ name, value }) => ({
+						name,
+						code: value.code(),
+						...(value instanceof ast.TextLiteral &&
+							(!value.isInterpolated() ||
+								ast.TextLiteral.new(value.rawTextContent).code() ===
+									value.code()) && { text: value.rawTextContent }),
+					})),
+				},
+			}),
 			bindingOffset: span(s.pattern.id).from,
 			...(upstream &&
 				receiver.id !== s.expression.id && {
@@ -227,16 +264,17 @@ function editableBlock({ ast, root }) {
 		)
 			throw Error("Invalid or unsupported expression in main.");
 	});
-	// A card currently represents exactly one direct receiver or alias.
+	// Only direct receivers, aliases and direct arguments have graph ports.
 	// Reject dependencies that would otherwise disappear from the canvas.
 	const available = new Set();
 	for (const [name, s] of bindings) {
-		const receiver = receiverOf(ast, s.expression);
+		const { receiver, args } = callParts(ast, s.expression);
+		const direct = new Set([receiver?.id, ...args.map((a) => a.value.id)]);
 		ast.visitRecursive(s.expression, (n) => {
 			if (
 				n instanceof ast.Ident &&
 				bindings.has(n.code()) &&
-				(n.id !== receiver?.id || !available.has(n.code()))
+				(!direct.has(n.id) || !available.has(n.code()))
 			)
 				throw Error("Unsupported or ambiguous binding reference.");
 		});
@@ -270,7 +308,9 @@ function checkedText(value) {
 }
 
 function parseValue({ ast, root }, value) {
-	const text = checkedText(value);
+	return parseExact({ ast, root }, checkedText(value));
+}
+function parseExact({ ast, root }, text) {
 	const expression = ast.parseExpression(text, root.module);
 	if (!expression || expression.code() !== text)
 		throw Error("Invalid expression.");
@@ -289,7 +329,64 @@ function uniqueChanges(before, after) {
 	return changes;
 }
 
-export async function editSource(content, command) {
+function buildCall(state, command, plan) {
+	const { ast } = state;
+	const fields = [];
+	let trailing;
+	let named = false;
+	for (const [i, arg] of plan.descriptor.arguments.entries()) {
+		const value = command.values[i] ?? "";
+		if (value === "") {
+			named = true;
+			continue;
+		}
+		const retained =
+			command.kind === "configure" && value === plan.descriptor.defaults?.[i];
+		const literal =
+			arg.editor === "text" && !arg.feeds?.includes(value)
+				? ast.TextLiteral.new(JSON.parse(value)).code()
+				: literalCode(arg, retained ? value : checkedText(value));
+		const parsed = parseExact(state, literal);
+		if (parsed instanceof ast.App && parsed.function instanceof ast.Vector)
+			throw Error("A vector cannot be called as a function.");
+		const atomic =
+			parsed instanceof ast.Ident ||
+			parsed instanceof ast.AutoscopedIdentifier ||
+			parsed instanceof ast.TextLiteral ||
+			parsed instanceof ast.NumericLiteral ||
+			parsed instanceof ast.Vector ||
+			parsed instanceof ast.Group ||
+			parsed instanceof ast.PropertyAccess;
+		const code = atomic ? literal : "(" + literal + ")";
+		// A block string consumes the rest of the line. Move later options
+		// before it and name the affected arguments to preserve their bindings.
+		if (/[\r\n]/.test(code)) {
+			if (trailing) throw Error("Edit multiple multiline arguments in Code.");
+			trailing = { name: identifier(arg.label), code };
+			named = true;
+			continue;
+		}
+		named ||= arg.editor === "feed";
+		fields.push({ name: named ? identifier(arg.label) : undefined, code });
+	}
+	if (trailing) fields.push(trailing);
+	const text = [
+		plan.callee,
+		...fields.map((f) => (f.name ? f.name + "=" + f.code : f.code)),
+	].join(" ");
+	const expr = parseExact(state, text);
+	const { args, method } = callParts(ast, expr);
+	if (
+		method.code() !== plan.callee ||
+		args.length !== fields.length ||
+		args.some(
+			(a, i) => a.name !== fields[i].name || a.value.code() !== fields[i].code,
+		)
+	)
+		throw Error("Expected one expression per argument.");
+	return expr;
+}
+export async function editSource(content, command, plan) {
 	const state = await parse(content);
 	const { ast, saved } = state;
 	const { block, bindings } = editableBlock(state);
@@ -316,16 +413,7 @@ export async function editSource(content, command) {
 	if (command.kind === "create") {
 		const name = identifier(command.name);
 		if (bindings.has(name)) throw Error("Name already exists.");
-		const { values } = command;
-		if (!Array.isArray(values) || values.length !== 1)
-			throw Error("Expected one Table.new argument.");
-		const expression = parseValue(state, `Table.new ${checkedText(values[0])}`);
-		if (
-			!(expression instanceof ast.App) ||
-			expression.function.code() !== "Table.new" ||
-			expression.argumentName
-		)
-			throw Error("Expected one Table.new argument.");
+		const expression = buildCall(state, command, plan);
 		insertAssignment(ast, block, name, expression);
 		editableBlock(state);
 		return serialize(state);
@@ -353,8 +441,11 @@ export async function editSource(content, command) {
 			if (s.id === target.id) bound = true;
 		}
 		target.pattern.setToken(name);
-	} else if (command.kind === "setExpression") {
-		const replacement = parseValue(state, command.expression);
+	} else if (command.kind === "setExpression" || command.kind === "configure") {
+		const replacement =
+			command.kind === "configure"
+				? buildCall(state, command, plan)
+				: parseValue(state, command.expression);
 		replacement.setExternalId(target.expression.externalId);
 		target.setExpression(replacement);
 		editableBlock(state);

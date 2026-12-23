@@ -142,12 +142,13 @@ export function Workflow({
 	const [, refreshConsent] = useState(0);
 	const consent = sourceEditor?.consent;
 	const paused = consent && !consent.authorized;
-	const locked = moving || lost || !!form;
+	const [calls, setCalls] = useState<"idle" | "draft" | "pending">("idle");
+	const locked = calls !== "idle" || moving || lost || !!form;
 	const guard = useContext(LeaveGuard);
 	const dirty = !!draft;
-	const blockSwitch = pending || moving;
+	const blockSwitch = calls === "pending" || pending || moving;
 	useLayoutEffect(() => {
-		if (!dirty && !blockSwitch && !form) return;
+		if (calls === "idle" && !dirty && !blockSwitch && !form) return;
 		function warn(event: BeforeUnloadEvent) {
 			event.preventDefault();
 			event.returnValue = true;
@@ -157,7 +158,7 @@ export function Workflow({
 				!blockSwitch &&
 				form?.getAttribute("aria-busy") !== "true" &&
 				window.confirm(
-					form
+					form || calls !== "idle"
 						? "Discard the unsaved card edit and switch projects?"
 						: "Discard unsaved changes in Code and switch projects?",
 				);
@@ -166,7 +167,7 @@ export function Workflow({
 			if (guard) guard.current = null;
 			window.removeEventListener("beforeunload", warn);
 		};
-	}, [dirty, guard, blockSwitch, form]);
+	}, [calls, dirty, guard, blockSwitch, form]);
 	const [composing, setComposing] = useState(false);
 	const lastKeystroke = useRef(0);
 	function changeDraft(source: string) {
@@ -211,6 +212,7 @@ export function Workflow({
 	return (
 		<>
 			<WorkflowCanvas
+				onCalls={setCalls}
 				onForm={canDraft ? setForm : undefined}
 				onHistoryPending={setMoving}
 				nodes={snapshot.steps.map((source) => ({
@@ -380,7 +382,7 @@ export function Workflow({
 										onRestore={
 											dirty && !lost ? () => session?.discard() : undefined
 										}
-										locked={!!canDraft && locked}
+										locked={calls !== "idle" || (!!canDraft && locked)}
 										formOpen={canDraft ? !!form : undefined}
 										request={request}
 										onSelect={setSelected}

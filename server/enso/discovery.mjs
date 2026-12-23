@@ -1,7 +1,16 @@
 import { discoverGraph } from "../../sdk/src/discovery.ts";
+import { displayValue, widgetFor } from "./literals.mjs";
 
 function argument({ name, reprType, hasDefault, defaultValue, tagValues }) {
 	const optional = hasDefault && !defaultValue?.startsWith("Missing_Argument.");
+	if (widgetFor({ label: name, choices: [] }) === "password")
+		return {
+			label: name,
+			type: reprType,
+			optional,
+			choices: [],
+			widget: "password",
+		};
 	return {
 		label: name,
 		type: reprType,
@@ -55,84 +64,221 @@ export function methods(snapshot, { receivers, modules, sources = false }) {
 	}
 	return choices;
 }
+function typeParents(snapshot) {
+	const parents = new Map();
+	for (const { suggestion: s } of snapshot.entries)
+		if (s.type === "type" && s.parentType && !s.fromCatalogue)
+			parents.set(s.module + "." + s.name, s.parentType);
+	return parents;
+}
+function outputTypes(node, parents) {
+	const types = new Set([
+		...node.outputs.map((o) => o.type),
+		...(node.receiverTypes ?? []),
+	]);
+	for (const type of types) {
+		const parent = parents.get(type);
+		if (parent) types.add(parent);
+	}
+	return types;
+}
+function editableChoices(components, graph, context, parents) {
+	if (!graph.capabilities?.editSource)
+		return { kind: "components", components };
+	const target = context.configureNodeId;
+	const index =
+		target === undefined
+			? graph.nodes.length
+			: graph.nodes.findIndex((n) => n.id === target);
+	const existing = graph.nodes[index];
+	const receiver = graph.nodes.find((n) => n.id === context.producer?.nodeId);
+	const producers = graph.nodes
+		.slice(0, index)
+		.map((n) => ({ name: n.name, types: outputTypes(n, parents) }));
+	const choices = [];
+	const spelling = (d) => (receiver ? receiver.name + "." + d.name : d.label);
+	const counts = new Map();
+	for (const d of components) {
+		const key = spelling(d);
+		counts.set(key, (counts.get(key) ?? 0) + 1);
+	}
+	for (const d of components) {
+		const callee = spelling(d);
+		if (counts.get(callee) > 1)
+			d.unavailable = "Ambiguous call. Qualify it in Code.";
+		if (!/^[a-zA-Z][\w]*\.[a-zA-Z][\w]*$/.test(callee)) {
+			d.unavailable = "Use Code for this call.";
+		}
+		if (
+			target !== undefined &&
+			(!existing?.call || existing.call.callee !== callee)
+		)
+			continue;
+		const args = d.arguments.map((a) => {
+			const types = a.type?.split(/\s*\|\s*/) ?? [];
+			const table = types.includes("Standard.Table.Table.Table");
+			const text =
+				types.length === 1 && types[0] === "Standard.Base.Data.Text.Text";
+			const feeds =
+				a.widget === "password"
+					? []
+					: producers
+							.filter((n) => types.some((t) => n.types.has(t)))
+							.map((n) => n.name);
+			const tags = types.includes("Standard.Base.Data.Boolean.Boolean")
+				? ["True", "False", ...a.choices]
+				: a.choices;
+			const editor =
+				table && types.length === 1
+					? "feed"
+					: text && !tags.length
+						? "text"
+						: "expression";
+			return {
+				...a,
+				feeds,
+				widget: widgetFor(a),
+				editor,
+				choices:
+					widgetFor(a) === "boolean"
+						? feeds
+						: [...new Set([...feeds, ...tags])],
+				literal: editor !== "feed",
+			};
+		});
+		if (args.some((a) => a.widget === "password" && !a.optional))
+			d.unavailable = "Secure binding unavailable.";
+		const defaults = args.map(() => "");
+		if (existing) {
+			let pos = 0;
+			for (const arg of existing.call.args) {
+				const i = arg.name
+					? args.findIndex((a) => a.label === arg.name)
+					: pos++;
+				if (i < 0 || !args[i] || defaults[i]) {
+					d.unavailable = "Edit this call in Code.";
+					break;
+				}
+				if (args[i].editor === "text" && args[i].feeds.includes(arg.code)) {
+					defaults[i] = arg.code;
+					continue;
+				}
+				if (args[i].widget === "password") {
+					d.unavailable = "Secure binding unavailable.";
+					break;
+				}
+				if (
+					(args[i].editor === "text" &&
+						(arg.text === undefined || /[\r\n]/.test(arg.code))) ||
+					(args[i].editor === "feed" && !args[i].choices.includes(arg.code))
+				) {
+					args[i].editor = "expression";
+					args[i].literal = true;
+				}
+				defaults[i] =
+					args[i].editor === "text"
+						? JSON.stringify(arg.text)
+						: displayValue(args[i], arg.code);
+			}
+		}
+		choices.push({ ...d, arguments: args, defaults });
+	}
+	if (target !== undefined && choices.length !== 1)
+		return {
+			kind: "unavailable",
+			message: "Cannot resolve this call. Edit it in Code.",
+		};
+	return { kind: "components", components: choices };
+}
+
 // The fixture imports Standard.Base and Standard.Table. Include the receiver's
 // defining module, local methods and extensions exported by those imports.
 export function discoverMethods(session, graph, request) {
+	const validation = discoverGraph(graph, request, undefined, () => []);
+	if (validation.kind !== "components") return validation;
 	const source =
 		request.context?.kind === "source" && graph.capabilities?.createSource;
 	if (!source && request.context?.kind !== "append")
 		return { kind: "unavailable", message: "Output unavailable." };
 	const snapshot = session.snapshot;
 	if (!snapshot) {
-		const validation = discoverGraph(graph, request, undefined, () => []);
-		if (validation.kind !== "components") return validation;
 		return {
 			kind: "unavailable",
+			...(session.refreshing && { retryable: true }),
 			message: session.refreshing
 				? "Suggestions are refreshing. Try again shortly."
 				: "Suggestions out of sync. Reopen the project.",
 		};
 	}
 	if (source) {
-		return discoverGraph(graph, request, undefined, () =>
-			methods(snapshot, {
-				sources: true,
-				receivers: [],
-				modules: graph.imports ?? [],
-			}).map((d) => ({
+		const components = methods(snapshot, {
+			sources: true,
+			receivers: [],
+			modules: graph.imports ?? [],
+		});
+		if (graph.capabilities.editSource)
+			return editableChoices(
+				components,
+				graph,
+				request.context,
+				typeParents(snapshot),
+			);
+		return {
+			kind: "components",
+			components: components.map((d) => ({
 				...d,
 				arguments: d.arguments.map((a) => ({ ...a, literal: true })),
 			})),
-		);
+		};
 	}
-	return discoverGraph(graph, request, undefined, ({ producer }) => {
-		const node = graph.nodes.find((n) => n.id === producer.nodeId);
-		const parents = new Map();
-		for (const { suggestion: s } of snapshot.entries) {
-			if (s.type === "type" && s.parentType && !s.fromCatalogue)
-				parents.set(`${s.module}.${s.name}`, s.parentType);
+	const node = graph.nodes.find(
+		(n) => n.id === request.context.producer.nodeId,
+	);
+	const parents = typeParents(snapshot);
+	const types = outputTypes(node, parents);
+	const receivers = [...types];
+	const modules = [
+		...(graph.imports ?? [
+			"Standard.Base",
+			"Standard.Table",
+			"local.Studio.Main",
+		]),
+		...receivers.map((t) => t.slice(0, t.lastIndexOf("."))),
+	];
+	const components = methods(snapshot, { receivers, modules }).map((d) => ({
+		...d,
+		arguments: d.arguments.map((a) => ({
+			...a,
+			literal:
+				a.type?.split(" | ").includes("Standard.Base.Data.Numbers.Integer") ??
+				false,
+		})),
+	}));
+	// Keep genuine ties for the ambiguity check, including cyclic metadata.
+	const ancestors = new Map();
+	for (const type of receivers) {
+		const chain = new Set();
+		let parent = parents.get(type);
+		while (parent && !chain.has(parent)) {
+			chain.add(parent);
+			parent = parents.get(parent);
 		}
-		// Runtime updates can already describe an uncommitted candidate.
-		const direct = node.receiverTypes ?? [node.outputs[0].type];
-		const types = new Set(direct);
-		for (const type of types) {
-			const parent = parents.get(type);
-			if (parent) types.add(parent);
+		ancestors.set(type, chain);
+	}
+	const hidden = new Map();
+	for (const d of components) {
+		for (const parent of ancestors.get(d.receiverType) ?? []) {
+			if (ancestors.get(parent)?.has(d.receiverType)) continue;
+			if (!hidden.has(parent)) hidden.set(parent, new Set());
+			hidden.get(parent).add(d.name);
 		}
-		const receivers = [...types];
-		const modules = [
-			...(graph.imports ?? [
-				"Standard.Base",
-				"Standard.Table",
-				"local.Studio.Main",
-			]),
-			...receivers.map((t) => t.slice(0, t.lastIndexOf("."))),
-		];
-		const choices = methods(snapshot, { receivers, modules });
-		const byType = new Map();
-		for (const choice of choices) {
-			if (!byType.has(choice.receiverType)) byType.set(choice.receiverType, []);
-			byType.get(choice.receiverType).push(choice);
-		}
-		const visible = new Set();
-		for (const receiver of direct) {
-			const seenTypes = new Set(),
-				names = new Set();
-			for (let t = receiver; t && !seenTypes.has(t); t = parents.get(t)) {
-				seenTypes.add(t);
-				const local = byType.get(t) ?? [];
-				for (const d of local) if (!names.has(d.name)) visible.add(d);
-				for (const d of local) names.add(d.name);
-			}
-		}
-		return [...visible].map((d) => ({
-			...d,
-			arguments: d.arguments.map((a) => ({
-				...a,
-				literal:
-					a.type?.split(" | ").includes("Standard.Base.Data.Numbers.Integer") ??
-					false,
-			})),
-		}));
-	});
+	}
+	const visible = components.filter(
+		(d) => !hidden.get(d.receiverType)?.has(d.name),
+	);
+	visible.sort(
+		(a, b) =>
+			receivers.indexOf(a.receiverType) - receivers.indexOf(b.receiverType),
+	);
+	return editableChoices(visible, graph, request.context, parents);
 }

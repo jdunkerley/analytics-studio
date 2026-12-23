@@ -1,3 +1,4 @@
+export * from "./arguments";
 export * from "./discovery";
 export { DraftSession, type ObservableEditor, SourceConflict } from "./draft";
 export * from "./edits";

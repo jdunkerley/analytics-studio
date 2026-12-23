@@ -338,7 +338,7 @@ export function Ports({
 	steps,
 	session,
 }: {
-	step: Step;
+	step: Step | Pick<Step, "name" | "id" | "bindings">;
 	steps: readonly Step[];
 	session?: WorkflowSession;
 }) {
@@ -350,7 +350,10 @@ export function Ports({
 				{step.bindings?.map((binding) => {
 					const producer = steps.find((s) => s.id === binding.stepId);
 					if (!producer) return null;
-					const member = step.member?.argument === binding.argument;
+					const member =
+						"member" in step
+							? step.member?.argument === binding.argument
+							: !("result" in step) && binding.argument === "self";
 					return (
 						<button
 							type="button"
@@ -358,9 +361,7 @@ export function Ports({
 							className={member ? "port" : "port parameter"}
 							data-argument={binding.argument}
 							data-source={producer.id}
-							data-receiver={
-								step.member?.argument === binding.argument ? true : undefined
-							}
+							data-receiver={member ? true : undefined}
 							title={binding.argument + " · " + producer.name}
 							data-kind={binding.kind}
 							aria-label={`Trace ${step.name} ${binding.argument} to ${producer.name}`}
@@ -377,7 +378,7 @@ export function Ports({
 					);
 				})}
 			</div>
-			{scalar && session?.canReconnect && (
+			{scalar && "result" in step && session?.canReconnect && (
 				<Reconnect
 					trigger={trigger}
 					key={JSON.stringify(scalar)}

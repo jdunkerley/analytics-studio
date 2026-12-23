@@ -1,6 +1,13 @@
 import type { GraphBinding, PortRef } from "./graph";
 
 export type GraphCommand =
+	| {
+			readonly kind: "configure";
+			readonly nodeId: string;
+			readonly operationId: string;
+			readonly producer?: PortRef;
+			readonly values: readonly string[];
+	  }
 	| { readonly kind: "rename"; readonly nodeId: string; readonly name: string }
 	| {
 			readonly kind: "setValue";
