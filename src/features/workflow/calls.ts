@@ -80,6 +80,7 @@ export function useCalls(
 	focus: (id: string) => void,
 ) {
 	const { graph, writer, changed, local } = bridge(session, remote);
+	const [inlineEdits, trackInline] = useState(0);
 	const [pending, setPending] = useState<string>();
 	const guard = useRef(false);
 	const [drafts, set] = useState<Call[]>([]);
@@ -416,6 +417,8 @@ export function useCalls(
 		);
 	}
 	return {
+		inlineEdits,
+		trackInline,
 		start,
 		targets,
 		list,

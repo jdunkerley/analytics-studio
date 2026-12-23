@@ -111,17 +111,18 @@ export function WorkflowCanvas({
 	const remote = useContext(AsyncComponents);
 	const disconnected = useContext(Disconnected);
 	const [added, focusAdded] = useState<string>();
+	const [moving, move] = useState(false);
 	const calls = useCalls(
 		confirmed,
 		session,
 		remote,
-		!!locked || !!form || disconnected || status !== "applied",
+		moving || !!locked || !!form || disconnected || status !== "applied",
 		focusAdded,
 	);
 	const nodes = calls.nodes;
 	const callStatus = calls.pending
 		? "pending"
-		: calls.drafts.length
+		: calls.drafts.length || calls.inlineEdits
 			? "draft"
 			: "idle";
 	useLayoutEffect(() => {
@@ -167,7 +168,7 @@ export function WorkflowCanvas({
 			?.querySelector<HTMLElement>('[data-node="' + CSS.escape(added) + '"]')
 			?.focus();
 	}, [added, session, addTrigger]);
-	const [moving, move] = useState(false);
+
 	const remoteLocked =
 		!!remote && (moving || status !== "applied" || disconnected);
 	const source = session
