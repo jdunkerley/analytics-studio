@@ -53,6 +53,23 @@ function copyBinding(binding: GraphBinding): GraphBinding {
 	}
 }
 
+type Argument = ComponentDescriptor["arguments"][number];
+// Name every field so adapter metadata stays out and a new field cannot be dropped silently.
+function copyArgument(a: Argument): Argument {
+	const copy: { [K in keyof Required<Argument>]: Argument[K] } = {
+		label: a.label,
+		portId: a.portId,
+		type: a.type,
+		feeds: a.feeds && Object.freeze([...a.feeds]),
+		widget: a.widget,
+		defaultExpression: a.defaultExpression,
+		choices: Object.freeze([...a.choices]),
+		literal: a.literal,
+		editor: a.editor,
+		optional: a.optional,
+	};
+	return Object.freeze(copy);
+}
 export function immutableGraph(
 	graph: Omit<GraphSnapshot, "revision">,
 	revision: number,
@@ -77,19 +94,7 @@ export function immutableGraph(
 						aliases: Object.freeze([...parameters.aliases]),
 						defaults: Object.freeze([...parameters.defaults]),
 						arguments: Object.freeze(
-							Array.from(parameters.arguments, (a) =>
-								Object.freeze({
-									label: a.label,
-									type: a.type,
-									widget: a.widget,
-									defaultExpression: a.defaultExpression,
-									literal: a.literal,
-									editor: a.editor,
-									optional: a.optional,
-									choices: Object.freeze([...a.choices]),
-									...(a.feeds && { feeds: Object.freeze([...a.feeds]) }),
-								}),
-							),
+							Array.from(parameters.arguments, copyArgument),
 						),
 					}),
 				}),

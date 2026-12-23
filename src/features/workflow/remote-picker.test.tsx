@@ -815,7 +815,12 @@ it.each([
 		act(() => captured.accept());
 		expect(calls().drafts[0]?.values[0]).toBe("old");
 		expect(commitGraphEdit).not.toHaveBeenCalled();
-		if (wire) act(() => calls().setWirePending(true));
+		if (wire) {
+			expect(calls().pending).toBe(false);
+			act(() => calls().setWirePending(true));
+			// The canvas uses this state to block leaving during a wire write.
+			expect(calls().pending).toBe(true);
+		}
 		pendingRefresh = false;
 		await act(async () =>
 			resolve({ kind: "components", components: [component] }),

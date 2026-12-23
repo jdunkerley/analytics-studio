@@ -188,6 +188,7 @@ it("omits circular adapter metadata at every graph boundary", () => {
 	const compatibleSources = ["split"];
 	const arg = {
 		label: "value",
+		portId: "value-port",
 		choices: ["a"],
 		feeds: ["split"],
 		optional: false,
