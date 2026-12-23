@@ -302,6 +302,13 @@ function suggestionsReady(entries, needsTable = true) {
 export function liveSuggestions(index, load, needsTable = () => true) {
 	const ready = (entries) => suggestionsReady(entries, needsTable());
 	let rebuildingUntil = 0;
+	let streamed = false;
+	let required = needsTable();
+	function checkImports() {
+		if (!streamed || required === needsTable()) return;
+		required = needsTable();
+		rebuildingUntil = ready(index.entries) ? 0 : Date.now() + 30000;
+	}
 	let queued,
 		failed = false;
 	async function receive(batch) {
@@ -319,6 +326,7 @@ export function liveSuggestions(index, load, needsTable = () => true) {
 		}
 		// Enso increments once per library batch but per change in a local
 		// module tree. A library batch cannot account for skipped versions.
+		checkImports();
 		if (rebuildingUntil && Date.now() >= rebuildingUntil) {
 			failed = true;
 			return;
@@ -335,6 +343,8 @@ export function liveSuggestions(index, load, needsTable = () => true) {
 			if (fresh.entries.length && fresh.currentVersion < batch.currentVersion)
 				throw Error("Incomplete suggestion snapshot");
 			index = initialSuggestions(fresh, queued, boundary.covered);
+			streamed = !fresh.entries.length;
+			required = needsTable();
 			rebuildingUntil =
 				!fresh.entries.length && !ready(index.entries) ? Date.now() + 30000 : 0;
 		} catch {
@@ -346,11 +356,13 @@ export function liveSuggestions(index, load, needsTable = () => true) {
 	return {
 		receive,
 		get refreshing() {
+			checkImports();
 			return (
 				!failed && !index.invalid && (!!queued || Date.now() < rebuildingUntil)
 			);
 		},
 		get snapshot() {
+			checkImports();
 			if (
 				failed ||
 				rebuildingUntil ||

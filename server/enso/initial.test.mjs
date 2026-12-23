@@ -650,3 +650,22 @@ test("Table arriving first leaves the picker refreshing until Number and project
 	await db.receive({ currentVersion: 3, updates: [project] });
 	assert.equal(db.snapshot.entries.length, 3);
 });
+
+test("confirmed import changes recheck a streamed reset even without another batch", async () => {
+	let table = true;
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 2, entries: [] }, []),
+		async () => ({ currentVersion: 0, entries: [] }),
+		() => table,
+	);
+	await db.receive({ currentVersion: 5, updates: [] });
+	const [, project] = coreMethods();
+	await db.receive({ currentVersion: 1, updates: [project] });
+	assert.equal(db.refreshing, true);
+	table = false;
+	assert.equal(db.refreshing, false);
+	assert.equal(db.snapshot?.currentVersion, 1);
+	table = true;
+	assert.equal(db.snapshot, undefined);
+	assert.equal(db.refreshing, true);
+});

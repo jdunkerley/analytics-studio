@@ -141,6 +141,11 @@ it("guards a disconnected write until it settles, then permits discarding the dr
 		const input = screen.getByLabelText("Name") as HTMLInputElement;
 		fireEvent.change(input, { target: { value: "rides" } });
 		fireEvent.blur(input);
+		expect(writer.commitGraphEdit).not.toHaveBeenCalled();
+		expect(guard.current?.()).toBe(false);
+		expect(guard.current?.()).toBe(true);
+		confirm.mockClear().mockReturnValueOnce(false);
+		fireEvent.submit(input.form);
 		ui.rerender(view(true));
 		expect(guard.current?.()).toBe(false);
 		expect(confirm).not.toHaveBeenCalled();
@@ -256,6 +261,8 @@ it("keeps a rejected name focused and blocks stale or disconnected retries", asy
 	fireEvent.change(input, { target: { value: "rides" } });
 	if (!input.form) throw Error("Missing form");
 	input.blur();
+	expect(writer.commitGraphEdit).not.toHaveBeenCalled();
+	fireEvent.submit(input.form);
 	expect((await screen.findByRole("alert")).textContent).toBe("Name in use");
 	expect(screen.getByDisplayValue("rides")).toBe(document.activeElement);
 	rerender(view(false, 3));
