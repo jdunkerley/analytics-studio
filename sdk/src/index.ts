@@ -12,6 +12,7 @@ export {
 	resultFor,
 	stepResults,
 } from "./results";
+export { sourceSession } from "./source-session";
 export { stepGraph } from "./step-graph";
 export { StructuredGraph } from "./structured";
 export { structuredSession } from "./structured-session";

@@ -1,5 +1,10 @@
 import { expect, it, onTestFinished } from "vitest";
-import type { GraphEdit, SessionCore, SessionState } from "./index";
+import {
+	canEdit,
+	type GraphEdit,
+	type SessionCore,
+	type SessionState,
+} from "./index";
 
 /** Backends that connect first can return a promise. */
 type Open<T> = () => T | Promise<T>;
@@ -65,6 +70,11 @@ export interface EditingFixture {
 	refused(): GraphEdit;
 	/** A new edit with several commands. Omit if the backend takes one at a time. */
 	batch?(): GraphEdit;
+	/** Pause the next write until it is released or its evaluation fails. Omit if
+	 * the backend applies every edit at once. */
+	hold?(): { release(): void; fail(): void };
+	/** How often the session released its backend. Omit if it holds nothing. */
+	released?(): number;
 }
 
 /** Record what subscribers see during one action. Sessions isolate subscriber
@@ -268,5 +278,89 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 			status: "committed",
 			revision: revision + 1,
 		});
+	});
+	it(`${name}: accepts one write at a time and shows it as pending`, async (test) => {
+		const { session, edit, hold } = await open();
+		if (!hold) return test.skip("This backend never waits.");
+		await session.commit(edit());
+		const before = session.read();
+		const other = edit();
+		const { release } = hold();
+		const checkAnnounced = follow(session);
+		const write = session.commit(edit());
+		const waiting = session.read();
+		expect(waiting.pending?.kind).toBe("edit");
+		expect(canEdit(waiting)).toBe(false);
+		expect(waiting.graph).toBe(before.graph);
+		expect(waiting.results).toBe(before.results);
+		const conflict = { status: "conflict", revision: before.graph.revision };
+		expect(await session.preview(other)).toEqual(conflict);
+		expect(await session.commit(other)).toEqual(conflict);
+		expect(await session.undo()).toEqual(conflict);
+		expect(await session.redo()).toEqual(conflict);
+		expect(session.read()).toBe(waiting);
+		release();
+		expect((await write).status).toBe("committed");
+		checkAnnounced();
+		expect(session.read().pending).toBeUndefined();
+	});
+	it(`${name}: keeps the document and history when a write fails`, async (test) => {
+		const { session, edit, hold } = await open();
+		if (!hold) return test.skip("This backend never waits.");
+		await session.commit(edit());
+		await session.undo();
+		const before = session.read();
+		const change = edit();
+		const { fail } = hold();
+		const write = session.commit(change);
+		fail();
+		const result = await write;
+		if (result.status !== "rejected") throw Error(result.status);
+		expect(result.message.trim()).not.toBe("");
+		const after = session.read();
+		expect(after.pending).toBeUndefined();
+		expect(after.graph.nodes).toEqual(before.graph.nodes);
+		expect(after.history).toEqual(before.history);
+		expect(after.results?.outputs).toEqual(before.results?.outputs);
+		if (result.restored !== undefined)
+			expect(result.restored).toBe(after.graph.revision);
+		// The same edit can be sent again against the revision that is readable now.
+		expect(
+			await session.commit({
+				...change,
+				baseRevision: after.graph.revision,
+			}),
+		).toMatchObject({ status: "committed" });
+	});
+	for (const reply of ["release", "fail"] as const)
+		it(`${name}: ignores a reply that arrives after closing (${reply})`, async (test) => {
+			const { session, edit, hold } = await open();
+			if (!hold) return test.skip("This backend never waits.");
+			const { graph } = session.read();
+			const held = hold();
+			const write = session.commit(edit());
+			let notified = 0;
+			session.subscribe(() => {
+				notified++;
+			});
+			session.close();
+			const closed = session.read();
+			expect(closed.pending).toBeUndefined();
+			held[reply]();
+			expect(await write).toEqual({
+				status: "conflict",
+				revision: graph.revision,
+			});
+			expect(session.read()).toBe(closed);
+			expect(closed.graph).toBe(graph);
+			expect(notified).toBe(0);
+		});
+	it(`${name}: releases its backend once`, async (test) => {
+		const { session, released } = await open();
+		if (!released) return test.skip("This backend holds nothing.");
+		expect(released()).toBe(0);
+		session.close();
+		session.close();
+		expect(released()).toBe(1);
 	});
 }
