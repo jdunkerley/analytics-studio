@@ -377,12 +377,14 @@ export function liveSuggestions(
 ) {
 	let rebuildingUntil = 0;
 	let importRetryAt = 0;
+	let settleAt = 0;
 
 	let required = needsTable();
 	function checkImports() {
 		if (failed || queued || required === needsTable()) return;
 		required = needsTable();
 		retried = false;
+		settleAt = 0;
 		rebuildingUntil = ready() ? 0 : Date.now() + 30000;
 		// Unrelated library traffic must not postpone an import retry.
 		importRetryAt = rebuildingUntil ? Date.now() + 1000 : 0;
@@ -398,19 +400,20 @@ export function liveSuggestions(
 
 	let timer;
 	let retried = false;
+	function settle() {
+		rebuildingUntil = 0;
+		importRetryAt = 0;
+		settleAt = 0;
+	}
 	function armRecovery() {
 		clearTimeout(timer);
 		if (failed) return;
 		if (retried || (!importRetryAt && index.pendingVersion === undefined)) {
 			if (rebuildingUntil && !index.invalid && ready(true)) {
 				// Let a late source batch arrive before exposing just receiver methods.
-				timer = setTimeout(
-					() => {
-						rebuildingUntil = 0;
-						importRetryAt = 0;
-					},
-					Math.min(5000, Math.max(0, rebuildingUntil - Date.now())),
-				);
+				// Later batches must not extend this wait.
+				settleAt ||= Math.min(Date.now() + 5000, rebuildingUntil);
+				timer = setTimeout(settle, Math.max(0, settleAt - Date.now()));
 				timer.unref?.();
 			}
 			return;
@@ -443,6 +446,11 @@ export function liveSuggestions(
 		// Enso increments once per library batch but per change in a local
 		// module tree. A library batch cannot account for skipped versions.
 		checkImports();
+		// A busy process can deliver a batch before the overdue settle timer.
+		if (settleAt && Date.now() >= settleAt && ready(true)) {
+			clearTimeout(timer);
+			settle();
+		}
 		if (rebuildingUntil && Date.now() >= rebuildingUntil) {
 			failed = true;
 			return;
@@ -458,10 +466,7 @@ export function liveSuggestions(
 				retried = true;
 				return refresh(minimum);
 			}
-			if (ready()) {
-				rebuildingUntil = 0;
-				importRetryAt = 0;
-			}
+			if (ready()) settle();
 			armRecovery();
 
 			return;
@@ -504,6 +509,7 @@ export function liveSuggestions(
 				}
 				index = candidate;
 
+				settleAt = 0;
 				rebuildingUntil =
 					(editable || !fresh.entries.length) && !ready()
 						? Date.now() + 30000
