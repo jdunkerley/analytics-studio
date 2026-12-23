@@ -10,10 +10,16 @@ test("live editing keeps member links, source, previews and history together", a
 }) => {
 	test.skip(!editing, "Requires the opt-in Enso development server");
 	test.setTimeout(240000);
+	await withEnsoCleanup(page, editLiveProject);
+});
+async function withEnsoCleanup(page: Page, run: (page: Page) => Promise<void>) {
 	let owned = false;
+	page.on("request", (request) => {
+		if (request.url().endsWith("/api/studio/open")) owned = true;
+	});
 	page.on("response", (response) => {
-		if (response.ok() && response.url().endsWith("/api/studio/open"))
-			owned = true;
+		if (!response.ok() && response.url().endsWith("/api/studio/open"))
+			owned = false;
 		if (response.ok() && response.url().endsWith("/api/studio/close"))
 			owned = false;
 	});
@@ -38,14 +44,14 @@ test("live editing keeps member links, source, previews and history together", a
 		}
 	}
 	try {
-		await editLiveProject(page);
+		await run(page);
 	} catch (error) {
 		failed = true;
 		throw error;
 	} finally {
 		await cleanup();
 	}
-});
+}
 async function editLiveProject(page: Page) {
 	const button = (name: string) =>
 		page.getByRole("button", { name, exact: true });
@@ -305,6 +311,9 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 		"Requires ENSO_BIN and ENSO_IDE_ROOT",
 	);
 	test.setTimeout(270000);
+	await withEnsoCleanup(page, restrictedProject);
+});
+async function restrictedProject(page: Page) {
 	await page.goto("/");
 	const button = (name: string) =>
 		page.getByRole("button", { name, exact: true });
@@ -479,8 +488,12 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 	).toHaveCount(0);
 
 	await page.getByLabel("File", { exact: true }).click();
-	await button("Enso tables").click();
-	await expect(trips).toBeVisible({ timeout: 120000 });
+	const [reopened] = await Promise.all([
+		page.waitForResponse("**/api/studio/open", { timeout: 120000 }),
+		button("Enso tables").click(),
+	]);
+	expect(reopened.status(), "Enso project reopen").toBe(200);
+	await expect(trips).toBeVisible({ timeout: 10000 });
 	await expect(size).toContainText("2", { timeout: 3500 });
 	await expect(first.getByRole("table")).toContainText("East");
 	await expect(defaultTake).toBeVisible();
@@ -524,11 +537,5 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 		await expect(button("Add step from trips")).toBeDisabled();
 	} finally {
 		releaseAdd();
-		if (await dialog.isVisible()) await page.keyboard.press("Escape");
-		// Release the owner before another browser context starts on this server.
-		const closed = page.waitForResponse("**/api/studio/close");
-		await page.getByLabel("File", { exact: true }).click();
-		await button("Bike trips").click();
-		expect((await closed).ok()).toBe(true);
 	}
-});
+}

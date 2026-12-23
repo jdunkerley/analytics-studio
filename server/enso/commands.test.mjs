@@ -50,7 +50,13 @@ test("source discovery and free-form writes require the server's editing capabil
 						...suggestion,
 						name: "new",
 						isStatic: true,
-						arguments: [{ name: "columns", reprType: "Vector" }],
+						arguments: [
+							{
+								name: "columns",
+								reprType:
+									"Standard.Base.Data.Vector.Vector Standard.Base.Data.Vector.Vector | Standard.Table.Column.Column",
+							},
+						],
 					},
 				},
 			],
@@ -102,6 +108,17 @@ test("source discovery and free-form writes require the server's editing capabil
 		adapter.plan(session, editable, { ...edit, commands: [create] }).status,
 		"rejected",
 	);
+	live.snapshot.entries[0].suggestion.arguments[0].reprType =
+		"Standard.Base.Data.Text.Text";
+	const incompatible = discoverMethods(live, editable, query).components[0];
+	assert.equal(
+		adapter.plan(live, editable, {
+			...edit,
+			commands: [{ ...create, operationId: incompatible.key }],
+		}).status,
+		"rejected",
+	);
+	assert.equal(adapter.supported(incompatible, true), false);
 });
 test("validates SDK create against current runtime methods and refuses arbitrary commands", () => {
 	const check = (overrides) =>

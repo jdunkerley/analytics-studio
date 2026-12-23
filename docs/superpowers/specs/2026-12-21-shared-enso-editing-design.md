@@ -42,6 +42,11 @@ this on a shared host or in the ordinary preview build. Preserve same-origin,
 loopback, owner, project, body-size and revision checks on every write.
 Reject encoded edit requests above 64 KiB before upload and retain the
 draft for correction. Enforce the same byte limit on the server.
+The server opt-in authorises execution for all eligible local clients,
+meaning those that pass the loopback, same-origin and session checks.
+Studio's prompts prevent accidental execution by its user and are not
+verified by the server. Document the file and network exposure beside the
+opt-in. A server-verified confirmation is out of scope for local development.
 Never accept executable paths, shell commands or project paths from the UI.
 Reject unsupported modes on the server even if the UI is bypassed.
 
