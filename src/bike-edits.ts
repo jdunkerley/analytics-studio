@@ -25,6 +25,38 @@ function numberText(value: unknown) {
 		throw Error("Enter a non-negative safe integer.");
 	return String(value);
 }
+function cardEdit(
+	command: GraphCommand,
+	steps: ReturnType<typeof bikeSteps>,
+): GraphCommand {
+	if (command.kind !== "configure") return command;
+	const [value] = command.values;
+	if (
+		command.producer ||
+		command.values.length !== 1 ||
+		typeof value !== "string"
+	)
+		throw Error("Expected a single card input.");
+	if (
+		command.operationId === bikeComponents.Filter.key &&
+		command.nodeId === "busy"
+	) {
+		const producer = steps.find((s) => s.editableValue && s.name === value);
+		return {
+			kind: "setInput",
+			target: { nodeId: command.nodeId, portId: "at_least" },
+			binding: producer
+				? {
+						kind: "connection",
+						source: { nodeId: producer.id, portId: "result" },
+					}
+				: { kind: "literal", value },
+		};
+	}
+	if (command.operationId !== bikeComponents.Number.key)
+		throw Error("Expected a Number value.");
+	return { kind: "setValue", nodeId: command.nodeId, value };
+}
 export function planBikeEdit(
 	snapshot: WorkflowSnapshot,
 	commands: readonly GraphCommand[],
@@ -35,8 +67,9 @@ export function planBikeEdit(
 	const affected = new Set<string>();
 	const removed = new Set<string>();
 	const descriptions: string[] = [];
-	for (const cmd of commands) {
+	for (const command of commands) {
 		const steps = bikeSteps(parseBikeSource(source, external));
+		const cmd = cardEdit(command, steps);
 		const doc = { source, steps };
 		function find(id: string) {
 			const step = steps.find((s) => s.id === id);

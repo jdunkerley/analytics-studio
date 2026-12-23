@@ -672,3 +672,37 @@ it.each(["erased", "submitted untouched"])(
 		expect(onCalls).toHaveBeenLastCalledWith("idle");
 	},
 );
+
+it("releases the inline guard when Escape is pressed on the selector", () => {
+	const { onCalls, field } = inlineCanvas("feed");
+	fireEvent.change(field, { target: { value: "" } });
+	const number = screen.getByRole("spinbutton");
+	fireEvent.change(number, { target: { value: "1.5" } });
+	fireEvent.blur(number);
+	expect(onCalls).toHaveBeenLastCalledWith("draft");
+	fireEvent.keyDown(screen.getByRole("combobox"), { key: "Escape" });
+	expect(screen.queryByRole("alert")).toBeNull();
+	expect(screen.queryByRole("spinbutton")).toBeNull();
+	expect(onCalls).toHaveBeenLastCalledWith("idle");
+});
+
+it("does not resubmit unchanged rejected text on another Enter", async () => {
+	const { field, remote } = inlineCanvas();
+	const write = remote.writer.commitGraphEdit;
+	write.mockRejectedValueOnce(Error("Rejected by the engine"));
+	const enter = (value?: string) => {
+		const input = screen.getByLabelText("count rows");
+		input.focus();
+		if (value) fireEvent.change(input, { target: { value } });
+		fireEvent.keyDown(input, { key: "Enter" });
+	};
+	enter("3");
+	await screen.findByText(/Rejected by the engine/);
+	expect(write).toHaveBeenCalledOnce();
+	expect(field.isConnected).toBe(true);
+	enter();
+	await Promise.resolve();
+	expect(write).toHaveBeenCalledOnce();
+	enter("4");
+	await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+});

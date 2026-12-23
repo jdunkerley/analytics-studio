@@ -63,7 +63,18 @@ test("build, inspect and reopen a workflow by keyboard", async ({
 	await p.setViewportSize({ width: 1280, height: 900 });
 	await pick("num", "Number");
 
+	const number = card("minimum").getByRole("spinbutton", { name: "Value" });
+	await expect(number).toHaveValue("200");
+	await expect(b("Change expression for minimum")).toHaveCount(0);
+	await number.fill("210");
+	await number.press("Enter");
+	await expect(card("minimum")).toContainText("210");
+	await expect(b("Add source")).toBeEnabled();
+	await expect(number).toBeFocused();
+	await number.fill("200");
+	await number.press("Enter");
 	await expect(card("minimum")).toContainText("200");
+	await b("Add source").focus();
 	await expect(card("minimum")).toHaveCSS("grid-column-start", "2");
 	await expect(slot).toHaveCSS("grid-column-start", "3");
 	await pick("fil", "Filter · from stations");
@@ -112,7 +123,8 @@ test("build, inspect and reopen a workflow by keyboard", async ({
 	});
 	await enter("Trace busy at_least to minimum");
 	await expect(card("minimum")).toBeFocused();
-	await enter("Change expression for minimum");
+	await number.focus();
+	await p.keyboard.press("ControlOrMeta+a");
 	await p.keyboard.insertText("160");
 	await p.keyboard.press("Enter");
 	await expect(card("total")).toContainText("757");

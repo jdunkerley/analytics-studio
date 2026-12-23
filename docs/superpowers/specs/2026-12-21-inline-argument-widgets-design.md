@@ -83,6 +83,15 @@ wherever a card has arguments. Put backend syntax, binding, validation
 and execution in SDK adapters. Never infer an operation from a project name.
 Keep Execute for later.
 
+Structured uses the card selector for optional feeds. The port menu keeps
+swap and insertion actions. The adapter prefixes numeric sources with
+**From** because a source name can also be a valid literal. Store the
+selected native node ID. Preserve exact whitespace in choice values and
+make unusual spacing visible in the labels. Validate prospective wires
+without generating card menus for every target. Keep only the selected
+output on each Structured card and list compatible alternatives on focus.
+Use Remove to clear a connected feed.
+
 ## Interaction
 
 - Drag the output + to empty canvas or click it to open the same picker
@@ -117,7 +126,9 @@ choices, default, current binding and editability. Each adapter resolves
 its real metadata. Route edits through the existing revision-checked
 preview and commit flow. Commit valid field changes on Enter or blur and
 direct selections immediately. Preserve rejected drafts without resubmitting
-unchanged rejected text. Keep pending, disconnected and stale protections.
+unchanged rejected text. An adapter that restores the same graph after a
+failed evaluation, such as Bike, can allow Enter to retry that value.
+Keep pending, disconnected and stale protections.
 Update source, ports, previews, Inspector and history from confirmed state.
 Keep live Code as the escape hatch for complex expressions.
 

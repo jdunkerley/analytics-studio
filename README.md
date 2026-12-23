@@ -20,8 +20,15 @@ Choose **Structured graph** under **File** to edit a graph without
 Code or execution. Add two tables with **+ Source**, add a Filter and Join
 with the **+** on an output, then drag the second table output to the unbound right
 input and confirm the connection. You can also activate the output with the keyboard and choose the
-input. Select an input to clear, swap or insert. Select a name or number to edit it inline. The card menu offers
-delete and, for filters, move and bypass. Moving a filter reconnects
+input. Use the card’s **+** to reveal **minimum** on Filter or **right**
+on Join. Choose a table for Join. For Filter, enter a number or choose
+**From** followed by the source name. Choose **Enter a value** to replace
+a connection with a number. Remove the argument to leave the input unbound.
+A Number starts at zero. Edit its value on the card and press Enter or
+leave the field to commit. Escape restores the previous value.
+Select a port to swap or insert. Choosing Filter or Join inserts it
+immediately. Use **+** on the new card to add optional inputs.
+The card menu offers delete and, for filters, move and bypass. Moving a filter reconnects
 all its old consumers to the upstream table before inserting it on one wire.
 
 Edits, undo and redo save automatically in this browser, separately from Bike.
@@ -65,7 +72,8 @@ valid versions. Local typing history resets when another edit replaces Code.
 
 The filter accepts a non-negative safe integer or a reference. Add a
 second number such as `higher = 300` before the filter in Code.
-Use **Reconnect** to choose either number or a literal. Each change has
+Use **at_least** on the Filter card to select a number or choose **Enter a value**
+and type a threshold. Each change has
 its own Undo. Activate an input dot with Enter or a click to focus its
 producer. A member call’s receiver dot follows the first line of the expression.
 Folding moves it to the heading. Editing shows the complete call.
@@ -105,9 +113,10 @@ From the **File** menu beside the title choose **New Project** and
 choose **Add**. Use **+ Source** in the next canvas column or a table's
 **+** for compatible steps.
 
-1. Choose **Number**, keep the name `minimum` and enter 200.
+1. Choose **Number**. The `minimum` card starts at 200. Edit its whole-number
+   value directly on the card and press Enter or leave the field.
 2. Search for **Filter** from stations. Keep Trips and select minimum
-   for `at_least`, or choose **Enter a literal** and type 200.
+   for `at_least`, or choose **Enter a value** and type 200.
 3. Choose **Sum** from busy. The result is 596. Toggle **Profile** on
    busy to see a mean of 298.
 
@@ -142,8 +151,9 @@ In the editable example choose **+ Source**, then **Sum · from stations**.
 The new branch totals 855 alongside the filtered total of 596. Choose
 **Remove** from the busy icon menu and confirm stations as the replacement for every
 consumer. Both sums now show 855. Choose **Insert filter** from either sum’s icon menu
-and enter 200 to filter only that input. This inserts a literal threshold.
-Use Reconnect to bind it to an existing number. Cancel leaves history unchanged.
+or the wire’s **+**. Selecting the component immediately filters only that input
+with a threshold of 200. Edit the threshold on the new card.
+Select an existing number in **at_least** to connect it. Cancel leaves history unchanged.
 The source cannot be removed without a compatible replacement.
 
 In Code, put the caret inside a table expression and press **Ctrl+Space**

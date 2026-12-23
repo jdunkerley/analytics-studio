@@ -12,6 +12,7 @@ import {
 } from "@/ui/icons";
 import { AsyncComponents } from "./add-step";
 import { CardArguments } from "./arguments";
+import { Calls } from "./calls";
 import { CardForm } from "./card-form";
 import { Ports } from "./graph";
 import type { CanvasEditor } from "./graph-edit";
@@ -65,8 +66,12 @@ export function StepView({
 	const rename = canEdit ? session : capabilities?.rename ? remote : undefined;
 	const multiline =
 		capabilities?.setExpression && step && /[\r\n]/.test(step.expression);
+	const calls = useContext(Calls);
+	const inlineValue =
+		step?.editableValue &&
+		calls?.list.some((c) => c.id === step.id && c.existing);
 	const expression =
-		canEdit && (step?.editableExpression || step?.editableValue)
+		canEdit && !inlineValue && (step?.editableExpression || step?.editableValue)
 			? session
 			: capabilities?.setExpression && !multiline
 				? remote
@@ -190,7 +195,7 @@ export function StepView({
 					{native ? (
 						<StepEdit
 							field="name"
-							step={{ id: node.id, name: node.name, value: "" }}
+							step={{ id: node.id, name: node.name }}
 							session={native}
 						/>
 					) : step && rename ? (
@@ -256,7 +261,7 @@ export function StepView({
 			{!step && !native && node.bindings?.length && steps ? (
 				<Ports step={node} steps={steps} />
 			) : null}
-			{native && (
+			{native && !!node.inputs?.length && (
 				<div className="grid grid-flow-col auto-cols-fr gap-2 py-2">
 					{node.inputs?.map((p, i) => {
 						const source =
@@ -271,19 +276,7 @@ export function StepView({
 									? "Missing"
 									: "Unbound";
 						const target = { nodeId: node.id, portId: p.id };
-						if (p.id === "value")
-							return (
-								<StepEdit
-									key={p.id}
-									field="value"
-									step={{
-										id: node.id,
-										name: node.name,
-										value: value ?? "",
-									}}
-									session={native}
-								/>
-							);
+
 						return (
 							<button
 								type="button"

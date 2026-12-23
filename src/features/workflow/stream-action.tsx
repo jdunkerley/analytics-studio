@@ -52,6 +52,44 @@ export function StreamAction({
 			(b) => b.argument === insert?.argument && b.stepId === s.id,
 		),
 	);
+	const immediate = !!insert && session.graphControls;
+	async function commit(value: string) {
+		if (pending) return;
+		const graph = trigger.current?.closest(".stream-graph");
+		setPending(true);
+		setError("");
+		try {
+			await changeStep(
+				session,
+				{
+					id: step.id,
+					name: step.name,
+					stream: insert
+						? {
+								kind: "insert",
+								argument: insert.argument,
+								value,
+							}
+						: { kind: "remove", replacement: value },
+				},
+				openedAt,
+			);
+			setOpen(false);
+			requestAnimationFrame(() =>
+				graph
+					?.querySelector<HTMLElement>(
+						`[data-node="${CSS.escape(insert ? step.id : value)}"]`,
+					)
+					?.focus(),
+			);
+		} catch (reason) {
+			setError(
+				reason instanceof Error ? reason.message : "Could not update input.",
+			);
+		} finally {
+			setPending(false);
+		}
+	}
 	if (onWire && (!insert || !source)) return null;
 	const label =
 		onWire && source && insert
@@ -137,113 +175,82 @@ export function StreamAction({
 									{insert && (
 										<ComponentBrowser
 											disabled={pending}
-											onMatch={setMatched}
+											onMatch={immediate ? undefined : setMatched}
 											entries={[
 												{
 													id: insert.label,
 													label: insert.label,
 													component: insert.component,
 													inputs: `${source?.name ?? insert.argument} · ${parameterLabel}`,
-													select: () =>
-														dialog.current
-															?.querySelector<HTMLInputElement>(
-																"input[name=value]",
-															)
-															?.focus(),
+													select: immediate
+														? () => void commit(insert.defaultValue)
+														: () =>
+																dialog.current
+																	?.querySelector<HTMLInputElement>(
+																		"input[name=value]",
+																	)
+																	?.focus(),
 												},
 											]}
 										/>
 									)}
-									<form
-										id={formId}
-										className={insert ? "space-y-2" : "space-y-4"}
-										onSubmit={async (e) => {
-											e.preventDefault();
-											if (pending || !matched) return;
-											const value = String(
-												new FormData(e.currentTarget).get("value") ?? "",
-											);
-											const graph = trigger.current?.closest(".stream-graph");
-											setPending(true);
-											setError("");
-											try {
-												await changeStep(
-													session,
-													{
-														id: step.id,
-														name: step.name,
-														stream: insert
-															? {
-																	kind: "insert",
-																	argument: insert.argument,
-																	value,
-																}
-															: { kind: "remove", replacement: value },
-													},
-													openedAt,
+									{!immediate && (
+										<form
+											id={formId}
+											className={insert ? "space-y-2" : "space-y-4"}
+											onSubmit={async (e) => {
+												e.preventDefault();
+												if (pending || !matched) return;
+												const value = String(
+													new FormData(e.currentTarget).get("value") ?? "",
 												);
-												setOpen(false);
-												requestAnimationFrame(() =>
-													graph
-														?.querySelector<HTMLElement>(
-															`[data-node="${CSS.escape(insert ? step.id : value)}"]`,
-														)
-														?.focus(),
-												);
-											} catch (reason) {
-												setError(
-													reason instanceof Error
-														? reason.message
-														: "Could not update input.",
-												);
-											} finally {
-												setPending(false);
-											}
-										}}
-									>
-										{insert ? (
-											<label hidden={!matched} className="block">
-												{parameterLabel}
-												<input
-													name="value"
-													inputMode="numeric"
-													className="block mt-1 w-full rounded-md border border-line p-2"
-													required
-													defaultValue={insert.defaultValue}
-													disabled={pending || !matched}
-												/>
-											</label>
-										) : (
-											<>
-												<p>
-													Replace this input for{" "}
-													{consumers.map((s) => s.name).join(", ") ||
-														"no downstream steps"}
-													.
-												</p>
-												<label className="block">
-													Replacement
-													<select
+												await commit(value);
+											}}
+										>
+											{insert ? (
+												<label hidden={!matched} className="block">
+													{parameterLabel}
+													<input
 														name="value"
+														inputMode="numeric"
 														className="block mt-1 w-full rounded-md border border-line p-2"
-														disabled={pending}
-													>
-														{choices.map((s) => (
-															<option key={s.id} value={s.id}>
-																{s.name}
-															</option>
-														))}
-													</select>
+														required
+														defaultValue={insert.defaultValue}
+														disabled={pending || !matched}
+													/>
 												</label>
-											</>
-										)}
-										{error && <p role="alert">{error}</p>}
-									</form>
+											) : (
+												<>
+													<p>
+														Replace this input for{" "}
+														{consumers.map((s) => s.name).join(", ") ||
+															"no downstream steps"}
+														.
+													</p>
+													<label className="block">
+														Replacement
+														<select
+															name="value"
+															className="block mt-1 w-full rounded-md border border-line p-2"
+															disabled={pending}
+														>
+															{choices.map((s) => (
+																<option key={s.id} value={s.id}>
+																	{s.name}
+																</option>
+															))}
+														</select>
+													</label>
+												</>
+											)}
+										</form>
+									)}
+									{error && <p role="alert">{error}</p>}
 								</>
 							)}
 						</div>
 						<div className={insert ? "shrink-0 pt-2" : "pt-4"}>
-							{!conflict && !unavailable && (
+							{!immediate && !conflict && !unavailable && (
 								<button
 									form={formId}
 									type="submit"

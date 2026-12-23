@@ -78,6 +78,14 @@ it("retains the same output on rename and previews incompatible drops", () => {
 			"tail",
 		),
 	).toBe("renamed");
+	for (const portId of ["right", "#1"]) {
+		const bound = { ...sig, arguments: [{ ...mixed, portId }] };
+		expect(
+			argumentTargets(graph, { nodeId: "tail", portId: "result" }, [
+				{ id: "zip", name: "zip", op: bound, values: ["tail"] },
+			]),
+		).toEqual([]);
+	}
 	const same = argumentTargets(graph, { nodeId: "tail", portId: "result" }, [
 		{ id: "zip", name: "zip", op, values: ["tail", ""] },
 	]);
@@ -376,6 +384,35 @@ it("keeps an empty card ID pending through overlapping edits and history actions
 	expect(session.read().pending).toBeUndefined();
 	await again();
 	expect(writes).toBe(1);
+});
+
+it("cancels only the rejected field on an existing call without creating a redo entry", async () => {
+	const session = new CallSession();
+	const reject = async () => {
+		throw Error("Rejected");
+	};
+	const existing = {
+		...zipDraft,
+		existing: true,
+		op: { ...zipDraft.op, defaults: ["tail", ""] },
+	};
+	await session.update({ ...existing, values: ["tail", '"bad"'] }, reject);
+	function rejectedDraft() {
+		const draft = session.read().drafts[0];
+		if (!draft) throw Error("Expected a rejected edit");
+		return draft;
+	}
+	const failed = rejectedDraft();
+	expect(failed.error).toBe("Rejected");
+	session.cancelArgument(failed, 0);
+	expect(session.read().drafts).toEqual([failed]);
+	session.cancelArgument(failed, 1);
+	expect(session.read().drafts).toEqual([]);
+	expect(session.read().removed).toEqual([]);
+	expect(session.restore()).toBe(false);
+	await session.update({ ...existing, values: ["other", '"bad"'] }, reject);
+	session.cancelArgument(rejectedDraft(), 1);
+	expect(session.read().drafts).toHaveLength(1);
 });
 
 it("publishes fresh wire metadata at the same revision exactly once", () => {

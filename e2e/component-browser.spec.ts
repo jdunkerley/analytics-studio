@@ -81,28 +81,18 @@ test("browse compatible components and share favourites with wire insertion", as
 		"true",
 	);
 	await expect(panel).toBeInViewport({ ratio: 1 });
-	await expect(button("Insert")).toBeInViewport({ ratio: 1 });
+	await expect(button("Insert filter")).toBeInViewport({ ratio: 1 });
 	if (process.env.CAPTURE_BROWSER)
 		await page.screenshot({ path: ".playwright/components-wire.png" });
 	// Exercise overflow independently of font metrics on the host.
 	const constraint = await page.addStyleTag({
 		content: ".component-panel { max-height: 240px !important }",
 	});
-	await expect(button("Insert")).toBeInViewport({ ratio: 1 });
 	await expect(button("Cancel")).toBeInViewport({ ratio: 1 });
 	await constraint.evaluate((node) => node.parentNode?.removeChild(node));
 	await search.fill("unavailable");
-	await expect(button("Insert")).toBeHidden();
+	await expect(button("Insert filter")).toBeHidden();
 	await expect(button("Cancel")).toBeVisible();
-	await search.fill("where");
-	await search.press("Enter");
-	await expect(page.getByLabel("Minimum trips")).toBeFocused();
-	await page.getByLabel("Minimum trips").fill("-1");
-	await button("Insert").click();
-	await expect(panel.getByRole("alert")).toContainText("non-negative");
-	await expect(search).toHaveValue("where");
-	await search.fill("unavailable");
-	await expect(panel.getByRole("alert")).toBeVisible();
 	await search.focus();
 	await page.keyboard.press("Escape");
 	await expect(wire).toBeFocused();
@@ -111,7 +101,13 @@ test("browse compatible components and share favourites with wire insertion", as
 	await expect(button("Insert filter")).toHaveAccessibleDescription(
 		/stations · Minimum trips/,
 	);
-	await expect(button("Insert")).toBeEnabled();
-	await button("Cancel").click();
-	await expect(total).toContainText("855");
+	await expect(button("Insert")).toHaveCount(0);
+	await expect(page.getByLabel("Minimum trips")).toHaveCount(0);
+	await search.fill("where");
+	await search.press("Enter");
+	await expect(panel).toHaveCount(0);
+	await expect(total).toContainText("596");
+	await expect(
+		page.getByRole("article", { name: "busy" }).getByRole("spinbutton"),
+	).toHaveValue("200");
 });

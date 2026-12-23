@@ -34,6 +34,21 @@ export const bikeComponents = {
 	},
 };
 
+export const bikeNumberArgument = {
+	label: "Value",
+	choices: [],
+	literal: true,
+	widget: "integer" as const,
+};
+export function thresholdArgument(choices: string[]) {
+	return {
+		label: "at_least",
+		feeds: choices,
+		widget: "integer" as const,
+		choices,
+		literal: true,
+	};
+}
 export function bikeOperations({
 	source,
 	steps,
@@ -117,7 +132,7 @@ export function bikeOperations({
 		offer(
 			"Number",
 			numbers.length ? "higher" : "minimum",
-			[{ label: "Value", choices: [], literal: true }],
+			[bikeNumberArgument],
 			(v) => String(v[0]),
 		);
 	const column = { label: "Column", choices: ["Trips"] };
@@ -125,16 +140,7 @@ export function bikeOperations({
 		offer(
 			"Filter",
 			"busy",
-			[
-				column,
-				{
-					label: "at_least",
-					feeds: numbers.map((s) => s.name),
-					widget: "integer",
-					choices: numbers.map((s) => s.name),
-					literal: true,
-				},
-			],
+			[column, thresholdArgument(numbers.map((s) => s.name))],
 			(v) =>
 				table.name + '.filter(column="' + v[0] + '", at_least=' + v[1] + ")",
 			table.id,

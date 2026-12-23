@@ -1,4 +1,5 @@
 import {
+	argumentChoices,
 	booleanArgument,
 	feedPort,
 	type GraphSnapshot,
@@ -10,22 +11,56 @@ import {
 import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { Calls } from "./calls";
 
+// Preserve the exact option value even when HTML collapses whitespace in a label.
+function choiceLabel(v: string) {
+	return v
+		.replace(/[\\␠↵␍⇥␌]/g, (marker) => "\\" + marker)
+		.replace(/^ +| +$| {2,}|[\r\n\t\f]/g, (space) =>
+			space
+				.replaceAll(" ", "␠")
+				.replaceAll("\n", "↵")
+				.replaceAll("\r", "␍")
+				.replaceAll("\t", "⇥")
+				.replaceAll("\f", "␌"),
+		)
+		.replace(
+			/(?! )[\p{Z}\p{Cc}\p{Cf}]/gu,
+			(ch) => "\\u{" + ch.codePointAt(0)?.toString(16).toUpperCase() + "}",
+		);
+}
+
 type Parameter = Operation["arguments"][number];
 export function ArgumentWidget({
 	argument: a,
+	consumer,
 	choiceGraph,
+	rejected,
+	existing,
 	value,
 	disabled,
 	commit,
 	cancel,
 }: {
 	argument: Parameter;
+	consumer?: string;
 	choiceGraph?: GraphSnapshot;
+	rejected?: boolean;
+	existing?: boolean;
 	value: string;
 	disabled: boolean;
 	commit: (v: string) => void;
 	cancel: () => void;
 }) {
+	const [expanded, expand] = useState(false);
+	// A rejected output is only among the deferred choices, so keep them loaded.
+	const deferred =
+		rejected &&
+		a.outputChoicePrefix !== undefined &&
+		!a.choices.includes(value);
+	const choices =
+		expanded || deferred
+			? argumentChoices(a, choiceGraph, consumer)
+			: a.choices;
 	const kind =
 		value &&
 		a.widget &&
@@ -52,6 +87,18 @@ export function ArgumentWidget({
 	}, [edits, unsubmitted]);
 	const field = useRef<HTMLInputElement>(null);
 	const selector = useRef<HTMLSelectElement>(null);
+	const [submitted, setSubmitted] = useState<"field" | "selector">();
+	useLayoutEffect(() => {
+		if (!submitted || disabled) return;
+		setSubmitted(undefined);
+		// Restoring a feed removes the field that submitted it.
+		const removed = submitted === "field" && !field.current;
+		if (
+			(error || rejected || existing || removed) &&
+			document.activeElement === document.body
+		)
+			(submitted === "selector" || removed ? selector : field).current?.focus();
+	}, [submitted, disabled, error, rejected, existing]);
 	// A label can be reassigned between typing and blur. Keep the output selected at entry time.
 	const typedPort = useRef<PortRef | undefined>(undefined);
 	// Rediscovery may rename the current feed while its replacement is being typed.
@@ -70,6 +117,13 @@ export function ArgumentWidget({
 		onKeyDown: (e: React.KeyboardEvent) => {
 			if (e.key === "Escape") {
 				e.stopPropagation();
+				dirty.current = false;
+				mark(false);
+				typedPort.current = undefined;
+				set(text);
+				editLiteral(!selected);
+				report("");
+				if (selected || rejected) selector.current?.focus();
 				cancel();
 			}
 		},
@@ -78,7 +132,7 @@ export function ArgumentWidget({
 		className:
 			"min-w-0 rounded-md border border-line bg-[var(--surface)] px-2 py-1",
 	};
-	if (/[\r\n]/.test(text))
+	if (!selected && /[\r\n]/.test(text))
 		return (
 			<>
 				<pre>{text}</pre>
@@ -130,8 +184,17 @@ export function ArgumentWidget({
 		</>
 	);
 	if (booleanControl && !a.choices.length) return booleanControl;
-	const select = a.choices.length > 0 || a.editor === "feed";
+	const select =
+		a.outputChoicePrefix !== undefined ||
+		a.choices.length > 0 ||
+		a.editor === "feed";
 	const literal = a.editor !== "feed" && (!select || a.literal);
+	const placeholder = literal ? "Enter a value" : "Connect an output";
+	// Only an unprefixed feed can share its spelling with a literal.
+	const typing =
+		literal &&
+		editingLiteral &&
+		!(a.outputChoicePrefix !== undefined && choices.includes(entry));
 	const type =
 		kind === "integer" || kind === "float"
 			? "number"
@@ -146,7 +209,9 @@ export function ArgumentWidget({
 				<select
 					ref={selector}
 					{...attrs}
-					value={!editingLiteral && a.choices.includes(entry) ? entry : ""}
+					onFocus={() => expand(true)}
+					onBlur={() => expand(false)}
+					value={!typing && choices.includes(entry) ? entry : ""}
 					onChange={(e) => {
 						const v = e.target.value;
 						typedPort.current = undefined;
@@ -155,19 +220,24 @@ export function ArgumentWidget({
 						report("");
 						dirty.current = false;
 						set(v);
-						if (v) commit(v);
+						if (v) {
+							if (document.activeElement === e.currentTarget)
+								setSubmitted("selector");
+							commit(v);
+						}
 					}}
 				>
-					<option value="">
-						{literal ? "Enter a value" : "Connect an output"}
+					<option value="" disabled={!literal && selected}>
+						{placeholder}
 					</option>
-					{a.choices.map((v) => (
-						<option key={v}>{v}</option>
+					{choices.map((v) => (
+						<option key={v} value={v}>
+							{v === placeholder ? "\\" + v : choiceLabel(v)}
+						</option>
 					))}
 				</select>
 			)}
-			{literal &&
-				editingLiteral &&
+			{typing &&
 				(booleanControl || (
 					<input
 						ref={field}
@@ -213,22 +283,20 @@ export function ArgumentWidget({
 							set(e.target.value);
 						}}
 						onKeyDown={(e) => {
-							if (e.key === "Escape") {
-								e.stopPropagation();
-								dirty.current = false;
-								mark(false);
-								typedPort.current = undefined;
-								set(text);
-								editLiteral(!selected);
-								report("");
-								if (selected) selector.current?.focus();
-								cancel();
-							} else if (e.key === "Enter") {
+							attrs.onKeyDown(e);
+							if (e.key === "Enter") {
 								e.preventDefault();
+								if (rejected && value && entry === text) {
+									setSubmitted("field");
+									dirty.current = false;
+									commit(value);
+									return;
+								}
 								dirty.current =
 									(kind === "string" && !value) ||
 									(entry !== text && !unfilled(entry)) ||
 									e.currentTarget.validity.badInput;
+								setSubmitted("field");
 								e.currentTarget.blur();
 							}
 						}}
@@ -317,11 +385,15 @@ export function CardArguments({ id }: { id: string }) {
 						<ArgumentWidget
 							key={id}
 							argument={a}
+							consumer={id}
 							choiceGraph={c.choiceGraph}
+							rejected={!!c.error}
+							existing={c.existing}
 							value={c.values[i] ?? ""}
 							disabled={disabled}
 							cancel={() => {
-								if (!c.values[i] && a.optional) {
+								const restored = actions.cancelArgument(c, i);
+								if (a.optional && !(restored ? restored.value : c.values[i])) {
 									focus.current = -1;
 									hide(i);
 								}

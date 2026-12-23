@@ -300,6 +300,11 @@ export function pickerOptions(
 }
 
 export type CallAdapter = {
+	displayGraph?: GraphSnapshot;
+	submitExisting?: (
+		edit: GraphEdit,
+		onRestored: (graph: GraphSnapshot) => void,
+	) => ReturnType<typeof submit>;
 	historyPosition?: number;
 	history?: WorkflowSession | StructuredGraph;
 	locked?: boolean;
@@ -338,7 +343,26 @@ export function callAdapter(
 		};
 	return {
 		graph: session.readGraph?.(),
+		displayGraph: session.lastConfirmedGraph,
 		writer: session.graphControls ? session : undefined,
+		async submitExisting(edit, onRestored) {
+			const openedAt = { current: edit.baseRevision };
+			try {
+				return await submitForm(session, edit.baseRevision, openedAt, () =>
+					submit(session, edit),
+				);
+			} catch (error) {
+				const restored = session.readGraph();
+				if (
+					restored &&
+					openedAt.current !== edit.baseRevision &&
+					restored.revision === openedAt.current &&
+					restored.graphId === edit.graphId
+				)
+					onRestored(restored);
+				throw error;
+			}
+		},
 		discovery: session,
 		historyPosition: session.historyPosition,
 		history: session,

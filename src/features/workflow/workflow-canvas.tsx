@@ -144,11 +144,17 @@ export function WorkflowCanvas({
 	const count = nodes.length;
 	const lastAppliedCount = useRef(count);
 	const wasAdding = useRef(false);
+	const adding =
+		calls.pending &&
+		calls.drafts.some((c) => c.id === calls.pendingId && !c.existing);
 	useLayoutEffect(() => {
-		if (calls.pending) wasAdding.current = true;
+		if (calls.pending) {
+			wasAdding.current = adding;
+			return;
+		}
 		if (status !== "applied") return;
-		const finished = wasAdding.current && !calls.pending;
-		wasAdding.current = calls.pending;
+		const finished = wasAdding.current;
+		wasAdding.current = false;
 		const previous = lastAppliedCount.current;
 		lastAppliedCount.current = count;
 		if (
@@ -156,7 +162,7 @@ export function WorkflowCanvas({
 			document.activeElement === document.body
 		)
 			addTrigger.current?.focus();
-	}, [status, count, addTrigger, calls.pending, local]);
+	}, [status, count, addTrigger, calls.pending, adding, local]);
 	useLayoutEffect(() => {
 		onForm?.(form);
 		return () => onForm?.(null);

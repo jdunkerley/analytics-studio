@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { ArgumentWidget } from "./arguments";
 
@@ -235,6 +235,24 @@ it.each(["enabled", "false"])(
 	},
 );
 
+it("commits explicit empty text even when another field was rejected", () => {
+	const commit = vi.fn();
+	render(
+		<ArgumentWidget
+			argument={{ label: "prefix", widget: "string", choices: [] }}
+			rejected
+			value=""
+			disabled={false}
+			commit={commit}
+			cancel={() => {}}
+		/>,
+	);
+	const input = screen.getByLabelText("prefix");
+	input.focus();
+	fireEvent.keyDown(input, { key: "Enter" });
+	expect(commit).toHaveBeenCalledWith('""');
+});
+
 it("distinguishes a text literal from a feed with the same spelling", () => {
 	const commit = vi.fn();
 	render(
@@ -310,3 +328,112 @@ it("still commits erased text over a connected output as empty text", () => {
 	fireEvent.blur(field);
 	expect(commit.mock.calls).toEqual([['""']]);
 });
+
+it.each([true, false])(
+	"returns focus to the selector when Enter restores a feed on existing=%s",
+	(existing) => {
+		render(
+			<ArgumentWidget
+				argument={{
+					widget: "integer",
+					label: "count",
+					literal: true,
+					choices: ["feed"],
+					feeds: ["feed"],
+				}}
+				existing={existing}
+				value="feed"
+				disabled={false}
+				commit={vi.fn()}
+				cancel={vi.fn()}
+			/>,
+		);
+		const select = screen.getByRole("combobox") as HTMLSelectElement;
+		fireEvent.change(select, { target: { value: "" } });
+		const number = screen.getByRole("spinbutton");
+		number.focus();
+		fireEvent.keyDown(number, { key: "Enter" });
+		expect(screen.queryByRole("spinbutton")).toBeNull();
+		expect(select.value).toBe("feed");
+		expect(document.activeElement).toBe(select);
+	},
+);
+
+it.each([
+	{ name: "Join", prefix: "", props: { editor: "feed" as const } },
+	{
+		name: "Filter",
+		prefix: "From ",
+		props: { widget: "float" as const, literal: true },
+	},
+])(
+	"keeps showing a rejected $name output in the selector",
+	({ prefix, props }) => {
+		const [a, b] = [`${prefix}A`, `${prefix}B`];
+		const port = (id: string) => ({ id, type: "table" });
+		const node = (id: string) => ({
+			id,
+			name: id,
+			inputs: [],
+			outputs: [port("result")],
+		});
+		const graph = {
+			graphId: "g",
+			revision: 1,
+			capabilities: { source: false, history: true, execution: false },
+			nodes: [
+				node("A"),
+				node("B"),
+				{
+					...node("join"),
+					inputs: [
+						{
+							id: "right",
+							type: "table",
+							role: "secondary" as const,
+							required: true,
+							binding: {
+								kind: "connection" as const,
+								source: { nodeId: "A", portId: "result" },
+							},
+						},
+					],
+				},
+			],
+		};
+		const view = (value: string, rejected = false) => (
+			<ArgumentWidget
+				argument={{
+					label: "right",
+					portId: "right",
+					type: "table",
+					...props,
+					outputChoicePrefix: prefix,
+					choices: [a],
+				}}
+				consumer="join"
+				choiceGraph={graph}
+				existing
+				rejected={rejected}
+				value={value}
+				disabled={false}
+				commit={vi.fn()}
+				cancel={vi.fn()}
+			/>
+		);
+		const { rerender } = render(view(a));
+		const select = screen.getByRole("combobox") as HTMLSelectElement;
+		act(() => select.focus());
+		expect([...select.options].map((o) => o.value)).toContain(b);
+		fireEvent.change(select, { target: { value: b } });
+		rerender(view(b, true));
+		expect(select.value).toBe(b);
+		expect(screen.queryByRole("spinbutton")).toBeNull();
+		act(() => select.blur());
+		expect(select.value).toBe(b);
+		expect(screen.queryByRole("spinbutton")).toBeNull();
+		rerender(view(a));
+		expect(select.value).toBe(a);
+		expect([...select.options].map((o) => o.value)).not.toContain(b);
+	},
+);

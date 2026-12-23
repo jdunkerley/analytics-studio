@@ -31,8 +31,10 @@ test("drag to literal, cancel, reject cycle, connect and undo once", async ({
 	page: p,
 }) => {
 	const b = (name: string) => button(p, name);
-	await b("Change expression for minimum").click();
-	await p.getByLabel("Value", { exact: true }).fill("160");
+	await p
+		.getByRole("article", { name: "minimum", exact: true })
+		.getByRole("spinbutton", { name: "Value" })
+		.fill("160");
 	await p.keyboard.press("Enter");
 	await expect(card(p, "total")).toContainText("757");
 	await b("Change expression for busy").click();

@@ -16,8 +16,8 @@ export function StepEdit({
 			session: WorkflowSession | RemotePicker;
 	  }
 	| {
-			step: { id: string; name: string; value: string };
-			field: "name" | "value";
+			step: { id: string; name: string };
+			field: "name";
 			session: CanvasEditor;
 	  }) {
 	const [error, setError] = useState("");
@@ -44,11 +44,7 @@ export function StepEdit({
 	const input = useRef<HTMLInputElement>(null);
 	const trigger = useRef<HTMLButtonElement>(null);
 	const rename = field === "name";
-	const label = rename
-		? "Name"
-		: "value" in step || step.editableValue
-			? "Value"
-			: "Expression";
+	const label = rename ? "Name" : step.editableValue ? "Value" : "Expression";
 	function close() {
 		setError("");
 		setOpen(false);
@@ -73,11 +69,7 @@ export function StepEdit({
 				ref={trigger}
 				className="cursor-text max-w-full text-left whitespace-pre-wrap [overflow-wrap:anywhere] hover:bg-white/5 rounded"
 				aria-label={
-					rename
-						? "Rename " + step.name
-						: field === "value"
-							? "Change value for " + step.name
-							: "Change expression for " + step.name
+					rename ? "Rename " + step.name : "Change expression for " + step.name
 				}
 				disabled={card.open}
 				onClick={() => {
@@ -88,13 +80,7 @@ export function StepEdit({
 					setOpen(true);
 				}}
 			>
-				{rename ? (
-					step.name
-				) : "value" in step ? (
-					step.value
-				) : (
-					<Expression step={step} />
-				)}
+				{rename ? step.name : <Expression step={step} />}
 			</button>
 		);
 	return (
@@ -132,13 +118,11 @@ export function StepEdit({
 							graph,
 							rename
 								? { kind: "rename", nodeId: step.id, name: entry }
-								: field === "expression"
-									? {
-											kind: "setExpression",
-											nodeId: step.id,
-											expression: entry,
-										}
-									: { kind: "setValue", nodeId: step.id, value: Number(entry) },
+								: {
+										kind: "setExpression",
+										nodeId: step.id,
+										expression: entry,
+									},
 						);
 						if ("discovery" in session) {
 							if (entry === input.current?.defaultValue) return close();
@@ -161,7 +145,7 @@ export function StepEdit({
 					}
 					return;
 				}
-				if ("value" in step) return;
+				if (!("expression" in step)) return;
 				const submission = changeStep(
 					session,
 					{
@@ -226,15 +210,7 @@ export function StepEdit({
 				name="entry"
 				required
 				disabled={pending}
-				type={field === "value" ? "number" : "text"}
-				step={field === "value" ? "any" : undefined}
-				defaultValue={
-					field === "name"
-						? step.name
-						: "value" in step
-							? step.value
-							: step.expression
-				}
+				defaultValue={rename ? step.name : step.expression}
 			/>
 			{error && (
 				<p className="w-full text-red-800" role="alert">

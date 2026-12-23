@@ -21,14 +21,51 @@ export function missingArguments(op: Signature, values: readonly string[]) {
 		!a.optional && !values[i] ? [a.label] : [],
 	);
 }
+/** Graph nodes are topologically ordered. Exclude this consumer and everything using it. */
+export function argumentChoices(
+	a: Argument,
+	graph?: GraphSnapshot,
+	consumer?: string,
+): readonly string[] {
+	if (a.outputChoicePrefix === undefined || !graph) return a.choices;
+	const owner =
+		consumer ??
+		graph.nodes.find((n) => n.parameters?.arguments.includes(a))?.id;
+	if (owner === undefined) return a.choices;
+	const excluded = new Set([owner]);
+	const choices: string[] = [];
+	for (const node of graph.nodes) {
+		if (
+			node.id === owner ||
+			node.inputs.some(
+				(i) =>
+					i.binding.kind === "connection" &&
+					excluded.has(i.binding.source.nodeId),
+			)
+		) {
+			excluded.add(node.id);
+			continue;
+		}
+		if (node.outputs.length === 1 && node.outputs[0]?.type === a.type)
+			choices.push(a.outputChoicePrefix + node.name);
+	}
+	return choices;
+}
 export function bindArgument(
 	op: Signature,
 	values: readonly string[],
 	index: number,
 	value: string,
+	graph?: GraphSnapshot,
+	consumer?: string,
 ) {
 	const a = op.arguments[index];
-	if (!a || (a.editor === "feed" && value && !a.choices.includes(value)))
+	if (
+		!a ||
+		(a.editor === "feed" &&
+			value &&
+			!argumentChoices(a, graph, consumer).includes(value))
+	)
 		throw Error("Choose a compatible output.");
 	const bound = feedName(a, value) ?? value;
 	return values.map((v, i) => (index === i ? bound : v));
@@ -52,7 +89,13 @@ export function feedPort(
 	a: Argument | undefined,
 	value: string,
 ): PortRef | undefined {
-	const name = a && feedName(a, value);
+	if (!a) return;
+	const name =
+		a.outputChoicePrefix === undefined
+			? feedName(a, value)
+			: argumentChoices(a, graph).includes(value)
+				? value.slice(a.outputChoicePrefix.length)
+				: undefined;
 	if (!name) return;
 	const n = graph.nodes.find((n) => n.name === name);
 	if (n?.outputs.length === 1 && n.outputs[0])
@@ -65,12 +108,16 @@ export function refreshFeed(
 	value: string,
 ) {
 	if (!a) return value;
+	const choices =
+		a.outputChoicePrefix === undefined ? feeds(a) : argumentChoices(a, graph);
 	if (!port)
-		return a.editor === "feed" && !feeds(a).includes(value) ? "" : value;
+		return a.editor === "feed" && !choices.includes(value) ? "" : value;
 	const node = graph.nodes.find(
 		(n) => n.id === port.nodeId && n.outputs.some((p) => p.id === port.portId),
 	);
-	return node && feeds(a).includes(node.name) ? node.name : "";
+	if (!node) return "";
+	const choice = (a.outputChoicePrefix ?? "") + node.name;
+	return choices.includes(choice) ? choice : "";
 }
 /** Project editable argument slots into the same target discovery used by persisted ports. */
 export function argumentTargets(
@@ -97,7 +144,12 @@ export function argumentTargets(
 			name: c.name,
 			outputs: c.id === source.id ? source.outputs : [],
 			inputs: c.op.arguments.flatMap((a, i) => {
-				if (!a.feeds && a.editor !== "feed") return [];
+				if (
+					a.portId !== undefined ||
+					a.outputChoicePrefix !== undefined ||
+					(!a.feeds && a.editor !== "feed")
+				)
+					return [];
 				const bound = feedPort(graph, a, c.values?.[i] ?? "");
 				return [
 					{
