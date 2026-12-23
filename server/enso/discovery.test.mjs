@@ -218,3 +218,21 @@ test("child overrides hide ancestor names and retain distinct same-level extensi
 		],
 	);
 });
+
+test("refresh preserves SDK conflict and missing port responses", () => {
+	const graph = { graphId: "g", revision: 1, nodes: [] };
+	const request = {
+		graphId: "g",
+		revision: 0,
+		context: { kind: "append", producer: { nodeId: "missing", portId: "out" } },
+	};
+	assert.equal(
+		discoverMethods({ refreshing: true }, graph, request).kind,
+		"conflict",
+	);
+	assert.equal(
+		discoverMethods({ refreshing: true }, graph, { ...request, revision: 1 })
+			.message,
+		"Output unavailable.",
+	);
+});

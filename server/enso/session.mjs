@@ -160,8 +160,19 @@ function gap(baseline, batch, entries) {
 		return false;
 	if (batch.currentVersion > baseline + batch.updates.length) return true;
 	// Project batches may add and then modify the same entry.
+	let increments = 0;
 	const introduced = new Set();
 	for (const change of batch.updates) {
+		// The engine attaches reexports to new methods without advancing the version.
+		if (
+			!(
+				change?.type === "Modify" &&
+				introduced.has(change.id) &&
+				"reexport" in change &&
+				Object.keys(change).length === 3
+			)
+		)
+			increments++;
 		if (
 			change?.type === "Add" &&
 			change.suggestion?.module === "local.Studio.Main"
@@ -173,7 +184,7 @@ function gap(baseline, batch, entries) {
 		)
 			return true;
 	}
-	return false;
+	return batch.currentVersion > baseline + increments;
 }
 function validFields(s) {
 	return (
@@ -195,7 +206,11 @@ function validFields(s) {
 		(s.type !== "method" || Array.isArray(s.arguments))
 	);
 }
-export function initialSuggestions(initial, buffered) {
+export function initialSuggestions(
+	initial,
+	buffered,
+	covered = buffered.length,
+) {
 	const entries = new Map();
 	let baseline;
 	const hasGap = (batch) => gap(baseline, batch, entries);
@@ -242,9 +257,10 @@ export function initialSuggestions(initial, buffered) {
 	merge(initial);
 	// A populated snapshot covers notifications through its version.
 	// An empty streaming reply still needs its same-version library batches.
-	for (const batch of buffered) {
+	for (const [position, batch] of buffered.entries()) {
 		if (invalid) break;
 		if (
+			position >= covered ||
 			!initial.entries.length ||
 			batch.currentVersion > initial.currentVersion
 		)
@@ -262,20 +278,38 @@ export function initialSuggestions(initial, buffered) {
 		},
 	};
 }
-function tableReady(entries) {
-	for (const { suggestion } of entries.values())
+// A streamed reset has no completion event. Wait for the project and the
+// receiver families the example exposes, regardless of notification order.
+function suggestionsReady(entries, needsTable = true) {
+	let project = false,
+		number = !needsTable,
+		table = !needsTable;
+	for (const { suggestion: s } of entries.values()) {
+		if (s.type !== "method" || s.fromCatalogue) continue;
+		if (s.module === "local.Studio.Main" && s.name === "main") project = true;
 		if (
-			suggestion.module === "Standard.Table.Table" &&
-			suggestion.type === "method" &&
-			!suggestion.fromCatalogue
+			s.module === "Standard.Base.Data.Numbers" &&
+			s.selfType === "Standard.Base.Data.Numbers.Number"
 		)
-			return true;
+			number = true;
+		if (s.module === "Standard.Table.Table" && s.name === "take") table = true;
+		if (project && number && table) return true;
+	}
 	return false;
 }
 // Equal-version notifications can contain distinct changes. When versions
 // jump, never offer a partial index to discovery or commit validation.
-export function liveSuggestions(index, load) {
+export function liveSuggestions(index, load, needsTable = () => true) {
+	const ready = (entries) => suggestionsReady(entries, needsTable());
 	let rebuildingUntil = 0;
+	let streamed = false;
+	let required = needsTable();
+	function checkImports() {
+		if (pendingProject || !streamed || required === needsTable()) return;
+		required = needsTable();
+		rebuildingUntil = ready(index.entries) ? 0 : Date.now() + 30000;
+	}
+	let pendingProject;
 	let queued,
 		failed = false;
 	async function receive(batch) {
@@ -293,39 +327,73 @@ export function liveSuggestions(index, load) {
 		}
 		// Enso increments once per library batch but per change in a local
 		// module tree. A library batch cannot account for skipped versions.
+		checkImports();
 		if (rebuildingUntil && Date.now() >= rebuildingUntil) {
 			failed = true;
 			return;
 		}
-		if (!index.hasGap(batch)) {
-			index.merge(batch);
-			if (rebuildingUntil && tableReady(index.entries)) rebuildingUntil = 0;
+		// During reset the engine can report the same final version for a
+		// project update and a concurrent library insert. Hold an apparent
+		// one-version gap until the next batch accounts for that increment.
+		if (pendingProject) {
+			const project = pendingProject;
+			pendingProject = undefined;
+			if (
+				batch.currentVersion === project.currentVersion &&
+				batch.updates.length &&
+				batch.updates.every(
+					(u) =>
+						u?.type === "Add" &&
+						u.suggestion?.module?.startsWith?.("Standard."),
+				)
+			) {
+				index.merge({ ...project, currentVersion: project.currentVersion - 1 });
+			} else {
+				batch = {
+					currentVersion: Math.max(
+						project.currentVersion,
+						batch.currentVersion,
+					),
+					updates: [],
+				};
+			}
+		} else if (
+			rebuildingUntil &&
+			index.hasGap(batch) &&
+			batch.updates.length &&
+			!gap(index.currentVersion + 1, batch, index.entries) &&
+			batch.updates.some((u) => u?.suggestion?.module === "local.Studio.Main")
+		) {
+			pendingProject = batch;
 			return;
 		}
-		queued = [];
+		if (!index.hasGap(batch)) {
+			index.merge(batch);
+			if (rebuildingUntil && ready(index.entries)) rebuildingUntil = 0;
+			return;
+		}
 		try {
-			// The RPC handler marks the reset synchronously, before more messages arrive.
-			const fresh = await load((reply) => {
-				if (reply?.currentVersion === 0 && reply.entries?.length === 0)
-					queued = [];
-			});
-			if (fresh.entries.length && fresh.currentVersion < batch.currentVersion)
-				throw Error("Incomplete suggestion snapshot");
-			index = initialSuggestions(fresh, []);
-
-			for (const update of queued) {
-				if (
-					fresh.entries.length &&
-					update.currentVersion <= fresh.currentVersion
-				)
+			let minimum = batch.currentVersion;
+			for (let attempt = 0; attempt < 2; attempt++) {
+				queued = [];
+				const boundary = replyBoundary(queued);
+				const fresh = await load(boundary.dispatch);
+				if (fresh.entries.length && fresh.currentVersion < minimum)
+					throw Error("Incomplete suggestion snapshot");
+				const candidate = initialSuggestions(fresh, queued, boundary.covered);
+				if (candidate.invalid) {
+					for (const update of queued)
+						minimum = Math.max(minimum, update.currentVersion);
 					continue;
-				if (index.hasGap(update)) throw Error("Suggestion stream interrupted");
-				index.merge(update);
+				}
+				index = candidate;
+				streamed = !fresh.entries.length;
+				required = needsTable();
+				rebuildingUntil =
+					streamed && !ready(index.entries) ? Date.now() + 30000 : 0;
+				return;
 			}
-			rebuildingUntil =
-				!fresh.entries.length && !tableReady(index.entries)
-					? Date.now() + 30000
-					: 0;
+			failed = true;
 		} catch {
 			failed = true;
 		} finally {
@@ -335,11 +403,13 @@ export function liveSuggestions(index, load) {
 	return {
 		receive,
 		get refreshing() {
+			checkImports();
 			return (
 				!failed && !index.invalid && (!!queued || Date.now() < rebuildingUntil)
 			);
 		},
 		get snapshot() {
+			checkImports();
 			if (
 				failed ||
 				rebuildingUntil ||
@@ -368,6 +438,32 @@ export async function startMain(request, contextId, executionComplete) {
 		},
 	});
 	await executionComplete;
+}
+// Only notifications already buffered at dispatch can be covered by a snapshot.
+function replyBoundary(updates) {
+	let covered;
+	return {
+		get covered() {
+			return covered;
+		},
+		dispatch(reply) {
+			if (reply?.currentVersion === 0 && reply.entries?.length === 0)
+				updates.length = 0;
+			covered = updates.length;
+		},
+	};
+}
+export async function startupSuggestions(request, updates) {
+	const boundary = replyBoundary(updates);
+	const initial = await request(
+		"search/getSuggestionsDatabase",
+		{},
+		boundary.dispatch,
+	);
+	return {
+		index: initialSuggestions(initial, updates, boundary.covered),
+		processed: updates.length,
+	};
 }
 export async function openSession({ engine, project, signal }) {
 	signal?.throwIfAborted();
@@ -503,6 +599,7 @@ export async function openSession({ engine, project, signal }) {
 			graphId: rootId,
 			revision: 0,
 		});
+		file.imports = imports;
 		const { contextId } = await request("executionContext/create");
 		const types = new Map();
 		on("executionContext/expressionUpdates", (message) => {
@@ -516,24 +613,25 @@ export async function openSession({ engine, project, signal }) {
 		await startMain(request, contextId, executionComplete);
 		// Request the snapshot only after imports have executed. This engine
 		// invalidates its index and delivers library entries as notifications.
-		const initial = await request("search/getSuggestionsDatabase");
-		const index = initialSuggestions(initial, updates);
+		let { index, processed } = await startupSuggestions(request, updates);
 		const { entries, merge } = index;
-		let processed = updates.length;
+
 		while (true) {
 			startup.throwIfAborted();
 			while (processed < updates.length) merge(updates[processed++]);
 			if (index.invalid) throw Error("Incomplete initial suggestion stream.");
 			if (
 				nodes.every((n) => types.has(n.id)) &&
-				(!imports.includes("Standard.Table.Table") || tableReady(entries))
+				suggestionsReady(entries, imports.includes("Standard.Table.Table"))
 			)
 				break;
 			await timers.setTimeout(100, undefined, { signal: startup });
 		}
 		stop();
-		const live = liveSuggestions(index, (reply) =>
-			request("search/getSuggestionsDatabase", {}, reply),
+		const live = liveSuggestions(
+			index,
+			(reply) => request("search/getSuggestionsDatabase", {}, reply),
+			() => file.imports.includes("Standard.Table.Table"),
 		);
 		on("search/suggestionsDatabaseUpdates", live.receive);
 		starting = false;

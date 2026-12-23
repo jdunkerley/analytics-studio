@@ -156,18 +156,18 @@ export async function projectGraph(
 	for (const statement of root.statements()) {
 		if (!(statement instanceof ast.Import)) continue;
 		importStatements.push(statement.code());
-		const text = statement.code().trim().replace(/\s+/g, " ");
-		if (text === "from Standard.Base import all") imports.push("Standard.Base");
-		if (text === "from Standard.Table import all")
-			imports.push("Standard.Table");
-		if (
-			[
-				"from Standard.Table import all",
-				"from Standard.Table import Table",
-				"import Standard.Table.Table",
-			].includes(text)
-		)
-			imports.push("Standard.Table.Table");
+		const from = statement.from?.code().replace(/\s/g, "");
+		if (statement.all) {
+			if (!from || statement.hiding) continue;
+			imports.push(from);
+			if (from === "Standard.Table") imports.push("Standard.Table.Table");
+		} else if (!statement.as) {
+			for (const path of statement.import_
+				?.code()
+				.replace(/\s/g, "")
+				.split(",") ?? [])
+				imports.push(from ? from + "." + path : path);
+		}
 	}
 	return {
 		imports,
