@@ -111,6 +111,7 @@ export function ArgumentWidget({
 					disabled={disabled}
 					className="disclosure"
 					aria-label={"Set " + a.label + " to false"}
+					onKeyDown={attrs.onKeyDown}
 					onClick={() => commit(booleanArgument.false)}
 				>
 					False

@@ -426,7 +426,7 @@ it("keeps optional controls on multiline cards without flattening block text", a
 	);
 });
 
-it("focuses Remove and handles Escape on a disabled optional password", async () => {
+it("handles Escape on False and on Remove for an optional password", async () => {
 	const code = '"""\n    first\n    second';
 	const { remote, source, writer } = fixture("Table.new " + code);
 	const parameters = {
@@ -439,13 +439,19 @@ it("focuses Remove and handles Escape on a disabled optional password", async ()
 		arguments: [
 			{ label: "columns", editor: "expression" as const, choices: [] },
 			{
+				label: "flag",
+				widget: "boolean" as const,
+				optional: true,
+				choices: [],
+			},
+			{
 				label: "password",
 				widget: "password" as const,
 				optional: true,
 				choices: [],
 			},
 		],
-		defaults: [code, ""],
+		defaults: [code, "", ""],
 	};
 	render(
 		<AsyncComponents.Provider
@@ -464,6 +470,13 @@ it("focuses Remove and handles Escape on a disabled optional password", async ()
 		</AsyncComponents.Provider>,
 	);
 	expect(screen.queryByLabelText("columns")).toBeNull();
+	fireEvent.click(button("Add argument to trips"));
+	fireEvent.click(button("flag"));
+	const off = button("Set flag to false");
+	off.focus();
+	fireEvent.keyDown(off, { key: "Escape" });
+	expect(screen.queryByRole("button", { name: "Remove flag" })).toBeNull();
+	expect(document.activeElement).toBe(button("Add argument to trips"));
 	fireEvent.click(button("Add argument to trips"));
 	fireEvent.click(button("password"));
 	expect(document.activeElement === button("Remove password")).toBe(true);

@@ -146,6 +146,8 @@ function editableChoices(components, graph, context, parents) {
 				literal: editor !== "feed",
 			};
 		});
+		if (args.some((a) => a.widget === "password" && !a.optional))
+			d.unavailable = "Secure binding unavailable.";
 		const defaults = args.map(() => "");
 		if (existing) {
 			let pos = 0;
