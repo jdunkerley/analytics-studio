@@ -1254,3 +1254,53 @@ test("a valid incomplete index labels its readiness deadline without logging sou
 		},
 	);
 });
+
+test("a complete suggestion index with missing card types reports the type deadline", async () => {
+	const controller = new AbortController();
+	await assert.rejects(
+		session.waitForSuggestions(
+			async () => ({ currentVersion: 1, entries: [] }),
+			[],
+			controller.signal,
+			() => true,
+			async () => {
+				controller.abort(new DOMException("private", "TimeoutError"));
+				controller.signal.throwIfAborted();
+			},
+			undefined,
+			() => false,
+		),
+		{ code: "card type readiness timeout" },
+	);
+});
+
+for (const attempt of [1, 2])
+	test("suggestion deadline while loading snapshot " + attempt, async () => {
+		const controller = new AbortController();
+		const updates = [];
+		let loads = 0;
+		await assert.rejects(
+			session.waitForSuggestions(
+				async () => {
+					if (++loads === attempt) {
+						controller.abort(new DOMException("private", "TimeoutError"));
+						controller.signal.throwIfAborted();
+					}
+					return { currentVersion: 1, entries: [] };
+				},
+				updates,
+				controller.signal,
+				() => true,
+				async () => {
+					updates.push({
+						currentVersion: 5,
+						updates: [{ type: "Remove", id: 10 }],
+					});
+				},
+				undefined,
+				() => loads > 0 && updates.length > 0,
+			),
+			{ code: "suggestion readiness timeout" },
+		);
+		assert.equal(loads, attempt);
+	});
