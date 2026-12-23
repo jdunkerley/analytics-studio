@@ -52,9 +52,15 @@ export function ArgumentWidget({
 	cancel: () => void;
 }) {
 	const [expanded, expand] = useState(false);
-	const choices = expanded
-		? argumentChoices(a, choiceGraph, consumer)
-		: a.choices;
+	// A rejected output is only among the deferred choices, so keep them loaded.
+	const deferred =
+		rejected &&
+		a.outputChoicePrefix !== undefined &&
+		!a.choices.includes(value);
+	const choices =
+		expanded || deferred
+			? argumentChoices(a, choiceGraph, consumer)
+			: a.choices;
 	const kind =
 		value &&
 		a.widget &&
@@ -186,7 +192,9 @@ export function ArgumentWidget({
 	const placeholder = literal ? "Enter a value" : "Connect an output";
 	// Only an unprefixed feed can share its spelling with a literal.
 	const typing =
-		literal && editingLiteral && a.outputChoicePrefix === undefined;
+		literal &&
+		editingLiteral &&
+		!(a.outputChoicePrefix !== undefined && choices.includes(entry));
 	const type =
 		kind === "integer" || kind === "float"
 			? "number"
@@ -229,8 +237,7 @@ export function ArgumentWidget({
 					))}
 				</select>
 			)}
-			{literal &&
-				editingLiteral &&
+			{typing &&
 				(booleanControl || (
 					<input
 						ref={field}

@@ -359,63 +359,81 @@ it.each([true, false])(
 	},
 );
 
-it("keeps showing a rejected deferred output in the selector", () => {
-	const port = (id: string) => ({ id, type: "table" });
-	const node = (id: string) => ({
-		id,
-		name: id,
-		inputs: [],
-		outputs: [port("result")],
-	});
-	const graph = {
-		graphId: "g",
-		revision: 1,
-		capabilities: { source: false, history: true, execution: false },
-		nodes: [
-			node("A"),
-			node("B"),
-			{
-				...node("join"),
-				inputs: [
-					{
-						id: "right",
-						type: "table",
-						role: "secondary" as const,
-						required: true,
-						binding: {
-							kind: "connection" as const,
-							source: { nodeId: "A", portId: "result" },
+it.each([
+	{ name: "Join", prefix: "", props: { editor: "feed" as const } },
+	{
+		name: "Filter",
+		prefix: "From ",
+		props: { widget: "float" as const, literal: true },
+	},
+])(
+	"keeps showing a rejected $name output in the selector",
+	({ prefix, props }) => {
+		const [a, b] = [`${prefix}A`, `${prefix}B`];
+		const port = (id: string) => ({ id, type: "table" });
+		const node = (id: string) => ({
+			id,
+			name: id,
+			inputs: [],
+			outputs: [port("result")],
+		});
+		const graph = {
+			graphId: "g",
+			revision: 1,
+			capabilities: { source: false, history: true, execution: false },
+			nodes: [
+				node("A"),
+				node("B"),
+				{
+					...node("join"),
+					inputs: [
+						{
+							id: "right",
+							type: "table",
+							role: "secondary" as const,
+							required: true,
+							binding: {
+								kind: "connection" as const,
+								source: { nodeId: "A", portId: "result" },
+							},
 						},
-					},
-				],
-			},
-		],
-	};
-	const view = (value: string, rejected = false) => (
-		<ArgumentWidget
-			argument={{
-				label: "right",
-				portId: "right",
-				type: "table",
-				editor: "feed",
-				outputChoicePrefix: "",
-				choices: ["A"],
-			}}
-			consumer="join"
-			choiceGraph={graph}
-			existing
-			rejected={rejected}
-			value={value}
-			disabled={false}
-			commit={vi.fn()}
-			cancel={vi.fn()}
-		/>
-	);
-	const { rerender } = render(view("A"));
-	const select = screen.getByRole("combobox") as HTMLSelectElement;
-	act(() => select.focus());
-	expect([...select.options].map((o) => o.value)).toContain("B");
-	fireEvent.change(select, { target: { value: "B" } });
-	rerender(view("B", true));
-	expect(select.value).toBe("B");
-});
+					],
+				},
+			],
+		};
+		const view = (value: string, rejected = false) => (
+			<ArgumentWidget
+				argument={{
+					label: "right",
+					portId: "right",
+					type: "table",
+					...props,
+					outputChoicePrefix: prefix,
+					choices: [a],
+				}}
+				consumer="join"
+				choiceGraph={graph}
+				existing
+				rejected={rejected}
+				value={value}
+				disabled={false}
+				commit={vi.fn()}
+				cancel={vi.fn()}
+			/>
+		);
+		const { rerender } = render(view(a));
+		const select = screen.getByRole("combobox") as HTMLSelectElement;
+		act(() => select.focus());
+		expect([...select.options].map((o) => o.value)).toContain(b);
+		fireEvent.change(select, { target: { value: b } });
+		rerender(view(b, true));
+		expect(select.value).toBe(b);
+		expect(screen.queryByRole("spinbutton")).toBeNull();
+		act(() => select.blur());
+		expect(select.value).toBe(b);
+		expect(screen.queryByRole("spinbutton")).toBeNull();
+		rerender(view(a));
+		expect(select.value).toBe(a);
+		expect([...select.options].map((o) => o.value)).not.toContain(b);
+	},
+);
