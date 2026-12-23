@@ -1478,25 +1478,70 @@ test("active startup batches keep the quiet retry available past five seconds", 
 	assert.equal(db.entries.size, 3);
 });
 
-test("quiet startup exposes unsupported Table.new for inspection without blocking Code", async (t) => {
-	t.mock.timers.enable({ apis: ["Date"] });
-	const unsupported = tableNew();
-	unsupported.suggestion.arguments = [];
-	const entries = [
-		...coreMethods(),
-		...concurrentBatches(false)[2].updates.filter((u) => u.id !== 103),
-		unsupported,
-	].map(({ id, suggestion }) => ({ id, suggestion }));
-	const db = await session.waitForSuggestions(
-		async () => ({ currentVersion: 1, entries }),
-		[],
-		new AbortController().signal,
-		(items, quiet) => session.suggestionsReady(items, true, true, quiet),
-		async () => {
-			t.mock.timers.tick(100);
-			assert.ok(Date.now() <= 5100, "unsupported signature blocked startup");
+for (const present of [true, false])
+	test(
+		"quiet startup preserves Code with unsupported Table.new present=" +
+			present,
+		async (t) => {
+			t.mock.timers.enable({ apis: ["Date"] });
+			const unsupported = tableNew();
+			unsupported.suggestion.arguments = [];
+			const entries = [
+				...coreMethods(),
+				...concurrentBatches(false)[2].updates.filter((u) => u.id !== 103),
+				...(present ? [unsupported] : []),
+			].map(({ id, suggestion }) => ({ id, suggestion }));
+			const db = await session.waitForSuggestions(
+				async () => ({ currentVersion: 1, entries }),
+				[],
+				new AbortController().signal,
+				(items, quiet) => session.suggestionsReady(items, true, true, quiet),
+				async () => {
+					t.mock.timers.tick(100);
+					assert.ok(
+						Date.now() <= 5100,
+						"unsupported signature blocked startup",
+					);
+				},
+			);
+			assert.equal(Date.now(), 5000);
+			assert.equal(db.entries.has(103), present);
 		},
 	);
-	assert.equal(Date.now(), 5000);
-	assert.equal(db.entries.get(103).suggestion.arguments.length, 0);
-});
+for (const source of ["missing", "unsupported"])
+	test(
+		"live recovery preserves receiver methods when Table.new is " + source,
+		async (t) => {
+			t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+			const unsupported = tableNew();
+			unsupported.suggestion.arguments = [];
+			const entries = [
+				...coreMethods(),
+				...concurrentBatches(false)[2].updates.filter((u) => u.id !== 103),
+				...(source === "missing" ? [] : [unsupported]),
+			].map(({ id, suggestion }) => ({ id, suggestion }));
+			const db = session.liveSuggestions(
+				session.initialSuggestions({ currentVersion: 1, entries: [] }, []),
+				async () => ({ currentVersion: 8, entries }),
+				() => true,
+				true,
+			);
+			await db.receive({ currentVersion: 8, updates: [] });
+			assert.equal(db.snapshot, undefined);
+			t.mock.timers.tick(5000);
+			assert.equal(db.snapshot?.currentVersion, 8);
+			assert.equal(db.refreshing, false);
+			const { methods } = await import("./discovery.mjs");
+			const { supported } = await import("./commands.mjs");
+			const choices = methods(db.snapshot, {
+				sources: true,
+				modules: ["Standard.Table.Table"],
+			});
+			assert.equal(choices.length, source === "missing" ? 0 : 1);
+			assert.equal(
+				choices.some((d) => supported(d, true)),
+				false,
+			);
+			db.stop();
+		},
+	);

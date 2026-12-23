@@ -338,15 +338,15 @@ export function initialSuggestions(
 export function suggestionsReady(entries, needsTable, editable, quiet = false) {
 	let project = false,
 		number = !needsTable,
-		source = !needsTable || !editable,
+		// A missing constructor limits source creation, not confirmed results.
+		source = !needsTable || !editable || quiet,
 		table = !needsTable;
 	for (const { suggestion: s } of entries.values()) {
 		if (!source && s.name === "new") {
 			source = methods(
 				{ entries: [{ suggestion: s }] },
 				{ modules: ["Standard.Table.Table"], sources: true },
-				// Once startup settles, discovery can explain an unsupported signature.
-			).some((d) => supported(d, true) || (quiet && d.label === "Table.new"));
+			).some((d) => supported(d, true));
 		}
 		if (s.type === "method" && !s.fromCatalogue) {
 			if (s.module === "local.Studio.Main" && s.name === "main") project = true;
@@ -384,10 +384,10 @@ export function liveSuggestions(
 		armRecovery();
 	}
 
-	function ready() {
+	function ready(quiet = false) {
 		return (
 			index.pendingVersion === undefined &&
-			suggestionsReady(index.entries, needsTable(), editable)
+			suggestionsReady(index.entries, needsTable(), editable, quiet)
 		);
 	}
 
@@ -395,12 +395,21 @@ export function liveSuggestions(
 	let retried = false;
 	function armRecovery() {
 		clearTimeout(timer);
-		if (
-			failed ||
-			retried ||
-			(!importRetryAt && index.pendingVersion === undefined)
-		)
+		if (failed) return;
+		if (retried || (!importRetryAt && index.pendingVersion === undefined)) {
+			if (rebuildingUntil && !index.invalid && ready(true)) {
+				// Let a late source batch arrive before exposing just receiver methods.
+				timer = setTimeout(
+					() => {
+						rebuildingUntil = 0;
+						importRetryAt = 0;
+					},
+					Math.min(5000, Math.max(0, rebuildingUntil - Date.now())),
+				);
+				timer.unref?.();
+			}
 			return;
+		}
 		timer = setTimeout(
 			() => {
 				if (failed) return;
