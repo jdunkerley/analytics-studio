@@ -1,3 +1,28 @@
+# Sessions
+
+`SessionCore` is the interface every backend implements to reach the shared
+canvas. Read one state with `read()`, follow it with `subscribe()` and send
+every change through `preview`, `commit`, `undo` and `redo`. All of them
+return promises, including on local backends. Expected outcomes resolve as
+results. Only an unreachable backend rejects, and only from `discover`.
+
+The state holds the last confirmed graph with its document, results, history
+and capabilities. Drafts, writes in progress and lost connections appear
+beside it. Use `canEdit(state)` to decide whether an edit can be submitted.
+Read `state.capabilities` to decide which controls to show. An absent
+capability is unsupported, and one with an `unavailable` reason cannot be
+used at the moment. Never test which backend supplied a session.
+
+- `structuredSession(graph)` presents a `StructuredGraph`. Edit the graph
+  only through the session, or subscribers miss the change. An edit publishes
+  before `commit` returns, so it never appears as pending.
+- `readOnlySession(graphId, snapshot)` presents an evaluated snapshot. List
+  steps in dependency order and pass a fresh graph ID for each session.
+
+The canvas still uses the older interfaces described below while it moves
+to sessions. To check an adapter, run `readingContract` and
+`editingContract` from `session-contract.ts` in its tests.
+
 # Graph snapshots
 
 Use `WorkflowSession.readGraph()` for an applied document when an adapter supplies

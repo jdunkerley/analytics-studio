@@ -4,11 +4,13 @@ export * from "./discovery";
 export { DraftSession, type ObservableEditor, SourceConflict } from "./draft";
 export * from "./edits";
 export * from "./graph";
+export { readOnlySession } from "./read-only-session";
 export {
 	type GraphExecution,
 	type GraphResults,
 	type OutputResult,
 	resultFor,
+	stepResults,
 } from "./results";
 export { StructuredGraph } from "./structured";
 export { structuredSession } from "./structured-session";

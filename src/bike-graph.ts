@@ -70,12 +70,3 @@ export function bikeGraph(
 		})),
 	};
 }
-
-export function bikeResults(snapshot: WorkflowSnapshot) {
-	return snapshot.steps
-		.filter((s) => !s.blocked)
-		.map((step) => ({
-			output: { nodeId: step.id, portId: "result" },
-			preview: step.result,
-		}));
-}
