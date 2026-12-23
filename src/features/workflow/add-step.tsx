@@ -116,6 +116,7 @@ export function AddStep({
 		  }
 		| undefined
 	>(undefined);
+	const [browsing, browse] = useState(false);
 	const [updating, setUpdating] = useState(false);
 	useEffect(() => {
 		if (opening === undefined || !remote || editingCard) return;
@@ -154,6 +155,8 @@ export function AddStep({
 					graph: target.graph,
 					discovery: target.discovery,
 				};
+				report("");
+				if (next.length) browse(true);
 				setMenu(next);
 				choose(
 					(previous) => previous && next.find((o) => o.id === previous.id),
@@ -176,6 +179,7 @@ export function AddStep({
 		let active = true;
 		setUpdating(true);
 		if (!preserve) {
+			browse(false);
 			setLoading(true);
 			setMenu([]);
 			choose(undefined);
@@ -189,7 +193,7 @@ export function AddStep({
 		};
 	}, [remote, opening, producer, editingCard]);
 	const options = open ? menu : native || remote ? [] : available();
-	const onlyConnections = !!connect && !options?.length;
+	const onlyConnections = !!connect && !options?.length && !browsing;
 	const steps = graph?.nodes ?? state?.snapshot.steps ?? [];
 	useLayoutEffect(() => {
 		if (open && !loading && dialog.current?.open)
@@ -265,6 +269,8 @@ export function AddStep({
 							?.closest(".canvas")
 							?.querySelector(".step form:not(dialog form)"),
 					);
+					browse(false);
+					lastQuery.current = undefined;
 					openedAt.current = revision;
 					setOpening((previous) => (previous ?? 0) + 1);
 					choose(undefined);
@@ -318,7 +324,7 @@ export function AddStep({
 						{!loading && !error && !options.length && !connect && (
 							<p role="alert">No compatible operations available.</p>
 						)}
-						{!onlyConnections && options.length > 0 && (
+						{!onlyConnections && (options.length > 0 || browsing) && (
 							<ComponentBrowser
 								entries={options.map((op) => {
 									const parent = steps.find((s) => s.id === op.producer)?.name;
