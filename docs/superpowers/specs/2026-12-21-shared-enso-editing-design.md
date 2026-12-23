@@ -36,8 +36,9 @@ expressions and module text. Show a visible warning before first execution
 in the session, including before reopening potentially saved user code.
 Wait for execution completion and a typed final value before publishing
 the reopened workflow. Never retry saved code automatically on a slow start.
-If the project cannot reopen, show the last Code confirmed in the page as
-read-only text without running it.
+If the project cannot reopen, show the last Code the server saved as
+read-only text without running it. Fall back to the last Code confirmed in
+the page when the server cannot supply it.
 Enso code may access files or the network with the engine
 user's permissions. A disposable project is not a sandbox. Never enable
 this on a shared host or in the ordinary preview build. Preserve same-origin,
@@ -77,6 +78,8 @@ Reject unsupported modes on the server even if the UI is bypassed.
    show stale results as current. On uncertain rollback or disconnect,
    mark results stale and prevent writes until resynchronised. Undo restores
    workflow text and results only. External effects cannot be undone.
+   Tell the user that restoring after a failed edit may run the previous
+   module again and repeat its external effects.
 
 ## Acceptance
 

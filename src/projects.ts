@@ -57,6 +57,7 @@ function localProject(onLost?: () => void): Project {
 			| "status"
 			| "open"
 			| "close"
+			| "source"
 			| "discover"
 			| "commit"
 			| "undo"
@@ -79,7 +80,7 @@ function localProject(onLost?: () => void): Project {
 			body: json,
 			keepalive: method === "close",
 			signal:
-				method === "status"
+				method === "status" || method === "source"
 					? AbortSignal.timeout(5000)
 					: method === "close" || method === "open"
 						? undefined
@@ -177,11 +178,23 @@ function localProject(onLost?: () => void): Project {
 		};
 		for (const notify of listeners) notify();
 	}
+	// The server can save an edit whose reply never arrived. Read its Code
+	// without running it so a failed reopen shows the newest saved version.
+	async function recoverSource() {
+		if (closed || !mayHaveSavedCode) return;
+		try {
+			const { source } = await request("source");
+			if (!closed && typeof source === "string")
+				lastConfirmed = { source, steps: [], logs: [] };
+		} catch {
+			// Keep the last Code confirmed in this page.
+		}
+	}
 	let trusted = false;
 	function authorize() {
 		if (!trusted)
 			trusted = window.confirm(
-				"Run your Enso code on this machine? Code can access files and the network with your account's permissions. Undo cannot reverse external effects. Only run code you trust.",
+				"Run your Enso code on this machine? Code can access files and the network with your account's permissions. If an edit fails, Studio may run the previous code again. Undo cannot reverse external effects. Only run code you trust.",
 			);
 		return trusted;
 	}
@@ -213,11 +226,20 @@ function localProject(onLost?: () => void): Project {
 		},
 		async readWorkflow() {
 			await closing;
-			if (!closed && retryClose) await retryClose();
+			let data: Parameters<typeof update>[0];
+			try {
+				if (!closed && retryClose) await retryClose();
+				if (closed) throw Error("Project closed.");
+				if (mayHaveSavedCode && !authorize())
+					throw Error("Execution cancelled.");
+				opening = true;
+				data = await send("open");
+			} catch (error) {
+				await recoverSource();
+				throw error;
+			}
+			// A newer connection may already hold later Code.
 			if (closed) throw Error("Project closed.");
-			if (mayHaveSavedCode && !authorize()) throw Error("Execution cancelled.");
-			opening = true;
-			const data = await send("open");
 			update(data);
 			monitor();
 			return snapshot;

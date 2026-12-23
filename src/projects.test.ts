@@ -53,7 +53,7 @@ it("lets the user shorten an oversized Code request without reconnecting", async
 	}
 });
 
-it("asks before opening a saved executable module and sends nothing if cancelled", async () => {
+it("asks before opening a saved executable module and only reads its Code if cancelled", async () => {
 	vi.stubEnv("STUDIO_LOCAL", "1");
 	const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
 	const calls: string[] = [];
@@ -85,6 +85,7 @@ it("asks before opening a saved executable module and sends nothing if cancelled
 			"/api/studio/open",
 			"/api/studio/commit",
 			"/api/studio/close",
+			"/api/studio/source",
 		]);
 		const next = local.connect();
 		await next.readWorkflow();
@@ -356,6 +357,82 @@ it("keeps the last confirmed Code readable without reopening the project", async
 		next.close();
 		expect(local.lastConfirmed?.()?.source).toBe("mine");
 		expect(opens).toBe(2);
+	} finally {
+		confirm.mockRestore();
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	}
+});
+
+it("recovers saved Code whose commit reply was lost when it cannot reopen", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+	let opens = 0;
+	const keys = new Set<string | null>();
+	vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+		keys.add(new Headers(init.headers).get("X-Studio-Project"));
+		if (url.endsWith("/commit")) throw new TypeError("reply lost");
+		if (url.endsWith("/source")) return Response.json({ source: "saved" });
+		if (url.endsWith("/open") && ++opens > 1)
+			return new Response(null, { status: 503 });
+		return Response.json({
+			graph: { graphId: "g", revision: 1, capabilities: { editSource: true } },
+			snapshot: { source: "old", logs: [], steps: [] },
+		});
+	});
+	try {
+		const { providers } = await import("./projects");
+		const local = providers.enso;
+		if (!local) throw Error("Missing local provider");
+		const first = local.connect();
+		await first.readWorkflow();
+		await expect(first.applySource("saved", 1)).rejects.toThrow(/lost/i);
+		first.close();
+		const next = local.connect();
+		await expect(next.readWorkflow()).rejects.toThrow(/could not open/i);
+		next.close();
+		expect(local.lastConfirmed?.()?.source).toBe("saved");
+		expect(keys.size).toBe(1);
+	} finally {
+		confirm.mockRestore();
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	}
+});
+
+it("ignores an open reply that arrives after its connection closed", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+	const reply = (source: string) =>
+		Response.json({
+			graph: { graphId: "g", revision: 1, capabilities: { editSource: true } },
+			status: "committed",
+			snapshot: { source, logs: [], steps: [] },
+		});
+	let release!: (response: Response) => void;
+	const late = new Promise<Response>((resolve) => {
+		release = resolve;
+	});
+	let opens = 0;
+	vi.stubGlobal("fetch", async (url: string) => {
+		if (url.endsWith("/open") && ++opens === 1) return late;
+		return reply(url.endsWith("/commit") ? "newer" : "old");
+	});
+	try {
+		const { providers } = await import("./projects");
+		const local = providers.enso;
+		if (!local) throw Error("Missing local provider");
+		const first = local.connect();
+		const opening = first.readWorkflow();
+		await vi.waitFor(() => expect(opens).toBe(1));
+		first.close();
+		const next = local.connect();
+		await next.readWorkflow();
+		await next.applySource("newer", 1);
+		release(reply("old"));
+		await expect(opening).rejects.toThrow(/closed/i);
+		expect(local.lastConfirmed?.()?.source).toBe("newer");
+		next.close();
 	} finally {
 		confirm.mockRestore();
 		vi.unstubAllGlobals();

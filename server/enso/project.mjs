@@ -204,20 +204,25 @@ async function openProject(signal, saved, save, editable) {
 export function temporaryProjects(open) {
 	// Keep only confirmed modules, never unexecuted drafts or client paths.
 	const saved = new Map();
-	return (signal, key) =>
+	const start = (signal, key) =>
 		open(signal, saved.get(key), (content) => {
 			if (signal.aborted) return;
 			saved.delete(key);
 			saved.set(key, content);
 			if (saved.size > 8) saved.delete(saved.keys().next().value);
 		});
+	return Object.assign(start, { saved: (key) => saved.get(key) });
 }
 export function routes(editable = false) {
-	return projectRoutes(
-		temporaryProjects((signal, saved, save) =>
-			openProject(signal, saved, save, editable),
-		),
+	const projects = temporaryProjects((signal, saved, save) =>
+		openProject(signal, saved, save, editable),
 	);
+	return projectRoutes(projects, async (key) => {
+		const content = projects.saved(key);
+		if (content === undefined) return;
+		const { file } = await loadTooling();
+		return file.splitFileContents(content).code;
+	});
 }
 
 export async function closeProject(view, session, fixture) {
