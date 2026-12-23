@@ -53,11 +53,19 @@ test("live editing keeps member links, source, previews and history together", a
 	}
 	await expect(button("Rename trips")).toBeVisible({ timeout: 120000 });
 	await button("Code").click();
+	const initial = page.getByRole("textbox", { name: "Workflow source" });
+	await initial.press("ControlOrMeta+End");
+	await page.keyboard.insertText("\n# Code first");
 	const enable = button("Enable live editing");
 	await enable.click();
 	await expect(page.getByText("Live editing paused")).toBeVisible();
+	const consentWrite = page.waitForResponse((r) => r.url().endsWith("/commit"));
 	await enable.click();
 	await expect(enable).toBeHidden();
+	expect(await (await consentWrite).json()).toMatchObject({
+		status: "committed",
+	});
+	await expect(button("Rename trips")).toBeEnabled();
 	await button("Code").click();
 	await button("Rename trips").click();
 	const name = page.getByLabel("Name", { exact: true });
@@ -126,9 +134,8 @@ test("live editing keeps member links, source, previews and history together", a
 	const original = await editor.innerText();
 	const source = "import Standard.Base.Data.Vector\n" + original;
 	await editor.press("ControlOrMeta+a");
-	await page.keyboard.insertText(source);
 	const applied = page.waitForResponse((r) => r.url().endsWith("/commit"));
-	await button("Apply").click();
+	await page.keyboard.insertText(source);
 	const receipt = await applied;
 	expect(receipt.status()).toBe(200);
 	expect(await receipt.json()).toMatchObject({ status: "committed" });
