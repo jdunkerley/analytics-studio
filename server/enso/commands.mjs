@@ -1,9 +1,12 @@
+import { discoverGraph } from "../../sdk/src/discovery.ts";
 import {
 	argumentsFor,
 	identifier,
 	validateAppend,
 } from "../../src/enso-append.ts";
-import { discoverMethods } from "./discovery.mjs";
+import { planWire } from "../../src/enso-wires.ts";
+
+import { callChoices, discoverMethods, wireSources } from "./discovery.mjs";
 import { validateLiteral } from "./literals.mjs";
 
 export function supported(d, source = false) {
@@ -47,6 +50,16 @@ export function restrictedTake(node, receiver, d) {
 		defaults: [value],
 	};
 }
+export function discover(session, graph, query) {
+	if (query.context?.kind !== "targets")
+		return discoverMethods(session, graph, query);
+	return discoverGraph(
+		graph,
+		query,
+		{ previewGraphEdit: (edit) => plan(session, graph, edit) },
+		() => [],
+	);
+}
 export function plan(session, graph, edit) {
 	if (edit.graphId !== graph.graphId || edit.baseRevision !== graph.revision)
 		return { status: "conflict", revision: graph.revision };
@@ -54,6 +67,44 @@ export function plan(session, graph, edit) {
 		Array.isArray(edit.commands) && edit.commands.length === 1
 			? edit.commands[0]
 			: undefined;
+	if (command?.kind === "setInput" || command?.kind === "swapInputs") {
+		const affected =
+			command.kind === "setInput"
+				? [command.target?.nodeId]
+				: [command.first?.nodeId, command.second?.nodeId];
+		// Suggestions can change without a new graph revision. Re-resolve only
+		// the targeted calls, leaving the confirmed projection untouched.
+		const snapshot = session.snapshot;
+		const current = {
+			...graph,
+			nodes: graph.nodes.map((node) => {
+				if (!node.call || !affected.includes(node.id)) return node;
+				return {
+					...node,
+					inputs: node.inputs.map((input) => ({
+						...input,
+						// During recovery a known receiver exclusion still applies.
+						compatibleSources:
+							!snapshot && input.id === "self"
+								? input.compatibleSources?.filter(
+										(id) =>
+											graph.nodes.find((n) => n.id === id)?.outputs[0]?.type ===
+											input.type,
+									)
+								: undefined,
+					})),
+				};
+			}),
+		};
+		if (snapshot) {
+			const project = wireSources(snapshot, current);
+			for (const node of current.nodes) {
+				if (node.call && affected.includes(node.id))
+					project(node, callChoices({ snapshot }, current, node)?.[0]);
+			}
+		}
+		return planWire(current, command);
+	}
 	const capabilities = graph.capabilities;
 	const nonempty = (s) => typeof s === "string" && s.trim().length > 0;
 	if (

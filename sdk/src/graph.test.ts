@@ -185,8 +185,10 @@ it("omits circular adapter metadata at every graph boundary", () => {
 	}
 	const source = { nodeId: "split", portId: "matched", metadata };
 	const binding = { kind: "connection" as const, source, metadata };
+	const compatibleSources = ["split"];
 	const arg = {
 		label: "value",
+		portId: "value-port",
 		choices: ["a"],
 		feeds: ["split"],
 		optional: false,
@@ -202,6 +204,7 @@ it("omits circular adapter metadata at every graph boundary", () => {
 		arguments: [arg],
 	};
 	const flags = {
+		connect: true,
 		rename: true,
 		setExpression: true,
 		createSource: true,
@@ -225,7 +228,7 @@ it("omits circular adapter metadata at every graph boundary", () => {
 					metadata,
 					arguments: AdapterArray.from([{ ...arg, metadata }]),
 				},
-				inputs: [{ ...input, metadata, binding }],
+				inputs: [{ ...input, metadata, binding, compatibleSources }],
 			},
 		],
 	};
@@ -249,10 +252,21 @@ it("omits circular adapter metadata at every graph boundary", () => {
 		},
 	);
 	const snapshot = session.readGraph();
+	compatibleSources.pop();
+	expect(
+		Object.isFrozen(snapshot?.nodes[1]?.inputs[0]?.compatibleSources),
+	).toBe(true);
 	expect(JSON.parse(JSON.stringify(snapshot))).toEqual({
 		...graph,
 		capabilities: { ...graph.capabilities, ...flags },
-		nodes: [split, { ...select, parameters }],
+		nodes: [
+			split,
+			{
+				...select,
+				parameters,
+				inputs: [{ ...input, compatibleSources: ["split"] }],
+			},
+		],
 	});
 	expect(Object.isFrozen(metadata)).toBe(false);
 	session.close();

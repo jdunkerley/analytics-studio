@@ -26,6 +26,8 @@ export interface GraphPort {
 }
 
 export interface GraphInput extends GraphPort {
+	/** Compatible upstream node IDs for single-output producers, when known. */
+	readonly compatibleSources?: readonly string[];
 	readonly role: "primary" | "secondary" | "parameter";
 	readonly required: boolean;
 	readonly binding: GraphBinding;
@@ -53,6 +55,7 @@ export interface GraphSnapshot {
 		readonly setExpression?: boolean;
 		readonly createSource?: boolean;
 		readonly editSource?: boolean;
+		readonly connect?: boolean;
 	};
 	/** Stable dependency order. Each producer precedes every use. */
 	readonly nodes: readonly GraphNode[];

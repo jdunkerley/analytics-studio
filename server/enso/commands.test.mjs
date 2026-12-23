@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as adapter from "./commands.mjs";
-import { discoverMethods, methods } from "./discovery.mjs";
+import { discoverMethods, methods, wireSources } from "./discovery.mjs";
 
 const type = "Standard.Table.Table.Table";
 const producer = { nodeId: "trips", portId: "result" };
@@ -648,6 +648,383 @@ test("Boolean literal tags and like-named connections round-trip independently",
 	}
 });
 
+test("wire previews check both swap directions, type, order, identity and editing access", () => {
+	const ref = (nodeId, portId = "result") => ({ nodeId, portId });
+	const link = (nodeId) => ({ kind: "connection", source: ref(nodeId) });
+	const node = (id, from, output = type) => ({
+		id,
+		name: id,
+		inputs: from ? [{ id: "self", type, binding: link(from) }] : [],
+		outputs: [{ id: "result", type: output }],
+	});
+	const g = {
+		...graph,
+		capabilities: { editSource: true, connect: true },
+		nodes: [
+			node("a"),
+			node("b", "a"),
+			node("n", "a", "Integer"),
+			node("c", "b"),
+			node("d", "c"),
+		],
+	};
+	const set = (id, source) => ({
+		kind: "setInput",
+		target: ref(id, "self"),
+		binding: link(source),
+	});
+	const swap = (a, b) => ({
+		kind: "swapInputs",
+		first: ref(a, "self"),
+		second: ref(b, "self"),
+	});
+	const run = (command, project = g, revision = 3) =>
+		adapter.plan(session, project, {
+			...edit,
+			baseRevision: revision,
+			commands: [command],
+		}).status;
+	assert.equal(run(set("c", "a")), "ready");
+	for (const portId of ["password", "db_PASSWORD", "#2", "ordinary"]) {
+		const input = { id: portId, type, binding: link("a") };
+		const unresolved = {
+			...g,
+			nodes: [...g.nodes, { ...node("locked"), inputs: [input] }],
+		};
+		const target = ref("locked", portId);
+		const expected = portId === "ordinary" ? "ready" : "rejected";
+		assert.equal(run({ ...set("locked", "b"), target }, unresolved), expected);
+		assert.equal(
+			run({ ...swap("locked", "c"), first: target }, unresolved),
+			expected,
+		);
+		assert.equal(
+			run({ ...swap("c", "locked"), second: target }, unresolved),
+			expected,
+		);
+	}
+	assert.equal(run(swap("n", "c")), "ready");
+	assert.equal(run(set("c", "b")), "unchanged");
+	assert.equal(run(swap("b", "n")), "unchanged");
+	assert.equal(run(set("c", "a"), g, 2), "conflict");
+	assert.equal(run(set("c", "a"), { ...g, capabilities: {} }), "rejected");
+	for (const command of [
+		swap("b", "d"),
+		swap("d", "b"),
+		set("c", "n"),
+		set("c", "d"),
+		set("c", "c"),
+		set("x", "a"),
+		{ ...set("c", "b"), binding: { kind: "default" } },
+		{ ...set("c", "a"), target: ref("c", "unknown") },
+		{
+			...set("c", "a"),
+			binding: { kind: "connection", source: ref("a", "invalid") },
+		},
+	])
+		assert.equal(run(command), "rejected");
+});
+
+test("positional and receiver wires accept sibling types but respect method overrides", () => {
+	const db = {
+		snapshot: {
+			entries: [
+				...["Left", "Right", "Override"].map((name) => ({
+					suggestion: { type: "type", module: "Demo", name, parentType: type },
+				})),
+				...[type, "Demo.Override"].map((selfType) => ({
+					suggestion: {
+						...suggestion,
+						selfType,
+						name: "combine",
+						arguments: [{ name: "right", reprType: type + " | Demo.Extra" }],
+					},
+				})),
+			],
+		},
+	};
+	const nodes = ["Left", "Right", "Override", "Extra"].map((name) => ({
+		id: name,
+		name: name.toLowerCase(),
+		inputs: [],
+		outputs: [{ id: "result", type: "Demo." + name }],
+	}));
+	const pair = {
+		id: "pair",
+		name: "pair",
+		call: { callee: "left.combine", args: [{ code: "left" }] },
+		inputs: ["self", "#1"].map((id) => ({
+			id,
+			type: "Demo.Left",
+			binding: {
+				kind: "connection",
+				source: { nodeId: "Left", portId: "result" },
+			},
+		})),
+		outputs: [],
+	};
+	const g = {
+		...graph,
+		capabilities: { editSource: true, connect: true },
+		nodes: [...nodes, pair],
+	};
+	const result = discoverMethods(db, g, {
+		...graph,
+		context: {
+			kind: "append",
+			producer: pair.inputs[0].binding.source,
+			configureNodeId: "pair",
+		},
+	});
+	pair.parameters = result.components[0];
+	wireSources(db.snapshot, g)(pair, pair.parameters);
+	const targets = adapter.discover(db, g, {
+		graphId: g.graphId,
+		revision: g.revision,
+		context: {
+			kind: "targets",
+			producer: { nodeId: "Right", portId: "result" },
+		},
+	});
+	assert.equal(targets.kind, "targets");
+	assert.equal(
+		targets.choices.find((c) => c.target.portId === "#1").preview.status,
+		"ready",
+	);
+	const move = (portId, nodeId, targetGraph = g) =>
+		adapter.plan(db, targetGraph, {
+			...edit,
+			commands: [
+				{
+					kind: "setInput",
+					target: { nodeId: "pair", portId },
+					binding: { kind: "connection", source: { nodeId, portId: "result" } },
+				},
+			],
+		}).status;
+	// The same projected type must not override an ambiguous method on the original receiver.
+	nodes[1].outputs[0].type = "Demo.Left";
+	db.snapshot.entries.push({
+		suggestion: { ...suggestion, name: "combine", arguments: [] },
+	});
+	assert.equal(move("self", "Right"), "rejected");
+	const ambiguous = adapter.discover(db, g, {
+		graphId: g.graphId,
+		revision: g.revision,
+		context: {
+			kind: "targets",
+			producer: { nodeId: "Right", portId: "result" },
+		},
+	});
+	assert.equal(
+		ambiguous.choices.find((c) => c.target.portId === "self").preview.status,
+		"rejected",
+	);
+	// Only the proposed receiver exposes competing methods.
+	nodes[0].outputs[0].type =
+		nodes[1].outputs[0].type =
+		pair.inputs[0].type =
+			"Demo.Extra";
+	nodes[1].receiverTypes = ["Demo.Right"];
+	assert.equal(move("self", "Right"), "rejected");
+	const replacement = adapter.discover(db, g, {
+		graphId: g.graphId,
+		revision: g.revision,
+		context: {
+			kind: "targets",
+			producer: { nodeId: "Right", portId: "result" },
+		},
+	});
+	assert.equal(
+		replacement.choices.find((c) => c.target.portId === "self").preview.status,
+		"rejected",
+	);
+	const snapshot = db.snapshot;
+	wireSources(snapshot, g)(pair, undefined);
+	db.snapshot = undefined;
+	const other = {
+		...pair,
+		id: "other",
+		name: "other",
+		inputs: [
+			{
+				...pair.inputs[0],
+				compatibleSources: ["Left"],
+				binding: {
+					kind: "connection",
+					source: { nodeId: "Right", portId: "result" },
+				},
+			},
+		],
+	};
+	const swap = () =>
+		adapter.plan(
+			db,
+			{ ...g, nodes: [...g.nodes, other] },
+			{
+				...edit,
+				commands: [
+					{
+						kind: "swapInputs",
+						first: { nodeId: "pair", portId: "self" },
+						second: { nodeId: "other", portId: "self" },
+					},
+				],
+			},
+		).status;
+	assert.equal(move("self", "Right"), "rejected");
+	assert.equal(swap(), "rejected");
+	pair.inputs[0].compatibleSources = ["Right"];
+	assert.equal(swap(), "ready");
+	assert.equal(move("self", "Right"), "ready");
+	// A retained source must still have the receiver's type.
+	const retained = nodes[1].outputs[0].type;
+	nodes[1].outputs[0].type = "Demo.Other";
+	assert.equal(move("self", "Right"), "rejected");
+	nodes[1].outputs[0].type = retained;
+	db.snapshot = snapshot;
+	nodes[0].outputs[0].type = pair.inputs[0].type = "Demo.Left";
+	delete nodes[1].receiverTypes;
+	db.snapshot.entries.pop();
+	nodes[1].outputs[0].type = "Demo.Right";
+	const cached = pair.inputs[1].compatibleSources;
+	pair.inputs[1].compatibleSources = [];
+	assert.equal(move("#1", "Right"), "ready");
+	pair.inputs[1].compatibleSources = cached;
+	const before = db.snapshot;
+	db.snapshot = undefined;
+	nodes[1].outputs[0].type = "Demo.Left";
+	assert.equal(move("self", "Right"), "ready");
+	assert.equal(move("#1", "Right"), "rejected");
+	nodes[1].outputs[0].type = "Demo.Right";
+	db.snapshot = before;
+	assert.equal(move("#1", "Right"), "ready");
+	assert.equal(move("#1", "Extra"), "ready");
+	assert.equal(move("self", "Right"), "ready");
+	assert.equal(move("self", "Override"), "rejected");
+	assert.equal(move("self", "Extra"), "rejected");
+	// A supplied password prevents form editing, but the receiver is still resolved.
+	for (const { suggestion: method } of db.snapshot.entries)
+		if (method.name === "combine")
+			method.arguments.push({
+				name: "password",
+				reprType: "Standard.Base.Data.Text.Text",
+			});
+
+	nodes[2].outputs[0].type = "Demo.Left";
+	nodes[2].receiverTypes = ["Demo.Left", "Demo.Override"];
+	const text = "Standard.Base.Data.Text.Text";
+	for (const [right, password] of [
+		["#1", "#2"],
+		["right", "password"],
+		["#1", "password"],
+		["right", "#2"],
+	]) {
+		const target = {
+			id: pair.id,
+			name: pair.name,
+			outputs: [],
+			call: {
+				callee: pair.call.callee,
+				args: [
+					{ code: "left", name: right === "right" ? right : undefined },
+					{ code: "one", name: password === "password" ? password : undefined },
+				],
+			},
+			inputs: [
+				{ id: "self", type: "Demo.Left", binding: pair.inputs[0].binding },
+				{ id: right, type: "Demo.Left", binding: pair.inputs[1].binding },
+				{
+					id: password,
+					type: text,
+					binding: {
+						kind: "connection",
+						source: { nodeId: "one", portId: "result" },
+					},
+				},
+			],
+		};
+		const fresh = {
+			...g,
+			nodes: [
+				...nodes,
+				...["one", "two"].map((id) => ({
+					id,
+					name: id,
+					inputs: [],
+					outputs: [{ id: "result", type: text }],
+				})),
+				target,
+			],
+		};
+		const unknown = right === "#1" ? "#3" : "unknown";
+		target.call.args.push({
+			code: "one",
+			name: unknown === "#3" ? undefined : unknown,
+		});
+		target.inputs.push({ ...target.inputs[2], id: unknown });
+		const locked = discoverMethods(db, fresh, {
+			...graph,
+			context: {
+				kind: "append",
+				producer: pair.inputs[0].binding.source,
+				configureNodeId: "pair",
+			},
+		}).components[0];
+		if (right === "right" && password === "#2") {
+			assert.equal(locked.unavailable, "Edit this call in Code.");
+			wireSources(db.snapshot, fresh)(target, locked);
+			assert.equal(move(password, "two", fresh), "rejected");
+			assert.equal(move(right, "Right", fresh), "rejected");
+			assert.equal(move("self", "Right", fresh), "ready");
+			for (const { suggestion: method } of db.snapshot.entries)
+				if (method.name === "combine")
+					method.arguments.splice(-1, 0, { name: "user", reprType: text });
+			target.call.args[2] = { code: "two" };
+			target.inputs[3] = {
+				id: "#3",
+				type: text,
+				binding: {
+					kind: "connection",
+					source: { nodeId: "two", portId: "result" },
+				},
+			};
+			const shifted = discoverMethods(db, fresh, {
+				...graph,
+				context: {
+					kind: "append",
+					producer: pair.inputs[0].binding.source,
+					configureNodeId: "pair",
+				},
+			}).components[0];
+			wireSources(db.snapshot, fresh)(target, shifted);
+			assert.equal(move("#3", "one", fresh), "rejected");
+			assert.deepEqual(target.inputs[3].compatibleSources, []);
+			assert.equal(
+				adapter.plan(db, fresh, {
+					...edit,
+					commands: [
+						{
+							kind: "swapInputs",
+							first: { nodeId: pair.id, portId: "#2" },
+							second: { nodeId: pair.id, portId: "#3" },
+						},
+					],
+				}).status,
+				"rejected",
+			);
+			continue;
+		}
+		assert.equal(locked.unavailable, "Secure binding unavailable.");
+		wireSources(db.snapshot, fresh)(target, locked);
+		assert.equal(move(unknown, "two", fresh), "rejected");
+		assert.equal(move("self", "Override", fresh), "rejected");
+		assert.equal(move("self", "Right", fresh), "ready");
+		assert.equal(move(right, "Right", fresh), "ready");
+		assert.equal(move(right, "Extra", fresh), "ready");
+		assert.equal(move(password, "two", fresh), "rejected");
+	}
+});
 test("rollback compares confirmed graph and results independent of live parameters", async () => {
 	const { sameProjection } = await import("./project.mjs");
 	const saved = {
@@ -672,6 +1049,24 @@ test("rollback compares confirmed graph and results independent of live paramete
 	);
 });
 
+test("wire eligibility alone cannot fail rollback but a changed binding does", async () => {
+	const { sameProjection } = await import("./project.mjs");
+	const state = (source, compatibleSources) => ({
+		graph: {
+			nodes: [
+				{ inputs: [{ id: "self", binding: { source }, compatibleSources }] },
+			],
+		},
+	});
+	assert.equal(
+		sameProjection(state("a", ["a", "b"]), state("a", undefined)),
+		true,
+	);
+	assert.equal(
+		sameProjection(state("a", ["a", "b"]), state("b", ["a", "b"])),
+		false,
+	);
+});
 test("controls refresh when a late descriptor arrives and only for an installed revision", async () => {
 	const { controlRefresh } = await import("./project.mjs");
 	let receive;

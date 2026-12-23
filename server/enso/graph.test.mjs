@@ -536,6 +536,123 @@ test("derive unaliased module paths from imports", real, async () => {
 });
 
 test(
+	"wire edits preserve card IDs, argument syntax and unrelated text",
+	real,
+	async () => {
+		const { plan } = await import("./commands.mjs");
+		for (const label of ["right=", ""]) {
+			const original = await trackSource(
+				code.replace(
+					"    count = first.row_count",
+					"    pair = trips.zip " +
+						label +
+						'first right_prefix="first" # trips' +
+						"\n    count = first.row_count",
+				),
+			);
+			const table = "Standard.Table.Table.Table";
+			const initial = await projectGraph(original, identity);
+			const types = new Map(
+				initial.nodes.slice(0, 3).map((n) => [n.id, [table]]),
+			);
+			const graph = await projectGraph(original, { ...identity, types });
+			graph.capabilities = { editSource: true, connect: true };
+			const [trips, first, pair, count] = graph.nodes;
+			const { discoverMethods, wireSources } = await import("./discovery.mjs");
+
+			const snapshot = {
+				entries: [
+					{
+						suggestion: {
+							type: "method",
+							module: "Standard.Table.Table",
+							selfType: table,
+							name: "zip",
+							returnType: table,
+							arguments: [
+								{ name: "right", reprType: table },
+								{
+									name: "right_prefix",
+									reprType: "Standard.Base.Data.Text.Text",
+								},
+							],
+						},
+					},
+				],
+			};
+			const result = discoverMethods({ snapshot }, graph, {
+				...identity,
+				context: {
+					kind: "append",
+					producer: pair.inputs[0].binding.source,
+					configureNodeId: pair.id,
+				},
+			});
+			assert.equal(result.kind, "components");
+			wireSources(snapshot, graph)(pair, result.components[0]);
+			assert.equal(
+				result.components[0].arguments[0].portId,
+				label ? "right" : "#1",
+			);
+			const ref = (node, portId = "self") => ({ nodeId: node.id, portId });
+			const swap = {
+				kind: "swapInputs",
+				first: ref(pair),
+				second: ref(pair, label ? "right" : "#1"),
+			};
+			const set = {
+				kind: "setInput",
+				target: ref(count),
+				binding: { kind: "connection", source: ref(trips, "result") },
+			};
+			if (!label) {
+				for (const stale of [{}, { snapshot: { entries: [] } }]) {
+					for (const command of [
+						swap,
+						{ ...swap, first: swap.second, second: swap.first },
+						{ ...set, target: swap.second },
+					]) {
+						assert.equal(
+							plan(stale, graph, {
+								graphId: "test",
+								baseRevision: 4,
+								commands: [command],
+							}).status,
+							"rejected",
+						);
+					}
+				}
+			}
+			for (const command of [swap, set]) {
+				const check = plan({ snapshot }, graph, {
+					graphId: "test",
+					baseRevision: 4,
+					commands: [command],
+				});
+				assert.equal(check.status, "ready");
+				const result = await editSource(original, command, check);
+				const next = await projectGraph(result, identity);
+				assert.deepEqual(
+					next.nodes.map((n) => n.id),
+					[trips.id, first.id, pair.id, count.id],
+				);
+				const expected =
+					command === swap
+						? original.replace(
+								"trips.zip " + label + "first",
+								"first.zip " + label + "trips",
+							)
+						: original.replace("first.row_count", "trips.row_count");
+				assert.equal(
+					result.split("#### METADATA")[0],
+					expected.split("#### METADATA")[0],
+				);
+			}
+		}
+	},
+);
+
+test(
 	"replace a Text feed with quoted text through discovery and the AST writer",
 	real,
 	async () => {

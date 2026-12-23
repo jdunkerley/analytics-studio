@@ -4,6 +4,7 @@ import type {
 	Step,
 	WorkflowSession,
 } from "@analytics-studio/sdk";
+import { DiscoveryCursor } from "@analytics-studio/sdk";
 import {
 	useCallback,
 	useContext,
@@ -12,10 +13,16 @@ import {
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { AddStep, AsyncComponents } from "./add-step";
+import { AddStep, AsyncComponents, Disconnected } from "./add-step";
 import { Calls } from "./calls";
 import { CardForm } from "./card-form";
-import { type CanvasEditor, graphChoices, submit } from "./graph-edit";
+import {
+	type CanvasEditor,
+	callAdapter,
+	graphChoices,
+	remoteTargets,
+	submit,
+} from "./graph-edit";
 
 type Start = Pick<Connection, "producer" | "from">;
 function discoverChoices(
@@ -167,7 +174,9 @@ export function Outputs({
 		: session && "read" in session
 			? session.read()
 			: remote && { status: "applied", revision: remote.graph.revision };
-	const canConnect = !!session && ("editor" in session || session.canConnect);
+	const canConnect = session
+		? "editor" in session || session.canConnect
+		: !!remote?.writer && remote.graph.capabilities.connect === true;
 	const currentRevision = useRef(state?.revision);
 	useLayoutEffect(() => {
 		currentRevision.current = state?.revision;
@@ -179,7 +188,12 @@ export function Outputs({
 			: currentRevision.current;
 	}
 	const card = useContext(CardForm);
-	const enabled = !!picker && state?.status === "applied" && !card.open;
+	const disconnected = useContext(Disconnected);
+	const enabled =
+		!disconnected &&
+		!!picker &&
+		state?.status === "applied" &&
+		(!card.open || pending);
 	const cancel = useCallback(() => {
 		const g = gesture.current;
 		gesture.current = null;
@@ -210,15 +224,37 @@ export function Outputs({
 		};
 	}, [enabled, cancel]);
 	useLayoutEffect(() => {
-		if (menu) dialog.current?.showModal();
-		else if (focusAfterSwap.current) {
+		if (menu) {
+			if (!dialog.current?.open) dialog.current?.showModal();
+			else if (menu.length)
+				dialog.current
+					.querySelector<HTMLButtonElement>(".connection-option:enabled")
+					?.focus();
+		} else if (focusAfterSwap.current) {
 			focusAfterSwap.current = false;
 			add.current?.focus();
 		}
 	}, [menu]);
-	function choices(source: WorkflowSession | CanvasEditor, start: Start) {
+	function choices(start: Start) {
 		try {
-			return discoverChoices(source, start);
+			if (session) return discoverChoices(session, start);
+			// During a remote drag use ports only for hit testing. The server previews the drop.
+			if (!remote || !canConnect) return [];
+			return remote.graph.nodes.flatMap((node) =>
+				node.inputs.map(
+					(port) =>
+						({
+							name: node.name + "." + port.id,
+							connection: {
+								...start,
+								to: { stepId: node.id, argument: port.id },
+							},
+							revision: remote.graph.revision,
+							description: "Drop to check this connection",
+							valid: false,
+						}) as Choice,
+				),
+			);
 		} catch (reason) {
 			report(reason instanceof Error ? reason.message : "Input unavailable.");
 			show([]);
@@ -229,6 +265,50 @@ export function Outputs({
 		if (!options) return;
 		report("");
 		show(options);
+	}
+	const cursor = useRef<DiscoveryCursor | undefined>(undefined);
+	const graph = useRef(remote?.graph);
+	useLayoutEffect(() => {
+		graph.current = remote?.graph;
+	}, [remote]);
+	const [checking, check] = useState(false);
+	const graphId = remote?.graph.graphId;
+	const revision = state?.revision;
+	useLayoutEffect(() => {
+		if (graphId === undefined || revision === undefined || !enabled) return;
+		return () => {
+			cursor.current?.cancel();
+			if (dialog.current?.open) dialog.current.close();
+		};
+	}, [graphId, revision, enabled]);
+	async function connect(start: Start, drop?: Choice) {
+		if (session || !remote) {
+			open(drop ? [drop] : choices(start));
+			return;
+		}
+		cursor.current?.cancel();
+		const query = new DiscoveryCursor(remote.discovery, () => graph.current);
+		cursor.current = query;
+		check(true);
+		open([]);
+		try {
+			const targets = await remoteTargets(query, remote, start);
+			if (!targets || !dialog.current?.open) return;
+			show(
+				drop
+					? targets.filter(
+							(t) =>
+								t.connection.to.stepId === drop.connection.to.stepId &&
+								t.connection.to.argument === drop.connection.to.argument,
+						)
+					: targets,
+			);
+		} catch (e) {
+			if (cursor.current === query)
+				report(e instanceof Error ? e.message : "Input unavailable.");
+		} finally {
+			if (cursor.current === query) check(false);
+		}
 	}
 	const producer = step.id;
 	const slots = steps.flatMap(
@@ -245,7 +325,7 @@ export function Outputs({
 				suppress.current = false;
 				if (!enabled || !(e.target instanceof Element)) return;
 				const button = e.target.closest<HTMLButtonElement>(
-					".output-add,.output-slot",
+					"button.output-add,button.output-slot",
 				);
 				const root = button?.closest<HTMLElement>(".canvas");
 				if (
@@ -290,16 +370,16 @@ export function Outputs({
 						cancel();
 						return;
 					}
-					const options =
-						session && canConnect ? choices(session, g.start) : [];
+					const options = canConnect ? choices(g.start) : [];
 					if (!options) {
 						suppress.current = true;
 						cancel();
 						return;
 					}
 					g.options = [
-						...(g.start.from ? [] : (calls?.targets(producer) ?? [])),
+						// A confirmed port uses the same preview and edit as keyboard Connect.
 						...options,
+						...(g.start.from ? [] : (calls?.targets(producer) ?? [])),
 					];
 					g.dragged = true;
 					suppress.current = true;
@@ -313,7 +393,8 @@ export function Outputs({
 								o.connection.to.argument ===
 									(port.dataset.argument ?? port.dataset.input),
 						);
-						if (entry) port.dataset.eligible = String(entry.valid);
+						if (entry && (session || entry.accept))
+							port.dataset.eligible = String(entry.valid);
 					}
 				}
 				const r = g.button.getBoundingClientRect();
@@ -340,9 +421,10 @@ export function Outputs({
 					if (hit.choice.accept && !hit.choice.valid)
 						report(hit.choice.description);
 					else if (hit.choice.accept) hit.choice.accept();
-					else open([hit.choice]);
+					else void connect(g.start, hit.choice);
 					return;
 				}
+				if (g.start.from) return;
 				const under = document.elementFromPoint(e.clientX, e.clientY);
 				if (
 					under &&
@@ -366,7 +448,17 @@ export function Outputs({
 		>
 			{slots.map(({ consumer, argument }, i) => {
 				const key = JSON.stringify([consumer.id, argument]);
-				return session && canConnect ? (
+				const connected =
+					session ||
+					remote?.graph.nodes
+						.find((n) => n.id === consumer.id)
+						?.inputs.some(
+							(p) =>
+								p.id === argument &&
+								p.binding.kind === "connection" &&
+								p.binding.source.nodeId === producer,
+						);
+				return connected && canConnect ? (
 					<button
 						type="button"
 						key={key}
@@ -375,12 +467,10 @@ export function Outputs({
 						className="output-slot"
 						aria-label={`Move ${step.name} connection to ${consumer.name} ${argument}`}
 						onClick={() =>
-							open(
-								choices(session, {
-									producer,
-									from: { stepId: consumer.id, argument },
-								}),
-							)
+							void connect({
+								producer,
+								from: { stepId: consumer.id, argument },
+							})
 						}
 					>
 						<span className="output-dot" />
@@ -402,8 +492,8 @@ export function Outputs({
 							: card.open
 					}
 					connect={
-						session && canConnect
-							? () => open(choices(session, { producer }))
+						canConnect && !disconnected
+							? () => void connect({ producer })
 							: undefined
 					}
 				/>
@@ -429,15 +519,17 @@ export function Outputs({
 							}}
 						>
 							{line.target?.description ??
-								(canConnect
-									? `Connect ${step.name} · Drop on an input or empty canvas`
-									: `Drop on empty canvas to add a step from ${step.name}`)}
+								(gesture.current?.start.from
+									? "Drop on another input to swap connections"
+									: canConnect
+										? `Connect ${step.name} · Drop on an input or empty canvas`
+										: `Drop on empty canvas to add a step from ${step.name}`)}
 						</div>
 					</div>,
 					document.body,
 				)}
 			{menu &&
-				session &&
+				picker &&
 				createPortal(
 					<dialog
 						className="connection-menu"
@@ -448,28 +540,53 @@ export function Outputs({
 						}}
 						onClose={(event) => {
 							// A queued close event can arrive after a keyboard reopen.
-							if (!event.currentTarget.open) show(undefined);
+							if (!event.currentTarget.open) {
+								cursor.current?.cancel();
+								check(false);
+								show(undefined);
+							}
 						}}
 					>
 						<h2 className="text-lg font-semibold">Connect {step.name}</h2>
-						{!error && !menu.length && <p>No inputs available yet.</p>}
+						{disconnected && (
+							<p role="alert">
+								Disconnected. Reopen the project to change connections.
+							</p>
+						)}
+						{checking && <p role="status">Checking connections…</p>}
+						{!checking && !error && !menu.length && (
+							<p>No inputs available yet.</p>
+						)}
 						{menu.map((item) =>
 							item.valid ? (
 								<button
 									type="button"
 									className="connection-option"
-									disabled={pending}
+									disabled={pending || !enabled}
 									key={item.name}
 									onClick={async () => {
 										setPending(true);
+										if (remote) calls?.setWirePending(true);
 										try {
-											if ("editor" in session) {
-												if (!item.edit) throw Error("Input unavailable.");
-												await submit(session.editor, item.edit);
-												session.changed();
-											} else if (item.edit) await submit(session, item.edit);
-											else
+											if (!enabled) throw Error("Input unavailable.");
+											if (item.edit) {
+												const { graph, writer, changed } = callAdapter(
+													session,
+													remote,
+												);
+												if (!writer) throw Error("Input unavailable.");
+												if (
+													graph?.graphId !== item.edit.graphId ||
+													graph.revision !== item.edit.baseRevision
+												)
+													throw Error(
+														"Workflow changed. Start the connection again.",
+													);
+												await submit(writer, item.edit);
+												changed?.();
+											} else if (session && "read" in session)
 												await session.connect(item.connection, item.revision);
+											else throw Error("Input unavailable.");
 											focusAfterSwap.current = !!item.connection.from;
 											dialog.current?.close();
 										} catch (reason) {
@@ -480,6 +597,7 @@ export function Outputs({
 											);
 										} finally {
 											setPending(false);
+											if (remote) calls?.setWirePending(false);
 										}
 									}}
 								>

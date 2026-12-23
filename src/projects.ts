@@ -1,5 +1,4 @@
 import type {
-	ComponentDescriptor,
 	DiscoveryResult,
 	GraphDiscovery,
 	GraphEditor,
@@ -13,12 +12,14 @@ import type {
 import { SourceConflict } from "@analytics-studio/sdk";
 import { ensoInteger, validateAppend } from "./enso-append";
 import { ensoRequestLimit } from "./enso-transport";
+import { planWire } from "./enso-wires";
 export interface Project
 	extends WorkflowClient,
 		GraphEditor,
 		Pick<ObservableEditor, "read" | "subscribe">,
 		SourceDraftEditor {
 	snapshot(): WorkflowSnapshot;
+	readonly historyPosition?: number;
 	readonly canUndo: boolean;
 	readonly canRedo: boolean;
 	history(action: "undo" | "redo"): Promise<void>;
@@ -163,12 +164,14 @@ function localProject(onLost?: () => void): Project {
 		}
 	}
 	window.addEventListener("pagehide", close);
-	const menus = new Map<string, readonly ComponentDescriptor[]>();
+	let sequence = 0;
+	const menus = new Map<string, { request: number; result: DiscoveryResult }>();
 	function outputKey({ nodeId, portId }: { nodeId: string; portId: string }) {
 		return JSON.stringify([nodeId, portId]);
 	}
 	let graph: GraphSnapshot;
 	let snapshot: WorkflowSnapshot;
+	let historyPosition = 0;
 	let canUndo = false,
 		canRedo = false;
 	const listeners = new Set<() => void>();
@@ -176,11 +179,12 @@ function localProject(onLost?: () => void): Project {
 	function update(data: {
 		graph: GraphSnapshot;
 		snapshot: WorkflowSnapshot;
+		historyPosition?: number;
 		canUndo: boolean;
 		canRedo: boolean;
 	}) {
 		menus.clear();
-		({ graph, snapshot, canUndo, canRedo } = data);
+		({ graph, snapshot, canUndo, canRedo, historyPosition = 0 } = data);
 		if (graph.capabilities.editSource) lastConfirmed = snapshot;
 		state = {
 			snapshot,
@@ -276,6 +280,9 @@ function localProject(onLost?: () => void): Project {
 			return snapshot;
 		},
 		readGraph: () => graph,
+		get historyPosition() {
+			return historyPosition;
+		},
 		get canUndo() {
 			return canUndo;
 		},
@@ -300,6 +307,11 @@ function localProject(onLost?: () => void): Project {
 			)
 				return { status: "conflict", revision: graph.revision };
 			const command = edit.commands[0];
+			if (
+				edit.commands.length === 1 &&
+				(command?.kind === "setInput" || command?.kind === "swapInputs")
+			)
+				return planWire(graph, command);
 			if (
 				command &&
 				edit.commands.length === 1 &&
@@ -341,9 +353,13 @@ function localProject(onLost?: () => void): Project {
 				};
 			if (!command.name.trim())
 				return { status: "rejected", message: "Enter a step name." };
-			const method = menus
-				.get(command.producer ? outputKey(command.producer) : "source")
-				?.find((d) => d.key === command.operationId);
+			const menu = menus.get(
+				command.producer ? outputKey(command.producer) : "source",
+			)?.result;
+			const method =
+				menu?.kind === "components"
+					? menu.components.find((d) => d.key === command.operationId)
+					: undefined;
 			if (!method || method.unavailable)
 				return {
 					status: "rejected",
@@ -374,19 +390,26 @@ function localProject(onLost?: () => void): Project {
 		commitGraphEdit: commit,
 		discovery: {
 			async discover(query) {
+				const key =
+					"configureNodeId" in query.context &&
+					query.context.configureNodeId !== undefined
+						? JSON.stringify(["configure", query.context])
+						: query.context.kind === "source"
+							? "source"
+							: query.context.kind === "append"
+								? outputKey(query.context.producer)
+								: undefined;
+				const request = ++sequence;
 				const result: DiscoveryResult = await send("discover", query);
 				if (
-					(query.context.kind === "append" ||
-						query.context.kind === "source") &&
+					key &&
 					query.graphId === graph?.graphId &&
 					query.revision === graph.revision
 				) {
-					const key =
-						query.context.kind === "source"
-							? "source"
-							: outputKey(query.context.producer);
-					if (result.kind === "components") menus.set(key, result.components);
-					else menus.delete(key);
+					const latest = menus.get(key);
+					if (latest && latest.request > request) return latest.result;
+					if (!(result.kind === "unavailable" && result.retryable))
+						menus.set(key, { request, result });
 				}
 				return result;
 			},

@@ -1,6 +1,8 @@
 import type {
 	ComponentContext,
 	Connection,
+	DiscoveryCursor,
+	DiscoveryResult,
 	GraphCommand,
 	GraphEdit,
 	GraphEditor,
@@ -11,6 +13,7 @@ import type {
 	StructuredGraph,
 	WorkflowSession,
 } from "@analytics-studio/sdk";
+import type { RemotePicker } from "./add-step";
 
 // Preserve graph identity and revision from the gesture that produced the command.
 export function request(
@@ -175,22 +178,45 @@ export type CanvasEditor = {
 	changed: () => void;
 	locked: boolean;
 };
+function targetQuery(
+	graph: GraphSnapshot,
+	start: Pick<Connection, "producer" | "from">,
+) {
+	const producer = singleOutput(graph, start.producer);
+	const from = start.from && {
+		nodeId: start.from.stepId,
+		portId: start.from.argument,
+	};
+	return {
+		graphId: graph.graphId,
+		revision: graph.revision,
+		context: { kind: "targets" as const, producer, from },
+	};
+}
+export async function remoteTargets(
+	cursor: DiscoveryCursor,
+	session: RemotePicker,
+	start: Pick<Connection, "producer" | "from">,
+) {
+	const result = await cursor.query(targetQuery(session.graph, start).context);
+	if (!result) return;
+	return targetChoices(session, session.graph, start, result);
+}
 export function graphChoices(
 	session: WorkflowSession | StructuredGraph,
 	start: Pick<Connection, "producer" | "from">,
 ) {
 	const graph = session.readGraph();
 	if (!graph) throw Error("Workflow changed. Start the edit again.");
-	const producer = singleOutput(graph, start.producer);
-	const from = start.from && {
-		nodeId: start.from.stepId,
-		portId: start.from.argument,
-	};
-	const result = session.discover({
-		graphId: graph.graphId,
-		revision: graph.revision,
-		context: { kind: "targets", producer, from },
-	});
+	const query = targetQuery(graph, start);
+	return targetChoices(session, graph, start, session.discover(query));
+}
+function targetChoices(
+	session: WorkflowSession | StructuredGraph | RemotePicker,
+	graph: GraphSnapshot,
+	start: Pick<Connection, "producer" | "from">,
+	result: DiscoveryResult,
+) {
 	if (result.kind !== "targets")
 		throw Error(
 			result.kind === "unavailable"
@@ -203,7 +229,9 @@ export function graphChoices(
 			to: { stepId: target.nodeId, argument: target.portId },
 		};
 		const description =
-			preview.status === "ready" && !("graphControls" in session)
+			preview.status === "ready" &&
+			!("graphControls" in session) &&
+			"readGraph" in session
 				? name
 				: preview.status === "ready"
 					? preview.description
@@ -269,4 +297,51 @@ export function pickerOptions(
 			},
 		];
 	});
+}
+
+export type CallAdapter = {
+	historyPosition?: number;
+	history?: WorkflowSession | StructuredGraph;
+	locked?: boolean;
+	graph?: GraphSnapshot;
+	writer?: GraphEditor;
+	changed?: () => void;
+	local?: WorkflowSession;
+	discovery?:
+		| RemotePicker["discovery"]
+		| WorkflowSession
+		| CanvasEditor["editor"];
+	immediate?: boolean;
+};
+export function callAdapter(
+	session?: WorkflowSession | CanvasEditor,
+	remote?: RemotePicker,
+): CallAdapter {
+	if (!session)
+		return {
+			historyPosition: remote?.history?.historyPosition,
+			discovery: remote?.discovery,
+			graph: remote?.graph,
+			writer: remote?.writer,
+			changed: remote?.changed,
+		};
+	if ("editor" in session)
+		return {
+			historyPosition: session.editor.historyPosition,
+			history: session.editor,
+			locked: session.locked,
+			immediate: true,
+			discovery: session.editor,
+			graph: session.editor.readGraph(),
+			writer: session.editor,
+			changed: session.changed,
+		};
+	return {
+		graph: session.readGraph?.(),
+		writer: session.graphControls ? session : undefined,
+		discovery: session,
+		historyPosition: session.historyPosition,
+		history: session,
+		local: session,
+	};
 }

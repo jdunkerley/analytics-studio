@@ -1,4 +1,5 @@
 import { discoverGraph } from "../../sdk/src/discovery.ts";
+import { argumentPort } from "./graph.mjs";
 import { displayValue, widgetFor } from "./literals.mjs";
 
 function argument({ name, reprType, hasDefault, defaultValue, tagValues }) {
@@ -82,6 +83,19 @@ function outputTypes(node, parents) {
 	}
 	return types;
 }
+function* boundArguments(call, args) {
+	let positional = 0,
+		named = false;
+	for (const [index, arg] of call.args.entries()) {
+		const i = arg.name
+			? args.findIndex((a) => a.label === arg.name)
+			: positional++;
+		// A positional argument after a named one may bind a different parameter.
+		const ambiguous = named && !arg.name;
+		named ||= !!arg.name;
+		yield { arg, i, ambiguous, port: argumentPort(arg.name, index) };
+	}
+}
 function editableChoices(components, graph, context, parents) {
 	if (!graph.capabilities?.editSource)
 		return { kind: "components", components };
@@ -150,15 +164,20 @@ function editableChoices(components, graph, context, parents) {
 			d.unavailable = "Secure binding unavailable.";
 		const defaults = args.map(() => "");
 		if (existing) {
-			let pos = 0;
-			for (const arg of existing.call.args) {
-				const i = arg.name
-					? args.findIndex((a) => a.label === arg.name)
-					: pos++;
-				if (i < 0 || !args[i] || defaults[i]) {
+			for (const { arg, i, port, ambiguous } of boundArguments(
+				existing.call,
+				args,
+			)) {
+				if (ambiguous || i < 0 || !args[i] || defaults[i]) {
 					d.unavailable = "Edit this call in Code.";
 					break;
 				}
+				if (
+					existing.inputs?.some(
+						(input) => input.id === port && input.binding.kind === "connection",
+					)
+				)
+					args[i].portId = port;
 				if (args[i].editor === "text" && args[i].feeds.includes(arg.code)) {
 					defaults[i] = arg.code;
 					continue;
@@ -235,6 +254,12 @@ export function discoverMethods(session, graph, request) {
 		(n) => n.id === request.context.producer.nodeId,
 	);
 	const parents = typeParents(snapshot);
+	const components = receiverMethods(snapshot, graph, node, parents);
+	if (!graph.capabilities?.editSource)
+		return { kind: "components", components };
+	return editableChoices(components, graph, request.context, parents);
+}
+function receiverMethods(snapshot, graph, node, parents) {
 	const types = outputTypes(node, parents);
 	const receivers = [...types];
 	const modules = [
@@ -280,5 +305,81 @@ export function discoverMethods(session, graph, request) {
 		(a, b) =>
 			receivers.indexOf(a.receiverType) - receivers.indexOf(b.receiverType),
 	);
-	return editableChoices(visible, graph, request.context, parents);
+	return visible;
+}
+
+export function callChoices(session, graph, node) {
+	const producer = node.inputs.find((input) => input.id === "self")?.binding
+		.source;
+	return discoverMethods(session, graph, {
+		graphId: graph.graphId,
+		revision: graph.revision,
+		context: {
+			...(producer ? { kind: "append", producer } : { kind: "source" }),
+			configureNodeId: node.id,
+		},
+	}).components;
+}
+
+export function wireSources(snapshot, graph) {
+	const parents = typeParents(snapshot);
+	const cache = new Map();
+	function receiverKeys(node) {
+		if (!cache.has(node.id)) {
+			const keys = new Map();
+			for (const d of receiverMethods(snapshot, graph, node, parents))
+				keys.set(d.name, keys.has(d.name) ? undefined : d.key);
+			cache.set(node.id, keys);
+		}
+		return cache.get(node.id);
+	}
+	return (node, descriptor) => {
+		if (!descriptor) {
+			const input = node.inputs.find((p) => p.id === "self");
+			const receiver = graph.nodes.find(
+				(n) => n.id === input?.binding?.source?.nodeId,
+			);
+			if (receiver && node.call.callee.startsWith(receiver.name + ".")) {
+				const name = node.call.callee.slice(receiver.name.length + 1);
+				// Missing metadata permits a type fallback. Competing methods do not.
+				const ambiguous = (n) =>
+					receiverKeys(n).has(name) && receiverKeys(n).get(name) === undefined;
+				input.compatibleSources = ambiguous(receiver)
+					? []
+					: graph.nodes
+							.slice(0, graph.nodes.indexOf(node))
+							.filter((n) => n.outputs[0]?.type === input.type && !ambiguous(n))
+							.map((n) => n.id);
+			}
+			return;
+		}
+		const earlier = graph.nodes.slice(0, graph.nodes.indexOf(node));
+		for (const input of node.inputs) {
+			if (input.id === "self" && descriptor.receiverType) {
+				input.compatibleSources = earlier
+					.filter(
+						(n) => receiverKeys(n).get(descriptor.name) === descriptor.key,
+					)
+					.map((n) => n.id);
+			}
+		}
+		// Form locks don't invalidate independent wire bindings. Never infer a
+		// feed from a parameter that multiple arguments appear to occupy.
+		const bindings = [...boundArguments(node.call, descriptor.arguments)];
+		for (const { i, port, ambiguous } of bindings) {
+			const input = node.inputs.find((p) => p.id === port);
+			if (!input) continue;
+			if (
+				ambiguous ||
+				bindings.some((other) => other.i === i && other.port !== port)
+			) {
+				input.compatibleSources = [];
+				continue;
+			}
+			const feeds = descriptor.arguments[i]?.feeds ?? [];
+			input.compatibleSources = earlier
+				.filter((n) => feeds.includes(n.name))
+				.map((n) => n.id);
+		}
+	};
 }

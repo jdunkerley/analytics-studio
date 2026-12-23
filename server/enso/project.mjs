@@ -3,8 +3,8 @@ import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { projectResults } from "../../sdk/src/results.ts";
 import { appendMethod } from "./append.mjs";
-import { plan, restrictedTake, supported } from "./commands.mjs";
-import { discoverMethods } from "./discovery.mjs";
+import { discover, plan, restrictedTake, supported } from "./commands.mjs";
+import { callChoices, wireSources } from "./discovery.mjs";
 import { replaceSource } from "./edit.mjs";
 import { createFixture, reportRetained } from "./fixture.mjs";
 import {
@@ -46,7 +46,10 @@ export function sameProjection(before, after) {
 		...state,
 		graph: {
 			...graph,
-			nodes: graph.nodes.map(({ parameters, ...node }) => node),
+			nodes: graph.nodes.map(({ parameters, inputs, ...node }) => ({
+				...node,
+				inputs: inputs?.map(({ compatibleSources, ...input }) => input),
+			})),
 		},
 	});
 	return isDeepStrictEqual(confirmed(before), confirmed(after));
@@ -93,28 +96,25 @@ async function openProject(signal, saved, save, editable) {
 		signal.throwIfAborted();
 		const graphId = randomUUID();
 		const controls = controlRefresh(session, (graph) => {
-			const { revision } = graph;
+			const projectSources = editable
+				? wireSources(session.snapshot, graph)
+				: undefined;
 			for (const node of graph.nodes) {
 				if (!node.call) continue;
 				delete node.parameters;
+				for (const input of node.inputs) delete input.compatibleSources;
 				const producer = node.inputs.find((input) => input.id === "self")
 					?.binding.source;
 				if (!editable && !producer) continue;
-				const result = discoverMethods(session, graph, {
-					graphId,
-					revision,
-					context: {
-						...(producer ? { kind: "append", producer } : { kind: "source" }),
-						configureNodeId: node.id,
-					},
-				});
+				const choices = callChoices(session, graph, node);
 				const descriptor = editable
-					? result.components?.[0]
+					? choices?.[0]
 					: restrictedTake(
 							node,
 							graph.nodes.find((n) => n.id === producer.nodeId),
-							result.components?.find((d) => supported(d) && d.name === "take"),
+							choices?.find((d) => supported(d) && d.name === "take"),
 						);
+				projectSources?.(node, descriptor);
 				if (descriptor?.arguments.length && !descriptor.unavailable)
 					node.parameters = descriptor;
 			}
@@ -132,6 +132,7 @@ async function openProject(signal, saved, save, editable) {
 					setExpression: true,
 					createSource: true,
 					editSource: true,
+					connect: true,
 				});
 			controls.configure(graph);
 			const results = projectResults(graph, await view.read(graph, signal));
@@ -189,7 +190,11 @@ async function openProject(signal, saved, save, editable) {
 			state = candidate;
 		}
 		function history() {
-			return { canUndo: past.length > 0, canRedo: future.length > 0 };
+			return {
+				historyPosition: past.length,
+				canUndo: past.length > 0,
+				canRedo: future.length > 0,
+			};
 		}
 		let busy = false;
 		return {
@@ -226,7 +231,7 @@ async function openProject(signal, saved, save, editable) {
 				}
 			},
 			discover(query) {
-				const result = discoverMethods(session, state.graph, query);
+				const result = discover(session, state.graph, query);
 				for (const d of result.components ?? []) {
 					if (!editable && !supported(d, query.context.kind === "source"))
 						d.unavailable =

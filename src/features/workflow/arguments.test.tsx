@@ -285,3 +285,28 @@ it("shows the connected output again after its name is retyped", () => {
 	expect(screen.queryByRole("textbox")).toBeNull();
 	expect(commit).not.toHaveBeenCalled();
 });
+
+it("still commits erased text over a connected output as empty text", () => {
+	const commit = vi.fn();
+	render(
+		<ArgumentWidget
+			argument={{
+				widget: "string",
+				label: "prefix",
+				literal: true,
+				choices: ["feed"],
+				feeds: ["feed"],
+			}}
+			value="feed"
+			disabled={false}
+			commit={commit}
+			cancel={vi.fn()}
+		/>,
+	);
+	fireEvent.change(screen.getByRole("combobox"), { target: { value: "" } });
+	const field = screen.getByRole("textbox");
+	fireEvent.change(field, { target: { value: "a" } });
+	fireEvent.change(field, { target: { value: "" } });
+	fireEvent.blur(field);
+	expect(commit.mock.calls).toEqual([['""']]);
+});

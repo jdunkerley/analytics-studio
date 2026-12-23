@@ -130,7 +130,7 @@ export function projectRoutes(open, readSaved = async () => undefined) {
 				(req.url === "/discover"
 					? Object.keys(data).some(
 							(key) => !["graphId", "revision", "context"].includes(key),
-						) || !["append", "source"].includes(data.context?.kind)
+						) || !["append", "source", "targets"].includes(data.context?.kind)
 					: req.url === "/status"
 						? Object.keys(data).some((k) => k !== "revision") ||
 							("revision" in data && !Number.isSafeInteger(data.revision))

@@ -29,6 +29,7 @@ import {
 	type OutputResult,
 	projectResults,
 } from "./results";
+import { notifySubscribers } from "./subscribers";
 
 // Project only declared fields. Adapter metadata can contain mutable state
 // or cycles and must never enter the serialisable graph or be frozen here.
@@ -52,6 +53,23 @@ function copyBinding(binding: GraphBinding): GraphBinding {
 	}
 }
 
+type Argument = ComponentDescriptor["arguments"][number];
+// Name every field so adapter metadata stays out and a new field cannot be dropped silently.
+function copyArgument(a: Argument): Argument {
+	const copy: { [K in keyof Required<Argument>]: Argument[K] } = {
+		label: a.label,
+		portId: a.portId,
+		type: a.type,
+		feeds: a.feeds && Object.freeze([...a.feeds]),
+		widget: a.widget,
+		defaultExpression: a.defaultExpression,
+		choices: Object.freeze([...a.choices]),
+		literal: a.literal,
+		editor: a.editor,
+		optional: a.optional,
+	};
+	return Object.freeze(copy);
+}
 export function immutableGraph(
 	graph: Omit<GraphSnapshot, "revision">,
 	revision: number,
@@ -76,32 +94,25 @@ export function immutableGraph(
 						aliases: Object.freeze([...parameters.aliases]),
 						defaults: Object.freeze([...parameters.defaults]),
 						arguments: Object.freeze(
-							Array.from(parameters.arguments, (a) =>
-								Object.freeze({
-									label: a.label,
-									type: a.type,
-									widget: a.widget,
-									defaultExpression: a.defaultExpression,
-									literal: a.literal,
-									editor: a.editor,
-									optional: a.optional,
-									choices: Object.freeze([...a.choices]),
-									...(a.feeds && { feeds: Object.freeze([...a.feeds]) }),
-								}),
-							),
+							Array.from(parameters.arguments, copyArgument),
 						),
 					}),
 				}),
 				...(expression === undefined ? {} : { expression }),
 				inputs: Object.freeze(
-					Array.from(inputs, ({ id, type, role, required, binding }) =>
-						Object.freeze({
-							id,
-							type,
-							role,
-							required,
-							binding: copyBinding(binding),
-						}),
+					Array.from(
+						inputs,
+						({ id, type, role, required, binding, compatibleSources }) =>
+							Object.freeze({
+								id,
+								type,
+								role,
+								required,
+								binding: copyBinding(binding),
+								...(compatibleSources && {
+									compatibleSources: Object.freeze([...compatibleSources]),
+								}),
+							}),
 					),
 				),
 				outputs: Object.freeze(
@@ -117,6 +128,7 @@ export function immutableGraph(
 		setExpression,
 		createSource,
 		editSource,
+		connect,
 	} = graph.capabilities;
 	return Object.freeze({
 		graphId: graph.graphId,
@@ -129,6 +141,7 @@ export function immutableGraph(
 			setExpression,
 			createSource,
 			editSource,
+			connect,
 		}),
 		nodes: Object.freeze(nodes),
 	});
@@ -225,6 +238,9 @@ export class WorkflowSession implements GraphEditor, ObservableEditor {
 	private applied: WorkflowSnapshot;
 	private past: WorkflowSnapshot[] = [];
 	private future: WorkflowSnapshot[] = [];
+	get historyPosition() {
+		return this.past.length;
+	}
 	get canUndo() {
 		return this.state.status === "applied" && this.past.length > 0;
 	}
@@ -458,18 +474,7 @@ export class WorkflowSession implements GraphEditor, ObservableEditor {
 	};
 	private publish(state: SessionState) {
 		this.state = state;
-		for (const listener of this.listeners) {
-			try {
-				listener();
-			} catch (error) {
-				// Observers cannot veto a state transition or starve later observers.
-				try {
-					this.onSubscriberError?.(error);
-				} catch {
-					/* Reporting is best effort. */
-				}
-			}
-		}
+		notifySubscribers(this.listeners, this.onSubscriberError);
 	}
 	edit(source: string) {
 		return this.evaluate(source);

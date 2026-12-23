@@ -24,7 +24,7 @@ import { AddStep, AsyncComponents, Disconnected } from "./add-step";
 import { Calls, useCalls } from "./calls";
 import { CardForm } from "./card-form";
 import { Graph, streamLayout } from "./graph";
-import { type CanvasEditor, request, submit } from "./graph-edit";
+import { type CanvasEditor, callAdapter, request, submit } from "./graph-edit";
 import { StepView } from "./step-view";
 
 export type CanvasNode = Pick<Step, "id" | "name" | "bindings"> & {
@@ -72,21 +72,25 @@ export function WorkflowCanvas({
 	const filtered = useContext(EditableExample);
 	const [form, register] = useState<HTMLFormElement | null>(null);
 	const canvas = useRef<HTMLElement>(null);
-	const history = session && ("editor" in session ? session.editor : session);
-	const locked = !!session && "editor" in session && session.locked;
+	const remote = useContext(AsyncComponents);
+	const adapter = callAdapter(session, remote);
+	const { history, locked, local, immediate } = adapter;
 	const [active, activate] = useState<string>();
 	const [error, report] = useState("");
 	const deleting = useRef(false);
 	const editable =
-		session &&
-		("editor" in session || session.graphControls) &&
-		!form &&
-		!locked &&
-		status === "applied";
+		session && adapter.writer && !form && !locked && status === "applied";
+	function canRemove(id: string) {
+		return (
+			!calls.blocked &&
+			(editable || calls.drafts.some((c) => c.id === id && !c.existing))
+		);
+	}
 	async function remove(id: string) {
+		if (!canRemove(id)) return;
 		const draft = calls.drafts.find((c) => c.id === id && !c.existing);
 		if (draft) {
-			if (!calls.pending) calls.discard(draft);
+			calls.discard(draft);
 			return;
 		}
 		if (!editable || !history || deleting.current) return;
@@ -96,7 +100,7 @@ export function WorkflowCanvas({
 			const graph = history.readGraph();
 			if (!graph) throw Error("Workflow changed. Try again.");
 			await submit(history, request(graph, { kind: "delete", nodeIds: [id] }));
-			if (session && "editor" in session) session.changed();
+			adapter.changed?.();
 			activate(undefined);
 			requestAnimationFrame(() => {
 				if (document.activeElement === document.body)
@@ -108,15 +112,14 @@ export function WorkflowCanvas({
 			deleting.current = false;
 		}
 	}
-	const remote = useContext(AsyncComponents);
+
 	const disconnected = useContext(Disconnected);
 	const [added, focusAdded] = useState<string>();
 	const [moving, move] = useState(false);
 	const calls = useCalls(
 		confirmed,
-		session,
-		remote,
-		moving || !!locked || !!form || disconnected || status !== "applied",
+		adapter,
+		!!locked || !!form || moving || disconnected || status !== "applied",
 		focusAdded,
 	);
 	const nodes = calls.nodes;
@@ -145,15 +148,15 @@ export function WorkflowCanvas({
 		if (calls.pending) wasAdding.current = true;
 		if (status !== "applied") return;
 		const finished = wasAdding.current && !calls.pending;
-		wasAdding.current = !!calls.pending;
+		wasAdding.current = calls.pending;
 		const previous = lastAppliedCount.current;
 		lastAppliedCount.current = count;
 		if (
-			(!count || !previous || (session && "read" in session && finished)) &&
+			(!count || !previous || (local && finished)) &&
 			document.activeElement === document.body
 		)
 			addTrigger.current?.focus();
-	}, [status, count, addTrigger, calls.pending, session]);
+	}, [status, count, addTrigger, calls.pending, local]);
 	useLayoutEffect(() => {
 		onForm?.(form);
 		return () => onForm?.(null);
@@ -161,30 +164,29 @@ export function WorkflowCanvas({
 	useLayoutEffect(() => {
 		if (!added) return;
 		focusAdded(undefined);
-		if (session && "read" in session && !addTrigger.current?.disabled) return;
+		if (local && !addTrigger.current?.disabled) return;
 		// Move focus in the commit that renders the new card. A later frame
 		// could interrupt the user's next keyboard activation.
 		canvas.current
 			?.querySelector<HTMLElement>('[data-node="' + CSS.escape(added) + '"]')
 			?.focus();
-	}, [added, session, addTrigger]);
-
+	}, [added, local, addTrigger]);
 	const remoteLocked =
 		!!remote && (moving || status !== "applied" || disconnected);
 	const source = session
-		? (!count || "editor" in session || session.operations) && session
+		? (!count || !local || local.operations) && session
 		: remote?.writer && remote.graph.capabilities.createSource && remote;
-	const nativeImmediate = session && "editor" in session;
+
 	const add = source && (
 		<AddStep
 			trigger={addTrigger}
 			session={source}
 			disabled={
 				locked ||
-				(!!calls.pending && !nativeImmediate) ||
+				(calls.pending && !immediate) ||
 				remoteLocked ||
 				status !== "applied" ||
-				(!("read" in source) && !!form)
+				(!local && !!form)
 			}
 		/>
 	);
@@ -202,26 +204,26 @@ export function WorkflowCanvas({
 					!!form ||
 					remoteLocked ||
 					disconnected ||
-					!!calls.pending ||
+					calls.pending ||
 					!(action === "undo"
 						? calls.drafts.length || actions.canUndo
 						: calls.removed.length || actions.canRedo)
 				}
 				onClick={() => {
-					if (action === "undo" && calls.drafts.length) return calls.undo();
-					if (action === "redo" && calls.removed.length) return calls.restore();
+					if (action === "undo" ? calls.undo() : calls.restore()) return;
 					if (remote?.history) {
 						move(true);
 						onHistoryPending?.(true);
 						report("");
 						void remote.history[action]()
-							.catch((error) =>
+							.catch((error) => {
+								calls.cancelRedo();
 								report(
 									error instanceof Error
 										? error.message
 										: "History failed. Reopen the project.",
-								),
-							)
+								);
+							})
 							.finally(() => {
 								move(false);
 								onHistoryPending?.(false);
@@ -229,7 +231,7 @@ export function WorkflowCanvas({
 						return;
 					}
 					history?.[action]();
-					if (session && "editor" in session) session.changed();
+					adapter.changed?.();
 				}}
 			>
 				{action === "undo" ? "Undo" : "Redo"}
@@ -238,11 +240,10 @@ export function WorkflowCanvas({
 	return (
 		<Calls.Provider value={calls}>
 			<CardForm.Provider
-				value={{ open: !!form || remoteLocked || !!calls.pending, register }}
+				value={{ open: !!form || remoteLocked || calls.pending, register }}
 			>
 				{editSlot
-					? (remote?.history ||
-							(session && ("editor" in session ? structured : filtered))) &&
+					? (remote?.history || (session && (local ? filtered : structured))) &&
 						createPortal(commands, editSlot)
 					: commands}
 				{tools && <div className="history-tools">{tools}</div>}
@@ -260,8 +261,7 @@ export function WorkflowCanvas({
 						onKeyDown={(e) => {
 							if (
 								!active ||
-								(!editable &&
-									!calls.drafts.some((c) => c.id === active && !c.existing)) ||
+								!canRemove(active) ||
 								e.key !== "Delete" ||
 								e.repeat ||
 								e.defaultPrevented ||
@@ -330,19 +330,13 @@ export function WorkflowCanvas({
 										stale={stale}
 										selected={(active ?? selected) === node.id}
 										remove={
-											(editable ||
-												calls.drafts.some(
-													(c) => c.id === node.id && !c.existing,
-												)) &&
-											active === node.id
+											active === node.id && canRemove(node.id)
 												? () => void remove(node.id)
 												: undefined
 										}
 										session={
-											session &&
-											"read" in session &&
-											(status === "applied" || pendingStepId === node.id)
-												? session
+											status === "applied" || pendingStepId === node.id
+												? local
 												: undefined
 										}
 										select={

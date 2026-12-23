@@ -111,6 +111,15 @@ test("local project routes isolate owners, cap bodies and never forward client p
 		context: { kind: "append", producer: { nodeId: "n", portId: "result" } },
 	};
 	assert.equal((await send("discover", { ...query, path: "bad" })).status, 400);
+	assert.equal(
+		(
+			await send("discover", {
+				...query,
+				context: { ...query.context, kind: "targets" },
+			})
+		).status,
+		200,
+	);
 	assert.deepEqual(await (await send("discover", query)).json(), {
 		kind: "components",
 		components: ["n"],

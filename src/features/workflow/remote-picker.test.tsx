@@ -8,9 +8,16 @@ import {
 } from "@testing-library/react";
 import { createRef } from "react";
 import { expect, it, vi } from "vitest";
-import { AddStep, AsyncComponents, type RemotePicker } from "./add-step";
+import {
+	AddStep,
+	AsyncComponents,
+	Disconnected,
+	type RemotePicker,
+} from "./add-step";
 import { CardArguments } from "./arguments";
 import { Calls, useCalls } from "./calls";
+import { callAdapter } from "./graph-edit";
+import { Outputs } from "./outputs";
 import { WorkflowCanvas } from "./workflow-canvas";
 
 it("resolves remote operations in the shared picker and explains unsupported arguments", async () => {
@@ -675,6 +682,9 @@ it.each([
 	"during refresh",
 	"same revision",
 	"unavailable once",
+	"metadata pending",
+	"drag metadata",
+	"wire pending",
 	"during mixed",
 	"during reuse",
 	"during typed reuse",
@@ -683,7 +693,10 @@ it.each([
 	"during widget replacement",
 	"during widget focus",
 ])("handles delayed feed rediscovery: %s", async (scenario) => {
-	let pendingRefresh = scenario === "unavailable once";
+	const wire = scenario === "wire pending";
+	const drag = wire || scenario === "drag metadata";
+	const metadata = drag || scenario === "metadata pending";
+	let pendingRefresh = metadata || scenario === "unavailable once";
 	const focused = scenario === "during widget focus";
 	const replacing = focused || scenario === "during widget replacement";
 	const complete = scenario !== "waiting" && !replacing;
@@ -771,8 +784,7 @@ it.each([
 					kind: "table" as const,
 					bindings: [],
 				})),
-				undefined,
-				r,
+				callAdapter(undefined, r),
 				false,
 				() => {},
 			),
@@ -791,6 +803,34 @@ it.each([
 		const c = calls().drafts[0];
 		if (!c) throw Error();
 		act(() => calls().change(c, i, v));
+	}
+	if (drag) {
+		set(1, "2");
+		set(2, "3");
+		const captured = calls()
+			.targets("id")
+			.find((o) => o.valid);
+		if (!captured) throw Error("missing drag target");
+		hook.rerender({ ...remote, graph: { ...remote.graph } });
+		act(() => captured.accept());
+		expect(calls().drafts[0]?.values[0]).toBe("old");
+		expect(commitGraphEdit).not.toHaveBeenCalled();
+		if (wire) {
+			expect(calls().pending).toBe(false);
+			act(() => calls().setWirePending(true));
+			// The canvas uses this state to block leaving during a wire write.
+			expect(calls().pending).toBe(true);
+		}
+		pendingRefresh = false;
+		await act(async () =>
+			resolve({ kind: "components", components: [component] }),
+		);
+		if (wire) {
+			expect(commitGraphEdit).not.toHaveBeenCalled();
+			await act(async () => calls().setWirePending(false));
+		}
+		expect(commitGraphEdit).toHaveBeenCalledOnce();
+		return;
 	}
 	if (scenario === "same revision") {
 		set(1, "2");
@@ -819,7 +859,7 @@ it.each([
 		...remote,
 		graph: {
 			...remote.graph,
-			revision: 2,
+			revision: metadata ? 1 : 2,
 			nodes: remote.graph.nodes.flatMap((n) => [
 				...(removed ? [] : [{ ...n, name: "renamed" }]),
 				...(reuse ? [{ ...n, id: "different" }] : []),
@@ -926,7 +966,7 @@ it.each([
 		expect(commitGraphEdit).toHaveBeenCalledTimes(1);
 		expect(commitGraphEdit).toHaveBeenCalledWith(
 			expect.objectContaining({
-				baseRevision: 2,
+				baseRevision: metadata ? 1 : 2,
 				commands: [
 					expect.objectContaining({
 						kind: "create",
@@ -941,3 +981,158 @@ it.each([
 		expect(calls().drafts[0]?.values).toEqual(["renamed", "2", ""]);
 	}
 });
+
+it.each(["revision", "disconnect"])("blocks wire on %s", async (change) => {
+	const commitGraphEdit = vi.fn(async () => ({ status: "unchanged" as const }));
+	const a = {
+		id: "a",
+		name: "a",
+		inputs: [],
+		outputs: [{ id: "result", type: "Table" }],
+	};
+	const b = { ...a, id: "b", name: "b" };
+	const use = (id: string, source: string) => ({
+		...a,
+		id,
+		name: id,
+		bindings: [{ stepId: source, argument: "self", kind: "table" as const }],
+		inputs: [
+			{
+				id: "self",
+				type: "Table",
+				required: true,
+				role: "primary" as const,
+				binding: {
+					kind: "connection" as const,
+					source: { nodeId: source, portId: "result" },
+				},
+			},
+		],
+	});
+	const nodes = [a, b, use("c", "a"), use("d", "b")];
+	const renderAt = (revision: number, lost = false) => (
+		<Disconnected.Provider value={lost}>
+			<AsyncComponents.Provider
+				value={{
+					graph: {
+						graphId: "g",
+						revision,
+						nodes,
+						capabilities: {
+							history: true,
+							source: true,
+							execution: true,
+							connect: true,
+						},
+					},
+					discovery: {
+						discover: async () => ({
+							kind: "targets",
+							choices: [
+								{
+									name: "d.self",
+									target: { nodeId: "d", portId: "self" },
+									command: {
+										kind: "swapInputs",
+										first: { nodeId: "c", portId: "self" },
+										second: { nodeId: "d", portId: "self" },
+									},
+									preview: {
+										status: "ready",
+										description: "swap c and d",
+										affected: ["c", "d"],
+									},
+								},
+							],
+						}),
+					},
+					writer: {
+						commitGraphEdit,
+						previewGraphEdit: () => ({ status: "unchanged" }),
+					},
+				}}
+			>
+				<Outputs step={a} steps={nodes} />
+			</AsyncComponents.Provider>
+		</Disconnected.Provider>
+	);
+	const show = HTMLDialogElement.prototype.showModal;
+	HTMLDialogElement.prototype.showModal = function () {
+		this.open = true;
+		this.close = () => {
+			this.open = false;
+			fireEvent(this, new Event("close"));
+		};
+	};
+	try {
+		const { rerender } = render(renderAt(1));
+		fireEvent.click(
+			screen.getByRole("button", { name: "Move a connection to c self" }),
+		);
+		const swap = await screen.findByRole("button", { name: /Swap inputs/ });
+		expect(document.activeElement).toBe(swap);
+		rerender(change === "disconnect" ? renderAt(1, true) : renderAt(2));
+		expect(screen.queryByRole("dialog")).toBeNull();
+		fireEvent.click(swap);
+		expect(commitGraphEdit).not.toHaveBeenCalled();
+		if (change === "disconnect")
+			expect(
+				(
+					screen.getByRole("button", {
+						name: /Move a connection/,
+					}) as HTMLButtonElement
+				).disabled,
+			).toBe(true);
+	} finally {
+		HTMLDialogElement.prototype.showModal = show;
+	}
+});
+
+it.each([true, false])(
+	"ignores pointer gestures on a non-interactive dot (connect=%s)",
+	(connect) => {
+		const step = {
+			id: "a",
+			name: "a",
+			inputs: [],
+			outputs: [{ id: "result", type: "Table" }],
+		};
+		const draft = {
+			id: "draft",
+			name: "draft",
+			bindings: [{ stepId: "a", argument: "self", kind: "table" as const }],
+		};
+		const { container } = render(
+			<AsyncComponents.Provider
+				value={{
+					graph: {
+						graphId: "g",
+						revision: 1,
+						nodes: [step],
+						capabilities: {
+							history: true,
+							source: true,
+							execution: true,
+							connect,
+						},
+					},
+					discovery: { discover: () => ({ kind: "conflict" }) },
+					writer: { commitGraphEdit: vi.fn(), previewGraphEdit: vi.fn() },
+				}}
+			>
+				<div className="canvas">
+					<Outputs step={step} steps={[step, draft]} />
+				</div>
+			</AsyncComponents.Provider>,
+		);
+		const slot = container.querySelector<HTMLElement>("span.output-slot");
+		if (!slot) throw Error("Missing draft dot");
+		expect(
+			screen.queryByRole("button", { name: /Move a connection/ }),
+		).toBeNull();
+		slot.setPointerCapture = vi.fn();
+		slot.hasPointerCapture = () => false;
+		fireEvent.pointerDown(slot, { button: 0, pointerId: 1, isPrimary: true });
+		expect(slot.setPointerCapture).not.toHaveBeenCalled();
+	},
+);
