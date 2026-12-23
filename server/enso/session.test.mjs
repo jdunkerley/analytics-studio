@@ -30,7 +30,7 @@ test("reopen a saved scalar module without loading Table", {
 	const { openSession } = await import("./session.mjs");
 	const { trackSource, projectGraph } = await import("./graph.mjs");
 	const saved = await trackSource(
-		"from Standard.Base import all\n\nmain =\n    n = 7\n    n + 0\n",
+		"from Standard.Base import all\n\nmain =\n    n = 7\n    n\n",
 	);
 	const fixture = await createFixture(engine, undefined, saved);
 	t.after(() => fixture.close());

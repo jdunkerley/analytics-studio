@@ -268,6 +268,7 @@ export function initialSuggestions(
 	}
 	return {
 		entries,
+		streamed: !initial.entries.length,
 		hasGap,
 		merge,
 		get invalid() {
@@ -302,7 +303,7 @@ function suggestionsReady(entries, needsTable = true) {
 export function liveSuggestions(index, load, needsTable = () => true) {
 	const ready = (entries) => suggestionsReady(entries, needsTable());
 	let rebuildingUntil = 0;
-	let streamed = false;
+	let streamed = index.streamed;
 	let required = needsTable();
 	function checkImports() {
 		if (pendingProject || !streamed || required === needsTable()) return;

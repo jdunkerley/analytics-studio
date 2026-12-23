@@ -746,3 +746,21 @@ test("a streamed reset can report the same version for a project batch and concu
 	assert.equal(loads, 1);
 	assert.equal(db.snapshot?.entries.length, 7);
 });
+
+test("adding Table after scalar startup waits for streamed methods without a gap", async () => {
+	const [, project] = coreMethods();
+	let table = false;
+	const { index } = await session.startupSuggestions(
+		async () => ({ currentVersion: 0, entries: [] }),
+		[{ currentVersion: 1, updates: [project] }],
+	);
+	const db = session.liveSuggestions(
+		index,
+		async () => assert.fail("unexpected reset"),
+		() => table,
+	);
+	assert.equal(db.snapshot?.currentVersion, 1);
+	table = true;
+	assert.equal(db.refreshing, true);
+	assert.equal(db.snapshot, undefined);
+});
