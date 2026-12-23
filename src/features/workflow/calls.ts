@@ -63,7 +63,7 @@ export function useCalls(
 				});
 				if (!active) return;
 				if (r.kind === "unavailable") {
-					if (attempt >= 31) throw Error(r.message);
+					if (!r.retryable) throw Error(r.message);
 					const timer = setTimeout(
 						() => {
 							retries.delete(timer);
@@ -91,6 +91,8 @@ export function useCalls(
 				const lost = c.values.findIndex((v, i) => v && !values[i]);
 				const refreshed: Call = {
 					...c,
+					stale: false,
+					error: c.stale ? undefined : c.error,
 					revision: g.revision,
 					choiceGraph: g,
 					op: { ...c.op, component: d, arguments: d.arguments },
@@ -110,21 +112,27 @@ export function useCalls(
 					store.refresh(g, c, {
 						...c,
 						error: e instanceof Error ? e.message : "Could not refresh inputs.",
+						choiceGraph: g,
 						stale: true,
 					});
 			}
 		}
-		for (const c of drafts)
-			if (
-				!c.stale &&
-				(c.graphId !== graph.graphId || c.revision !== graph.revision)
-			)
-				void refresh(c, graph);
+		for (const c of drafts) {
+			const changedRevision =
+				c.graphId !== graph.graphId || c.revision !== graph.revision;
+			const newMetadata =
+				!local &&
+				!immediate &&
+				!c.existing &&
+				c.graphId === graph.graphId &&
+				c.choiceGraph !== graph;
+			if ((!c.stale && changedRevision) || newMetadata) void refresh(c, graph);
+		}
 		return () => {
 			active = false;
 			for (const timer of retries) clearTimeout(timer);
 		};
-	}, [drafts, graph, discovery, pending, store]);
+	}, [drafts, graph, discovery, pending, store, local, immediate]);
 	const existing: Call[] = (graph?.nodes ?? []).flatMap((node) => {
 		const d = node.parameters;
 		if (!d) return [];

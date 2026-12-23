@@ -217,6 +217,7 @@ export function discoverMethods(session, graph, request) {
 	if (!snapshot) {
 		return {
 			kind: "unavailable",
+			...(session.refreshing && { retryable: true }),
 			message: session.refreshing
 				? "Suggestions are refreshing. Try again shortly."
 				: "Suggestions out of sync. Reopen the project.",
