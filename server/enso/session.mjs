@@ -657,21 +657,25 @@ export async function openSession({ engine, project, signal }) {
 		await executionComplete;
 		// Request the snapshot only after imports have executed. This engine
 		// invalidates its index and delivers library entries as notifications.
-		const index = await waitForSuggestions(
+		const live = await waitForSuggestions(
 			request,
 			updates,
 			startup,
 			(entries) =>
 				nodes.every((n) => types.has(n.id)) && suggestionsReady(entries),
+			delay,
+			(index) => {
+				stop();
+				const live = liveSuggestions(index, (reply) =>
+					request("search/getSuggestionsDatabase", {}, reply),
+				);
+				on("search/suggestionsDatabaseUpdates", live.receive);
+				on("closed", live.stop);
+				starting = false;
+				updates.length = 0;
+				return live;
+			},
 		);
-		stop();
-		const live = liveSuggestions(index, (reply) =>
-			request("search/getSuggestionsDatabase", {}, reply),
-		);
-		on("search/suggestionsDatabaseUpdates", live.receive);
-		on("closed", live.stop);
-		starting = false;
-		updates.length = 0;
 		return {
 			pid: child.pid,
 			get closed() {
@@ -834,18 +838,21 @@ export async function waitForSuggestions(
 	startup,
 	ready,
 	pause = delay,
+	handoff = (index) => index,
 ) {
 	let { index, processed, retries } = await startupSuggestions(
 		request,
 		updates,
 	);
-	let heldSince;
+	let heldSince, heldVersion;
 
 	while (true) {
 		startup.throwIfAborted();
 		while (processed < updates.length) index.merge(updates[processed++], true);
-		if (index.pendingVersion === undefined) heldSince = undefined;
-		else heldSince ??= Date.now();
+		if (index.pendingVersion !== heldVersion) {
+			heldVersion = index.pendingVersion;
+			heldSince = heldVersion === undefined ? undefined : Date.now();
+		}
 		if (
 			index.invalid ||
 			(retries && heldSince !== undefined && Date.now() - heldSince >= 1000)
@@ -856,11 +863,12 @@ export async function waitForSuggestions(
 				updates,
 				0,
 			));
+			heldVersion = undefined;
 			heldSince = undefined;
 			continue;
 		}
 		if (index.pendingVersion === undefined && ready(index.entries)) break;
 		await pause(100, undefined, { signal: startup });
 	}
-	return index;
+	return handoff(index);
 }
