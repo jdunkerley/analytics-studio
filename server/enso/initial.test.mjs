@@ -800,3 +800,62 @@ test("quiet stream after a held project batch triggers bounded recovery", async 
 	assert.equal(loads, 2);
 	assert.equal(db.snapshot?.entries[0].id, 11);
 });
+
+for (const reverse of [true, false])
+	test(
+		"replace a known project method during a concurrent library load, reversed=" +
+			reverse,
+		() => {
+			const [base, main, table] = concurrentBatches(false);
+			const old = {
+				id: 41,
+				type: "Add",
+				suggestion: { module: "local.Studio.Main", name: "old" },
+			};
+			const replacement = {
+				currentVersion: 15,
+				updates: [{ type: "Remove", id: 41 }, main.updates[0]],
+			};
+			const library = { ...table, currentVersion: 15 };
+			const db = session.initialSuggestions(
+				{ currentVersion: 0, entries: [] },
+				[
+					base,
+					{ currentVersion: 12, updates: [old, { ...old, id: 42 }] },
+					...(reverse ? [library, replacement] : [replacement, library]),
+				],
+			);
+			assert.equal(db.invalid, false);
+			assert.equal(db.pendingVersion, undefined);
+			assert.equal(db.entries.has(41), false);
+			assert.ok(db.entries.has(101));
+		},
+	);
+test("unknown Modify triggers bounded resync without a version gap", async () => {
+	let loads = 0;
+	const db = session.liveSuggestions(
+		session.initialSuggestions(
+			{ currentVersion: 1, entries: [{ id: 1, suggestion: { name: "old" } }] },
+			[],
+		),
+		async () => {
+			loads++;
+			return {
+				currentVersion: 2,
+				entries: [{ id: 3, suggestion: { name: "new" } }],
+			};
+		},
+	);
+	await db.receive({
+		currentVersion: 2,
+		updates: [
+			{
+				type: "Modify",
+				id: 3,
+				documentation: { tag: "Set", value: "updated" },
+			},
+		],
+	});
+	assert.equal(loads, 1);
+	assert.equal(db.snapshot?.entries[0].id, 3);
+});
