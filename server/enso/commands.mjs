@@ -13,7 +13,9 @@ export function supported(d, source = false) {
 		(source
 			? d.name === "new" &&
 				d.arguments.length === 1 &&
-				d.arguments[0].label === "columns"
+				d.arguments[0].label === "columns" &&
+				d.arguments[0].type ===
+					"Standard.Base.Data.Vector.Vector Standard.Base.Data.Vector.Vector | Standard.Table.Column.Column"
 			: ["take", "row_count"].includes(d.name))
 	);
 }

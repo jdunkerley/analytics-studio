@@ -272,6 +272,14 @@ edit in a session and before reopening a project that may contain saved
 user code. Undo cannot reverse external effects. Preview builds
 keep the restricted operation set even with the switch set.
 
+Setting the switch authorises every eligible local client to run Enso
+code until you stop the server. Studio's prompts help you avoid running
+code by accident. They are not a security control, and the server does not
+check that you accepted them. Another program on this machine that sends
+valid same-origin loopback requests can open a session and run code
+that reads or changes your files and uses the network. Leave the switch
+unset on shared machines, and restart without it when you finish editing.
+
 Click **trips** in the card header to rename it to **rides**. Follow
 the receiver wire from **row_count** back to the renamed table. Use
 **+ Source** to search for **Table.new** and enter
