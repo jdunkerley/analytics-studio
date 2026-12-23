@@ -244,6 +244,11 @@ export function ArgumentWidget({
 							attrs.onKeyDown(e);
 							if (e.key === "Enter") {
 								e.preventDefault();
+								if (rejected && entry === text) {
+									dirty.current = false;
+									commit(value);
+									return;
+								}
 								dirty.current = (kind === "string" && !value) || entry !== text;
 								setSubmitted("field");
 								e.currentTarget.blur();

@@ -257,7 +257,11 @@ export function useCalls(
 	function change(c: Call, index: number, v: string) {
 		if (c.stale) return;
 		const values = bindArgument(c.op, c.values, index, v, c.choiceGraph, c.id);
-		if (c.values[index] === values[index]) return;
+		if (c.values[index] === values[index]) {
+			if (c.error && graph && retry.get(c.values) === graph)
+				void update({ ...c, error: undefined });
+			return;
+		}
 		if (
 			c.error &&
 			c.op.defaults?.[index] === values[index] &&

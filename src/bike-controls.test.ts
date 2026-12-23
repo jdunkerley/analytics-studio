@@ -282,11 +282,11 @@ it("keeps the typed card value for an in-place retry after evaluation fails", as
 		"Query failed",
 	);
 	expect(input.value).toBe("240");
-	await user.clear(input);
-	await user.type(input, "241{Enter}");
-	expect(session.read().source).toContain("minimum = 241");
+	expect(document.activeElement).toBe(input);
+	await user.keyboard("{Enter}");
+	expect(session.read().source).toContain("minimum = 240");
 	expect((screen.getByLabelText("Value") as HTMLInputElement).value).toBe(
-		"241",
+		"240",
 	);
 	expect(evaluate).toHaveBeenCalledTimes(2);
 });
