@@ -46,7 +46,12 @@ async function openProject(signal, saved, save, editable) {
 	let session, view;
 	const close = () => closeProject(view, session, fixture);
 	try {
-		session = await openSession({ engine, project: fixture.project, signal });
+		session = await openSession({
+			engine,
+			project: fixture.project,
+			signal,
+			editable,
+		});
 		view = await openResults(session);
 		signal.throwIfAborted();
 		const graphId = randomUUID();

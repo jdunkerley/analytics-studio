@@ -768,6 +768,7 @@ test("adding Table after scalar startup waits for streamed methods without a gap
 		index,
 		async () => assert.fail("unexpected reset"),
 		() => table,
+		true,
 	);
 	assert.equal(db.snapshot?.currentVersion, 1);
 	table = true;
@@ -1181,4 +1182,25 @@ test("repeated stale versioned resets fail closed after two requests", async () 
 	assert.equal(loads, 2);
 	assert.equal(db.snapshot, undefined);
 	assert.equal(db.refreshing, false);
+});
+
+test("restricted recovery requires receiver methods without an executable source", async () => {
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 1, entries: [] }, []),
+		async () => ({ currentVersion: 0, entries: [] }),
+		() => true,
+		false,
+	);
+	await db.receive({ currentVersion: 8, updates: [] });
+	const unsupported = tableNew();
+	unsupported.suggestion.arguments = [];
+	await db.receive({
+		currentVersion: 1,
+		updates: [
+			...coreMethods(),
+			...concurrentBatches(false)[2].updates.filter((u) => u.id !== 103),
+			unsupported,
+		],
+	});
+	assert.equal(db.snapshot?.currentVersion, 1);
 });
