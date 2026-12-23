@@ -79,11 +79,27 @@ export function immutableGraph(
 				),
 			}),
 	);
-	const { source, execution, history } = graph.capabilities;
+	const {
+		source,
+		execution,
+		history,
+		rename,
+		setExpression,
+		createSource,
+		editSource,
+	} = graph.capabilities;
 	return Object.freeze({
 		graphId: graph.graphId,
 		revision,
-		capabilities: Object.freeze({ source, execution, history }),
+		capabilities: Object.freeze({
+			source,
+			execution,
+			history,
+			rename,
+			setExpression,
+			createSource,
+			editSource,
+		}),
 		nodes: Object.freeze(nodes),
 	});
 }
