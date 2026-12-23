@@ -287,6 +287,30 @@ test(
 		);
 	},
 );
+test(
+	"checkpoint a saved edit even when closing its file fails",
+	upstream,
+	async () => {
+		for (const failing of ["text/closeFile", "text/save"]) {
+			const { session, content, calls } = await simulated();
+			const rpc = session.request;
+			session.request = async (name, params) => {
+				const result = await rpc(name, params);
+				if (name === failing) throw Error("request failed");
+				return result;
+			};
+			const saved = [];
+			await assert.rejects(
+				replaceSource(session, content, undefined, undefined, (source) => {
+					assert.equal(calls.at(-1), "text/save");
+					saved.push(source);
+				}),
+				{ code: "ENSO_RESYNC_REQUIRED" },
+			);
+			assert.deepEqual(saved, failing === "text/closeFile" ? [content] : []);
+		}
+	},
+);
 test("an unchanged buffer still reports close failure", upstream, async () => {
 	const { session, original } = await simulated();
 	const rpc = session.request;
@@ -597,3 +621,69 @@ test(
 		assert.deepEqual(saved, ["old"]);
 	},
 );
+for (const recovers of [true, false])
+	test(
+		"a restored value clears a late candidate error: " + recovers,
+		upstream,
+		async (t) => {
+			if (!recovers) t.mock.timers.enable({ apis: ["setTimeout"] });
+			const { session, original, events } = await simulated();
+			const { nodes, resultId } = await projectGraph(original, {
+				graphId: "test",
+				revision: 1,
+			});
+			const nodeId = nodes[0].id;
+			session.types.set(nodeId, ["Integer"]);
+			const candidate = await editSource(original, {
+				kind: "setExpression",
+				nodeId,
+				expression: "missing",
+			});
+			const rpc = session.request;
+			let count = 0,
+				verified = false;
+			const emit = (name, data = {}) =>
+				events.emit(`executionContext/${name}`, { contextId: "ctx", ...data });
+			const update = (type, ...ids) =>
+				emit("expressionUpdates", {
+					updates: ids.map((expressionId) => ({
+						expressionId,
+						type: ["Integer"],
+						payload: { type },
+					})),
+				});
+			session.request = async (name, params) => {
+				if (name !== "text/applyEdit") return rpc(name, params);
+				if (++count === 1) return emit("executionFailed");
+				// Enso batches card updates but sends completion immediately.
+				update("Panic", nodeId);
+				emit("executionComplete");
+				setImmediate(() => {
+					update("Value", ...(recovers ? [nodeId] : []), resultId);
+					if (recovers) return;
+					// Steady traffic for other expressions must not extend the wait to
+					// the overall 30-second limit.
+					for (let i = 0; i < 8; i++) {
+						t.mock.timers.tick(4000);
+						update("Value", "unrelated");
+					}
+				});
+			};
+			await assert.rejects(
+				replaceSource(session, candidate, async () => {
+					verified = true;
+				}),
+				(error) => {
+					assert.equal(
+						error.code,
+						recovers ? "ENSO_EDIT_REVERTED" : "ENSO_RESYNC_REQUIRED",
+					);
+					if (!recovers)
+						assert.equal(error.cause.message, "Enso evaluation failed.");
+					return true;
+				},
+			);
+			assert.equal(verified, recovers);
+			assert.equal(count, 2);
+		},
+	);

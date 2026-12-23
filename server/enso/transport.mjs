@@ -11,7 +11,7 @@ export function failureStage(error) {
 	return "";
 }
 // Local, opt-in, single owner. The trusted server provisions the fixture.
-export function projectRoutes(open) {
+export function projectRoutes(open, readSaved = async () => undefined) {
 	let owner, opening, timer, closing, controller, pendingCleanup;
 	let stopped = false;
 	let cleaning, retryTimer;
@@ -104,6 +104,7 @@ export function projectRoutes(open) {
 				"/open",
 				"/close",
 				"/read",
+				"/source",
 				"/status",
 				"/discover",
 				"/commit",
@@ -149,6 +150,16 @@ export function projectRoutes(open) {
 			return send(400);
 		}
 		if (stopped) return send(503);
+		if (req.url === "/source") {
+			// The private project key identifies its saved Code. Reading it never
+			// starts or closes a session, so it works after a failed open.
+			try {
+				return send(200, { source: await readSaved(key) });
+			} catch (error) {
+				console.error("Studio saved Code failed", error.name);
+				return send(503);
+			}
+		}
 		if (req.url === "/close") {
 			cancelled.add(token);
 			if (cancelled.size > 1024)
@@ -216,8 +227,8 @@ export function projectRoutes(open) {
 				return send(200, {
 					status: "rejected",
 					message: error.previewFailed
-						? "Enso ran this change but could not preview the result. The previous source was restored. External effects may remain."
-						: "Enso could not evaluate this change. The previous source was restored.",
+						? "Enso ran this change but could not preview the result. The previous source was restored and may have run again. External effects may remain."
+						: "Enso could not evaluate this change. The previous source was restored and may have run again. External effects may remain.",
 				});
 			console.error(
 				"Studio project request failed",

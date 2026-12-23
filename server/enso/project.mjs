@@ -177,11 +177,16 @@ async function openProject(signal, saved, save, editable) {
 		}
 		async function apply(content) {
 			let candidate;
-			await replaceSource(session, content, verifyRestored, async () => {
-				candidate = await project(state.graph.revision + 1, content);
-			});
+			await replaceSource(
+				session,
+				content,
+				verifyRestored,
+				async () => {
+					candidate = await project(state.graph.revision + 1, content);
+				},
+				save,
+			);
 			state = candidate;
-			save(content);
 		}
 		function history() {
 			return { canUndo: past.length > 0, canRedo: future.length > 0 };
@@ -272,20 +277,25 @@ async function openProject(signal, saved, save, editable) {
 export function temporaryProjects(open) {
 	// Keep only confirmed modules, never unexecuted drafts or client paths.
 	const saved = new Map();
-	return (signal, key) =>
+	const start = (signal, key) =>
 		open(signal, saved.get(key), (content) => {
 			if (signal.aborted) return;
 			saved.delete(key);
 			saved.set(key, content);
 			if (saved.size > 8) saved.delete(saved.keys().next().value);
 		});
+	return Object.assign(start, { saved: (key) => saved.get(key) });
 }
 export function routes(editable = false) {
-	return projectRoutes(
-		temporaryProjects((signal, saved, save) =>
-			openProject(signal, saved, save, editable),
-		),
+	const projects = temporaryProjects((signal, saved, save) =>
+		openProject(signal, saved, save, editable),
 	);
+	return projectRoutes(projects, async (key) => {
+		const content = projects.saved(key);
+		if (content === undefined) return;
+		const { file } = await loadTooling();
+		return file.splitFileContents(content).code;
+	});
 }
 
 export async function closeProject(view, session, fixture) {
