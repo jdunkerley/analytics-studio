@@ -39,7 +39,7 @@ it("resolves remote operations in the shared picker and explains unsupported arg
 			],
 		},
 	};
-	render(
+	const picker = render(
 		<AddStep
 			trigger={createRef()}
 			producer="a"
@@ -86,6 +86,19 @@ it("resolves remote operations in the shared picker and explains unsupported arg
 	const option = await screen.findByRole("button", {
 		name: "choose · from table",
 	});
+	const search = screen.getByRole("searchbox") as HTMLInputElement;
+	search.focus();
+	fireEvent.change(search, { target: { value: "cho" } });
+	picker.rerender(
+		<AddStep
+			trigger={createRef()}
+			producer="a"
+			session={{ ...session, graph: { ...session.graph } }}
+			disabled={false}
+		/>,
+	);
+	expect(document.activeElement).toBe(search);
+	expect(search.value).toBe("cho");
 	expect(option.textContent).toContain("A.choose");
 	expect(option.textContent).toContain("Choose a column.");
 	fireEvent.click(option);
@@ -591,6 +604,7 @@ it.each([
 	"lost required",
 	"lost optional",
 	"during refresh",
+	"same revision",
 	"unavailable once",
 	"during mixed",
 	"during reuse",
@@ -661,7 +675,11 @@ it.each([
 			discover: async () => {
 				await promise;
 				if (pendingRefresh) {
-					return { kind: "unavailable" as const, message: "refreshing" };
+					return {
+						kind: "unavailable" as const,
+						message: "refreshing",
+						retryable: true,
+					};
 				}
 				return promise;
 			},
@@ -704,6 +722,28 @@ it.each([
 		const c = calls().drafts[0];
 		if (!c) throw Error();
 		act(() => calls().change(c, i, v));
+	}
+	if (scenario === "same revision") {
+		set(1, "2");
+		await act(async () => {
+			resolve({
+				kind: "components",
+				components: [
+					{
+						...component,
+						arguments: component.arguments.map((a, i) =>
+							i
+								? a
+								: { ...a, feeds: ["old", "extra"], choices: ["old", "extra"] },
+						),
+					},
+				],
+			});
+			hook.rerender({ ...remote, graph: { ...remote.graph } });
+		});
+		expect(calls().drafts[0]?.op.arguments[0]?.feeds).toContain("extra");
+		expect(calls().drafts[0]?.values[1]).toBe("2");
+		return;
 	}
 	if (!during || replacing) set(0, "old");
 	hook.rerender({
@@ -749,6 +789,7 @@ it.each([
 				? ["renamed", "old"]
 				: ["renamed"];
 	expect(commitGraphEdit).not.toHaveBeenCalled();
+	if (pendingRefresh) vi.useFakeTimers();
 	await act(async () =>
 		resolve({
 			kind: "components",
@@ -798,11 +839,21 @@ it.each([
 		expect(calls().drafts[0]?.values).toEqual(["", "2", "3"]);
 		expect(calls().drafts[0]?.error).toContain("right");
 	} else if (complete) {
-		pendingRefresh = false;
-		if (scenario === "unavailable once")
-			await act(async () => {
-				await new Promise((done) => setTimeout(done, 650));
-			});
+		if (pendingRefresh) {
+			try {
+				await act(async () => {
+					await vi.advanceTimersByTimeAsync(33000);
+				});
+				expect(calls().drafts[0]?.stale).not.toBe(true);
+				pendingRefresh = false;
+				await act(async () => {
+					await vi.advanceTimersByTimeAsync(1500);
+				});
+			} finally {
+				vi.useRealTimers();
+			}
+		}
+
 		expect(commitGraphEdit).toHaveBeenCalledTimes(1);
 		expect(commitGraphEdit).toHaveBeenCalledWith(
 			expect.objectContaining({

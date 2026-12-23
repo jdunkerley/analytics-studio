@@ -12,6 +12,7 @@ import {
 	type RefObject,
 	useContext,
 	useEffect,
+	useEffectEvent,
 	useId,
 	useLayoutEffect,
 	useRef,
@@ -107,7 +108,19 @@ export function AddStep({
 				)
 			: undefined;
 	}
+	const currentPicker = useEffectEvent(() => remote);
+	const discovery = remote?.discovery;
+	const graphId = remote?.graph.graphId;
+
 	useEffect(() => {
+		const targetPicker = currentPicker();
+		if (
+			!discovery ||
+			graphId !== targetPicker?.graph.graphId ||
+			revision !== targetPicker?.graph.revision
+		)
+			return;
+		const remote = targetPicker;
 		if (opening === undefined || !remote || editingCard) return;
 		const cursor = new DiscoveryCursor(remote.discovery, () => remote.graph);
 		async function load(target: RemotePicker, id?: string) {
@@ -144,7 +157,7 @@ export function AddStep({
 			active = false;
 			cursor.cancel();
 		};
-	}, [remote, opening, producer, editingCard]);
+	}, [discovery, graphId, revision, opening, producer, editingCard]);
 	const options = open ? menu : native || remote ? [] : available();
 	const onlyConnections = !!connect && !options?.length;
 	const steps = graph?.nodes ?? state?.snapshot.steps ?? [];

@@ -61,7 +61,11 @@ export interface TargetChoice {
 }
 export type DiscoveryResult =
 	| { readonly kind: "conflict" }
-	| { readonly kind: "unavailable"; readonly message: string }
+	| {
+			readonly kind: "unavailable";
+			readonly message: string;
+			readonly retryable?: boolean;
+	  }
 	| {
 			readonly kind: "components";
 			readonly components: readonly ComponentDescriptor[];
