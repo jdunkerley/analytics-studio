@@ -21,12 +21,12 @@ all three projects. Neither exists yet.
 
 Four shapes reach the shared workflow UI today.
 
-| Project | What it supplies | Host |
-|---|---|---|
-| Bike trips (read-only) | A bare `WorkflowSnapshot` | `Workflow` |
-| Filtered bike trips | `WorkflowSession`, plus legacy `StepEdit`, `Connection` and `Operation` paths | `Live` → `Workflow` |
-| Structured graph | `CanvasEditor`, wrapping the concrete `StructuredGraph` class and a `changed` callback | `StructuredProject` → `WorkflowCanvas` |
-| Enso tables | `RemotePicker` through the `AsyncComponents` context, built from the app's `Project` interface | `Connected` → `Workflow` |
+| Project                | What it supplies                                                                               | Host                                   |
+| ---------------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Bike trips (read-only) | A bare `WorkflowSnapshot`                                                                      | `Workflow`                             |
+| Filtered bike trips    | `WorkflowSession`, plus legacy `StepEdit`, `Connection` and `Operation` paths                  | `Live` → `Workflow`                    |
+| Structured graph       | `CanvasEditor`, wrapping the concrete `StructuredGraph` class and a `changed` callback         | `StructuredProject` → `WorkflowCanvas` |
+| Enso tables            | `RemotePicker` through the `AsyncComponents` context, built from the app's `Project` interface | `Connected` → `Workflow`               |
 
 Consequences in the code:
 
@@ -183,18 +183,18 @@ stays unchanged because the Enso server sends it. The Enso adapter
 translates it. A capability names something the user can do. Flags that
 identify a backend or its timing are not allowed.
 
-| | Read-only | Bike | Structured | Enso editing | Enso preview |
-|---|---|---|---|---|---|
-| `code` | read | draft | none | draft | read |
-| `execution` | yes | yes | no | yes | yes |
-| `history` | no | yes | yes | yes | yes |
-| `createSource` | – | yes, or a reason when all slots are used | yes | yes | – |
-| `append`, `configure` | – | yes | yes | yes | yes, `take` and `row_count` rules unchanged |
-| `rename` | – | yes | yes | yes | – |
-| `setExpression` | – | yes | – | yes | – |
-| `connect` | – | yes | yes | yes | – |
-| `insert`, `bypass`, `delete` | – | yes | yes | – | – |
-| `move` | – | – | yes | – | – |
+|                              | Read-only | Bike                                     | Structured | Enso editing | Enso preview                                |
+| ---------------------------- | --------- | ---------------------------------------- | ---------- | ------------ | ------------------------------------------- |
+| `code`                       | read      | draft                                    | none       | draft        | read                                        |
+| `execution`                  | yes       | yes                                      | no         | yes          | yes                                         |
+| `history`                    | no        | yes                                      | yes        | yes          | yes                                         |
+| `createSource`               | –         | yes, or a reason when all slots are used | yes        | yes          | –                                           |
+| `append`, `configure`        | –         | yes                                      | yes        | yes          | yes, `take` and `row_count` rules unchanged |
+| `rename`                     | –         | yes                                      | yes        | yes          | –                                           |
+| `setExpression`              | –         | yes                                      | –          | yes          | –                                           |
+| `connect`                    | –         | yes                                      | yes        | yes          | –                                           |
+| `insert`, `bypass`, `delete` | –         | yes                                      | yes        | –            | –                                           |
+| `move`                       | –         | –                                        | yes        | –            | –                                           |
 
 ### Actions
 
@@ -264,7 +264,10 @@ rule that Enter does not resubmit an unchanged rejected value.
 ```ts
 export interface ActionChoice {
 	readonly label: string;
-	readonly command: Extract<GraphCommand, { kind: "bypass" | "move" | "delete" }>;
+	readonly command: Extract<
+		GraphCommand,
+		{ kind: "bypass" | "move" | "delete" }
+	>;
 	readonly preview: EditPreview;
 }
 ```
@@ -322,15 +325,24 @@ export interface SourceDrafts {
 	change(source: string): void;
 	submit(options?: { confirmRenames?: boolean }): Promise<SourceResult>;
 	discard(): void;
-	complete?(selection: { from: number; to: number }): readonly SourceCompletion[];
+	complete?(selection: {
+		from: number;
+		to: number;
+	}): readonly SourceCompletion[];
 }
 
 export type SourceResult =
 	| EditResult
 	| { readonly status: "superseded" }
 	| { readonly status: "confirm"; readonly renames: readonly Rename[] };
-export interface Rename { readonly from?: string; readonly to?: string }
-export interface SourceCompletion { readonly label: string; readonly append: string }
+export interface Rename {
+	readonly from?: string;
+	readonly to?: string;
+}
+export interface SourceCompletion {
+	readonly label: string;
+	readonly append: string;
+}
 ```
 
 The delay is a property of the backend's evaluation cost, not a shape
@@ -396,6 +408,7 @@ It needs no backend and gives the canvas a session in every case.
 
 **Bike.** `sourceSession(engine)` in the SDK wraps `WorkflowSession`, which
 keeps evaluation, supersession, history and drafts.
+
 - State comes from the engine. During a draft or pending edit, `graph` is
   the last confirmed graph, which replaces `lastConfirmedGraph`.
 - Commit, preview and discovery use the existing `planGraphEdit` and
@@ -416,6 +429,7 @@ operation through an optional `GraphNode.label`. There is no `document`,
 
 **Enso.** `src/enso-session.ts` wraps the existing transport in
 `src/projects.ts`. Enso translation stays in the app.
+
 - `connection` replaces the `onLost` callback and `Disconnected` context.
 - The adapter publishes `pending` after consent and size checks pass, so a
   declined prompt never shows progress.
@@ -449,19 +463,19 @@ is how Structured cards keep their current look on the shared card.
 
 ## Failure handling
 
-| Failure | Behaviour |
-|---|---|
-| Stale menu, form or gesture | `conflict`. "Workflow changed. Start the edit again." Entered text is kept. |
-| Rejected edit | The message appears on the control. The value stays for correction. An unchanged value retries only if `restored` is set. |
-| Evaluation fails on Bike | The previous document returns at the next revision, with a log entry. |
-| Discovery not ready | `unavailable` with `retryable` keeps today's retry timing. |
-| Connection lost | State becomes `lost`. Results are marked stale, edits are blocked, and drafts and incomplete calls stay readable. The reopen message is unchanged. |
-| Project cannot open | The host shows the provider's message and **Retry**. Enso also shows its last saved Code. |
-| Invalid Code | The draft becomes `invalid` with a diagnostic. Escape restores confirmed text. |
-| Project changed under a draft | The draft becomes `conflict`. It is never submitted. |
-| Consent declined | `rejected` with "Execution cancelled." Nothing is sent. |
-| Storage changed or unavailable | The existing warnings and compare-before-write under a browser lock remain. |
-| Leaving with unsaved work | One guard covers drafts, incomplete calls, open forms, pending writes and unsaved files. |
+| Failure                        | Behaviour                                                                                                                                          |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Stale menu, form or gesture    | `conflict`. "Workflow changed. Start the edit again." Entered text is kept.                                                                        |
+| Rejected edit                  | The message appears on the control. The value stays for correction. An unchanged value retries only if `restored` is set.                          |
+| Evaluation fails on Bike       | The previous document returns at the next revision, with a log entry.                                                                              |
+| Discovery not ready            | `unavailable` with `retryable` keeps today's retry timing.                                                                                         |
+| Connection lost                | State becomes `lost`. Results are marked stale, edits are blocked, and drafts and incomplete calls stay readable. The reopen message is unchanged. |
+| Project cannot open            | The host shows the provider's message and **Retry**. Enso also shows its last saved Code.                                                          |
+| Invalid Code                   | The draft becomes `invalid` with a diagnostic. Escape restores confirmed text.                                                                     |
+| Project changed under a draft  | The draft becomes `conflict`. It is never submitted.                                                                                               |
+| Consent declined               | `rejected` with "Execution cancelled." Nothing is sent.                                                                                            |
+| Storage changed or unavailable | The existing warnings and compare-before-write under a browser lock remain.                                                                        |
+| Leaving with unsaved work      | One guard covers drafts, incomplete calls, open forms, pending writes and unsaved files.                                                           |
 
 ## Visible differences that must be settled
 
@@ -469,18 +483,18 @@ is how Structured cards keep their current look on the shared card.
 behave differently today, sometimes with a test on each side. The proposed
 result for each is below. Everything not listed stays as it is.
 
-| # | Today | Proposed for all projects |
-|---|---|---|
-| 1 | After adding a card, Bike focuses **Add source**. Structured and Enso focus the new card. | Focus the new card. |
-| 2 | Bike's card menu has **Remove**, which opens a dialog with a replacement list. Structured has **Bypass**. | **Bypass** in the card menu, with no dialog. Bike only ever offered one replacement. If bypass is impossible, the entry is disabled with a reason. |
-| 3 | The wire **+** is "Insert filter between A and B" on Bike and "Insert before B" on Structured. | "Insert between A and B". It opens the component browser. The card menu keeps "Insert before B". |
-| 4 | Structured's card menu is a dialog. Bike and Enso use a popover. | The popover. The menu on an input port button stays a dialog, because it lists connections and components. |
-| 5 | Dragging highlights eligible inputs on Bike and Structured. Enso checks only after the drop. | Highlight on all three. Enso makes one query per drag. |
-| 6 | Results are marked stale while an edit runs on Bike, but not for Enso card edits or undo. | Mark them stale on all. |
-| 7 | Live status sits in the header on Bike and in the drawer on Enso. | The drawer, always visible when Code can be edited. |
-| 8 | During a Code draft the Inspector shows results on Bike and hides them on Enso. | Show the last confirmed results, labelled stale. |
-| 9 | Structured has no Inspector. | It has one, showing the card's type and inputs, and stating that the project has no results. Code and Logs stay hidden. |
-| 10 | Enso waits for text composition (IME input) to finish before submitting Code. Bike does not. | Wait on both. |
+| #   | Today                                                                                                     | Proposed for all projects                                                                                                                          |
+| --- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | After adding a card, Bike focuses **Add source**. Structured and Enso focus the new card.                 | Focus the new card.                                                                                                                                |
+| 2   | Bike's card menu has **Remove**, which opens a dialog with a replacement list. Structured has **Bypass**. | **Bypass** in the card menu, with no dialog. Bike only ever offered one replacement. If bypass is impossible, the entry is disabled with a reason. |
+| 3   | The wire **+** is "Insert filter between A and B" on Bike and "Insert before B" on Structured.            | "Insert between A and B". It opens the component browser. The card menu keeps "Insert before B".                                                   |
+| 4   | Structured's card menu is a dialog. Bike and Enso use a popover.                                          | The popover. The menu on an input port button stays a dialog, because it lists connections and components.                                         |
+| 5   | Dragging highlights eligible inputs on Bike and Structured. Enso checks only after the drop.              | Highlight on all three. Enso makes one query per drag.                                                                                             |
+| 6   | Results are marked stale while an edit runs on Bike, but not for Enso card edits or undo.                 | Mark them stale on all.                                                                                                                            |
+| 7   | Live status sits in the header on Bike and in the drawer on Enso.                                         | The drawer, always visible when Code can be edited.                                                                                                |
+| 8   | During a Code draft the Inspector shows results on Bike and hides them on Enso.                           | Show the last confirmed results, labelled stale.                                                                                                   |
+| 9   | Structured has no Inspector.                                                                              | It has one, showing the card's type and inputs, and stating that the project has no results. Code and Logs stay hidden.                            |
+| 10  | Enso waits for text composition (IME input) to finish before submitting Code. Bike does not.              | Wait on both.                                                                                                                                      |
 
 One difference stays deliberately. Changed name and expression text on Enso
 needs Enter, while Bike and Structured also commit on blur. This follows
@@ -572,72 +586,92 @@ add code without changing the UI. During slices 6 to 9 the hosts pass both
 the session and the old props. No slice may add a new property test.
 
 ### 1. Contract, read-only and Structured adapters
+
 Types for `SessionCore` and what it returns, `canEdit`, `readOnlySession`,
 `structuredSession`, `GraphNode.label`, contract suite. The remaining types
 arrive with their first implementation: `restored` in slice 2, `StudioSession`
 and `CallActions` in 5, new discovery contexts and `insertable` in 8, and
 `SessionFiles` in 10. The suite checks waiting writes, late replies and
 backend release from slice 2, the first backend that waits or holds a resource.
+
 - [ ] The suite passes for Structured, and its read rules for read-only.
 - [ ] A Structured commit publishes once, before `commit` returns.
 - [ ] No file under `src/` changes behaviour.
 
 ### 2. Bike adapter
+
 Depends on 1. `sourceSession`, `restored`, code drafts, completions.
+
 - [ ] The suite passes for Bike, including late replies and failed edits.
 - [ ] A failed edit reports the restored revision. A discard or later edit
       during evaluation gives `conflict` instead.
 - [ ] Ambiguous renames return `confirm` and commit only when confirmed.
 
 ### 3. Enso adapter and test double
+
 Depends on 1.
+
 - [ ] The suite passes over the stubbed transport.
 - [ ] Every existing test in `projects.test.ts` still passes.
 - [ ] Recorded requests are identical to those sent before the change.
 - [ ] Declined consent and oversized edits send nothing and never pend.
 
 ### 4. Interaction suite on today's UI
+
 Depends on 3. Adds the CI build and the suite before the canvas changes.
+
 - [ ] All three projects run in CI through the File menu.
 - [ ] Each failing interaction is recorded as a known difference that maps
       to a row in the table above or to a later slice.
 - [ ] The ordinary build has no Enso entry.
 
 ### 5. Incomplete calls in the session
+
 Depends on 2 and 3. `createStudioSession`, `CallActions`, thin `useCalls`.
+
 - [ ] Refresh, retry, resume and undo order are tested without React.
 - [ ] `local` and `immediate` are gone from `calls.ts`.
 - [ ] Existing card and argument tests pass with their assertions unchanged.
 
 ### 6. Cards, history and deletion
+
 Depends on 4 and 5. `WorkflowCanvas`, `StepView` and `StepEdit` read the
 session. Lost connections come from state.
+
 - [ ] Rename, expression, undo, redo and delete use one path.
 - [ ] `step-edit.tsx` has no property tests.
 - [ ] Row 6 of the table holds on all three.
 
 ### 7. Pickers and wires
+
 Depends on 6. `AddStep` and `Outputs` use asynchronous discovery only.
+
 - [ ] `add-step.tsx` and `outputs.tsx` have no property tests.
 - [ ] One query serves a whole drag, and an early drop still completes.
 - [ ] Bike's canvas picker still lists "Filter · from stations".
 - [ ] Rows 1 and 5 hold on all three.
 
 ### 8. Card and input menus
+
 Depends on 7. Shared menu from `actions`, `sources` and `insertable`.
+
 - [ ] Bike and Structured offer insert and bypass from the same component.
 - [ ] Structured's move, swap and connect-from remain, with reasons shown.
 - [ ] Rows 2, 3 and 4 hold. The `Reconnect` form is gone.
 
 ### 9. Code, results and Inspector
+
 Depends on 6. `Workflow` and `SourceEditor` read the session.
+
 - [ ] `SourceEditor` has one path for drafts, Escape and completions.
 - [ ] Cards and Inspector use the same results lookup on every project.
 - [ ] Mixed line endings, local undo and cursor tests pass unchanged.
 - [ ] Rows 7, 8 and 10 hold.
 
 ### 10. One host
+
 Depends on 8 and 9. Every File entry is a provider that opens a session.
+
 - [ ] Structured runs through `Workflow` with an Inspector (row 9).
 - [ ] Shell and workspace no longer branch on an example's identity.
 - [ ] `ProjectBar` takes a `StudioSession` and reads `SessionFiles` for Bike.
@@ -646,7 +680,9 @@ Depends on 8 and 9. Every File entry is a provider that opens a session.
       still closes. Read-only Edit never shows another project's Undo.
 
 ### 11. One project bar
+
 Depends on 10. Structured uses `ProjectBar` through `SessionFiles`.
+
 - [ ] Structured keeps automatic saving, protection from other tabs,
       recovery of an unreadable graph only after confirmation, and the size
       limit.
@@ -654,7 +690,9 @@ Depends on 10. Structured uses `ProjectBar` through `SessionFiles`.
 - [ ] `structured-project.tsx` is deleted.
 
 ### 12. Remove the legacy surface
+
 Depends on 11.
+
 - [ ] `StepEdit`, `StreamEdit`, `Connection`, `Operation`, `CanvasEditor`,
       `RemotePicker` and `CallAdapter` are gone from the SDK and features.
 - [ ] `EvaluationAdapter` has no `patch`, `planConnection`, `operations` or
