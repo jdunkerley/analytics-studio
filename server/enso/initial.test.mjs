@@ -626,3 +626,81 @@ test("Table arriving first leaves the picker refreshing until Number and project
 	await db.receive({ currentVersion: 3, updates: [project] });
 	assert.equal(db.snapshot.entries.length, 3);
 });
+
+test("a gap during recovery requests one newer snapshot even if the stream goes quiet", async () => {
+	const gate = Promise.withResolvers();
+	let loads = 0;
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 1, entries: [] }, []),
+		async () =>
+			++loads === 1
+				? gate.promise
+				: {
+						currentVersion: 12,
+						entries: [{ id: 2, suggestion: { name: "current" } }],
+					},
+	);
+	const recovering = db.receive({ currentVersion: 8, updates: [] });
+	await db.receive({
+		currentVersion: 12,
+		updates: [{ id: 2, type: "Add", suggestion: { module: "Standard.Base" } }],
+	});
+	gate.resolve({
+		currentVersion: 10,
+		entries: [{ id: 1, suggestion: { name: "old" } }],
+	});
+	await recovering;
+	assert.equal(loads, 2);
+	assert.equal(db.snapshot?.entries[0].id, 2);
+});
+
+test("a streamed reset can report the same version for a project batch and concurrent Table load", async () => {
+	let loads = 0;
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 2, entries: [] }, []),
+		async () => {
+			loads++;
+			return { currentVersion: 0, entries: [] };
+		},
+	);
+	await db.receive({ currentVersion: 8, updates: [] });
+	const [number, project] = coreMethods();
+	await db.receive({ currentVersion: 10, updates: [number] });
+	const additions = [
+		project,
+		...[1, 2, 3, 4].map((id) => ({
+			id,
+			type: "Add",
+			suggestion: { module: "local.Studio.Main" },
+		})),
+	];
+	await db.receive({
+		currentVersion: 16,
+		updates: [
+			...additions,
+			{
+				id: 1,
+				type: "Modify",
+				reexport: { tag: "Set", value: "local.Studio.Main" },
+			},
+		],
+	});
+	assert.equal(db.snapshot, undefined);
+	await db.receive({
+		currentVersion: 16,
+		updates: [
+			{
+				id: 5,
+				type: "Add",
+				suggestion: {
+					type: "method",
+					name: "take",
+					arguments: [],
+					module: "Standard.Table.Table",
+				},
+			},
+		],
+	});
+	assert.equal(loads, 1);
+	assert.equal(db.snapshot?.entries.length, 7);
+});
