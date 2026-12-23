@@ -822,6 +822,44 @@ test("positional and receiver wires accept sibling types but respect method over
 		replacement.choices.find((c) => c.target.portId === "self").preview.status,
 		"rejected",
 	);
+	const snapshot = db.snapshot;
+	wireSources(snapshot, g)(pair, undefined);
+	db.snapshot = undefined;
+	const other = {
+		...pair,
+		id: "other",
+		name: "other",
+		inputs: [
+			{
+				...pair.inputs[0],
+				compatibleSources: ["Left"],
+				binding: {
+					kind: "connection",
+					source: { nodeId: "Right", portId: "result" },
+				},
+			},
+		],
+	};
+	const swap = () =>
+		adapter.plan(
+			db,
+			{ ...g, nodes: [...g.nodes, other] },
+			{
+				...edit,
+				commands: [
+					{
+						kind: "swapInputs",
+						first: { nodeId: "pair", portId: "self" },
+						second: { nodeId: "other", portId: "self" },
+					},
+				],
+			},
+		).status;
+	assert.equal(move("self", "Right"), "rejected");
+	assert.equal(swap(), "rejected");
+	pair.inputs[0].compatibleSources = ["Right"];
+	assert.equal(swap(), "ready");
+	db.snapshot = snapshot;
 	nodes[0].outputs[0].type = pair.inputs[0].type = "Demo.Left";
 	delete nodes[1].receiverTypes;
 	db.snapshot.entries.pop();

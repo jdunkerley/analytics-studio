@@ -40,9 +40,12 @@ test("live editing keeps member links, source, previews and history together", a
 });
 async function withEnsoCleanup(page: Page, run: (page: Page) => Promise<void>) {
 	let owned = false;
+	page.on("request", (request) => {
+		if (request.url().endsWith("/api/studio/open")) owned = true;
+	});
 	page.on("response", (response) => {
-		if (response.ok() && response.url().endsWith("/api/studio/open"))
-			owned = true;
+		if (!response.ok() && response.url().endsWith("/api/studio/open"))
+			owned = false;
 		if (response.ok() && response.url().endsWith("/api/studio/close"))
 			owned = false;
 	});

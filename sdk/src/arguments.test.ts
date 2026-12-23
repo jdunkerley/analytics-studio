@@ -377,3 +377,23 @@ it("keeps an empty card ID pending through overlapping edits and history actions
 	await again();
 	expect(writes).toBe(1);
 });
+
+it("publishes fresh wire metadata at the same revision exactly once", () => {
+	const graph = {
+		graphId: "g",
+		revision: 2,
+		nodes: [],
+		capabilities: { source: true, history: true, execution: true },
+	};
+	const updated = {
+		...graph,
+		capabilities: { ...graph.capabilities, connect: true },
+	};
+	const store = new CallSession(graph);
+	let updates = 0;
+	store.subscribe(() => updates++);
+	store.sync(updated);
+	store.sync(updated);
+	expect(updates).toBe(1);
+	expect(store.read().graph).toBe(updated);
+});

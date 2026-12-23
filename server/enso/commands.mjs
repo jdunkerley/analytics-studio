@@ -81,7 +81,15 @@ export function plan(session, graph, edit) {
 					...node,
 					inputs: node.inputs.map((input) => ({
 						...input,
-						compatibleSources: undefined,
+						// During recovery a known receiver exclusion still applies.
+						compatibleSources:
+							!snapshot && input.id === "self"
+								? input.compatibleSources?.filter(
+										(id) =>
+											graph.nodes.find((n) => n.id === id)?.outputs[0]?.type ===
+											input.type,
+									)
+								: undefined,
 					})),
 				};
 			}),
