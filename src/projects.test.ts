@@ -372,7 +372,10 @@ it("recovers saved Code whose commit reply was lost when it cannot reopen", asyn
 	vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
 		keys.add(new Headers(init.headers).get("X-Studio-Project"));
 		if (url.endsWith("/commit")) throw new TypeError("reply lost");
-		if (url.endsWith("/source")) return Response.json({ source: "saved" });
+		if (url.endsWith("/source")) {
+			expect(init.signal).toBeInstanceOf(AbortSignal);
+			return Response.json({ source: "saved" });
+		}
 		if (url.endsWith("/open") && ++opens > 1)
 			return new Response(null, { status: 503 });
 		return Response.json({
@@ -433,6 +436,63 @@ it("ignores an open reply that arrives after its connection closed", async () =>
 		await expect(opening).rejects.toThrow(/closed/i);
 		expect(local.lastConfirmed?.()?.source).toBe("newer");
 		next.close();
+	} finally {
+		confirm.mockRestore();
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	}
+});
+
+it("keeps the confirmed snapshot when saved Code matches and ignores a late saved reply", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+	let opens = 0;
+	let reads = 0;
+	let release!: (response: Response) => void;
+	const late = new Promise<Response>((resolve) => {
+		release = resolve;
+	});
+	vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+		if (url.endsWith("/source"))
+			return ++reads === 1 ? Response.json({ source: "first" }) : late;
+		if (url.endsWith("/open") && [2, 3].includes(++opens))
+			return new Response(null, { status: 503 });
+		return Response.json({
+			graph: { graphId: "g", revision: 1, capabilities: { editSource: true } },
+			status: "committed",
+			snapshot: {
+				source: url.endsWith("/commit")
+					? JSON.parse(String(init.body)).commands[0].source
+					: "old",
+				logs: [],
+				steps: [],
+			},
+		});
+	});
+	try {
+		const { providers } = await import("./projects");
+		const local = providers.enso;
+		if (!local) throw Error("Missing local provider");
+		const first = local.connect();
+		await first.readWorkflow();
+		await first.applySource("first", 1);
+		first.close();
+		const confirmed = local.lastConfirmed?.();
+		const second = local.connect();
+		await expect(second.readWorkflow()).rejects.toThrow(/could not open/i);
+		second.close();
+		expect(local.lastConfirmed?.()).toBe(confirmed);
+		const third = local.connect();
+		const failed = third.readWorkflow().catch(String);
+		await vi.waitFor(() => expect(reads).toBe(2));
+		third.close();
+		const fourth = local.connect();
+		await fourth.readWorkflow();
+		await fourth.applySource("newer", 1);
+		release(Response.json({ source: "first" }));
+		expect(await failed).toMatch(/could not open/i);
+		expect(local.lastConfirmed?.()?.source).toBe("newer");
+		fourth.close();
 	} finally {
 		confirm.mockRestore();
 		vi.unstubAllGlobals();

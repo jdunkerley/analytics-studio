@@ -28,7 +28,7 @@ export interface Project
 export interface Provider {
 	label: string;
 	connect(onLost?: () => void): Project;
-	/** Last confirmed workflow in this page. Reading it never runs code. */
+	/** Newest workflow known to be saved. Reading it never runs code. */
 	lastConfirmed?(): WorkflowSnapshot | undefined;
 }
 
@@ -184,7 +184,11 @@ function localProject(onLost?: () => void): Project {
 		if (closed || !mayHaveSavedCode) return;
 		try {
 			const { source } = await request("source");
-			if (!closed && typeof source === "string")
+			if (
+				!closed &&
+				typeof source === "string" &&
+				source !== lastConfirmed?.source
+			)
 				lastConfirmed = { source, steps: [], logs: [] };
 		} catch {
 			// Keep the last Code confirmed in this page.

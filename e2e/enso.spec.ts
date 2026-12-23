@@ -9,7 +9,7 @@ test("live editing keeps member links, source, previews and history together", a
 	page,
 }) => {
 	test.skip(!editing, "Requires the opt-in Enso development server");
-	test.setTimeout(240000);
+	test.setTimeout(300000);
 	await withEnsoCleanup(page, editLiveProject);
 });
 async function withEnsoCleanup(page: Page, run: (page: Page) => Promise<void>) {
@@ -279,6 +279,35 @@ async function editLiveProject(page: Page) {
 	expect(warnings.at(-1)).toContain("unsaved card edit");
 	await switchTo("Enso tables");
 	await expect(button("Rename rides")).toBeVisible({ timeout: 120000 });
+	// The server saves this edit, but its reply and the next reopen both fail.
+	await page.route(
+		"**/api/studio/commit",
+		async (route) => {
+			const reply = await route.fetch({ timeout: 45000 });
+			expect(await reply.json()).toMatchObject({ status: "committed" });
+			await route.abort();
+		},
+		{ times: 1 },
+	);
+	await button("Rename rides").click();
+	await name.fill("recovered");
+	await name.press("Enter");
+	await expect(card("rides").getByRole("alert")).toContainText(
+		"Connection lost",
+		{ timeout: 45000 },
+	);
+	await switchTo("Bike trips");
+	await page.route(
+		"**/api/studio/open",
+		(route) => route.fulfill({ status: 503, json: {} }),
+		{ times: 1 },
+	);
+	await switchTo("Enso tables");
+	const saved = page.getByRole("region", { name: "Last saved Code" });
+	await expect(saved).toContainText("recovered =", { timeout: 40000 });
+	await expect(saved).not.toContainText("METADATA");
+	await button("Retry").click();
+	await expect(button("Rename recovered")).toBeVisible({ timeout: 120000 });
 }
 
 test("live project opens in the shared Studio workspace", async ({ page }) => {

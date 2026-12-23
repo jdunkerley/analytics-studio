@@ -635,8 +635,8 @@ test("saved Code can be read after a failed open without starting the project", 
 	let opens = 0;
 	const routes = projectRoutes(
 		async () => {
-			opens++;
-			throw Error("engine");
+			if (++opens === 1) throw Error("engine");
+			return { read: () => ({}), close() {} };
 		},
 		async (requested) => (requested === key ? "main = 1" : undefined),
 	);
@@ -668,4 +668,12 @@ test("saved Code can be read after a failed open without starting the project", 
 	);
 	assert.equal((await send("source", key, {}, '{"path":"x"}')).status, 400);
 	assert.equal(opens, 1);
+	// A live owner cannot block recovery and is not disturbed by it.
+	const owner = { "x-studio-session": randomUUID() };
+	assert.equal((await send("open", key, owner)).status, 200);
+	assert.equal((await send("read")).status, 409);
+	assert.equal((await send("source")).status, 200);
+	assert.equal((await send("read", key, owner)).status, 200);
+	assert.equal(opens, 2);
+	await routes.close();
 });
