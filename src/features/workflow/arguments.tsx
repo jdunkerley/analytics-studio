@@ -156,6 +156,7 @@ export function ArgumentWidget({
 					disabled={disabled}
 					className="disclosure"
 					aria-label={"Set " + a.label + " to false"}
+					onKeyDown={attrs.onKeyDown}
 					onClick={() => commit(booleanArgument.false)}
 				>
 					False
@@ -306,7 +307,9 @@ export function CardArguments({ id }: { id: string }) {
 		if (focus.current !== undefined && shown.includes(focus.current)) {
 			ref.current
 				?.querySelector<HTMLElement>(
-					'[data-index="' + focus.current + '"] :is(select,input)',
+					'[data-index="' +
+						focus.current +
+						'"] :is(select,input,button):enabled',
 				)
 				?.focus();
 			focus.current = undefined;
@@ -354,6 +357,13 @@ export function CardArguments({ id }: { id: string }) {
 								disabled={disabled}
 								type="button"
 								aria-label={"Remove " + a.label}
+								onKeyDown={(e) => {
+									if (e.key === "Escape" && !c.values[i]) {
+										e.stopPropagation();
+										focus.current = -1;
+										hide(i);
+									}
+								}}
 								onClick={() => {
 									hide(i);
 									if (c.values[i]) actions.change(c, i, "");

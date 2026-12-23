@@ -1,5 +1,4 @@
 import type {
-	ComponentDescriptor,
 	DiscoveryResult,
 	GraphDiscovery,
 	GraphEditor,
@@ -163,8 +162,8 @@ function localProject(onLost?: () => void): Project {
 		}
 	}
 	window.addEventListener("pagehide", close);
-	const requests = new Map<string, symbol>();
-	const menus = new Map<string, readonly ComponentDescriptor[]>();
+	let sequence = 0;
+	const menus = new Map<string, { request: number; result: DiscoveryResult }>();
 	function outputKey({ nodeId, portId }: { nodeId: string; portId: string }) {
 		return JSON.stringify([nodeId, portId]);
 	}
@@ -183,7 +182,6 @@ function localProject(onLost?: () => void): Project {
 		canRedo: boolean;
 	}) {
 		menus.clear();
-		requests.clear();
 		({ graph, snapshot, canUndo, canRedo, historyPosition = 0 } = data);
 		state = {
 			snapshot,
@@ -321,9 +319,13 @@ function localProject(onLost?: () => void): Project {
 				};
 			if (!command.name.trim())
 				return { status: "rejected", message: "Enter a step name." };
-			const method = menus
-				.get(command.producer ? outputKey(command.producer) : "source")
-				?.find((d) => d.key === command.operationId);
+			const menu = menus.get(
+				command.producer ? outputKey(command.producer) : "source",
+			)?.result;
+			const method =
+				menu?.kind === "components"
+					? menu.components.find((d) => d.key === command.operationId)
+					: undefined;
 			if (!method || method.unavailable)
 				return {
 					status: "rejected",
@@ -359,29 +361,25 @@ function localProject(onLost?: () => void): Project {
 		discovery: {
 			async discover(query) {
 				const key =
-					query.context.kind === "source"
-						? "source"
-						: query.context.kind === "append"
-							? outputKey(query.context.producer)
-							: undefined;
-				const request = Symbol();
-				if (
-					key &&
-					query.graphId === graph?.graphId &&
-					query.revision === graph.revision
-				)
-					requests.set(key, request);
+					"configureNodeId" in query.context &&
+					query.context.configureNodeId !== undefined
+						? JSON.stringify(["configure", query.context])
+						: query.context.kind === "source"
+							? "source"
+							: query.context.kind === "append"
+								? outputKey(query.context.producer)
+								: undefined;
+				const request = ++sequence;
 				const result: DiscoveryResult = await send("discover", query);
 				if (
 					key &&
-					requests.get(key) === request &&
 					query.graphId === graph?.graphId &&
 					query.revision === graph.revision
 				) {
-					requests.delete(key);
-					if (result.kind === "components") menus.set(key, result.components);
-					else if (result.kind !== "unavailable" || !result.retryable)
-						menus.delete(key);
+					const latest = menus.get(key);
+					if (latest && latest.request > request) return latest.result;
+					if (!(result.kind === "unavailable" && result.retryable))
+						menus.set(key, { request, result });
 				}
 				return result;
 			},

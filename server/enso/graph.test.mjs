@@ -651,3 +651,57 @@ test(
 		}
 	},
 );
+
+test(
+	"replace a Text feed with quoted text through discovery and the AST writer",
+	real,
+	async () => {
+		const { discoverMethods } = await import("./discovery.mjs");
+		const table = "Standard.Table.Table.Table",
+			text = "Standard.Base.Data.Text.Text";
+		const before = await trackSource(
+			code.replace(
+				"    first = trips.take 1",
+				'    prefix = "old"\n    first = trips.combine prefix',
+			),
+		);
+		const nodes = (await projectGraph(before, identity)).nodes.map((n) => ({
+			...n,
+			outputs: [{ id: "result", type: n.name === "prefix" ? text : table }],
+		}));
+		const graph = { ...identity, nodes, capabilities: { editSource: true } };
+		const producer = { nodeId: nodes[0].id, portId: "result" };
+		const suggestion = {
+			module: "Standard.Table.Table",
+			type: "method",
+			name: "combine",
+			selfType: table,
+			returnType: table,
+			arguments: [{ name: "prefix", reprType: text }],
+		};
+		const [descriptor] = discoverMethods(
+			{ snapshot: { entries: [{ suggestion }] } },
+			graph,
+			{
+				...identity,
+				context: { kind: "append", producer, configureNodeId: nodes[2].id },
+			},
+		).components;
+		assert.deepEqual(descriptor.defaults, ["prefix"]);
+		assert.equal(descriptor.arguments[0].editor, "text");
+		const replacement = 'C:\\folder\\a"b';
+		const after = await editSource(
+			before,
+			{
+				kind: "configure",
+				nodeId: nodes[2].id,
+				values: [JSON.stringify(replacement)],
+			},
+			{ callee: "trips.combine", descriptor },
+		);
+		assert.equal(
+			(await projectGraph(after, identity)).nodes[2].call.args[0].text,
+			replacement,
+		);
+	},
+);

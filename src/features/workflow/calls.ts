@@ -44,6 +44,7 @@ export function useCalls(
 	} = useSyncExternalStore(store.subscribe, store.read);
 	// Only the failed submission that restored the same snapshot can retry at its new revision.
 	const [retry] = useState(() => new WeakMap<Call["values"], GraphSnapshot>());
+	const [wirePending, setWirePending] = useState(false);
 	const pending = pendingId !== undefined;
 	useLayoutEffect(() => store.sync(graph, position), [graph, position, store]);
 	useEffect(() => {
@@ -170,9 +171,9 @@ export function useCalls(
 		...existing.filter((e) => !drafts.some((d) => d.id === e.id)),
 		...drafts,
 	];
-	const blocked = locked || pending;
+	const blocked = locked || pending || wirePending;
 	function update(c: Call) {
-		if (locked) return;
+		if (blocked) return;
 		return store.update(
 			c,
 			async () => {
@@ -226,7 +227,7 @@ export function useCalls(
 		void update({ ...c, submitAfterRefresh: false });
 	});
 	useEffect(() => {
-		if (!graph || pending || locked) return;
+		if (!graph || blocked) return;
 		const ready = drafts.find(
 			(c) =>
 				c.submitAfterRefresh &&
@@ -236,7 +237,7 @@ export function useCalls(
 				(local || immediate || c.choiceGraph === graph),
 		);
 		if (ready) resume(ready);
-	}, [drafts, graph, pending, locked, local, immediate]);
+	}, [drafts, graph, blocked, local, immediate]);
 	function start(op: Choice) {
 		const id = crypto.randomUUID();
 		const { name, values } = startCall(
@@ -359,11 +360,12 @@ export function useCalls(
 		);
 	}
 	return {
+		setWirePending,
 		start,
 		targets,
 		list,
 		blocked,
-		pending,
+		pending: pending || wirePending,
 		pendingId,
 		change,
 		discard,

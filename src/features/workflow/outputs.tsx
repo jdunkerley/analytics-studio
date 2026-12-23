@@ -4,6 +4,7 @@ import type {
 	Step,
 	WorkflowSession,
 } from "@analytics-studio/sdk";
+import { DiscoveryCursor } from "@analytics-studio/sdk";
 import {
 	useCallback,
 	useContext,
@@ -189,7 +190,10 @@ export function Outputs({
 	const card = useContext(CardForm);
 	const disconnected = useContext(Disconnected);
 	const enabled =
-		!disconnected && !!picker && state?.status === "applied" && !card.open;
+		!disconnected &&
+		!!picker &&
+		state?.status === "applied" &&
+		(!card.open || pending);
 	const cancel = useCallback(() => {
 		const g = gesture.current;
 		gesture.current = null;
@@ -262,14 +266,18 @@ export function Outputs({
 		report("");
 		show(options);
 	}
-	const requestId = useRef(0);
+	const cursor = useRef<DiscoveryCursor | undefined>(undefined);
+	const graph = useRef(remote?.graph);
+	useLayoutEffect(() => {
+		graph.current = remote?.graph;
+	}, [remote]);
 	const [checking, check] = useState(false);
 	const graphId = remote?.graph.graphId;
 	const revision = state?.revision;
 	useLayoutEffect(() => {
 		if (graphId === undefined || revision === undefined || !enabled) return;
 		return () => {
-			requestId.current++;
+			cursor.current?.cancel();
 			if (dialog.current?.open) dialog.current.close();
 		};
 	}, [graphId, revision, enabled]);
@@ -278,12 +286,14 @@ export function Outputs({
 			open(drop ? [drop] : choices(start));
 			return;
 		}
-		const id = ++requestId.current;
+		cursor.current?.cancel();
+		const query = new DiscoveryCursor(remote.discovery, () => graph.current);
+		cursor.current = query;
 		check(true);
 		open([]);
 		try {
-			const targets = await remoteTargets(remote, start);
-			if (id !== requestId.current || !dialog.current?.open) return;
+			const targets = await remoteTargets(query, remote, start);
+			if (!targets || !dialog.current?.open) return;
 			show(
 				drop
 					? targets.filter(
@@ -294,10 +304,10 @@ export function Outputs({
 					: targets,
 			);
 		} catch (e) {
-			if (id === requestId.current)
+			if (cursor.current === query)
 				report(e instanceof Error ? e.message : "Input unavailable.");
 		} finally {
-			if (id === requestId.current) check(false);
+			if (cursor.current === query) check(false);
 		}
 	}
 	const producer = step.id;
@@ -531,7 +541,7 @@ export function Outputs({
 						onClose={(event) => {
 							// A queued close event can arrive after a keyboard reopen.
 							if (!event.currentTarget.open) {
-								requestId.current++;
+								cursor.current?.cancel();
 								check(false);
 								show(undefined);
 							}
@@ -556,6 +566,7 @@ export function Outputs({
 									key={item.name}
 									onClick={async () => {
 										setPending(true);
+										if (remote) calls?.setWirePending(true);
 										try {
 											if (!enabled) throw Error("Input unavailable.");
 											if (item.edit) {
@@ -586,6 +597,7 @@ export function Outputs({
 											);
 										} finally {
 											setPending(false);
+											if (remote) calls?.setWirePending(false);
 										}
 									}}
 								>

@@ -413,7 +413,13 @@ it("refreshes missing controls on a heartbeat only for the confirmed graph and r
 	}
 });
 
-it("ignores an obsolete unavailable response after a fresh source menu", async () => {
+it.each([
+	"first pending",
+	"second pending",
+	"newer retry",
+	"older success",
+	"configure",
+])("keeps the latest usable discovery result: %s", async (order) => {
 	vi.stubEnv("STUDIO_LOCAL", "1");
 	const graph = {
 		graphId: "g",
@@ -422,22 +428,27 @@ it("ignores an obsolete unavailable response after a fresh source menu", async (
 		nodes: [],
 	};
 	let release!: (r: Response) => void;
-	let first = true;
+	let reads = 0;
 	vi.stubGlobal("fetch", async (url: string) => {
 		if (!url.endsWith("/discover"))
 			return Response.json({
 				graph,
 				snapshot: { source: "", steps: [], logs: [] },
 			});
-		if (first) {
-			first = false;
+		if (++reads === (order === "second pending" ? 2 : 1)) {
 			return new Promise<Response>((done) => {
 				release = done;
 			});
 		}
+		if (order === "newer retry")
+			return Response.json({
+				kind: "unavailable",
+				retryable: true,
+				message: "waiting",
+			});
 		return Response.json({
 			kind: "components",
-			components: [{ key: "fresh" }],
+			components: [{ key: order === "configure" ? "existing" : "fresh" }],
 		});
 	});
 	const { providers } = await import("./projects");
@@ -451,15 +462,31 @@ it("ignores an obsolete unavailable response after a fresh source menu", async (
 			context: { kind: "source" as const },
 		};
 		const old = project.discovery.discover(query);
-		await project.discovery.discover(query);
-		release(
-			Response.json({
-				kind: "unavailable",
-				retryable: true,
-				message: "waiting",
-			}),
+		const second = project.discovery.discover(
+			order === "configure"
+				? { ...query, context: { kind: "source", configureNodeId: "existing" } }
+				: query,
 		);
-		await old;
+		if (order === "second pending") await old;
+		else {
+			await second;
+			release(
+				Response.json(
+					order === "first pending"
+						? { kind: "unavailable", retryable: true, message: "waiting" }
+						: {
+								kind: "components",
+								components: [
+									{ key: order === "older success" ? "obsolete" : "fresh" },
+								],
+							},
+				),
+			);
+			expect(await old).toMatchObject({
+				kind: "components",
+				components: [{ key: "fresh" }],
+			});
+		}
 		expect(
 			await project.previewGraphEdit({
 				graphId: "g",
@@ -469,6 +496,10 @@ it("ignores an obsolete unavailable response after a fresh source menu", async (
 				],
 			}),
 		).toMatchObject({ status: "ready" });
+		if (order === "second pending") {
+			release(Response.json({ kind: "components", components: [] }));
+			await second;
+		}
 	} finally {
 		project.close();
 		vi.unstubAllGlobals();
