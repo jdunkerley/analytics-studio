@@ -126,6 +126,7 @@ function gap(baseline, batch) {
 }
 function validFields(s) {
 	return (
+		(s.parentType == null || typeof s.parentType === "string") &&
 		(!s.arguments ||
 			(Array.isArray(s.arguments) &&
 				s.arguments.every(
@@ -207,9 +208,20 @@ export function initialSuggestions(initial, buffered) {
 		},
 	};
 }
+function tableReady(entries) {
+	for (const { suggestion } of entries.values())
+		if (
+			suggestion.module === "Standard.Table.Table" &&
+			suggestion.type === "method" &&
+			!suggestion.fromCatalogue
+		)
+			return true;
+	return false;
+}
 // Equal-version notifications can contain distinct changes. When versions
 // jump, never offer a partial index to discovery or commit validation.
 export function liveSuggestions(index, load) {
+	let rebuildingUntil = 0;
 	let queued,
 		failed = false;
 	async function receive(batch) {
@@ -225,8 +237,24 @@ export function liveSuggestions(index, load) {
 			queued.push(batch);
 			return;
 		}
-		if (!index.hasGap(batch)) {
+		// Enso increments once per library batch but per change in a local
+		// module tree. A library batch cannot account for skipped versions.
+		if (rebuildingUntil && Date.now() >= rebuildingUntil) {
+			failed = true;
+			return;
+		}
+		const uncertain =
+			!rebuildingUntil &&
+			index.entries.size &&
+			batch.currentVersion > index.currentVersion + 1 &&
+			batch.updates.some(
+				(change) =>
+					(change?.suggestion ?? index.entries.get(change?.id)?.suggestion)
+						?.module !== "local.Studio.Main",
+			);
+		if (!uncertain && !index.hasGap(batch)) {
 			index.merge(batch);
+			if (rebuildingUntil && tableReady(index.entries)) rebuildingUntil = 0;
 			return;
 		}
 		queued = [];
@@ -235,6 +263,9 @@ export function liveSuggestions(index, load) {
 			if (fresh.entries.length && fresh.currentVersion < batch.currentVersion)
 				throw Error("Incomplete suggestion snapshot");
 			index = initialSuggestions(fresh, []);
+			// Legacy empty version-zero replies have no cut-off for pre-clear events.
+			if (!fresh.entries.length && fresh.currentVersion === 0) queued = [];
+
 			for (const update of queued) {
 				if (
 					fresh.entries.length &&
@@ -244,6 +275,10 @@ export function liveSuggestions(index, load) {
 				if (index.hasGap(update)) throw Error("Suggestion stream interrupted");
 				index.merge(update);
 			}
+			rebuildingUntil =
+				!fresh.entries.length && !tableReady(index.entries)
+					? Date.now() + 30000
+					: 0;
 		} catch {
 			failed = true;
 		} finally {
@@ -252,8 +287,19 @@ export function liveSuggestions(index, load) {
 	}
 	return {
 		receive,
+		get refreshing() {
+			return (
+				!failed && !index.invalid && (!!queued || Date.now() < rebuildingUntil)
+			);
+		},
 		get snapshot() {
-			if (failed || queued || index.invalid || !index.entries.size)
+			if (
+				failed ||
+				rebuildingUntil ||
+				queued ||
+				index.invalid ||
+				!index.entries.size
+			)
 				return undefined;
 			return {
 				currentVersion: index.currentVersion,
@@ -436,15 +482,7 @@ export async function openSession({ engine, project, signal }) {
 			startup.throwIfAborted();
 			while (processed < updates.length) merge(updates[processed++]);
 			if (index.invalid) throw Error("Incomplete initial suggestion stream.");
-			if (
-				nodes.every((n) => types.has(n.id)) &&
-				[...entries.values()].some(
-					(e) =>
-						e.suggestion.module === "Standard.Table.Table" &&
-						e.suggestion.type === "method",
-				)
-			)
-				break;
+			if (nodes.every((n) => types.has(n.id)) && tableReady(entries)) break;
 			await delay(100, undefined, { signal: startup });
 		}
 		stop();
@@ -462,6 +500,9 @@ export async function openSession({ engine, project, signal }) {
 			request,
 			close,
 			on,
+			get refreshing() {
+				return live.refreshing;
+			},
 			get snapshot() {
 				return live.snapshot;
 			},

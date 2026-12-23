@@ -63,7 +63,9 @@ export function discoverMethods(session, graph, request) {
 	if (!snapshot)
 		return {
 			kind: "unavailable",
-			message: "Suggestions out of sync. Reopen the project.",
+			message: session.refreshing
+				? "Suggestions are refreshing. Try again shortly."
+				: "Suggestions out of sync. Reopen the project.",
 		};
 	return discoverGraph(graph, request, undefined, ({ producer }) => {
 		const parents = new Map();
@@ -84,7 +86,24 @@ export function discoverMethods(session, graph, request) {
 			"local.Studio.Main",
 			...receivers.map((t) => t.slice(0, t.lastIndexOf("."))),
 		];
-		return methods(snapshot, { receivers, modules }).map((d) => ({
+		const choices = methods(snapshot, { receivers, modules });
+		const byType = new Map();
+		for (const choice of choices) {
+			if (!byType.has(choice.receiverType)) byType.set(choice.receiverType, []);
+			byType.get(choice.receiverType).push(choice);
+		}
+		const visible = new Set();
+		for (const receiver of direct) {
+			const seenTypes = new Set(),
+				names = new Set();
+			for (let t = receiver; t && !seenTypes.has(t); t = parents.get(t)) {
+				seenTypes.add(t);
+				const local = byType.get(t) ?? [];
+				for (const d of local) if (!names.has(d.name)) visible.add(d);
+				for (const d of local) names.add(d.name);
+			}
+		}
+		return [...visible].map((d) => ({
 			...d,
 			arguments: d.arguments.map((a) => ({
 				...a,
