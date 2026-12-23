@@ -131,6 +131,7 @@ export function WorkflowCanvas({
 	useLayoutEffect(() => {
 		onCalls?.(callStatus);
 	}, [callStatus, onCalls]);
+	useLayoutEffect(() => () => onCalls?.("idle"), [onCalls]);
 	const positions = streamLayout(nodes);
 	const sourceSteps = nodes.flatMap((node) =>
 		node.source ? [node.source] : [],

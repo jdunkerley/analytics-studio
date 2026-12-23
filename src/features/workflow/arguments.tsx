@@ -414,6 +414,7 @@ export function CardArguments({ id }: { id: string }) {
 									}
 								}}
 								onClick={() => {
+									if (!c.values[i]) focus.current = -1;
 									hide(i);
 									if (c.values[i]) actions.change(c, i, "");
 								}}

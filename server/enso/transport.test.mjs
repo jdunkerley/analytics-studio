@@ -618,11 +618,18 @@ test("temporary project storage isolates keys and evicts the least recently edit
 	assert.equal((await open(signal, 0)).source, "new");
 	assert.equal((await open(signal, 8)).source, "ninth");
 	const controller = new AbortController();
-	const cancelled = await open(controller.signal, 0);
+	const closing = await open(controller.signal, 0);
 	controller.abort();
-	cancelled.save("lost");
-	assert.equal((await open(signal, 0)).source, "new");
+	// An edit can finish saving while its session closes.
+	closing.save("closing");
+	assert.equal(open.saved(0), "closing");
+	const next = await open(signal, 0);
+	assert.equal(next.source, "closing");
+	next.save("new");
+	// Once another session opens, a late save must not replace its Code.
+	closing.save("lost");
 	assert.equal(open.saved(0), "new");
+	assert.equal((await open(signal, 0)).source, "new");
 	assert.equal(open.saved(1), undefined);
 });
 

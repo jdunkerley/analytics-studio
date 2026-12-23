@@ -1,4 +1,4 @@
-import { missingArguments } from "./arguments";
+import { feedPort, missingArguments } from "./arguments";
 import type { GraphSnapshot, Operation, PortRef } from "./index";
 import { notifySubscribers } from "./subscribers";
 export type CallChoice = Omit<Operation, "append"> &
@@ -90,7 +90,7 @@ export class CallSession {
 			this.publish({ drafts: drafts.map((c) => (c === before ? after : c)) });
 	}
 	/** Escape cancels a rejected replacement without putting it in Redo.
-	 * Keep the draft if cancelling would lose edits to another argument. */
+	 * Edits to other arguments stay in the returned draft. */
 	cancelArgument = (card: CallDraft, index: number) => {
 		const { drafts, pending } = this.state;
 		const confirmed = card.op.defaults;
@@ -101,12 +101,26 @@ export class CallSession {
 			!card.error ||
 			!confirmed ||
 			confirmed.length !== card.values.length ||
-			card.values[index] === confirmed[index] ||
-			card.values.some((v, i) => i !== index && v !== confirmed[i])
+			card.values[index] === confirmed[index]
 		)
 			return;
-		this.publish({ drafts: drafts.filter((c) => c !== card) });
-		return { value: confirmed[index] };
+		const value = confirmed[index] ?? "";
+		if (card.values.every((v, i) => i === index || v === confirmed[i])) {
+			this.publish({ drafts: drafts.filter((c) => c !== card) });
+			return { value };
+		}
+		const { choiceGraph } = card;
+		const draft: CallDraft = {
+			...card,
+			values: card.values.map((v, i) => (i === index ? value : v)),
+			ports: card.ports?.map((port, i) =>
+				i !== index
+					? port
+					: choiceGraph && feedPort(choiceGraph, card.op.arguments[i], value),
+			),
+		};
+		this.publish({ drafts: drafts.map((c) => (c === card ? draft : c)) });
+		return { value, draft };
 	};
 	discard = (card: CallDraft) => {
 		const { drafts, removed, pending } = this.state;

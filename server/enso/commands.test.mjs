@@ -725,6 +725,83 @@ test("wire previews check both swap directions, type, order, identity and editin
 		assert.equal(run(command), "rejected");
 });
 
+test("competing descriptors reject wires on named inputs instead of comparing types", () => {
+	for (const isStatic of [false, true]) {
+		const method = {
+			...suggestion,
+			name: "combine",
+			isStatic,
+			arguments: [{ name: "right", reprType: type }],
+		};
+		const db = { snapshot: { entries: [{ suggestion: method }] } };
+		const input = (id) => ({
+			id,
+			type,
+			binding: {
+				kind: "connection",
+				source: { nodeId: "left", portId: "result" },
+			},
+		});
+		const g = {
+			...graph,
+			imports: ["Standard.Table.Table"],
+			capabilities: { editSource: true, createSource: true, connect: true },
+			nodes: [
+				...["left", "other"].map((id) => ({
+					id,
+					name: id,
+					inputs: [],
+					outputs: [{ id: "result", type }],
+				})),
+				{
+					id: "pair",
+					name: "pair",
+					call: {
+						callee: (isStatic ? "Table" : "left") + ".combine",
+						args: [{ name: "right", code: "left" }],
+					},
+					inputs: [...(isStatic ? [] : [input("self")]), input("right")],
+					outputs: [{ id: "result", type }],
+				},
+			],
+		};
+		const move = () =>
+			adapter.plan(db, g, {
+				...edit,
+				commands: [
+					{
+						kind: "setInput",
+						target: { nodeId: "pair", portId: "right" },
+						binding: {
+							kind: "connection",
+							source: { nodeId: "other", portId: "result" },
+						},
+					},
+				],
+			}).status;
+		assert.equal(move(), "ready");
+		db.snapshot.entries.push({
+			suggestion: {
+				...method,
+				arguments: [{ name: "right", reprType: "Demo.Unrelated" }],
+			},
+		});
+		assert.equal(move(), "rejected");
+		// A known conflict still applies while suggestions recover.
+		const { snapshot } = db;
+		const pair = g.nodes.at(-1);
+		wireSources(snapshot, g)(pair, undefined);
+		db.snapshot = undefined;
+		assert.equal(move(), "rejected");
+		for (const p of pair.inputs) delete p.compatibleSources;
+		assert.equal(move(), "ready");
+		db.snapshot = snapshot;
+		// Without a matching method there is nothing to contradict the types.
+		db.snapshot.entries = [];
+		assert.equal(move(), "ready");
+	}
+});
+
 test("positional and receiver wires accept sibling types but respect method overrides", () => {
 	const db = {
 		snapshot: {

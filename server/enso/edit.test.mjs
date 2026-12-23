@@ -311,6 +311,57 @@ test(
 		}
 	},
 );
+test(
+	"checkpoint a verified edit when the session closes before the save reply",
+	upstream,
+	async () => {
+		const { session, content } = await simulated();
+		const rpc = session.request;
+		session.request = async (name, params) => {
+			if (name === "text/save") session.closed = true;
+			if (session.closed) throw Error("Enso session closed.");
+			return rpc(name, params);
+		};
+		const saved = [];
+		await assert.rejects(
+			replaceSource(session, content, undefined, undefined, (source) =>
+				saved.push(source),
+			),
+			{ code: "ENSO_RESYNC_REQUIRED" },
+		);
+		assert.deepEqual(saved, [content]);
+	},
+);
+test(
+	"never checkpoint an edit when the session closes before it is verified",
+	upstream,
+	async () => {
+		for (const stage of ["text/applyEdit", "candidate"]) {
+			const { session, content } = await simulated();
+			const rpc = session.request;
+			session.request = async (name, params) => {
+				if (name === stage) session.closed = true;
+				if (session.closed) throw Error("Enso session closed.");
+				return rpc(name, params);
+			};
+			const saved = [];
+			await assert.rejects(
+				replaceSource(
+					session,
+					content,
+					undefined,
+					async () => {
+						session.closed = true;
+						throw Error("Enso session closed.");
+					},
+					(source) => saved.push(source),
+				),
+				{ code: "ENSO_RESYNC_REQUIRED" },
+			);
+			assert.deepEqual(saved, []);
+		}
+	},
+);
 test("an unchanged buffer still reports close failure", upstream, async () => {
 	const { session, original } = await simulated();
 	const rpc = session.request;
@@ -661,11 +712,12 @@ for (const recovers of [true, false])
 				setImmediate(() => {
 					update("Value", ...(recovers ? [nodeId] : []), resultId);
 					if (recovers) return;
-					// Steady traffic for other expressions must not extend the wait to
+					// Steady traffic, even for watched expressions, must not extend the wait to
 					// the overall 30-second limit.
 					for (let i = 0; i < 8; i++) {
 						t.mock.timers.tick(4000);
 						update("Value", "unrelated");
+						update("Value", resultId);
 					}
 				});
 			};

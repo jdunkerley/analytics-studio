@@ -411,8 +411,60 @@ it("cancels only the rejected field on an existing call without creating a redo 
 	expect(session.read().removed).toEqual([]);
 	expect(session.restore()).toBe(false);
 	await session.update({ ...existing, values: ["other", '"bad"'] }, reject);
-	session.cancelArgument(rejectedDraft(), 1);
-	expect(session.read().drafts).toHaveLength(1);
+	const both = rejectedDraft();
+	expect(session.cancelArgument(both, 1)).toMatchObject({ value: "" });
+	// The other edit stays rejected, so Escape can still cancel it.
+	const kept = rejectedDraft();
+	expect(kept).toEqual({ ...both, values: ["other", ""] });
+	expect(session.cancelArgument(kept, 0)).toMatchObject({ value: "tail" });
+	expect(session.read().drafts).toEqual([]);
+	expect(session.read().removed).toEqual([]);
+});
+
+it("restores the confirmed feed when cancelling one of several rejected fields", async () => {
+	const port = (nodeId: string) => ({ nodeId, portId: "result" });
+	const graph = {
+		graphId: "g",
+		revision: 1,
+		nodes: ["tail", "other"].map((id) => ({
+			id,
+			name: id,
+			inputs: [],
+			outputs: [{ id: "result", type: "Table" }],
+		})),
+		capabilities: { source: true, history: true, execution: true },
+	} as unknown as import("./graph").GraphSnapshot;
+	const session = new CallSession(graph);
+	await session.update(
+		{
+			...zipDraft,
+			graphId: "g",
+			revision: 1,
+			existing: true,
+			choiceGraph: graph,
+			op: {
+				...zipDraft.op,
+				arguments: zipDraft.op.arguments.map((a, i) =>
+					i
+						? a
+						: { ...a, choices: ["tail", "other"], feeds: ["tail", "other"] },
+				),
+				defaults: ["tail", ""],
+			},
+			values: ["other", '"bad"'],
+			ports: [port("other"), undefined],
+		},
+		async () => {
+			throw Error("Rejected");
+		},
+	);
+	const failed = session.read().drafts[0];
+	if (!failed) throw Error("Expected a rejected edit");
+	session.cancelArgument(failed, 0);
+	expect(session.read().drafts[0]).toMatchObject({
+		values: ["tail", '"bad"'],
+		ports: [port("tail"), undefined],
+	});
 });
 
 it("publishes fresh wire metadata at the same revision exactly once", () => {

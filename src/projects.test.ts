@@ -432,6 +432,46 @@ it("refreshes missing controls on a heartbeat only for the confirmed graph and r
 	}
 });
 
+it("keeps a project open when an older server rejects the control revision", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	vi.useFakeTimers();
+	const graph = { graphId: "g", revision: 1, nodes: [], capabilities: {} };
+	const polls: string[] = [];
+	let healthy = true;
+	vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
+		if (!url.endsWith("/status"))
+			return Response.json({
+				graph,
+				snapshot: { source: "confirmed", steps: [], logs: [] },
+			});
+		const body = String(options.body);
+		polls.push(body);
+		return Response.json({}, { status: healthy && body === "{}" ? 200 : 400 });
+	});
+	try {
+		const { providers } = await import("./projects");
+		const lost = vi.fn();
+		const project = providers.enso?.connect(lost);
+		if (!project) throw Error("Missing provider");
+		try {
+			await project.readWorkflow();
+			await vi.advanceTimersByTimeAsync(10000);
+			expect(lost).not.toHaveBeenCalled();
+			expect(polls).toEqual(['{"revision":1}', "{}", '{"revision":1}', "{}"]);
+			healthy = false;
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(lost).toHaveBeenCalledOnce();
+			expect(polls).toHaveLength(6);
+		} finally {
+			project.close();
+		}
+	} finally {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	}
+});
+
 it.each([
 	"first pending",
 	"second pending",

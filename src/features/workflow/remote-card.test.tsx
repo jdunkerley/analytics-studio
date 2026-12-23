@@ -523,6 +523,11 @@ it("handles Escape on False and on Remove for an optional password", async () =>
 	fireEvent.keyDown(button("Remove password"), { key: "Escape" });
 	expect(screen.queryByRole("button", { name: "Remove password" })).toBeNull();
 	expect(document.activeElement).toBe(button("Add argument to trips"));
+	fireEvent.click(button("Add argument to trips"));
+	fireEvent.click(button("password"));
+	fireEvent.click(button("Remove password"));
+	expect(screen.queryByRole("button", { name: "Remove password" })).toBeNull();
+	expect(document.activeElement).toBe(button("Add argument to trips"));
 	expect(writer.commitGraphEdit).not.toHaveBeenCalled();
 });
 function inlineCanvas(initial = "2") {
@@ -550,7 +555,7 @@ function inlineCanvas(initial = "2") {
 		...remote.graph,
 		nodes: remote.graph.nodes.map((n) => ({ ...n, parameters })),
 	};
-	render(
+	const { unmount } = render(
 		<AsyncComponents.Provider value={{ ...remote, graph }}>
 			<WorkflowCanvas
 				nodes={[{ ...source, source, kind: "scalar" }]}
@@ -561,6 +566,7 @@ function inlineCanvas(initial = "2") {
 		</AsyncComponents.Provider>,
 	);
 	return {
+		unmount,
 		onCalls,
 		remote,
 		field: screen.getByLabelText("count rows") as HTMLInputElement,
@@ -574,6 +580,14 @@ it("guards unsubmitted and invalid inline arguments until Escape", () => {
 	expect(screen.getByRole("alert").textContent).toContain("valid value");
 	expect(onCalls).toHaveBeenLastCalledWith("draft");
 	fireEvent.keyDown(field, { key: "Escape" });
+	expect(onCalls).toHaveBeenLastCalledWith("idle");
+});
+
+it("clears the draft status when its canvas closes", () => {
+	const { onCalls, field, unmount } = inlineCanvas();
+	fireEvent.change(field, { target: { value: "1.5" } });
+	expect(onCalls).toHaveBeenLastCalledWith("draft");
+	unmount();
 	expect(onCalls).toHaveBeenLastCalledWith("idle");
 });
 
@@ -685,6 +699,81 @@ it("releases the inline guard when Escape is pressed on the selector", () => {
 	expect(screen.queryByRole("spinbutton")).toBeNull();
 	expect(onCalls).toHaveBeenLastCalledWith("idle");
 });
+
+it.each(["escape", "refreshed", "retype"])(
+	"submits the other rejected input once after restoring one: %s",
+	async (method) => {
+		const { source, remote, writer } = fixture();
+		const argument = (label: string) => ({
+			label,
+			choices: [],
+			literal: true,
+			widget: "integer" as const,
+		});
+		const parameters = {
+			key: "take",
+			name: "take",
+			label: "take",
+			result: "Table",
+			category: "Demo",
+			aliases: [],
+			arguments: [argument("count"), argument("offset")],
+			defaults: ["2", "0"],
+		};
+		const graph = {
+			...remote.graph,
+			nodes: remote.graph.nodes.map((n) => ({ ...n, parameters })),
+		};
+		const trigger = createRef<HTMLButtonElement>();
+		const view = (current: typeof graph) => (
+			<AsyncComponents.Provider value={{ ...remote, graph: current }}>
+				<WorkflowCanvas
+					nodes={[{ ...source, source, kind: "scalar" }]}
+					addTrigger={trigger}
+					status="applied"
+				/>
+			</AsyncComponents.Provider>
+		);
+		const { rerender } = render(view(graph));
+		writer.commitGraphEdit
+			.mockRejectedValueOnce(Error("First"))
+			.mockRejectedValueOnce(Error("Both"))
+			.mockRejectedValueOnce(Error("Remaining"));
+		const enter = (label: string, value?: string) => {
+			const input = screen.getByLabelText(label);
+			input.focus();
+			if (value) fireEvent.change(input, { target: { value } });
+			fireEvent.keyDown(input, { key: "Enter" });
+		};
+		enter("count", "3");
+		await screen.findByText("First");
+		enter("offset", "9");
+		await screen.findByText("Both");
+		if (method !== "retype") {
+			fireEvent.keyDown(screen.getByLabelText("offset"), { key: "Escape" });
+			const value = (label: string) =>
+				(screen.getByLabelText(label) as HTMLInputElement).value;
+			expect(value("offset")).toBe("0");
+			expect(value("count")).toBe("3");
+			expect(writer.commitGraphEdit).toHaveBeenCalledTimes(2);
+			// A status check can replace the graph without changing its revision.
+			if (method === "refreshed") rerender(view({ ...graph }));
+			enter("count");
+		} else enter("offset", "0");
+		await waitFor(() =>
+			expect(writer.commitGraphEdit).toHaveBeenCalledTimes(3),
+		);
+		expect(writer.commitGraphEdit).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				commands: [expect.objectContaining({ values: ["3", "0"] })],
+			}),
+		);
+		await screen.findByText("Remaining");
+		enter("count");
+		await Promise.resolve();
+		expect(writer.commitGraphEdit).toHaveBeenCalledTimes(3);
+	},
+);
 
 it("does not resubmit unchanged rejected text on another Enter", async () => {
 	const { field, remote } = inlineCanvas();

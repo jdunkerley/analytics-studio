@@ -42,8 +42,15 @@ export function useCalls(
 		drafts,
 		removed,
 	} = useSyncExternalStore(store.subscribe, store.read);
-	// Only the failed submission that restored the same snapshot can retry at its new revision.
+	// A failed submission can retry only if it restored the same snapshot or
+	// one of its rejected inputs has since been cancelled.
 	const [retry] = useState(() => new WeakMap<Call["values"], GraphSnapshot>());
+	function canRetry(c: Call, g: GraphSnapshot) {
+		// Refreshed controls replace the graph without changing its revision.
+		const allowed = retry.get(c.values);
+		return allowed?.graphId === g.graphId && allowed.revision === g.revision;
+	}
+	const mayRetry = useEffectEvent(canRetry);
 	const [inlineEdits, trackInline] = useState(0);
 	const [wirePending, setWirePending] = useState(false);
 	const pending = pendingId !== undefined;
@@ -54,7 +61,7 @@ export function useCalls(
 		const retries = new Set<ReturnType<typeof setTimeout>>();
 		async function refresh(c: Call, g: GraphSnapshot, attempt = 0) {
 			try {
-				if (c.existing && c.error && retry.get(c.values) === g) {
+				if (c.existing && c.error && mayRetry(c, g)) {
 					store.refresh(g, c, { ...c, revision: g.revision, choiceGraph: g });
 					return;
 				}
@@ -141,7 +148,7 @@ export function useCalls(
 			active = false;
 			for (const timer of retries) clearTimeout(timer);
 		};
-	}, [drafts, graph, discovery, pending, store, local, immediate, retry]);
+	}, [drafts, graph, discovery, pending, store, local, immediate]);
 	const display = graph ?? (locked ? adapter.displayGraph : undefined);
 	const existing: Call[] = (display?.nodes ?? []).flatMap((node) => {
 		const d = node.parameters;
@@ -260,13 +267,17 @@ export function useCalls(
 		if (c.stale) return;
 		const values = bindArgument(c.op, c.values, index, v, c.choiceGraph, c.id);
 		if (c.values[index] === values[index]) {
-			if (c.error && graph && retry.get(c.values) === graph)
+			if (c.error && graph && !blocked && canRetry(c, graph)) {
+				// Unchanged values run once more, not on every Enter.
+				retry.delete(c.values);
 				void update({ ...c, error: undefined });
+			}
 			return;
 		}
+		// Other edits still need submitting once this one is restored.
 		if (
 			c.error &&
-			c.op.defaults?.[index] === values[index] &&
+			values.every((value, i) => value === c.op.defaults?.[i]) &&
 			store.cancelArgument(c, index)
 		)
 			return;
@@ -283,6 +294,13 @@ export function useCalls(
 			ports,
 			values,
 		});
+	}
+	function cancelArgument(c: Call, index: number) {
+		const restored = store.cancelArgument(c, index);
+		// Allow Enter to submit the remaining edits without retyping them.
+		if (restored?.draft && graph && c.revision === graph.revision)
+			retry.set(restored.draft.values, graph);
+		return restored;
 	}
 	const { discard, undo, restore } = store;
 	const nodes: readonly CanvasNode[] = [
@@ -377,7 +395,7 @@ export function useCalls(
 		removed,
 		undo,
 		restore,
-		cancelArgument: store.cancelArgument,
+		cancelArgument,
 		cancelRedo: store.cancelRedo,
 		rename: (c: Call, name: string) => update({ ...c, name }),
 	};
