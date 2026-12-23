@@ -1622,3 +1622,82 @@ for (const timers of ["running", "delayed"])
 			db.stop();
 		},
 	);
+
+for (const recovery of ["notification", "quiet"])
+	test(
+		"a populated refresh missing main recovers after its window by " + recovery,
+		async (t) => {
+			t.mock.timers.enable({
+				apis: recovery === "quiet" ? ["Date", "setTimeout"] : ["Date"],
+			});
+			const main = coreMethods()[1];
+			const entries = [
+				coreMethods()[0],
+				...concurrentBatches(false)[2].updates.filter((u) => u.id !== 103),
+				tableNew(),
+			].map(({ id, suggestion }) => ({ id, suggestion }));
+			let loads = 0;
+			const db = session.liveSuggestions(
+				session.initialSuggestions({ currentVersion: 1, entries: [] }, []),
+				async () => ({
+					currentVersion: 8,
+					entries:
+						++loads === 1
+							? entries
+							: [...entries, { id: main.id, suggestion: main.suggestion }],
+				}),
+				() => true,
+				true,
+			);
+			await db.receive({ currentVersion: 8, updates: [] });
+			assert.equal(db.snapshot, undefined);
+			assert.equal(db.refreshing, true);
+			if (recovery === "quiet") {
+				t.mock.timers.tick(29999);
+				assert.equal(loads, 1);
+				t.mock.timers.tick(1);
+				await new Promise((resolve) => setImmediate(resolve));
+				assert.equal(loads, 2);
+			} else {
+				t.mock.timers.tick(31000);
+				await db.receive({ currentVersion: 9, updates: [] });
+				assert.equal(db.snapshot, undefined);
+				await db.receive({ currentVersion: 10, updates: [main] });
+				assert.equal(loads, 1);
+			}
+			assert.ok(db.snapshot);
+			assert.equal(db.refreshing, false);
+			db.stop();
+		},
+	);
+
+test("a refresh that stays incomplete reloads once and never publishes", async (t) => {
+	t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+	const { id, suggestion } = coreMethods()[0];
+	let loads = 0;
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 1, entries: [] }, []),
+		async () => {
+			loads++;
+			return { currentVersion: 8, entries: [{ id, suggestion }] };
+		},
+		() => true,
+		true,
+	);
+	await db.receive({ currentVersion: 8, updates: [] });
+	for (let window = 0; window < 4; window++) {
+		t.mock.timers.tick(30000);
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.equal(loads, 2);
+		assert.equal(db.snapshot, undefined);
+	}
+	assert.equal(db.refreshing, false);
+	await db.receive({
+		currentVersion: 9,
+		updates: [{ type: "Add", id: 200, suggestion: null }],
+	});
+	await db.receive({ currentVersion: 10, updates: coreMethods() });
+	assert.equal(db.snapshot, undefined);
+	assert.equal(loads, 2);
+	db.stop();
+});
