@@ -997,34 +997,62 @@ test("a new hold after a matching batch has its own retry clock", async (t) => {
 
 for (const buffered of [true, false])
 	test(
-		"versioned empty recovery waits for the observed version, buffered=" +
+		"a stale empty reply needs a fresh snapshot even if another batch reaches the removal version, buffered=" +
 			buffered,
 		async () => {
-			const batch = {
-				currentVersion: 13,
-				updates: [...coreMethods(), ...concurrentBatches(false)[2].updates],
-			};
+			let loads = 0;
+			const old = { id: 27, suggestion: { name: "old" } };
 			const db = session.liveSuggestions(
-				session.initialSuggestions(
-					{
-						currentVersion: 10,
-						entries: [{ id: 27, suggestion: { name: "old" } }],
-					},
-					[],
-				),
+				session.initialSuggestions({ currentVersion: 10, entries: [old] }, []),
 				async (dispatch) => {
+					if (++loads === 2)
+						return {
+							currentVersion: 20,
+							entries: [{ id: 33, suggestion: { name: "current" } }],
+						};
 					const reply = { currentVersion: 12, entries: [] };
 					dispatch(reply);
-					if (buffered) db.receive(batch);
+					if (buffered) {
+						db.receive({
+							currentVersion: 13,
+							updates: [
+								...coreMethods(),
+								...concurrentBatches(false)[2].updates,
+								{ ...old, type: "Add" },
+							],
+						});
+						for (
+							let currentVersion = 14;
+							currentVersion <= 20;
+							currentVersion++
+						)
+							db.receive({ currentVersion, updates: [] });
+					}
 					return reply;
 				},
 			);
-			await db.receive({ currentVersion: 20, updates: [] });
-			if (!buffered) await db.receive(batch);
-			assert.equal(db.snapshot, undefined);
-			assert.equal(db.refreshing, true);
-			for (let currentVersion = 14; currentVersion <= 20; currentVersion++)
-				await db.receive({ currentVersion, updates: [] });
-			assert.equal(db.snapshot?.currentVersion, 20);
+			await db.receive({
+				currentVersion: 20,
+				updates: [{ type: "Remove", id: 27 }],
+			});
+			assert.equal(loads, 2);
+			assert.deepEqual(
+				db.snapshot?.entries.map((e) => e.suggestion.name),
+				["current"],
+			);
 		},
 	);
+test("repeated stale versioned resets fail closed after two requests", async () => {
+	let loads = 0;
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 10, entries: [] }, []),
+		async () => {
+			loads++;
+			return { currentVersion: 12, entries: [] };
+		},
+	);
+	await db.receive({ currentVersion: 20, updates: [] });
+	assert.equal(loads, 2);
+	assert.equal(db.snapshot, undefined);
+	assert.equal(db.refreshing, false);
+});
