@@ -124,7 +124,22 @@ function localProject(onLost?: () => void): Project {
 	function monitor() {
 		if (!closed && !stale && onLost)
 			timer = setTimeout(() => {
-				void send("status").then(monitor, () => {});
+				void send("status").then(
+					(data) => {
+						const next = data.graph;
+						if (
+							next &&
+							next.graphId === graph.graphId &&
+							next.revision === graph.revision
+						) {
+							graph = next;
+							state = { ...state };
+							for (const notify of listeners) notify();
+						}
+						monitor();
+					},
+					() => {},
+				);
 			}, 5000);
 	}
 	let closed = false,

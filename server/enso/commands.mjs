@@ -165,7 +165,11 @@ export function plan(session, graph, edit) {
 					if (!arg.optional) throw Error("Enter " + arg.label + ".");
 					continue;
 				}
-				if (arg.editor === "feed" && !arg.choices.includes(value))
+				if (
+					(arg.editor === "feed" && !arg.choices.includes(value)) ||
+					(graph.nodes.some((n) => n.name === value.trim()) &&
+						!arg.feeds?.includes(value.trim()))
+				)
 					throw Error("Choose a compatible input for " + arg.label + ".");
 				validateLiteral(arg, value);
 				if (arg.widget === "password")

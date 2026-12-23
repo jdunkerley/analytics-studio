@@ -157,7 +157,7 @@ test("editable discovery accepts general functions, required feeds and omitted a
 							},
 							{
 								name: "flag",
-								reprType: "Standard.Base.Data.Boolean.Boolean",
+								reprType: "Standard.Base.Data.Boolean.Boolean | Project.Report",
 								hasDefault: true,
 								defaultValue: "False",
 							},
@@ -188,6 +188,8 @@ test("editable discovery accepts general functions, required feeds and omitted a
 	assert.equal(make(["other", "", JSON.stringify("test")]).status, "ready");
 	assert.equal(make([""]).status, "rejected");
 	assert.equal(make(["absent"]).status, "rejected");
+	assert.equal(make(["other", "trips"]).status, "rejected");
+	assert.equal(make(["other", "False"]).status, "ready");
 	assert.equal(
 		make(["other"], { ...editable, capabilities: {} }).status,
 		"rejected",
@@ -564,4 +566,28 @@ test("Boolean literal tags and like-named connections round-trip independently",
 		assert.equal(literalCode(a, name), name);
 		assert.equal(displayValue(a, name), name);
 	}
+});
+
+test("rollback compares confirmed graph and results independent of live parameters", async () => {
+	const { sameProjection } = await import("./project.mjs");
+	const saved = {
+		graph: {
+			...graph,
+			nodes: graph.nodes.map((n) => ({ ...n, parameters: { key: "dynamic" } })),
+		},
+		snapshot: { source: "x", steps: [1] },
+	};
+	const restored = { ...saved, graph };
+	assert.equal(sameProjection(saved, restored), true);
+	assert.equal(
+		sameProjection(saved, {
+			...restored,
+			snapshot: { source: "x", steps: [2] },
+		}),
+		false,
+	);
+	assert.equal(
+		sameProjection(saved, { ...restored, graph: { ...graph, nodes: [] } }),
+		false,
+	);
 });
