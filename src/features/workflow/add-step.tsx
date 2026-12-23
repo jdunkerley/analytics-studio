@@ -12,7 +12,6 @@ import {
 	type RefObject,
 	useContext,
 	useEffect,
-	useEffectEvent,
 	useId,
 	useLayoutEffect,
 	useRef,
@@ -108,20 +107,26 @@ export function AddStep({
 				)
 			: undefined;
 	}
-	const currentPicker = useEffectEvent(() => remote);
-	const discovery = remote?.discovery;
-	const graphId = remote?.graph.graphId;
-
+	const lastQuery = useRef<
+		| {
+				opening: number;
+				producer?: string;
+				graph: GraphSnapshot;
+				discovery: GraphDiscovery;
+		  }
+		| undefined
+	>(undefined);
+	const [updating, setUpdating] = useState(false);
 	useEffect(() => {
-		const targetPicker = currentPicker();
-		if (
-			!discovery ||
-			graphId !== targetPicker?.graph.graphId ||
-			revision !== targetPicker?.graph.revision
-		)
-			return;
-		const remote = targetPicker;
 		if (opening === undefined || !remote || editingCard) return;
+		const last = lastQuery.current;
+		const preserve =
+			last?.opening === opening &&
+			last.producer === producer &&
+			last.discovery === remote.discovery &&
+			last.graph.graphId === remote.graph.graphId &&
+			last.graph.revision === remote.graph.revision;
+		let retry: ReturnType<typeof setTimeout> | undefined;
 		const cursor = new DiscoveryCursor(remote.discovery, () => remote.graph);
 		async function load(target: RemotePicker, id?: string) {
 			try {
@@ -134,9 +139,27 @@ export function AddStep({
 							}
 						: { kind: "source" },
 				);
-				if (!result) return;
-				setMenu(choicesFor(result, id));
+				if (!result || !active) return;
+				if (result.kind === "unavailable" && result.retryable) {
+					retry = setTimeout(() => {
+						retry = undefined;
+						if (active) void load(target, id);
+					}, 1000);
+					return;
+				}
+				const next = choicesFor(result, id);
+				lastQuery.current = {
+					opening: opening as number,
+					producer,
+					graph: target.graph,
+					discovery: target.discovery,
+				};
+				setMenu(next);
+				choose(
+					(previous) => previous && next.find((o) => o.id === previous.id),
+				);
 			} catch (reason) {
+				if (active) setMenu([]);
 				if (active)
 					report(
 						reason instanceof Error
@@ -144,20 +167,27 @@ export function AddStep({
 							: "Components unavailable.",
 					);
 			} finally {
-				if (active) setLoading(false);
+				if (active && !retry) {
+					setLoading(false);
+					setUpdating(false);
+				}
 			}
 		}
 		let active = true;
-		setLoading(true);
-		setMenu([]);
-		choose(undefined);
+		setUpdating(true);
+		if (!preserve) {
+			setLoading(true);
+			setMenu([]);
+			choose(undefined);
+		}
 		report("");
 		void load(remote, producer);
 		return () => {
 			active = false;
+			clearTimeout(retry);
 			cursor.cancel();
 		};
-	}, [discovery, graphId, revision, opening, producer, editingCard]);
+	}, [remote, opening, producer, editingCard]);
 	const options = open ? menu : native || remote ? [] : available();
 	const onlyConnections = !!connect && !options?.length;
 	const steps = graph?.nodes ?? state?.snapshot.steps ?? [];
@@ -304,6 +334,10 @@ export function AddStep({
 											)
 											.join(", "),
 										select: () => {
+											if (updating) {
+												report("Refreshing components. Try again shortly.");
+												return;
+											}
 											if (
 												disconnected ||
 												openedAt.current !== revision ||

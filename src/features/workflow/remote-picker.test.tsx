@@ -59,7 +59,7 @@ it("resolves remote operations in the shared picker and explains unsupported arg
 		revision: 4,
 		context: { kind: "append", producer: { nodeId: "a", portId: "out" } },
 	});
-	answer({
+	const initial: DiscoveryResult = {
 		kind: "components",
 		components: [
 			{
@@ -82,7 +82,8 @@ it("resolves remote operations in the shared picker and explains unsupported arg
 				defaults: [""],
 			},
 		],
-	});
+	};
+	answer(initial);
 	const option = await screen.findByRole("button", {
 		name: "choose · from table",
 	});
@@ -97,12 +98,25 @@ it("resolves remote operations in the shared picker and explains unsupported arg
 			disabled={false}
 		/>,
 	);
+	expect(discover).toHaveBeenCalledTimes(2);
+	await act(async () =>
+		answer({
+			...initial,
+			components: initial.components.map((d) => ({
+				...d,
+				arguments: d.arguments.map((a) => ({
+					...a,
+					choices: ["Ascending", "Descending", "Natural"],
+				})),
+			})),
+		}),
+	);
 	expect(document.activeElement).toBe(search);
 	expect(search.value).toBe("cho");
 	expect(option.textContent).toContain("A.choose");
 	expect(option.textContent).toContain("Choose a column.");
 	fireEvent.click(option);
-	expect(screen.getByText("Ascending, Descending")).toBeDefined();
+	expect(screen.getByText("Ascending, Descending, Natural")).toBeDefined();
 	expect(screen.queryByRole("combobox")).toBeNull();
 	expect(screen.getByRole("heading", { name: "Documentation" })).toBeTruthy();
 	expect(screen.getAllByText("Choose a column.")).toHaveLength(2);
