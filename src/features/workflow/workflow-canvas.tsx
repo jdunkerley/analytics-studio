@@ -182,7 +182,7 @@ export function WorkflowCanvas({
 		</>
 	);
 	return (
-		<CardForm.Provider value={{ open: !!form, register }}>
+		<CardForm.Provider value={{ open: !!form || moving, register }}>
 			{editSlot
 				? (remote?.history ||
 						(session && ("editor" in session ? structured : filtered))) &&

@@ -273,7 +273,7 @@ export function AddStep({
 				}}
 				aria-describedby={editingCard ? hint : undefined}
 				onCancel={(e) => {
-					if (pending) e.preventDefault();
+					if (pending && !disconnected) e.preventDefault();
 				}}
 				className="component-panel"
 			>
@@ -514,7 +514,7 @@ export function AddStep({
 				)}
 				<button
 					type="button"
-					disabled={pending}
+					disabled={pending && !disconnected}
 					className="disclosure mt-3"
 					onClick={() => dialog.current?.close()}
 				>

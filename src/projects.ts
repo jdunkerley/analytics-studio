@@ -28,6 +28,7 @@ let retryClose: (() => Promise<void>) | undefined;
 let projectKey: string | undefined;
 function localProject(onLost?: () => void): Project {
 	let stale = false;
+	const activeRequests = new AbortController();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	projectKey ??= crypto.randomUUID();
 	const key = projectKey;
@@ -52,7 +53,12 @@ function localProject(onLost?: () => void): Project {
 			},
 			body: JSON.stringify(body),
 			keepalive: method === "close",
-			signal: method === "status" ? AbortSignal.timeout(5000) : undefined,
+			signal:
+				method === "status"
+					? AbortSignal.timeout(5000)
+					: method === "close" || method === "open"
+						? undefined
+						: activeRequests.signal,
 		});
 		// A different owner means this token no longer holds the project.
 		if (method === "close" && response.status === 409) return;
@@ -83,6 +89,7 @@ function localProject(onLost?: () => void): Project {
 		} catch {
 			if (!closed && !stale) {
 				stale = true;
+				activeRequests.abort();
 				clearTimeout(timer);
 				onLost?.();
 			}
@@ -102,6 +109,7 @@ function localProject(onLost?: () => void): Project {
 	function close() {
 		if (closed) return;
 		closed = true;
+		activeRequests.abort();
 		clearTimeout(timer);
 		window.removeEventListener("pagehide", close);
 		if (opening) {

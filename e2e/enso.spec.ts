@@ -65,7 +65,25 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 	).toContainText("2", { timeout: 40000 });
 	const size = page.getByRole("article", { name: "size", exact: true });
 	await expect(page.getByText("Read-only", { exact: true })).toHaveCount(0);
+	const undo = page.waitForRequest("**/api/studio/undo");
+	let releaseUndo!: () => void;
+	const holdUndo = new Promise<void>((resolve) => {
+		releaseUndo = resolve;
+	});
+	await page.route(
+		"**/api/studio/undo",
+		async (route) => {
+			await holdUndo;
+			await route.continue();
+		},
+		{ times: 1 },
+	);
 	await editAction(page, "Undo");
+	await undo;
+	await expect
+		.soft(button("Add step from trips"))
+		.toBeDisabled({ timeout: 1500 });
+	releaseUndo();
 	await expect(size).toHaveCount(0, { timeout: 30000 });
 	await expect(first).toBeVisible();
 	await editAction(page, "Redo");
@@ -114,10 +132,29 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 	await dialog.getByRole("searchbox").fill("take");
 	await take.click();
 	await dialog.getByLabel("Step name").fill("keep_draft");
+	const adding = page.waitForRequest("**/api/studio/commit");
+	let releaseAdd!: () => void;
+	const holdAdd = new Promise<void>((resolve) => {
+		releaseAdd = resolve;
+	});
+	await page.route(
+		"**/api/studio/commit",
+		async (route) => {
+			await holdAdd;
+			await route.abort();
+		},
+		{ times: 1 },
+	);
+	await button("Add").click();
+	await adding;
 	await page.route("**/api/studio/status", (route) => route.abort());
+	await expect(dialog).toContainText("Connection lost", { timeout: 13000 });
+	await expect.soft(button("Cancel")).toBeEnabled({ timeout: 1500 });
 	await expect(button("Add")).toBeDisabled({ timeout: 13000 });
 	await expect(dialog.getByLabel("Step name")).toHaveValue("keep_draft");
 	await page.keyboard.press("Escape");
+	await expect.soft(dialog).not.toBeVisible({ timeout: 1500 });
+	releaseAdd();
 	await expect(
 		page.locator(".stream-graph:visible").locator(".."),
 	).toBeVisible();
