@@ -46,7 +46,8 @@ export function useCalls(
 	useEffect(() => {
 		if (!graph || pending) return;
 		let active = true;
-		async function refresh(c: Call, g: GraphSnapshot) {
+		const retries = new Set<ReturnType<typeof setTimeout>>();
+		async function refresh(c: Call, g: GraphSnapshot, attempt = 0) {
 			try {
 				if (c.graphId !== g.graphId || c.existing)
 					throw Error("Workflow changed. Discard and edit this card again.");
@@ -60,6 +61,19 @@ export function useCalls(
 						? { kind: "append", producer: singleOutput(g, producer) }
 						: { kind: "source" },
 				});
+				if (!active) return;
+				if (r.kind === "unavailable") {
+					if (attempt >= 31) throw Error(r.message);
+					const timer = setTimeout(
+						() => {
+							retries.delete(timer);
+							if (active) void refresh(c, g, attempt + 1);
+						},
+						attempt === 0 ? 500 : 1000,
+					);
+					retries.add(timer);
+					return;
+				}
 				const d =
 					r.kind === "components" &&
 					r.components.find((x) => x.key === c.op.component?.key);
@@ -108,6 +122,7 @@ export function useCalls(
 				void refresh(c, graph);
 		return () => {
 			active = false;
+			for (const timer of retries) clearTimeout(timer);
 		};
 	}, [drafts, graph, discovery, pending, store]);
 	const existing: Call[] = (graph?.nodes ?? []).flatMap((node) => {

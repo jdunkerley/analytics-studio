@@ -126,7 +126,7 @@ function localProject(onLost?: () => void): Project {
 	function monitor() {
 		if (!closed && !stale && onLost)
 			timer = setTimeout(() => {
-				void send("status").then(
+				void send("status", { revision: graph.revision }).then(
 					(data) => {
 						const next = data.graph;
 						if (

@@ -598,6 +598,7 @@ it.each([
 	"lost required",
 	"lost optional",
 	"during refresh",
+	"unavailable once",
 	"during mixed",
 	"during reuse",
 	"during typed reuse",
@@ -606,6 +607,7 @@ it.each([
 	"during widget replacement",
 	"during widget focus",
 ])("handles delayed feed rediscovery: %s", async (scenario) => {
+	let pendingRefresh = scenario === "unavailable once";
 	const focused = scenario === "during widget focus";
 	const replacing = focused || scenario === "during widget replacement";
 	const complete = scenario !== "waiting" && !replacing;
@@ -662,7 +664,15 @@ it.each([
 				},
 			],
 		},
-		discovery: { discover: () => promise },
+		discovery: {
+			discover: async () => {
+				await promise;
+				if (pendingRefresh) {
+					return { kind: "unavailable" as const, message: "refreshing" };
+				}
+				return promise;
+			},
+		},
 		writer: {
 			previewGraphEdit: () => ({
 				status: "ready" as const,
@@ -794,6 +804,11 @@ it.each([
 		expect(calls().drafts[0]?.values).toEqual(["", "2", "3"]);
 		expect(calls().drafts[0]?.error).toContain("right");
 	} else if (complete) {
+		pendingRefresh = false;
+		if (scenario === "unavailable once")
+			await act(async () => {
+				await new Promise((done) => setTimeout(done, 650));
+			});
 		expect(commitGraphEdit).toHaveBeenCalledTimes(1);
 		expect(commitGraphEdit).toHaveBeenCalledWith(
 			expect.objectContaining({

@@ -54,6 +54,32 @@ export function sameProjection(before, after) {
 	});
 	return isDeepStrictEqual(confirmed(before), confirmed(after));
 }
+export function controlRefresh(session, projectControls) {
+	let version = 0;
+	session.on("search/suggestionsDatabaseUpdates", () => {
+		version++;
+	});
+	const seen = new WeakMap();
+	function configure(graph) {
+		if (!session.snapshot) return;
+		projectControls(graph);
+		seen.set(graph, version);
+	}
+	return {
+		configure,
+		status(graph, revision, busy) {
+			if (
+				busy ||
+				graph.revision !== revision ||
+				seen.get(graph) === version ||
+				!session.snapshot
+			)
+				return;
+			configure(graph);
+			return { graph };
+		},
+	};
+}
 async function openProject(signal, saved, save, editable) {
 	const engine = process.env.ENSO_BIN;
 	const fixture = await createFixture(engine, signal, saved);
@@ -64,18 +90,14 @@ async function openProject(signal, saved, save, editable) {
 		view = await openResults(session);
 		signal.throwIfAborted();
 		const graphId = randomUUID();
-		const pendingControls = new WeakSet();
-		function configure(graph) {
-			if (!session.snapshot) {
-				pendingControls.add(graph);
-				return;
-			}
-			pendingControls.delete(graph);
+		const controls = controlRefresh(session, (graph) => {
 			const projectSources = editable
 				? wireSources(session.snapshot, graph)
 				: undefined;
 			for (const node of graph.nodes) {
 				if (!node.call) continue;
+				delete node.parameters;
+				for (const input of node.inputs) delete input.compatibleSources;
 				const producer = node.inputs.find((input) => input.id === "self")
 					?.binding.source;
 				if (!editable && !producer) continue;
@@ -91,7 +113,7 @@ async function openProject(signal, saved, save, editable) {
 				if (descriptor?.arguments.length && !descriptor.unavailable)
 					node.parameters = descriptor;
 			}
-		}
+		});
 		async function project(revision, content = session.file.content) {
 			const graph = await projectGraph(content, {
 				graphId,
@@ -107,7 +129,7 @@ async function openProject(signal, saved, save, editable) {
 					editSource: true,
 					connect: true,
 				});
-			configure(graph);
+			controls.configure(graph);
 			const results = projectResults(graph, await view.read(graph, signal));
 			const previews = new Map(
 				results.outputs.map(({ output, preview }) => [output.nodeId, preview]),
@@ -170,13 +192,7 @@ async function openProject(signal, saved, save, editable) {
 				return session.closed || view.closed;
 			},
 			read: () => ({ ...state, ...history() }),
-			status() {
-				const { graph } = state;
-				if (!busy && pendingControls.has(graph) && session.snapshot) {
-					configure(graph);
-					return { graph };
-				}
-			},
+			status: ({ revision }) => controls.status(state.graph, revision, busy),
 			async history(action, request) {
 				if (
 					busy ||
