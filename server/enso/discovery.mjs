@@ -84,12 +84,16 @@ function outputTypes(node, parents) {
 	return types;
 }
 function* boundArguments(call, args) {
-	let positional = 0;
+	let positional = 0,
+		named = false;
 	for (const [index, arg] of call.args.entries()) {
 		const i = arg.name
 			? args.findIndex((a) => a.label === arg.name)
 			: positional++;
-		yield { arg, i, port: argumentPort(arg.name, index) };
+		// A positional argument after a named one may bind a different parameter.
+		const ambiguous = named && !arg.name;
+		named ||= !!arg.name;
+		yield { arg, i, ambiguous, port: argumentPort(arg.name, index) };
 	}
 }
 function editableChoices(components, graph, context, parents) {
@@ -158,8 +162,11 @@ function editableChoices(components, graph, context, parents) {
 		});
 		const defaults = args.map(() => "");
 		if (existing) {
-			for (const { arg, i, port } of boundArguments(existing.call, args)) {
-				if (i < 0 || !args[i] || defaults[i]) {
+			for (const { arg, i, port, ambiguous } of boundArguments(
+				existing.call,
+				args,
+			)) {
+				if (ambiguous || i < 0 || !args[i] || defaults[i]) {
 					d.unavailable = "Edit this call in Code.";
 					break;
 				}
@@ -332,10 +339,13 @@ export function wireSources(snapshot, graph) {
 		// Form locks don't invalidate independent wire bindings. Never infer a
 		// feed from a parameter that multiple arguments appear to occupy.
 		const bindings = [...boundArguments(node.call, descriptor.arguments)];
-		for (const { i, port } of bindings) {
+		for (const { i, port, ambiguous } of bindings) {
 			const input = node.inputs.find((p) => p.id === port);
 			if (!input) continue;
-			if (bindings.some((other) => other.i === i && other.port !== port)) {
+			if (
+				ambiguous ||
+				bindings.some((other) => other.i === i && other.port !== port)
+			) {
 				input.compatibleSources = [];
 				continue;
 			}

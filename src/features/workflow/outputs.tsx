@@ -353,6 +353,7 @@ export function Outputs({
 					else open([hit.choice]);
 					return;
 				}
+				if (g.start.from) return;
 				const under = document.elementFromPoint(e.clientX, e.clientY);
 				if (
 					under &&
@@ -449,9 +450,11 @@ export function Outputs({
 							}}
 						>
 							{line.target?.description ??
-								(canConnect
-									? `Connect ${step.name} · Drop on an input or empty canvas`
-									: `Drop on empty canvas to add a step from ${step.name}`)}
+								(gesture.current?.start.from
+									? "Drop on another input to swap connections"
+									: canConnect
+										? `Connect ${step.name} · Drop on an input or empty canvas`
+										: `Drop on empty canvas to add a step from ${step.name}`)}
 						</div>
 					</div>,
 					document.body,

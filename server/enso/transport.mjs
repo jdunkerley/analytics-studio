@@ -119,7 +119,7 @@ export function projectRoutes(open) {
 				(req.url === "/discover"
 					? Object.keys(data).some(
 							(key) => !["graphId", "revision", "context"].includes(key),
-						) || !["append", "source"].includes(data.context?.kind)
+						) || !["append", "source", "targets"].includes(data.context?.kind)
 					: req.url === "/undo" || req.url === "/redo"
 						? Object.keys(data).some(
 								(k) => !["graphId", "baseRevision"].includes(k),

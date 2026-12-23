@@ -3,8 +3,8 @@ import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { projectResults } from "../../sdk/src/results.ts";
 import { appendMethod } from "./append.mjs";
-import { plan, restrictedTake, supported } from "./commands.mjs";
-import { callChoices, discoverMethods, wireSources } from "./discovery.mjs";
+import { discover, plan, restrictedTake, supported } from "./commands.mjs";
+import { callChoices, wireSources } from "./discovery.mjs";
 import { replaceSource } from "./edit.mjs";
 import { createFixture, reportRetained } from "./fixture.mjs";
 import {
@@ -176,7 +176,7 @@ async function openProject(signal, saved, save, editable) {
 				}
 			},
 			discover(query) {
-				const result = discoverMethods(session, state.graph, query);
+				const result = discover(session, state.graph, query);
 				for (const d of result.components ?? []) {
 					if (!editable && !supported(d, query.context.kind === "source"))
 						d.unavailable =

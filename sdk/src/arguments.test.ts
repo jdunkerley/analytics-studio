@@ -136,7 +136,10 @@ it("orders draft undo and redo around confirmed wire edits despite rediscovery",
 	expect(session.read().drafts).toEqual([refreshed]);
 	const last = { ...refreshed, id: "last" };
 	await session.update(last, never);
+	session.discard(refreshed);
+	expect(session.restore()).toBe(true);
 	expect(session.undo()).toBe(true);
+	expect(session.read().drafts).toEqual([refreshed]);
 	expect(session.undo()).toBe(false);
 	session.sync({ ...graph, revision: 3 }, 2);
 	expect(session.restore()).toBe(false);

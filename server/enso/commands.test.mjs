@@ -696,6 +696,19 @@ test("positional and receiver wires accept sibling types but respect method over
 	});
 	pair.parameters = result.components[0];
 	wireSources(db.snapshot, g)(pair, pair.parameters);
+	const targets = adapter.discover(db, g, {
+		graphId: g.graphId,
+		revision: g.revision,
+		context: {
+			kind: "targets",
+			producer: { nodeId: "Right", portId: "result" },
+		},
+	});
+	assert.equal(targets.kind, "targets");
+	assert.equal(
+		targets.choices.find((c) => c.target.portId === "#1").preview.status,
+		"ready",
+	);
 	const move = (portId, nodeId, targetGraph = g) =>
 		adapter.plan(db, targetGraph, {
 			...edit,
@@ -786,6 +799,42 @@ test("positional and receiver wires accept sibling types but respect method over
 			assert.equal(move(password, "two", fresh), "rejected");
 			assert.equal(move(right, "Right", fresh), "rejected");
 			assert.equal(move("self", "Right", fresh), "ready");
+			for (const { suggestion: method } of db.snapshot.entries)
+				if (method.name === "combine")
+					method.arguments.splice(-1, 0, { name: "user", reprType: text });
+			target.call.args[2] = { code: "two" };
+			target.inputs[3] = {
+				id: "#3",
+				type: text,
+				binding: {
+					kind: "connection",
+					source: { nodeId: "two", portId: "result" },
+				},
+			};
+			const shifted = discoverMethods(db, fresh, {
+				...graph,
+				context: {
+					kind: "append",
+					producer: pair.inputs[0].binding.source,
+					configureNodeId: "pair",
+				},
+			}).components[0];
+			wireSources(db.snapshot, fresh)(target, shifted);
+			assert.equal(move("#3", "one", fresh), "rejected");
+			assert.deepEqual(target.inputs[3].compatibleSources, []);
+			assert.equal(
+				adapter.plan(db, fresh, {
+					...edit,
+					commands: [
+						{
+							kind: "swapInputs",
+							first: { nodeId: pair.id, portId: "#2" },
+							second: { nodeId: pair.id, portId: "#3" },
+						},
+					],
+				}).status,
+				"rejected",
+			);
 			continue;
 		}
 		assert.equal(locked.unavailable, "Secure binding unavailable.");

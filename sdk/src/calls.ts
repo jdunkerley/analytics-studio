@@ -92,9 +92,12 @@ export class CallSession {
 	};
 	/** Return false to route this step to confirmed history. */
 	undo = () => {
-		const card = this.state.drafts.at(-1);
-		if (!card || (this.positions.get(card.id) ?? this.position) < this.position)
-			return false;
+		const card = [...this.state.drafts]
+			.reverse()
+			.find(
+				(d) => (this.positions.get(d.id) ?? this.position) >= this.position,
+			);
+		if (!card) return false;
 		this.discard(card);
 		return true;
 	};

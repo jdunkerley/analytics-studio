@@ -1,3 +1,4 @@
+import { discoverGraph } from "../../sdk/src/discovery.ts";
 import {
 	argumentsFor,
 	identifier,
@@ -46,6 +47,16 @@ export function restrictedTake(node, receiver, d) {
 		],
 		defaults: [value],
 	};
+}
+export function discover(session, graph, query) {
+	if (query.context?.kind !== "targets")
+		return discoverMethods(session, graph, query);
+	return discoverGraph(
+		graph,
+		query,
+		{ previewGraphEdit: (edit) => plan(session, graph, edit) },
+		() => [],
+	);
 }
 export function plan(session, graph, edit) {
 	if (edit.graphId !== graph.graphId || edit.baseRevision !== graph.revision)

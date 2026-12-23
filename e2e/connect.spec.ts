@@ -86,6 +86,18 @@ test("empty drops browse with source and moving a dot swaps two table inputs", a
 }) => {
 	const b = (name: string) => button(p, name);
 	const start = await point(b("Add step from stations"));
+	const used = await point(b("Move busy connection to total table"));
+	await p.mouse.move(used.x, used.y);
+	await p.mouse.down();
+	await p.mouse.move(start.x + 90, start.y + 38, { steps: 6 });
+	await p.mouse.up();
+	await p.evaluate(
+		() =>
+			new Promise((resolve) =>
+				requestAnimationFrame(() => requestAnimationFrame(resolve)),
+			),
+	);
+	await expect(p.getByRole("dialog")).toHaveCount(0);
 	await p.mouse.move(start.x, start.y);
 	await p.mouse.down();
 	await p.mouse.move(start.x + 90, start.y + 38, { steps: 6 });
