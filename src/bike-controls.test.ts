@@ -283,12 +283,25 @@ it("keeps the typed card value for an in-place retry after evaluation fails", as
 	);
 	expect(input.value).toBe("240");
 	expect(document.activeElement).toBe(input);
+	let fail!: (error: Error) => void;
+	evaluate.mockImplementationOnce(
+		() =>
+			new Promise<never>((_, reject) => {
+				fail = reject;
+			}),
+	);
+	await user.keyboard("{Enter}");
+	expect(input.disabled).toBe(true);
+	// jsdom keeps focus when Chrome would blur a disabled field.
+	input.blur();
+	await act(async () => fail(Error("Query failed again")));
+	expect(document.activeElement).toBe(input);
 	await user.keyboard("{Enter}");
 	expect(session.read().source).toContain("minimum = 240");
 	expect((screen.getByLabelText("Value") as HTMLInputElement).value).toBe(
 		"240",
 	);
-	expect(evaluate).toHaveBeenCalledTimes(2);
+	expect(evaluate).toHaveBeenCalledTimes(3);
 });
 
 it("preserves an advertised non-primary replacement through the adapter patch", async () => {

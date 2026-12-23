@@ -244,7 +244,8 @@ export function ArgumentWidget({
 							attrs.onKeyDown(e);
 							if (e.key === "Enter") {
 								e.preventDefault();
-								if (rejected && entry === text) {
+								if (rejected && value && entry === text) {
+									setSubmitted("field");
 									dirty.current = false;
 									commit(value);
 									return;

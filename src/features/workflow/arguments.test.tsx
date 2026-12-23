@@ -234,3 +234,21 @@ it.each(["enabled", "false"])(
 		expect(commit.mock.calls).toEqual([["boolean:false"]]);
 	},
 );
+
+it("commits explicit empty text even when another field was rejected", () => {
+	const commit = vi.fn();
+	render(
+		<ArgumentWidget
+			argument={{ label: "prefix", widget: "string", choices: [] }}
+			rejected
+			value=""
+			disabled={false}
+			commit={commit}
+			cancel={() => {}}
+		/>,
+	);
+	const input = screen.getByLabelText("prefix");
+	input.focus();
+	fireEvent.keyDown(input, { key: "Enter" });
+	expect(commit).toHaveBeenCalledWith('""');
+});
