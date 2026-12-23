@@ -525,3 +525,67 @@ it("handles Escape on False and on Remove for an optional password", async () =>
 	expect(document.activeElement).toBe(button("Add argument to trips"));
 	expect(writer.commitGraphEdit).not.toHaveBeenCalled();
 });
+function inlineCanvas() {
+	const { source, remote } = fixture();
+	const onCalls = vi.fn();
+	const parameters = {
+		key: "take",
+		name: "take",
+		label: "take",
+		result: "Table",
+		category: "Demo",
+		aliases: [],
+		arguments: [
+			{
+				label: "count rows",
+				choices: [],
+				literal: true,
+				widget: "integer" as const,
+			},
+		],
+		defaults: ["2"],
+	};
+	const graph = {
+		...remote.graph,
+		nodes: remote.graph.nodes.map((n) => ({ ...n, parameters })),
+	};
+	render(
+		<AsyncComponents.Provider value={{ ...remote, graph }}>
+			<WorkflowCanvas
+				nodes={[{ ...source, source, kind: "scalar" }]}
+				addTrigger={createRef()}
+				status="applied"
+				onCalls={onCalls}
+			/>
+		</AsyncComponents.Provider>,
+	);
+	return {
+		onCalls,
+		remote,
+		field: screen.getByLabelText("count rows") as HTMLInputElement,
+	};
+}
+it("guards unsubmitted and invalid inline arguments until Escape", () => {
+	const { onCalls, field } = inlineCanvas();
+	fireEvent.change(field, { target: { value: "1.5" } });
+	expect(onCalls).toHaveBeenLastCalledWith("draft");
+	fireEvent.blur(field);
+	expect(screen.getByRole("alert").textContent).toContain("valid value");
+	expect(onCalls).toHaveBeenLastCalledWith("draft");
+	fireEvent.keyDown(field, { key: "Escape" });
+	expect(onCalls).toHaveBeenLastCalledWith("idle");
+});
+
+it("locks inline arguments while remote history is pending", async () => {
+	const { field, remote } = inlineCanvas();
+	let finish!: () => void;
+	remote.history.undo.mockReturnValueOnce(
+		new Promise<void>((resolve) => {
+			finish = resolve;
+		}),
+	);
+	fireEvent.click(button("Undo"));
+	expect(field.disabled).toBe(true);
+	finish();
+	await waitFor(() => expect(field.disabled).toBe(false));
+});

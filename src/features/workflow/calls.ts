@@ -42,6 +42,7 @@ export function useCalls(
 		drafts,
 		removed,
 	} = useSyncExternalStore(store.subscribe, store.read);
+	const [inlineEdits, trackInline] = useState(0);
 	const [wirePending, setWirePending] = useState(false);
 	const pending = pendingId !== undefined;
 	useLayoutEffect(() => store.sync(graph, position), [graph, position, store]);
@@ -339,6 +340,8 @@ export function useCalls(
 	}
 	return {
 		setWirePending,
+		inlineEdits,
+		trackInline,
 		start,
 		targets,
 		list,

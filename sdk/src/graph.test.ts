@@ -186,6 +186,22 @@ it("omits circular adapter metadata at every graph boundary", () => {
 	const source = { nodeId: "split", portId: "matched", metadata };
 	const binding = { kind: "connection" as const, source, metadata };
 	const compatibleSources = ["split"];
+	const arg = {
+		label: "value",
+		choices: ["a"],
+		feeds: ["split"],
+		optional: false,
+	};
+	const parameters = {
+		key: "key",
+		label: "Select",
+		name: "select",
+		category: "group",
+		aliases: [],
+		result: "records",
+		defaults: ["a"],
+		arguments: [arg],
+	};
 	const flags = {
 		connect: true,
 		rename: true,
@@ -206,6 +222,11 @@ it("omits circular adapter metadata at every graph boundary", () => {
 			{
 				...select,
 				metadata,
+				parameters: {
+					...parameters,
+					metadata,
+					arguments: AdapterArray.from([{ ...arg, metadata }]),
+				},
 				inputs: [{ ...input, metadata, binding, compatibleSources }],
 			},
 		],
@@ -239,7 +260,11 @@ it("omits circular adapter metadata at every graph boundary", () => {
 		capabilities: { ...graph.capabilities, ...flags },
 		nodes: [
 			split,
-			{ ...select, inputs: [{ ...input, compatibleSources: ["split"] }] },
+			{
+				...select,
+				parameters,
+				inputs: [{ ...input, compatibleSources: ["split"] }],
+			},
 		],
 	});
 	expect(Object.isFrozen(metadata)).toBe(false);

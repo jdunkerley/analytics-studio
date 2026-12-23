@@ -65,13 +65,27 @@ export function immutableGraph(
 				name,
 				...(parameters && {
 					parameters: Object.freeze({
-						...parameters,
+						key: parameters.key,
+						label: parameters.label,
+						name: parameters.name,
+						category: parameters.category,
+						result: parameters.result,
+						qualifiedName: parameters.qualifiedName,
+						receiverType: parameters.receiverType,
+						documentation: parameters.documentation,
+						unavailable: parameters.unavailable,
 						aliases: Object.freeze([...parameters.aliases]),
 						defaults: Object.freeze([...parameters.defaults]),
 						arguments: Object.freeze(
-							parameters.arguments.map((a) =>
+							Array.from(parameters.arguments, (a) =>
 								Object.freeze({
-									...a,
+									label: a.label,
+									type: a.type,
+									widget: a.widget,
+									defaultExpression: a.defaultExpression,
+									literal: a.literal,
+									editor: a.editor,
+									optional: a.optional,
 									choices: Object.freeze([...a.choices]),
 									...(a.feeds && { feeds: Object.freeze([...a.feeds]) }),
 								}),

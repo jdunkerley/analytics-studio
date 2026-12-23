@@ -43,6 +43,13 @@ export function ArgumentWidget({
 	const [editingLiteral, editLiteral] = useState(!a.choices.includes(value));
 	const [error, report] = useState("");
 	const dirty = useRef(false);
+	const edits = useContext(Calls)?.trackInline;
+	const [unsubmitted, mark] = useState(false);
+	useLayoutEffect(() => {
+		if (!unsubmitted || !edits) return;
+		edits((n) => n + 1);
+		return () => edits((n) => n - 1);
+	}, [edits, unsubmitted]);
 	const field = useRef<HTMLInputElement>(null);
 	const selector = useRef<HTMLSelectElement>(null);
 	// A label can be reassigned between typing and blur. Keep the output selected at entry time.
@@ -52,6 +59,7 @@ export function ArgumentWidget({
 	useLayoutEffect(() => {
 		if (dirty.current || (selected && field.current?.matches(":focus"))) return;
 		typedPort.current = undefined;
+		mark(false);
 		set(text);
 		editLiteral(!selected);
 		report("");
@@ -141,6 +149,9 @@ export function ArgumentWidget({
 						const v = e.target.value;
 						typedPort.current = undefined;
 						editLiteral(!v);
+						mark(false);
+						report("");
+						dirty.current = false;
 						set(v);
 						if (v) commit(v);
 					}}
@@ -181,6 +192,7 @@ export function ArgumentWidget({
 							)
 								typedPort.current = feedPort(choiceGraph, a, raw);
 							dirty.current = true;
+							mark(raw !== text);
 							report("");
 							set(e.target.value);
 						}}
@@ -188,6 +200,7 @@ export function ArgumentWidget({
 							if (e.key === "Escape") {
 								e.stopPropagation();
 								dirty.current = false;
+								mark(false);
 								typedPort.current = undefined;
 								set(text);
 								editLiteral(!selected);
@@ -227,6 +240,7 @@ export function ArgumentWidget({
 								}
 								set(next);
 							}
+							mark(false);
 							if (next !== value) commit(next);
 						}}
 					/>
