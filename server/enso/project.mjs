@@ -40,6 +40,20 @@ export async function prepareEdit(previous, command, check, editable) {
 		};
 	}
 }
+// Discovery metadata can change independently of the source and results.
+export function sameProjection(before, after) {
+	const confirmed = ({ graph, ...state }) => ({
+		...state,
+		graph: {
+			...graph,
+			nodes: graph.nodes.map(({ parameters, inputs, ...node }) => ({
+				...node,
+				inputs: inputs?.map(({ compatibleSources, ...input }) => input),
+			})),
+		},
+	});
+	return isDeepStrictEqual(confirmed(before), confirmed(after));
+}
 async function openProject(signal, saved, save, editable) {
 	const engine = process.env.ENSO_BIN;
 	const fixture = await createFixture(engine, signal, saved);
@@ -50,25 +64,16 @@ async function openProject(signal, saved, save, editable) {
 		view = await openResults(session);
 		signal.throwIfAborted();
 		const graphId = randomUUID();
-		async function project(revision, content = session.file.content) {
-			const graph = await projectGraph(content, {
-				graphId,
-				revision,
-				types: session.types,
-			});
-
-			if (editable)
-				Object.assign(graph.capabilities, {
-					rename: true,
-					setExpression: true,
-					createSource: true,
-					editSource: true,
-					connect: true,
-				});
-			const projectSources =
-				editable && session.snapshot
-					? wireSources(session.snapshot, graph)
-					: undefined;
+		const pendingControls = new WeakSet();
+		function configure(graph) {
+			if (!session.snapshot) {
+				pendingControls.add(graph);
+				return;
+			}
+			pendingControls.delete(graph);
+			const projectSources = editable
+				? wireSources(session.snapshot, graph)
+				: undefined;
 			for (const node of graph.nodes) {
 				if (!node.call) continue;
 				const producer = node.inputs.find((input) => input.id === "self")
@@ -86,6 +91,23 @@ async function openProject(signal, saved, save, editable) {
 				if (descriptor?.arguments.length && !descriptor.unavailable)
 					node.parameters = descriptor;
 			}
+		}
+		async function project(revision, content = session.file.content) {
+			const graph = await projectGraph(content, {
+				graphId,
+				revision,
+				types: session.types,
+			});
+
+			if (editable)
+				Object.assign(graph.capabilities, {
+					rename: true,
+					setExpression: true,
+					createSource: true,
+					editSource: true,
+					connect: true,
+				});
+			configure(graph);
 			const results = projectResults(graph, await view.read(graph, signal));
 			const previews = new Map(
 				results.outputs.map(({ output, preview }) => [output.nodeId, preview]),
@@ -122,7 +144,7 @@ async function openProject(signal, saved, save, editable) {
 		let state = await project(0);
 		async function verifyRestored() {
 			const restored = await project(state.graph.revision);
-			if (!isDeepStrictEqual(restored, state))
+			if (!sameProjection(restored, state))
 				throw Error(
 					"Restored project differs from the last confirmed revision.",
 				);
@@ -148,6 +170,13 @@ async function openProject(signal, saved, save, editable) {
 				return session.closed || view.closed;
 			},
 			read: () => ({ ...state, ...history() }),
+			status() {
+				const { graph } = state;
+				if (!busy && pendingControls.has(graph) && session.snapshot) {
+					configure(graph);
+					return { graph };
+				}
+			},
 			async history(action, request) {
 				if (
 					busy ||

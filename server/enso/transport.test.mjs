@@ -17,6 +17,7 @@ test("local project routes isolate owners, cap bodies and never forward client p
 		opened++;
 		return {
 			read: () => ({ revision: 1 }),
+			status: () => ({ graph: { revision: 1 } }),
 			commit() {
 				if (!edits++)
 					throw Object.assign(Error("restored"), {
@@ -79,7 +80,9 @@ test("local project routes isolate owners, cap bodies and never forward client p
 		{ revision: 1 },
 	);
 	assert.deepEqual(keys, [key]);
-	assert.equal((await send("status")).status, 200);
+	assert.deepEqual(await (await send("status")).json(), {
+		graph: { revision: 1 },
+	});
 	assert.equal(
 		(await send("status", {}, { "x-studio-session": randomUUID() })).status,
 		409,
@@ -618,4 +621,20 @@ test("temporary project storage isolates keys and evicts the least recently edit
 	controller.abort();
 	cancelled.save("lost");
 	assert.equal((await open(signal, 0)).source, "new");
+});
+
+test("project diagnostics distinguish startup failures without reporting user text", async () => {
+	const { failureStage } = await import("./transport.mjs");
+	assert.equal(
+		failureStage(Error("Enso visualization timed out.")),
+		"visualization timeout",
+	);
+	assert.equal(
+		failureStage(Error("Incomplete initial suggestion stream.")),
+		"initial suggestions",
+	);
+	assert.equal(
+		failureStage(Error("custom expression with private values")),
+		"",
+	);
 });

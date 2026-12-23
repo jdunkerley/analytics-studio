@@ -1,5 +1,15 @@
 import { ensoRequestLimit } from "../../src/enso-transport.ts";
 
+// Engine messages can contain source or values. Log only known failure categories.
+export function failureStage(error) {
+	if (error.message === "Enso visualization timed out.")
+		return "visualization timeout";
+	if (error.message === "Incomplete initial suggestion stream.")
+		return "initial suggestions";
+	if (error.message?.startsWith?.("Enso request timed out: "))
+		return "engine request timeout";
+	return "";
+}
 // Local, opt-in, single owner. The trusted server provisions the fixture.
 export function projectRoutes(open) {
 	let owner, opening, timer, closing, controller, pendingCleanup;
@@ -179,7 +189,7 @@ export function projectRoutes(open) {
 				await close();
 				return send(409);
 			}
-			if (req.url === "/status") return send(200);
+			if (req.url === "/status") return send(200, project.status?.());
 			const snapshot =
 				req.url === "/discover"
 					? await project.discover(data)
@@ -209,7 +219,7 @@ export function projectRoutes(open) {
 			console.error(
 				"Studio project request failed",
 				error.name,
-				error.code ?? "",
+				error.code ?? failureStage(error),
 			);
 			if (owner === token) await close().catch(() => {});
 			return send(503);
