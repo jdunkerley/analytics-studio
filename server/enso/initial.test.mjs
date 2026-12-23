@@ -1011,3 +1011,112 @@ test("startup retries one skipped removal with a newer snapshot", async () => {
 		assert.equal(calls, 2);
 	}
 });
+
+test("a stale populated snapshot retries against the observed version", async () => {
+	let loads = 0;
+	const entries = [{ id: 1, suggestion: { name: "current" } }];
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 1, entries }, []),
+		async () => ({ entries, currentVersion: ++loads === 1 ? 2 : 8 }),
+	);
+	await db.receive({ currentVersion: 8, updates: [] });
+	assert.equal(db.snapshot?.currentVersion, 8);
+	assert.equal(loads, 2);
+});
+test("a second startup hold waits for its matching library until the startup deadline", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"] });
+	let loads = 0,
+		second = 0;
+	const updates = [];
+	const [base, main, table] = concurrentBatches(false);
+	const db = await session.waitForSuggestions(
+		async (_m, _p, reply) => {
+			loads++;
+			second = Date.now();
+			const reset = { currentVersion: 0, entries: [] };
+			reply(reset);
+			updates.push(base, main);
+			return reset;
+		},
+		updates,
+		new AbortController().signal,
+		() => true,
+		async () => {
+			t.mock.timers.tick(100);
+			if (loads === 2 && Date.now() - second >= 1500) updates.push(table);
+			assert.ok(Date.now() < 5000);
+		},
+	);
+	assert.equal(loads, 2);
+	assert.equal(db.entries.size, 8);
+});
+
+test("startup hands off before the next microtask can remove an entry", async () => {
+	const updates = [];
+	let receive = (batch) => updates.push(batch);
+	const index = await session.waitForSuggestions(
+		async () => ({
+			currentVersion: 1,
+			entries: [{ id: 7, suggestion: { name: "old" } }],
+		}),
+		updates,
+		new AbortController().signal,
+		() => {
+			queueMicrotask(() =>
+				receive({ currentVersion: 1, updates: [{ type: "Remove", id: 7 }] }),
+			);
+			return true;
+		},
+		undefined,
+		(index) => {
+			receive = (batch) => index.merge(batch);
+			return index;
+		},
+	);
+	assert.equal(index.entries.has(7), false);
+});
+test("a new hold after a matching batch has its own retry clock", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"] });
+	const updates = [];
+	const [base, main, table] = concurrentBatches(false);
+	let loads = 0;
+	const db = await session.waitForSuggestions(
+		async (_m, _p, reply) => {
+			assert.equal(++loads, 1);
+			const reset = { currentVersion: 0, entries: [] };
+			reply(reset);
+			updates.push(base, main);
+			return reset;
+		},
+		updates,
+		new AbortController().signal,
+		() => true,
+		async () => {
+			t.mock.timers.tick(100);
+			if (Date.now() === 900)
+				updates.push(table, {
+					currentVersion: 18,
+					updates: [
+						{
+							type: "Add",
+							id: 80,
+							suggestion: { module: "local.Studio.Main" },
+						},
+					],
+				});
+			if (Date.now() === 1200)
+				updates.push({
+					currentVersion: 18,
+					updates: [
+						{
+							type: "Add",
+							id: 81,
+							suggestion: { module: "Standard.Table.Table" },
+						},
+					],
+				});
+			assert.ok(Date.now() < 2000);
+		},
+	);
+	assert.equal(db.entries.has(81), true);
+});
