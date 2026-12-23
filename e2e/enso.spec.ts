@@ -626,9 +626,13 @@ test("live editing functions with feeds and optional arguments", async ({
 	const beforeKeyboard = targetQueries;
 	await dot.press("Enter");
 	await expect.poll(() => targetQueries).toBeGreaterThan(beforeKeyboard);
-	await dialog
-		.getByRole("button", { name: /Swap inputs.*zip.right/ })
-		.press("Enter");
+	await expect(
+		dialog.locator(".connection-option:enabled").first(),
+	).toBeFocused();
+	await expect(
+		dialog.getByRole("button", { name: /Swap inputs.*zip.right/ }),
+	).toBeFocused();
+	await page.keyboard.press("Enter");
 	await expect(button("Trace zip right to trips")).toBeVisible({
 		timeout: 40000,
 	});
