@@ -278,25 +278,29 @@ export function initialSuggestions(
 		},
 	};
 }
-function tableReady(entries) {
-	for (const { suggestion } of entries.values())
+// A streamed reset has no completion event. Wait for the project and the
+// receiver families the example exposes, regardless of notification order.
+function suggestionsReady(entries, needsTable = true) {
+	let project = false,
+		number = !needsTable,
+		table = !needsTable;
+	for (const { suggestion: s } of entries.values()) {
+		if (s.type !== "method" || s.fromCatalogue) continue;
+		if (s.module === "local.Studio.Main" && s.name === "main") project = true;
 		if (
-			suggestion.module === "Standard.Table.Table" &&
-			suggestion.type === "method" &&
-			!suggestion.fromCatalogue
+			s.module === "Standard.Base.Data.Numbers" &&
+			s.selfType === "Standard.Base.Data.Numbers.Number"
 		)
-			return true;
+			number = true;
+		if (s.module === "Standard.Table.Table" && s.name === "take") table = true;
+		if (project && number && table) return true;
+	}
 	return false;
 }
 // Equal-version notifications can contain distinct changes. When versions
 // jump, never offer a partial index to discovery or commit validation.
 export function liveSuggestions(index, load, needsTable = () => true) {
-	const ready = (entries) =>
-		needsTable()
-			? tableReady(entries)
-			: [...entries.values()].some(
-					(e) => e.suggestion.module === "local.Studio.Main",
-				);
+	const ready = (entries) => suggestionsReady(entries, needsTable());
 	let rebuildingUntil = 0;
 	let queued,
 		failed = false;
@@ -559,7 +563,7 @@ export async function openSession({ engine, project, signal }) {
 			if (index.invalid) throw Error("Incomplete initial suggestion stream.");
 			if (
 				nodes.every((n) => types.has(n.id)) &&
-				(!imports.includes("Standard.Table.Table") || tableReady(entries))
+				suggestionsReady(entries, imports.includes("Standard.Table.Table"))
 			)
 				break;
 			await timers.setTimeout(100, undefined, { signal: startup });
