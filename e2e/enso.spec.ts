@@ -36,10 +36,16 @@ test("live editing keeps member links, source, previews and history together", a
 }) => {
 	test.skip(!editing, "Requires the opt-in Enso development server");
 	test.setTimeout(240000);
+	await withEnsoCleanup(page, editLiveProject);
+});
+async function withEnsoCleanup(page: Page, run: (page: Page) => Promise<void>) {
 	let owned = false;
+	page.on("request", (request) => {
+		if (request.url().endsWith("/api/studio/open")) owned = true;
+	});
 	page.on("response", (response) => {
-		if (response.ok() && response.url().endsWith("/api/studio/open"))
-			owned = true;
+		if (!response.ok() && response.url().endsWith("/api/studio/open"))
+			owned = false;
 		if (response.ok() && response.url().endsWith("/api/studio/close"))
 			owned = false;
 	});
@@ -64,14 +70,14 @@ test("live editing keeps member links, source, previews and history together", a
 		}
 	}
 	try {
-		await editLiveProject(page);
+		await run(page);
 	} catch (error) {
 		failed = true;
 		throw error;
 	} finally {
 		await cleanup();
 	}
-});
+}
 async function editLiveProject(page: Page) {
 	const button = (name: string) =>
 		page.getByRole("button", { name, exact: true });
@@ -321,6 +327,9 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 		"Requires ENSO_BIN and ENSO_IDE_ROOT",
 	);
 	test.setTimeout(270000);
+	await withEnsoCleanup(page, restrictedProject);
+});
+async function restrictedProject(page: Page) {
 	await page.goto("/");
 	const button = (name: string) =>
 		page.getByRole("button", { name, exact: true });
@@ -348,8 +357,11 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 	await expect(trips).toBeFocused();
 	expect(initial.graph.capabilities.editSource).toBeFalsy();
 	const headers = (await opened).request().headers();
+	// Use a supported edit so only the restricted mode can reject it.
+	const source = initial.snapshot.source.replace("count + 0", "count + 1");
+	expect(source).not.toBe(initial.snapshot.source);
 	const denied = await page.evaluate(
-		async ({ headers, graph }) => {
+		async ({ headers, graph, source }) => {
 			const response = await fetch("/api/studio/commit", {
 				method: "POST",
 				headers: {
@@ -360,14 +372,17 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 				body: JSON.stringify({
 					graphId: graph.graphId,
 					baseRevision: graph.revision,
-					commands: [{ kind: "setSource", source: "main = 1" }],
+					commands: [{ kind: "setSource", source }],
 				}),
 			});
 			return response.json();
 		},
-		{ headers, graph: initial.graph },
+		{ headers, graph: initial.graph, source },
 	);
-	expect(denied.status).toBe("rejected");
+	expect(denied).toEqual({
+		status: "rejected",
+		message: "Choose one method and a receiver.",
+	});
 	await expect(trips.getByRole("table")).toContainText("North");
 	await expect(
 		page.getByRole("article", { name: "count", exact: true }),
@@ -409,6 +424,26 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 	await button("Add argument to take").click();
 	await button("range").click();
 	const explicit = first.getByRole("spinbutton", { name: "range" });
+	const guarded = () =>
+		page.evaluate(
+			() =>
+				!window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+		);
+	await explicit.press("-");
+	expect(await guarded()).toBe(true);
+	await explicit.press("Backspace");
+	expect(await guarded()).toBe(false);
+	await explicit.pressSequentially("1e");
+	expect(
+		await explicit.evaluate((el) => (el as HTMLInputElement).validity.badInput),
+	).toBe(true);
+	expect(await guarded()).toBe(true);
+	await explicit.blur();
+	expect(await guarded()).toBe(true);
+	await explicit.press("Escape");
+	expect(await guarded()).toBe(false);
+	await button("Add argument to take").click();
+	await button("range").click();
 	await explicit.fill("2");
 	await explicit.press("Enter");
 	await expect(first.getByRole("table")).toContainText("East", {
@@ -490,8 +525,12 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 	).toHaveCount(0);
 
 	await page.getByLabel("File", { exact: true }).click();
-	await button("Enso tables").click();
-	await expect(trips).toBeVisible({ timeout: 120000 });
+	const [reopened] = await Promise.all([
+		page.waitForResponse("**/api/studio/open", { timeout: 120000 }),
+		button("Enso tables").click(),
+	]);
+	expect(reopened.status(), "Enso project reopen").toBe(200);
+	await expect(trips).toBeVisible({ timeout: 10000 });
 	await expect(size).toContainText("2", { timeout: 3500 });
 	await expect(first.getByRole("table")).toContainText("North");
 	await expect(defaultTake).toBeVisible();
@@ -501,36 +540,30 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 	await page.getByLabel("Edit", { exact: true }).click();
 	await button("Add step from trips").click();
 	await dialog.getByRole("searchbox").fill("take");
-	try {
-		await page.route("**/api/studio/status", (route) => route.abort());
-		await expect(button("Add step from trips")).toBeDisabled({
-			timeout: 13000,
-		});
-		await page.keyboard.press("Escape");
-		await expect.soft(dialog).not.toBeVisible({ timeout: 1500 });
+	await page.route("**/api/studio/status", (route) => route.abort());
+	await expect(button("Add step from trips")).toBeDisabled({
+		timeout: 13000,
+	});
+	await page.keyboard.press("Escape");
+	await expect.soft(dialog).not.toBeVisible({ timeout: 1500 });
 
-		await expect(
-			page.locator(".stream-graph:visible").locator(".."),
-		).toBeVisible();
-		await expect(
-			page.locator('section[aria-label="Workflow"]:visible'),
-		).toHaveAttribute("data-stale", "true");
-		await expect(button("Add step from trips")).toBeDisabled();
-	} finally {
-		if (await dialog.isVisible()) await page.keyboard.press("Escape");
-		// Release the owner before another browser context starts on this server.
-		const closed = page.waitForResponse("**/api/studio/close");
-		await page.getByLabel("File", { exact: true }).click();
-		await button("Bike trips").click();
-		expect((await closed).ok()).toBe(true);
-	}
-});
+	await expect(
+		page.locator(".stream-graph:visible").locator(".."),
+	).toBeVisible();
+	await expect(
+		page.locator('section[aria-label="Workflow"]:visible'),
+	).toHaveAttribute("data-stale", "true");
+	await expect(button("Add step from trips")).toBeDisabled();
+}
 
 test("live editing functions with feeds and optional arguments", async ({
 	page,
 }) => {
 	test.skip(!editing);
 	test.setTimeout(210000);
+	await withEnsoCleanup(page, editLiveWires);
+});
+async function editLiveWires(page: Page) {
 	page.on("dialog", (d) => d.accept());
 	const button = (name: string) =>
 		page.getByRole("button", { name, exact: true });
@@ -748,4 +781,4 @@ test("live editing functions with feeds and optional arguments", async ({
 		timeout: 120000,
 	});
 	await switchTo("Bike trips");
-});
+}

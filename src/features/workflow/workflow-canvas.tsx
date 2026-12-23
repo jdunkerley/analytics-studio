@@ -125,7 +125,7 @@ export function WorkflowCanvas({
 	const nodes = calls.nodes;
 	const callStatus = calls.pending
 		? "pending"
-		: calls.drafts.length
+		: calls.drafts.length || calls.inlineEdits
 			? "draft"
 			: "idle";
 	useLayoutEffect(() => {

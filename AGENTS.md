@@ -12,7 +12,7 @@ blocks approval, including in a prototype, demo or proof of concept.**
 
 - Start in the existing Studio application. Trace the real user journey
   and inspect the current stack, including relevant open PRs. Build on
-  the reviewed dependency when it has not yet landed. Never recreate it
+  the dependency's frozen commit while it is under review. Never recreate it
   to avoid a dependency.
 - Use the same application entry point, shell, toolbar, File and Edit
   menus, theme, canvas, cards, ports, wires, component browser, forms and
@@ -111,7 +111,11 @@ once all required checks and reviews pass.
 
 ## Run Council for every change
 
-Start the first Council round before opening the PR. Use the
+After verification, commit the exact staged tree and start Council.
+Once each available review has launched, open the PR for that commit so
+CodeRabbit and CI run alongside Council. Mark unfinished reviews as
+pending with no score. If a reviewer is unavailable, record that and
+continue the other reviews. Approval is required at merge time. Use the
 [Council skill](.agents/skills/council/SKILL.md) to run independent, read-only
 reviews by Claude Opus and GPT Sol in parallel, each in a fresh context
 at high reasoning effort. Give both the same goal, acceptance criteria,
@@ -131,7 +135,8 @@ reviews, so the agent must check Council completion separately.
 
 ## Open and monitor the PR
 
-1. Push the feature branch and open a pull request against `main`. Use
+1. Target `main` for independent PRs and the immediate dependency branch
+   for stacked PRs. Follow the Council launch rule above. Use
    a descriptive title and explain the change, tests and Council results
    in the body. GitHub uses the PR title and body for the squash commit.
    Link the issue. Keep a **Council review** section in the description
@@ -147,19 +152,32 @@ reviews, so the agent must check Council completion separately.
    the PR body.
 2. Read checks, comments and review threads. In T3 Code, watch the PR
    through merge and act on updates. Keep the existing watch on each wake.
-   Keep each feature PR branch current with `main`. After syncing, inspect the
+   Sync root PRs with `main`, then stacked PRs with their immediate parent
+   in dependency order. After syncing, inspect the
    diff, rerun affected checks and review conflict resolutions with Council.
    After each PR branch push, verify the [required checks](.github/workflows/ci.yml)
    on the latest commit. **Biome**, **Build and test** and **TruffleHog**
    must all pass.
-3. Keep building independent changes on separate branches while reviews
-   run. If a change needs an unmerged dependency, branch from its reviewed
-   commit, review the diff against that base and identify the dependency
-   in the PR. Merge the dependency first. After the squash merge, fetch
-   `origin`. For an unpublished branch, replay only the dependent commits
-   with `git rebase --onto origin/main <dependency-commit>`. For a published
-   branch, merge `origin/main` into it to avoid rewriting shared history.
-   Compare the resulting PR diff with the reviewed changes.
+3. Build the next slice while Council, CodeRabbit and CI run. Use a
+   separate worktree and branch so the reviewed checkout stays frozen.
+   Start dependent work from the exact commit under review. Record its
+   SHA, link the parent PR and review only the changes above that base.
+   Maintain watches on every PR and address upstream findings first.
+   Pause only work that depends on an unresolved decision or failure.
+4. When a parent changes, update its children in dependency order.
+   Rebase unpublished work onto the updated base. For published branches,
+   merge the updated base without rewriting history. Compare each diff
+   with the reviewed change, rerun affected checks and send revisions
+   through Council.
+5. Merge the root PR first. Only squash merge into `main`. After a
+   parent lands, fetch `origin` and retarget its direct children to
+   `main` before removing the parent branch. Merge `origin/main` into
+   published children. For unpublished work use
+   `git rebase --onto origin/main <dependency-commit>`. Verify the PR
+   diff contains only the intended slice, review any resolutions and
+   recheck all merge gates. Require fresh checks against the new base even
+   if the head SHA did not change. If retargeting triggers no CI, push
+   an empty commit on the feature branch to trigger the PR workflow.
 
 ## Check CodeRabbit separately
 
@@ -168,8 +186,8 @@ reviews, so the agent must check Council completion separately.
   A passing check, walkthrough, lack of comments
   or rate-limit notice alone does not satisfy this requirement.
 - Verify inline and architecture findings even at Low or Minimal. Fix
-  valid issues, rerun checks and Council on revisions, push and resolve
-  addressed threads. Explain any accepted limitations in the PR body.
+  valid issues, verify revisions, launch Council, then push while it runs.
+  Resolve addressed threads. Explain any accepted limitations in the PR body.
 - While the latest rating is Minimal or Low, do not request or wait for
   another CodeRabbit review. Retain the rating across later commits,
   including behaviour changes, fixes and merges from main.
@@ -177,7 +195,8 @@ reviews, so the agent must check Council completion separately.
   Council approvals and required checks still apply to revisions.
 - A newer rating supersedes the previous one, including automatic reviews.
   If it is Moderate or higher, address the findings and obtain a new rating.
-  Wait for automatic review first. On any open PR missing a qualifying
+  Wait for automatic review first. If CodeRabbit skips a stacked PR,
+  apply the request rules below immediately. On any open PR missing a qualifying
   rating, check for an active review, an unanswered request and a shared
   rate limit. If none applies, post exactly `@coderabbitai review`.
   Allow only one outstanding request per PR. A rate-limit reply ends

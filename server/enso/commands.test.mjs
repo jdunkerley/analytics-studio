@@ -50,7 +50,13 @@ test("source discovery and free-form writes require the server's editing capabil
 						...suggestion,
 						name: "new",
 						isStatic: true,
-						arguments: [{ name: "columns", reprType: "Vector" }],
+						arguments: [
+							{
+								name: "columns",
+								reprType:
+									"Standard.Base.Data.Vector.Vector Standard.Base.Data.Vector.Vector | Standard.Table.Column.Column",
+							},
+						],
 					},
 				},
 			],
@@ -102,6 +108,17 @@ test("source discovery and free-form writes require the server's editing capabil
 		adapter.plan(session, editable, { ...edit, commands: [create] }).status,
 		"rejected",
 	);
+	live.snapshot.entries[0].suggestion.arguments[0].reprType =
+		"Standard.Base.Data.Text.Text";
+	const incompatible = discoverMethods(live, editable, query).components[0];
+	assert.equal(
+		adapter.plan(live, editable, {
+			...edit,
+			commands: [{ ...create, operationId: incompatible.key }],
+		}).status,
+		"rejected",
+	);
+	assert.equal(adapter.supported(incompatible, true), false);
 });
 test("validates SDK create against current runtime methods and refuses arbitrary commands", () => {
 	const check = (overrides) =>
@@ -803,6 +820,65 @@ test("positional and receiver wires accept sibling types but respect method over
 		ambiguous.choices.find((c) => c.target.portId === "self").preview.status,
 		"rejected",
 	);
+	// Only the proposed receiver exposes competing methods.
+	nodes[0].outputs[0].type =
+		nodes[1].outputs[0].type =
+		pair.inputs[0].type =
+			"Demo.Extra";
+	nodes[1].receiverTypes = ["Demo.Right"];
+	assert.equal(move("self", "Right"), "rejected");
+	const replacement = adapter.discover(db, g, {
+		graphId: g.graphId,
+		revision: g.revision,
+		context: {
+			kind: "targets",
+			producer: { nodeId: "Right", portId: "result" },
+		},
+	});
+	assert.equal(
+		replacement.choices.find((c) => c.target.portId === "self").preview.status,
+		"rejected",
+	);
+	const snapshot = db.snapshot;
+	wireSources(snapshot, g)(pair, undefined);
+	db.snapshot = undefined;
+	const other = {
+		...pair,
+		id: "other",
+		name: "other",
+		inputs: [
+			{
+				...pair.inputs[0],
+				compatibleSources: ["Left"],
+				binding: {
+					kind: "connection",
+					source: { nodeId: "Right", portId: "result" },
+				},
+			},
+		],
+	};
+	const swap = () =>
+		adapter.plan(
+			db,
+			{ ...g, nodes: [...g.nodes, other] },
+			{
+				...edit,
+				commands: [
+					{
+						kind: "swapInputs",
+						first: { nodeId: "pair", portId: "self" },
+						second: { nodeId: "other", portId: "self" },
+					},
+				],
+			},
+		).status;
+	assert.equal(move("self", "Right"), "rejected");
+	assert.equal(swap(), "rejected");
+	pair.inputs[0].compatibleSources = ["Right"];
+	assert.equal(swap(), "ready");
+	db.snapshot = snapshot;
+	nodes[0].outputs[0].type = pair.inputs[0].type = "Demo.Left";
+	delete nodes[1].receiverTypes;
 	db.snapshot.entries.pop();
 	nodes[1].outputs[0].type = "Demo.Right";
 	const cached = pair.inputs[1].compatibleSources;

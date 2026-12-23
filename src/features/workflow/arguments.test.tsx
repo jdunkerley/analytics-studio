@@ -234,3 +234,79 @@ it.each(["enabled", "false"])(
 		expect(commit.mock.calls).toEqual([["boolean:false"]]);
 	},
 );
+
+it("distinguishes a text literal from a feed with the same spelling", () => {
+	const commit = vi.fn();
+	render(
+		<ArgumentWidget
+			argument={{
+				widget: "string",
+				label: "prefix",
+				editor: "text",
+				literal: true,
+				choices: ["prefix"],
+				feeds: ["prefix"],
+			}}
+			value={JSON.stringify("prefix")}
+			disabled={false}
+			commit={commit}
+			cancel={vi.fn()}
+		/>,
+	);
+	const select = screen.getByRole("combobox") as HTMLSelectElement;
+	expect(select.value).toBe("");
+	fireEvent.change(select, { target: { value: "prefix" } });
+	expect(commit).toHaveBeenCalledWith("prefix");
+});
+
+it("shows the connected output again after its name is retyped", () => {
+	const commit = vi.fn();
+	render(
+		<ArgumentWidget
+			argument={{
+				widget: "expression",
+				label: "value",
+				literal: true,
+				choices: ["count"],
+				feeds: ["count"],
+			}}
+			value="count"
+			disabled={false}
+			commit={commit}
+			cancel={vi.fn()}
+		/>,
+	);
+	const select = screen.getByRole("combobox") as HTMLSelectElement;
+	fireEvent.change(select, { target: { value: "" } });
+	const field = screen.getByRole("textbox");
+	fireEvent.change(field, { target: { value: "count" } });
+	fireEvent.blur(field);
+	expect(select.value).toBe("count");
+	expect(screen.queryByRole("textbox")).toBeNull();
+	expect(commit).not.toHaveBeenCalled();
+});
+
+it("still commits erased text over a connected output as empty text", () => {
+	const commit = vi.fn();
+	render(
+		<ArgumentWidget
+			argument={{
+				widget: "string",
+				label: "prefix",
+				literal: true,
+				choices: ["feed"],
+				feeds: ["feed"],
+			}}
+			value="feed"
+			disabled={false}
+			commit={commit}
+			cancel={vi.fn()}
+		/>,
+	);
+	fireEvent.change(screen.getByRole("combobox"), { target: { value: "" } });
+	const field = screen.getByRole("textbox");
+	fireEvent.change(field, { target: { value: "a" } });
+	fireEvent.change(field, { target: { value: "" } });
+	fireEvent.blur(field);
+	expect(commit.mock.calls).toEqual([['""']]);
+});

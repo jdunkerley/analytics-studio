@@ -806,7 +806,13 @@ function tableNew() {
 			isStatic: true,
 			module: "Standard.Table.Table",
 			selfType: "Standard.Table.Table.Table",
-			arguments: [{ name: "columns" }],
+			arguments: [
+				{
+					name: "columns",
+					reprType:
+						"Standard.Base.Data.Vector.Vector Standard.Base.Data.Vector.Vector | Standard.Table.Column.Column",
+				},
+			],
 		},
 	};
 }
@@ -1362,3 +1368,257 @@ test("an import rebuild has its own recovery after a successful retry", async ()
 	assert.equal(loads, 3);
 	assert.equal(db.snapshot?.currentVersion, 3);
 });
+
+test("an incomplete import transition reloads once even without notifications", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	let required = false,
+		loads = 0;
+	const entries = (updates) =>
+		updates.map(({ id, suggestion }) => ({ id, suggestion }));
+	const db = session.liveSuggestions(
+		session.initialSuggestions(
+			{ currentVersion: 1, entries: entries(coreMethods()) },
+			[],
+		),
+		async () => {
+			loads++;
+			return {
+				currentVersion: 2,
+				entries: entries([
+					...coreMethods(),
+					...concurrentBatches(false)[2].updates,
+				]),
+			};
+		},
+		() => required,
+		true,
+	);
+	assert.ok(db.snapshot);
+	required = true;
+	assert.equal(db.snapshot, undefined);
+	assert.ok(db.refreshing);
+	t.mock.timers.tick(1000);
+	await Promise.resolve();
+	assert.equal(loads, 1);
+	assert.equal(db.snapshot?.currentVersion, 2);
+	t.mock.timers.tick(30000);
+	assert.equal(loads, 1);
+	db.stop();
+});
+
+test("quiet startup reloads only the suggestion database once", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"] });
+	let loads = 0;
+	const db = await session.waitForSuggestions(
+		async (method) => {
+			assert.equal(method, "search/getSuggestionsDatabase");
+			return {
+				currentVersion: ++loads,
+				entries: coreMethods()
+					.slice(0, loads)
+					.map(({ id, suggestion }) => ({ id, suggestion })),
+			};
+		},
+		[],
+		new AbortController().signal,
+		(entries) => entries.size === 2,
+		async () => {
+			t.mock.timers.tick(100);
+			assert.ok(Date.now() <= 6000, "quiet startup was never refreshed");
+		},
+	);
+	assert.equal(loads, 2);
+	assert.equal(db.entries.size, 2);
+});
+test("an import added during a snapshot load gets a quiet retry", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	let required = false,
+		loads = 0;
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 0, entries: [] }, []),
+		async () => {
+			const updates =
+				++loads === 1
+					? coreMethods()
+					: [...coreMethods(), ...concurrentBatches(false)[2].updates];
+			return {
+				currentVersion: loads,
+				entries: updates.map(({ id, suggestion }) => ({ id, suggestion })),
+			};
+		},
+		() => required,
+		true,
+	);
+	const loading = db.refresh();
+	required = true;
+	assert.equal(db.snapshot, undefined);
+	await loading;
+	// Reading a getter here would schedule the retry and hide a missing recheck.
+	t.mock.timers.tick(1000);
+	await Promise.resolve();
+	assert.equal(loads, 2);
+	assert.equal(db.snapshot?.currentVersion, 2);
+	db.stop();
+});
+test("active startup batches keep the quiet retry available past five seconds", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"] });
+	const updates = [];
+	let loads = 0;
+	const db = await session.waitForSuggestions(
+		async () => {
+			assert.equal(++loads, 1, "active stream was restarted");
+			return { currentVersion: 1, entries: [] };
+		},
+		updates,
+		new AbortController().signal,
+		(entries) => entries.size === 3,
+		async () => {
+			t.mock.timers.tick(3000);
+			updates.push({
+				currentVersion: updates.length + 2,
+				updates: [[...coreMethods(), tableNew()][updates.length]],
+			});
+			assert.ok(Date.now() <= 9000);
+		},
+	);
+	assert.equal(db.entries.size, 3);
+});
+
+for (const present of [true, false])
+	test(
+		"quiet startup preserves Code with unsupported Table.new present=" +
+			present,
+		async (t) => {
+			t.mock.timers.enable({ apis: ["Date"] });
+			const unsupported = tableNew();
+			unsupported.suggestion.arguments = [];
+			const entries = [
+				...coreMethods(),
+				...concurrentBatches(false)[2].updates.filter((u) => u.id !== 103),
+				...(present ? [unsupported] : []),
+			].map(({ id, suggestion }) => ({ id, suggestion }));
+			const db = await session.waitForSuggestions(
+				async () => ({ currentVersion: 1, entries }),
+				[],
+				new AbortController().signal,
+				(items, quiet) => session.suggestionsReady(items, true, true, quiet),
+				async () => {
+					t.mock.timers.tick(100);
+					assert.ok(
+						Date.now() <= 5100,
+						"unsupported signature blocked startup",
+					);
+				},
+			);
+			assert.equal(Date.now(), 5000);
+			assert.equal(db.entries.has(103), present);
+		},
+	);
+for (const source of ["missing", "unsupported"])
+	test(
+		"live recovery preserves receiver methods when Table.new is " + source,
+		async (t) => {
+			t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+			const unsupported = tableNew();
+			unsupported.suggestion.arguments = [];
+			const entries = [
+				...coreMethods(),
+				...concurrentBatches(false)[2].updates.filter((u) => u.id !== 103),
+				...(source === "missing" ? [] : [unsupported]),
+			].map(({ id, suggestion }) => ({ id, suggestion }));
+			const db = session.liveSuggestions(
+				session.initialSuggestions({ currentVersion: 1, entries: [] }, []),
+				async () => ({ currentVersion: 8, entries }),
+				() => true,
+				true,
+			);
+			await db.receive({ currentVersion: 8, updates: [] });
+			assert.equal(db.snapshot, undefined);
+			t.mock.timers.tick(5000);
+			assert.equal(db.snapshot?.currentVersion, 8);
+			assert.equal(db.refreshing, false);
+			const { methods } = await import("./discovery.mjs");
+			const { supported } = await import("./commands.mjs");
+			const choices = methods(db.snapshot, {
+				sources: true,
+				modules: ["Standard.Table.Table"],
+			});
+			assert.equal(choices.length, source === "missing" ? 0 : 1);
+			assert.equal(
+				choices.some((d) => supported(d, true)),
+				false,
+			);
+			db.stop();
+		},
+	);
+
+for (const remaining of [500, 100000])
+	test(
+		"unrelated traffic cannot block receiver-ready startup with " +
+			remaining +
+			"ms remaining",
+		async (t) => {
+			t.mock.timers.enable({ apis: ["Date"] });
+			const entries = [
+				...coreMethods(),
+				...concurrentBatches(false)[2].updates.filter((u) => u.id !== 103),
+			].map(({ id, suggestion }) => ({ id, suggestion }));
+			const updates = [];
+			const db = await session.waitForSuggestions(
+				async () => ({ currentVersion: 1, entries }),
+				updates,
+				new AbortController().signal,
+				(items, settled) =>
+					session.suggestionsReady(items, true, true, settled),
+				async () => {
+					t.mock.timers.tick(100);
+					assert.ok(
+						Date.now() < remaining && Date.now() <= 5000,
+						"source wait exceeded budget",
+					);
+					updates.push({ currentVersion: 1, updates: [] });
+				},
+				undefined,
+				undefined,
+				remaining,
+			);
+			assert.equal(db.entries.size, entries.length);
+		},
+	);
+
+for (const timers of ["running", "delayed"])
+	test(
+		"live batches cannot hold back receiver methods with timers " + timers,
+		async (t) => {
+			t.mock.timers.enable({
+				apis: timers === "running" ? ["Date", "setTimeout"] : ["Date"],
+			});
+			const entries = [
+				...coreMethods(),
+				...concurrentBatches(false)[2].updates.filter((u) => u.id !== 103),
+			].map(({ id, suggestion }) => ({ id, suggestion }));
+			const db = session.liveSuggestions(
+				session.initialSuggestions({ currentVersion: 1, entries: [] }, []),
+				async () => ({ currentVersion: 8, entries }),
+				() => true,
+				true,
+			);
+			await db.receive({ currentVersion: 8, updates: [] });
+			for (let version = 9; version <= 10; version++) {
+				t.mock.timers.tick(2000);
+				await db.receive({ currentVersion: version, updates: [] });
+				assert.equal(db.snapshot, undefined, "source wait ended early");
+			}
+			// A busy process can deliver this batch before an overdue timer.
+			t.mock.timers.tick(timers === "running" ? 1000 : 26000);
+			if (timers === "delayed")
+				await db.receive({ currentVersion: 11, updates: [] });
+			assert.ok(db.snapshot, "receiver methods stayed unavailable");
+			await db.receive({
+				currentVersion: timers === "running" ? 11 : 12,
+				updates: [tableNew()],
+			});
+			assert.ok(db.snapshot.entries.some(({ id }) => id === 103));
+			db.stop();
+		},
+	);

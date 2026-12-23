@@ -70,6 +70,13 @@ export function ArgumentWidget({
 	const [editingLiteral, editLiteral] = useState(!a.choices.includes(value));
 	const [error, report] = useState("");
 	const dirty = useRef(false);
+	const edits = useContext(Calls)?.trackInline;
+	const [unsubmitted, mark] = useState(false);
+	useLayoutEffect(() => {
+		if (!unsubmitted || !edits) return;
+		edits((n) => n + 1);
+		return () => edits((n) => n - 1);
+	}, [edits, unsubmitted]);
 	const field = useRef<HTMLInputElement>(null);
 	const selector = useRef<HTMLSelectElement>(null);
 	const [submitted, setSubmitted] = useState(false);
@@ -83,9 +90,12 @@ export function ArgumentWidget({
 	const typedPort = useRef<PortRef | undefined>(undefined);
 	// Rediscovery may rename the current feed while its replacement is being typed.
 	const selected = a.choices.includes(value);
+	// An empty field over a feed keeps the connection, except where empty text is a value.
+	const unfilled = (raw: string) => selected && !raw && kind !== "string";
 	useLayoutEffect(() => {
 		if (dirty.current || (selected && field.current?.matches(":focus"))) return;
 		typedPort.current = undefined;
+		mark(false);
 		set(text);
 		editLiteral(!selected);
 		report("");
@@ -95,6 +105,7 @@ export function ArgumentWidget({
 			if (e.key === "Escape") {
 				e.stopPropagation();
 				dirty.current = false;
+				mark(false);
 				typedPort.current = undefined;
 				set(text);
 				editLiteral(!selected);
@@ -181,11 +192,14 @@ export function ArgumentWidget({
 					{...attrs}
 					onFocus={() => expand(true)}
 					onBlur={() => expand(false)}
-					value={choices.includes(entry) ? entry : ""}
+					value={!editingLiteral && choices.includes(entry) ? entry : ""}
 					onChange={(e) => {
 						const v = e.target.value;
 						typedPort.current = undefined;
 						editLiteral(!v);
+						mark(false);
+						report("");
+						dirty.current = false;
 						set(v);
 						if (v) commit(v);
 					}}
@@ -219,6 +233,19 @@ export function ArgumentWidget({
 						}
 						value={entry}
 						placeholder={a.defaultExpression ?? a.type}
+						onInput={(e) => {
+							// Browsers can expose an incomplete number as an unchanged empty string.
+							// React then skips onChange when it is typed and when it is cleared.
+							const raw = e.currentTarget.value;
+							if (e.currentTarget.validity.badInput) {
+								dirty.current = true;
+								mark(true);
+							} else if (raw === entry && (raw === text || unfilled(raw))) {
+								dirty.current = false;
+								mark(false);
+								report("");
+							}
+						}}
 						onChange={(e) => {
 							const raw = e.target.value;
 							if (
@@ -227,7 +254,9 @@ export function ArgumentWidget({
 								raw.trim() !== entry.trim()
 							)
 								typedPort.current = feedPort(choiceGraph, a, raw);
-							dirty.current = true;
+							const bad = e.target.validity.badInput;
+							dirty.current = bad || !unfilled(raw);
+							mark(bad || (raw !== text && !unfilled(raw)));
 							report("");
 							set(e.target.value);
 						}}
@@ -235,6 +264,7 @@ export function ArgumentWidget({
 							if (e.key === "Escape") {
 								e.stopPropagation();
 								dirty.current = false;
+								mark(false);
 								typedPort.current = undefined;
 								set(text);
 								editLiteral(!selected);
@@ -243,7 +273,10 @@ export function ArgumentWidget({
 								cancel();
 							} else if (e.key === "Enter") {
 								e.preventDefault();
-								dirty.current = (kind === "string" && !value) || entry !== text;
+								dirty.current =
+									(kind === "string" && !value) ||
+									(entry !== text && !unfilled(entry)) ||
+									e.currentTarget.validity.badInput;
 								setSubmitted(true);
 								e.currentTarget.blur();
 							}
@@ -251,7 +284,10 @@ export function ArgumentWidget({
 						onBlur={(e) => {
 							if (disabled) return;
 							if (!dirty.current) {
-								if (selected) {
+								// Keep a rejected draft until it is changed or cancelled.
+								if (selected && !error) {
+									mark(false);
+									typedPort.current = undefined;
 									set(text);
 									editLiteral(false);
 								}
@@ -275,7 +311,9 @@ export function ArgumentWidget({
 								}
 								set(next);
 							}
+							mark(false);
 							if (next !== value) commit(next);
+							else editLiteral(!selected);
 						}}
 					/>
 				))}

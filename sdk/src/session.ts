@@ -53,6 +53,24 @@ function copyBinding(binding: GraphBinding): GraphBinding {
 	}
 }
 
+type Argument = ComponentDescriptor["arguments"][number];
+// Name every field so adapter metadata stays out and a new field cannot be dropped silently.
+function copyArgument(a: Argument): Argument {
+	const copy: { [K in keyof Required<Argument>]: Argument[K] } = {
+		label: a.label,
+		portId: a.portId,
+		type: a.type,
+		feeds: a.feeds && Object.freeze([...a.feeds]),
+		widget: a.widget,
+		defaultExpression: a.defaultExpression,
+		outputChoicePrefix: a.outputChoicePrefix,
+		choices: Object.freeze([...a.choices]),
+		literal: a.literal,
+		editor: a.editor,
+		optional: a.optional,
+	};
+	return Object.freeze(copy);
+}
 export function immutableGraph(
 	graph: Omit<GraphSnapshot, "revision">,
 	revision: number,
@@ -65,30 +83,37 @@ export function immutableGraph(
 				name,
 				...(parameters && {
 					parameters: Object.freeze({
-						...parameters,
+						key: parameters.key,
+						label: parameters.label,
+						name: parameters.name,
+						category: parameters.category,
+						result: parameters.result,
+						qualifiedName: parameters.qualifiedName,
+						receiverType: parameters.receiverType,
+						documentation: parameters.documentation,
+						unavailable: parameters.unavailable,
 						aliases: Object.freeze([...parameters.aliases]),
 						defaults: Object.freeze([...parameters.defaults]),
 						arguments: Object.freeze(
-							parameters.arguments.map((a) =>
-								Object.freeze({
-									...a,
-									choices: Object.freeze([...a.choices]),
-									...(a.feeds && { feeds: Object.freeze([...a.feeds]) }),
-								}),
-							),
+							Array.from(parameters.arguments, copyArgument),
 						),
 					}),
 				}),
 				...(expression === undefined ? {} : { expression }),
 				inputs: Object.freeze(
-					Array.from(inputs, ({ id, type, role, required, binding }) =>
-						Object.freeze({
-							id,
-							type,
-							role,
-							required,
-							binding: copyBinding(binding),
-						}),
+					Array.from(
+						inputs,
+						({ id, type, role, required, binding, compatibleSources }) =>
+							Object.freeze({
+								id,
+								type,
+								role,
+								required,
+								binding: copyBinding(binding),
+								...(compatibleSources && {
+									compatibleSources: Object.freeze([...compatibleSources]),
+								}),
+							}),
 					),
 				),
 				outputs: Object.freeze(
@@ -104,6 +129,7 @@ export function immutableGraph(
 		setExpression,
 		createSource,
 		editSource,
+		connect,
 	} = graph.capabilities;
 	return Object.freeze({
 		graphId: graph.graphId,
@@ -116,6 +142,7 @@ export function immutableGraph(
 			setExpression,
 			createSource,
 			editSource,
+			connect,
 		}),
 		nodes: Object.freeze(nodes),
 	});

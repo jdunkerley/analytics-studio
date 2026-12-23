@@ -16,7 +16,9 @@ export function supported(d, source = false) {
 		(source
 			? d.name === "new" &&
 				d.arguments.length === 1 &&
-				d.arguments[0].label === "columns"
+				d.arguments[0].label === "columns" &&
+				d.arguments[0].type ===
+					"Standard.Base.Data.Vector.Vector Standard.Base.Data.Vector.Vector | Standard.Table.Column.Column"
 			: ["take", "row_count"].includes(d.name))
 	);
 }
@@ -81,7 +83,15 @@ export function plan(session, graph, edit) {
 					...node,
 					inputs: node.inputs.map((input) => ({
 						...input,
-						compatibleSources: undefined,
+						// During recovery a known receiver exclusion still applies.
+						compatibleSources:
+							!snapshot && input.id === "self"
+								? input.compatibleSources?.filter(
+										(id) =>
+											graph.nodes.find((n) => n.id === id)?.outputs[0]?.type ===
+											input.type,
+									)
+								: undefined,
 					})),
 				};
 			}),
