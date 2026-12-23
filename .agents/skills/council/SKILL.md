@@ -1,7 +1,7 @@
 ---
 
 name: council
-description: Run independent Council reviews of Analytics Studio changes before opening a PR, after revisions, or when resolving merge conflicts. Use when asked for Council review.
+description: Run independent Council reviews of Analytics Studio changes alongside PR checks and CodeRabbit, including after revisions or conflict resolutions. Use when asked for Council review.
 ---
 
 # Council review
