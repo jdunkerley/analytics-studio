@@ -16,6 +16,7 @@ import {
 	useEffect,
 	useEffectEvent,
 	useLayoutEffect,
+	useRef,
 	useState,
 	useSyncExternalStore,
 } from "react";
@@ -288,6 +289,26 @@ export function useCalls(
 				};
 			}),
 	];
+	const latestDrop = useRef<
+		(source: string, node: string, port: string, revision: number) => void
+	>(() => {});
+	useLayoutEffect(() => {
+		latestDrop.current = (id, node, port, revision) => {
+			if (!graph || graph.revision !== revision || blocked) return;
+			const source = confirmed.find((n) => n.id === id);
+			const c = list.find((x) => x.id === node);
+			if (!source || !c) return;
+			const current = argumentTargets(graph, singleOutput(graph, id), [c]).find(
+				({ target }) => target.nodeId === node && target.portId === port,
+			);
+			if (current?.preview.status === "ready")
+				change(
+					c,
+					c.op.arguments.findIndex((a) => a.label === port),
+					source.name,
+				);
+		};
+	});
 	function targets(id: string) {
 		const source = confirmed.find((n) => n.id === id);
 		if (!source || blocked || !graph) return [];
@@ -310,13 +331,7 @@ export function useCalls(
 				},
 				accept: () => {
 					if (preview.status !== "ready") return;
-					const c = list.find((x) => x.id === target.nodeId);
-					if (c)
-						change(
-							c,
-							c.op.arguments.findIndex((a) => a.label === target.portId),
-							source.name,
-						);
+					latestDrop.current(id, target.nodeId, target.portId, graph.revision);
 				},
 			}),
 		);

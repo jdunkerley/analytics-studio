@@ -628,6 +628,7 @@ it.each([
 	"same revision",
 	"unavailable once",
 	"metadata pending",
+	"drag metadata",
 	"during mixed",
 	"during reuse",
 	"during typed reuse",
@@ -636,7 +637,8 @@ it.each([
 	"during widget replacement",
 	"during widget focus",
 ])("handles delayed feed rediscovery: %s", async (scenario) => {
-	const metadata = scenario === "metadata pending";
+	const drag = scenario === "drag metadata";
+	const metadata = drag || scenario === "metadata pending";
 	let pendingRefresh = metadata || scenario === "unavailable once";
 	const focused = scenario === "during widget focus";
 	const replacing = focused || scenario === "during widget replacement";
@@ -744,6 +746,18 @@ it.each([
 		const c = calls().drafts[0];
 		if (!c) throw Error();
 		act(() => calls().change(c, i, v));
+	}
+	if (drag) {
+		set(1, "2");
+		set(2, "3");
+		const captured = calls()
+			.targets("id")
+			.find((o) => o.valid);
+		if (!captured) throw Error("missing drag target");
+		hook.rerender({ ...remote, graph: { ...remote.graph } });
+		act(() => captured.accept());
+		expect(commitGraphEdit).not.toHaveBeenCalled();
+		return;
 	}
 	if (scenario === "same revision") {
 		set(1, "2");
