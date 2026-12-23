@@ -163,7 +163,8 @@ function localProject(onLost?: () => void): Project {
 		}
 	}
 	window.addEventListener("pagehide", close);
-	const requests = new Map<string, symbol>();
+	let sequence = 0;
+	const applied = new Map<string, number>();
 	const menus = new Map<string, readonly ComponentDescriptor[]>();
 	function outputKey({ nodeId, portId }: { nodeId: string; portId: string }) {
 		return JSON.stringify([nodeId, portId]);
@@ -183,7 +184,7 @@ function localProject(onLost?: () => void): Project {
 		canRedo: boolean;
 	}) {
 		menus.clear();
-		requests.clear();
+		applied.clear();
 		({ graph, snapshot, canUndo, canRedo, historyPosition = 0 } = data);
 		state = {
 			snapshot,
@@ -364,24 +365,18 @@ function localProject(onLost?: () => void): Project {
 						: query.context.kind === "append"
 							? outputKey(query.context.producer)
 							: undefined;
-				const request = Symbol();
-				if (
-					key &&
-					query.graphId === graph?.graphId &&
-					query.revision === graph.revision
-				)
-					requests.set(key, request);
+				const request = ++sequence;
 				const result: DiscoveryResult = await send("discover", query);
 				if (
 					key &&
-					requests.get(key) === request &&
+					request > (applied.get(key) ?? 0) &&
+					!(result.kind === "unavailable" && result.retryable) &&
 					query.graphId === graph?.graphId &&
 					query.revision === graph.revision
 				) {
-					requests.delete(key);
+					applied.set(key, request);
 					if (result.kind === "components") menus.set(key, result.components);
-					else if (result.kind !== "unavailable" || !result.retryable)
-						menus.delete(key);
+					else menus.delete(key);
 				}
 				return result;
 			},

@@ -811,7 +811,13 @@ it.each([
 		if (!captured) throw Error("missing drag target");
 		hook.rerender({ ...remote, graph: { ...remote.graph } });
 		act(() => captured.accept());
+		expect(calls().drafts[0]?.values[0]).toBe("old");
 		expect(commitGraphEdit).not.toHaveBeenCalled();
+		pendingRefresh = false;
+		await act(async () =>
+			resolve({ kind: "components", components: [component] }),
+		);
+		expect(commitGraphEdit).toHaveBeenCalledOnce();
 		return;
 	}
 	if (scenario === "same revision") {
