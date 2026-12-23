@@ -1399,3 +1399,58 @@ test("an incomplete import transition reloads once even without notifications", 
 	assert.equal(loads, 1);
 	db.stop();
 });
+
+test("quiet startup reloads only the suggestion database once", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"] });
+	let loads = 0;
+	const db = await session.waitForSuggestions(
+		async (method) => {
+			assert.equal(method, "search/getSuggestionsDatabase");
+			return {
+				currentVersion: ++loads,
+				entries: coreMethods()
+					.slice(0, loads)
+					.map(({ id, suggestion }) => ({ id, suggestion })),
+			};
+		},
+		[],
+		new AbortController().signal,
+		(entries) => entries.size === 2,
+		async () => {
+			t.mock.timers.tick(100);
+			assert.ok(Date.now() <= 6000, "quiet startup was never refreshed");
+		},
+	);
+	assert.equal(loads, 2);
+	assert.equal(db.entries.size, 2);
+});
+test("an import added during a snapshot load gets a quiet retry", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	let required = false,
+		loads = 0;
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 0, entries: [] }, []),
+		async () => {
+			const updates =
+				++loads === 1
+					? coreMethods()
+					: [...coreMethods(), ...concurrentBatches(false)[2].updates];
+			return {
+				currentVersion: loads,
+				entries: updates.map(({ id, suggestion }) => ({ id, suggestion })),
+			};
+		},
+		() => required,
+		true,
+	);
+	const loading = db.refresh();
+	required = true;
+	assert.equal(db.snapshot, undefined);
+	await loading;
+	assert.equal(db.refreshing, true);
+	t.mock.timers.tick(1000);
+	await Promise.resolve();
+	assert.equal(loads, 2);
+	assert.equal(db.snapshot?.currentVersion, 2);
+	db.stop();
+});

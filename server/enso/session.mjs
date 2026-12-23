@@ -489,8 +489,6 @@ export function liveSuggestions(
 				}
 				index = candidate;
 
-				required = needsTable();
-
 				rebuildingUntil =
 					(editable || !fresh.entries.length) && !ready()
 						? Date.now() + 30000
@@ -504,6 +502,7 @@ export function liveSuggestions(
 			failed = true;
 		} finally {
 			queued = undefined;
+			checkImports();
 		}
 	}
 	return {
@@ -930,6 +929,7 @@ export async function waitForSuggestions(
 ) {
 	let index, processed, retries, heldSince, heldVersion;
 	let waitingForTypes = false;
+	let incompleteSince;
 	try {
 		({ index, processed, retries } = await startupSuggestions(
 			request,
@@ -943,8 +943,19 @@ export async function waitForSuggestions(
 				heldVersion = index.pendingVersion;
 				heldSince = heldVersion === undefined ? undefined : Date.now();
 			}
+			waitingForTypes =
+				!index.invalid && heldVersion === undefined && ready(index.entries);
+			if (waitingForTypes && typesReady()) break;
+			// The first library stream may be slow. Reserve one database-only reload
+			// for missing suggestions, never for outstanding execution types.
+			if (waitingForTypes || heldVersion !== undefined)
+				incompleteSince = undefined;
+			else incompleteSince ??= Date.now();
 			if (
 				index.invalid ||
+				(retries &&
+					incompleteSince !== undefined &&
+					Date.now() - incompleteSince >= 5000) ||
 				(retries && heldSince !== undefined && Date.now() - heldSince >= 1000)
 			) {
 				if (!retries) throw Error("Incomplete initial suggestion stream.");
@@ -958,9 +969,7 @@ export async function waitForSuggestions(
 				heldSince = undefined;
 				continue;
 			}
-			waitingForTypes =
-				index.pendingVersion === undefined && ready(index.entries);
-			if (waitingForTypes && typesReady()) break;
+
 			await pause(100, undefined, { signal: startup });
 		}
 	} catch (error) {
