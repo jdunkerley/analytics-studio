@@ -126,6 +126,31 @@ it("resolves remote operations in the shared picker and explains unsupported arg
 	expect(screen.getByText("Column editor unavailable.")).toBeDefined();
 	expect(screen.queryByLabelText("Step name")).toBeNull();
 	expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+	const refresh = async (result: DiscoveryResult) => {
+		picker.rerender(
+			<AddStep
+				trigger={createRef()}
+				producer="a"
+				session={{ ...session, graph: { ...session.graph } }}
+				disabled={false}
+			/>,
+		);
+		await act(async () => answer(result));
+		expect.soft(document.activeElement === search).toBe(true);
+		expect(search.value).toBe("cho");
+	};
+	await refresh({
+		...initial,
+		components: initial.components.map(({ unavailable: _, ...d }) => d),
+	});
+	expect.soft(screen.queryByText("This project is read-only.")).toBeNull();
+	await refresh(initial);
+	fireEvent.click(screen.getByRole("button", { name: "choose · from table" }));
+	await refresh({ kind: "unavailable", message: "Offline" });
+	expect.soft(screen.queryByText("Offline") !== null).toBe(true);
+	await refresh(initial);
+	screen.getByRole("button", { name: "choose · from table" }).focus();
+	await refresh({ kind: "components", components: [] });
 	if (!dialog) throw Error();
 	dialog.open = false;
 	fireEvent(dialog, new Event("close"));

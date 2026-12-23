@@ -159,10 +159,20 @@ export function AddStep({
 				if (next.length) browse(true);
 				setMenu(next);
 				choose(
-					(previous) => previous && next.find((o) => o.id === previous.id),
+					(previous) =>
+						previous &&
+						next.find(
+							(o) =>
+								o.id === previous.id &&
+								(o.component?.unavailable ||
+									(!target.writer && !previous.component?.unavailable)),
+						),
 				);
 			} catch (reason) {
-				if (active) setMenu([]);
+				if (active) {
+					choose(undefined);
+					setMenu([]);
+				}
 				if (active)
 					report(
 						reason instanceof Error
@@ -192,6 +202,18 @@ export function AddStep({
 			cursor.cancel();
 		};
 	}, [remote, opening, producer, editingCard]);
+	useLayoutEffect(() => {
+		if (
+			!updating &&
+			browsing &&
+			!choice &&
+			dialog.current?.open &&
+			document.activeElement === document.body
+		)
+			dialog.current
+				.querySelector<HTMLInputElement>("input[type=search]")
+				?.focus();
+	}, [updating, browsing, choice]);
 	const options = open ? menu : native || remote ? [] : available();
 	const onlyConnections = !!connect && !options?.length && !browsing;
 	const steps = graph?.nodes ?? state?.snapshot.steps ?? [];
