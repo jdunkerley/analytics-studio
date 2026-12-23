@@ -186,7 +186,11 @@ function validFields(s) {
 		(s.type !== "method" || Array.isArray(s.arguments))
 	);
 }
-export function initialSuggestions(initial, buffered) {
+export function initialSuggestions(
+	initial,
+	buffered,
+	covered = buffered.length,
+) {
 	const entries = new Map();
 	let baseline;
 	const hasGap = (batch) => gap(baseline, batch, entries);
@@ -233,9 +237,10 @@ export function initialSuggestions(initial, buffered) {
 	merge(initial);
 	// A populated snapshot covers notifications through its version.
 	// An empty streaming reply still needs its same-version library batches.
-	for (const batch of buffered) {
+	for (const [position, batch] of buffered.entries()) {
 		if (invalid) break;
 		if (
+			position >= covered ||
 			!initial.entries.length ||
 			batch.currentVersion > initial.currentVersion
 		)
@@ -295,24 +300,11 @@ export function liveSuggestions(index, load) {
 		}
 		queued = [];
 		try {
-			// The RPC handler marks the reset synchronously, before more messages arrive.
-			const fresh = await load((reply) => {
-				if (reply?.currentVersion === 0 && reply.entries?.length === 0)
-					queued = [];
-			});
+			const boundary = replyBoundary(queued);
+			const fresh = await load(boundary.dispatch);
 			if (fresh.entries.length && fresh.currentVersion < batch.currentVersion)
 				throw Error("Incomplete suggestion snapshot");
-			index = initialSuggestions(fresh, []);
-
-			for (const update of queued) {
-				if (
-					fresh.entries.length &&
-					update.currentVersion <= fresh.currentVersion
-				)
-					continue;
-				if (index.hasGap(update)) throw Error("Suggestion stream interrupted");
-				index.merge(update);
-			}
+			index = initialSuggestions(fresh, queued, boundary.covered);
 			rebuildingUntil =
 				!fresh.entries.length && !tableReady(index.entries)
 					? Date.now() + 30000
@@ -346,17 +338,29 @@ export function liveSuggestions(index, load) {
 		},
 	};
 }
+// Only notifications already buffered at dispatch can be covered by a snapshot.
+function replyBoundary(updates) {
+	let covered;
+	return {
+		get covered() {
+			return covered;
+		},
+		dispatch(reply) {
+			if (reply?.currentVersion === 0 && reply.entries?.length === 0)
+				updates.length = 0;
+			covered = updates.length;
+		},
+	};
+}
 export async function startupSuggestions(request, updates) {
+	const boundary = replyBoundary(updates);
 	const initial = await request(
 		"search/getSuggestionsDatabase",
 		{},
-		(reply) => {
-			if (reply?.currentVersion === 0 && reply.entries?.length === 0)
-				updates.length = 0;
-		},
+		boundary.dispatch,
 	);
 	return {
-		index: initialSuggestions(initial, updates),
+		index: initialSuggestions(initial, updates, boundary.covered),
 		processed: updates.length,
 	};
 }

@@ -156,18 +156,26 @@ test("a new project method enters discovery without reopening the project", {
 			if (change.suggestion?.name === "studio_rows")
 				received.push(change.suggestion.module);
 	});
-	await replaceSource(
-		session,
-		await trackSource(
-			file.combineFileParts({
-				...parts,
-				code: parts.code + "\nTable.studio_rows self = self.row_count\n",
-			}),
-		),
-	);
+	const addMethod = async () =>
+		replaceSource(
+			session,
+			await trackSource(
+				file.combineFileParts({
+					...parts,
+					code: parts.code + "\nTable.studio_rows self = self.row_count\n",
+				}),
+			),
+		);
+	await addMethod();
 	for (let i = 0; i < 60 && !hasMethod(); i++) await delay(100);
 	assert.ok(received.length, "The raw engine never announced the method");
 	assert.ok(hasMethod(), received.join(","));
+	await replaceSource(session, original);
+	for (let i = 0; i < 60 && hasMethod(); i++) await delay(100);
+	assert.equal(hasMethod(), false);
+	await addMethod();
+	for (let i = 0; i < 60 && !hasMethod(); i++) await delay(100);
+	assert.equal(hasMethod(), true);
 	// Inject a version gap into a second consumer of the real notification stream.
 	const { liveSuggestions, initialSuggestions } = await import("./session.mjs");
 	const prior = session.snapshot;

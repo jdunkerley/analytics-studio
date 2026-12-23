@@ -536,3 +536,42 @@ test("startup discards old Table entries at a zero reset before the next notific
 	);
 	assert.deepEqual([...db.entries.keys()], [2]);
 });
+
+for (const phase of ["startup", "refresh"])
+	test(
+		phase + " applies same-version updates only after snapshot dispatch",
+		async () => {
+			const snapshot = {
+				currentVersion: 10,
+				entries: [{ id: 1, suggestion: { name: "initial" } }],
+			};
+			const batch = (id) => ({
+				currentVersion: 10,
+				updates: [{ id, type: "Add", suggestion: { name: "entry" } }],
+			});
+			const rpc = (onUpdate, reply) => {
+				onUpdate(batch(2));
+				reply(snapshot);
+				onUpdate(batch(3));
+				return snapshot;
+			};
+			if (phase === "startup") {
+				const buffer = [];
+				const { index } = await session.startupSuggestions(
+					(_m, _p, reply) => rpc((b) => buffer.push(b), reply),
+					buffer,
+				);
+				assert.deepEqual([...index.entries.keys()], [1, 3]);
+			} else {
+				const live = session.liveSuggestions(
+					session.initialSuggestions({ currentVersion: 1, entries: [] }, []),
+					(reply) => rpc(live.receive, reply),
+				);
+				await live.receive({ currentVersion: 9, updates: [] });
+				assert.deepEqual(
+					live.snapshot.entries.map((e) => e.id),
+					[1, 3],
+				);
+			}
+		},
+	);
