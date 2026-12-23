@@ -1120,3 +1120,37 @@ test("a new hold after a matching batch has its own retry clock", async (t) => {
 	);
 	assert.equal(db.entries.has(81), true);
 });
+
+for (const buffered of [true, false])
+	test(
+		"versioned empty recovery waits for the observed version, buffered=" +
+			buffered,
+		async () => {
+			const batch = {
+				currentVersion: 13,
+				updates: [...coreMethods(), ...concurrentBatches(false)[2].updates],
+			};
+			const db = session.liveSuggestions(
+				session.initialSuggestions(
+					{
+						currentVersion: 10,
+						entries: [{ id: 27, suggestion: { name: "old" } }],
+					},
+					[],
+				),
+				async (dispatch) => {
+					const reply = { currentVersion: 12, entries: [] };
+					dispatch(reply);
+					if (buffered) db.receive(batch);
+					return reply;
+				},
+			);
+			await db.receive({ currentVersion: 20, updates: [] });
+			if (!buffered) await db.receive(batch);
+			assert.equal(db.snapshot, undefined);
+			assert.equal(db.refreshing, true);
+			for (let currentVersion = 14; currentVersion <= 20; currentVersion++)
+				await db.receive({ currentVersion, updates: [] });
+			assert.equal(db.snapshot?.currentVersion, 20);
+		},
+	);

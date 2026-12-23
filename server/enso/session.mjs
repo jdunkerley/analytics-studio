@@ -363,7 +363,6 @@ function suggestionsReady(entries, needsTable = true) {
 // Equal-version notifications can contain distinct changes. When versions
 // jump, never offer a partial index to discovery or commit validation.
 export function liveSuggestions(index, load, needsTable = () => true) {
-	const ready = (entries) => suggestionsReady(entries, needsTable());
 	let rebuildingUntil = 0;
 	let streamed = index.streamed;
 	let required = needsTable();
@@ -375,7 +374,16 @@ export function liveSuggestions(index, load, needsTable = () => true) {
 		)
 			return;
 		required = needsTable();
-		rebuildingUntil = ready(index.entries) ? 0 : Date.now() + 30000;
+		rebuildingUntil = ready() ? 0 : Date.now() + 30000;
+	}
+
+	let minimumVersion = 0;
+	function ready() {
+		return (
+			index.currentVersion >= minimumVersion &&
+			index.pendingVersion === undefined &&
+			suggestionsReady(index.entries, needsTable())
+		);
 	}
 
 	let timer;
@@ -423,8 +431,8 @@ export function liveSuggestions(index, load, needsTable = () => true) {
 				return refresh(minimum);
 			}
 			armRecovery();
-			if (index.pendingVersion === undefined && ready(index.entries))
-				rebuildingUntil = 0;
+			if (ready()) rebuildingUntil = 0;
+
 			return;
 		}
 		if (!index.hasGap(batch)) {
@@ -445,6 +453,7 @@ export function liveSuggestions(index, load, needsTable = () => true) {
 	}
 	async function refresh(minimum) {
 		clearTimeout(timer);
+		minimum = Math.max(minimum, minimumVersion);
 		try {
 			for (let attempt = 0; attempt < 2; attempt++) {
 				queued = [];
@@ -461,11 +470,12 @@ export function liveSuggestions(index, load, needsTable = () => true) {
 				index = candidate;
 				streamed = !fresh.entries.length;
 				required = needsTable();
+				// Only the engine's explicit version-zero reset restarts its counter.
+				minimumVersion =
+					!fresh.entries.length && fresh.currentVersion !== 0 ? minimum : 0;
 				rebuildingUntil =
-					streamed &&
-					(index.pendingVersion !== undefined || !ready(index.entries))
-						? Date.now() + 30000
-						: 0;
+					!fresh.entries.length && !ready() ? Date.now() + 30000 : 0;
+
 				armRecovery();
 				return;
 			}
