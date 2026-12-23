@@ -6,6 +6,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 export function useAnchor(
 	dialog: RefObject<HTMLDialogElement | null>,
@@ -86,9 +87,12 @@ export function ComponentBrowser({
 	const groups = [...new Set(entries.map(category))];
 	const matches = entries.filter((item) =>
 		term
-			? [item.label, category(item), ...(item.component?.aliases ?? [])].some(
-					(s) => s.toLowerCase().includes(term),
-				)
+			? [
+					item.label,
+					category(item),
+					item.component?.qualifiedName ?? "",
+					...(item.component?.aliases ?? []),
+				].some((s) => s.toLowerCase().includes(term))
 			: view === "Favourites"
 				? stars.includes(key(item))
 				: view === "Suggested" || category(item) === view,
@@ -154,43 +158,62 @@ export function ComponentBrowser({
 			)}
 			{matches.map((item, index) => {
 				const starred = stars.includes(key(item));
+				const fullName = item.component?.qualifiedName;
+				const receiver = item.component?.receiverType;
+				const choice = (
+					<button
+						className="component-choice"
+						disabled={disabled}
+						type="button"
+						aria-label={item.label}
+						aria-describedby={`${previewId}-${index}`}
+						onClick={item.select}
+						onKeyDown={(e) => {
+							if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+							e.preventDefault();
+							const items = Array.from(
+								list.current?.querySelectorAll<HTMLButtonElement>(
+									".component-choice",
+								) ?? [],
+							);
+							const target =
+								items[
+									items.indexOf(e.currentTarget) +
+										(e.key === "ArrowDown" ? 1 : -1)
+								];
+							if (target) target.focus();
+							else if (e.key === "ArrowUp")
+								list.current?.querySelector("input")?.focus();
+						}}
+					>
+						<strong>{item.label}</strong>
+						<small id={`${previewId}-${index}`}>
+							{fullName && <span className="block truncate">{fullName}</span>}
+							{receiver && (
+								<span className="block break-all">On {receiver}</span>
+							)}
+							{item.inputs || "No arguments"}
+							{item.component && " → " + item.component.result}
+						</small>
+					</button>
+				);
 				return (
 					<div className="component-row" key={item.id}>
-						<button
-							className="component-choice"
-							disabled={disabled}
-							type="button"
-							aria-label={item.label}
-							aria-describedby={`${previewId}-${index}`}
-							onClick={item.select}
-							onKeyDown={(e) => {
-								if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-								e.preventDefault();
-								const items = Array.from(
-									list.current?.querySelectorAll<HTMLButtonElement>(
-										".component-choice",
-									) ?? [],
-								);
-								const target =
-									items[
-										items.indexOf(e.currentTarget) +
-											(e.key === "ArrowDown" ? 1 : -1)
-									];
-								if (target) target.focus();
-								else if (e.key === "ArrowUp")
-									list.current?.querySelector("input")?.focus();
-							}}
-						>
-							<strong>{item.label}</strong>
-							<small id={`${previewId}-${index}`}>
-								{item.inputs || "No arguments"}
-								{item.component && " → " + item.component.result}
-							</small>
-						</button>
+						{fullName ? (
+							<Tooltip>
+								<TooltipTrigger render={choice} />
+								<TooltipContent container={list}>
+									{fullName} {receiver} {item.inputs}
+								</TooltipContent>
+							</Tooltip>
+						) : (
+							choice
+						)}
 						<button
 							disabled={disabled}
 							type="button"
 							className="component-star"
+							aria-describedby={`${previewId}-${index}`}
 							aria-pressed={starred}
 							aria-label={"Favourite " + item.label}
 							onClick={() => toggle(key(item))}

@@ -17,6 +17,7 @@ import {
 	StructuredExample,
 } from "@/features/shell/shell";
 import type { Provider } from "@/projects";
+import { AsyncComponents, type RemotePicker } from "./add-step";
 import { ProjectBar } from "./project-bar";
 import { StructuredProject } from "./structured-project";
 import { Workflow } from "./workflow";
@@ -28,6 +29,7 @@ export function Live({ session }: { session: WorkflowSession }) {
 
 function ProjectView({ provider }: { provider: Provider }) {
 	const [snapshot, setSnapshot] = useState<WorkflowSnapshot>();
+	const [picker, setPicker] = useState<RemotePicker>();
 	const [error, setError] = useState<string>();
 	const [attempt, retry] = useState(1);
 	useEffect(() => {
@@ -40,7 +42,13 @@ function ProjectView({ provider }: { provider: Provider }) {
 			try {
 				project = provider.connect();
 				const next = await project.readWorkflow();
-				if (!disposed) setSnapshot(next);
+				if (!disposed) {
+					setPicker({
+						graph: project.readGraph(),
+						discovery: project.discovery,
+					});
+					setSnapshot(next);
+				}
 			} catch (error) {
 				if (!disposed)
 					setError(
@@ -67,7 +75,9 @@ function ProjectView({ provider }: { provider: Provider }) {
 			</p>
 		);
 	return snapshot ? (
-		<Workflow snapshot={snapshot} />
+		<AsyncComponents.Provider value={picker}>
+			<Workflow snapshot={snapshot} />
+		</AsyncComponents.Provider>
 	) : (
 		<p role="status" className="p-5 text-muted">
 			Opening {provider.label}…

@@ -241,12 +241,14 @@ and `app/ydoc-server` packages and installed GUI dependencies. Then run
 Choose **File → Enso tables**. Studio creates a disposable local project,
 opens its main module and shows the evaluated table and its row count in
 the same canvas as Bike trips. Select a card and open **Inspector** to
-inspect the result. Switching away closes the session and removes the
+inspect the result. Click **+** on an output to browse methods for its type.
+Search for **take** on the trips table and select it to inspect its arguments
+and defaults. Switching away closes the session and removes the
 temporary project. This first integration is read-only. It supports one
 tab at a time and does not open arbitrary files.
 
 Studio sends same-origin JSON POST requests to `/api/studio/open`,
-`/read` and `/close` under the same prefix. A per-tab token identifies the
+`/read`, `/discover` and `/close` under the same prefix. A per-tab token identifies the
 owner. Another owner receives HTTP 409 until teardown finishes. Idle
 sessions expire after 15 minutes. Use Vite’s q command to stop Studio.
 The development and preview close hooks await cleanup. Ctrl+C and abrupt

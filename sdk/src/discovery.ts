@@ -8,6 +8,10 @@ export interface ComponentDescriptor extends ComponentInfo {
 	readonly name: string;
 	readonly arguments: readonly {
 		readonly label: string;
+		/** Adapter type for display, including unions. */
+		readonly type?: string;
+		/** Display only. Omit an optional value to let the backend apply it. */
+		readonly defaultExpression?: string;
 		readonly choices: readonly string[];
 		readonly literal?: boolean;
 		/** Blank text leaves this argument unbound. */
@@ -66,18 +70,23 @@ function input(graph: GraphSnapshot, port: PortRef) {
 export function discoverGraph(
 	graph: GraphSnapshot | undefined,
 	request: DiscoveryRequest,
-	editor: Pick<GraphEditor, "previewGraphEdit">,
+	editor: Pick<GraphEditor, "previewGraphEdit"> | undefined,
 	components: (context: ComponentContext) => readonly ComponentDescriptor[],
 ): DiscoveryResult {
 	const { graphId, revision, context } = request;
 	if (!graph || graph.graphId !== graphId || graph.revision !== revision)
 		return { kind: "conflict" };
-	if ("producer" in context && !outputExists(graph, context.producer))
+	if (
+		(context.kind === "append" || context.kind === "targets") &&
+		(!context.producer || !outputExists(graph, context.producer))
+	)
 		return { kind: "unavailable", message: "Output unavailable." };
 	if (context.kind === "insert" && !input(graph, context.target))
 		return { kind: "unavailable", message: "Input unavailable." };
 	if (context.kind !== "targets")
 		return { kind: "components", components: components(context) };
+	if (!editor)
+		return { kind: "unavailable", message: "Connection previews unavailable." };
 	const { producer, from } = context;
 	if (from) {
 		const binding = input(graph, from)?.binding;
@@ -118,10 +127,12 @@ export function discoverGraph(
 /** One instance per menu or gesture. Cancel when it closes or changes document. */
 export class DiscoveryCursor {
 	private sequence = 0;
-	constructor(
-		private readonly backend: GraphDiscovery,
-		private readonly read: () => GraphSnapshot | undefined,
-	) {}
+	private readonly backend: GraphDiscovery;
+	private readonly read: () => GraphSnapshot | undefined;
+	constructor(backend: GraphDiscovery, read: () => GraphSnapshot | undefined) {
+		this.backend = backend;
+		this.read = read;
+	}
 	cancel() {
 		this.sequence++;
 	}
