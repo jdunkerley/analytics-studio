@@ -287,6 +287,30 @@ test(
 		);
 	},
 );
+test(
+	"checkpoint a saved edit even when closing its file fails",
+	upstream,
+	async () => {
+		for (const failing of ["text/closeFile", "text/save"]) {
+			const { session, content, calls } = await simulated();
+			const rpc = session.request;
+			session.request = async (name, params) => {
+				const result = await rpc(name, params);
+				if (name === failing) throw Error("request failed");
+				return result;
+			};
+			const saved = [];
+			await assert.rejects(
+				replaceSource(session, content, undefined, undefined, (source) => {
+					assert.equal(calls.at(-1), "text/save");
+					saved.push(source);
+				}),
+				{ code: "ENSO_RESYNC_REQUIRED" },
+			);
+			assert.deepEqual(saved, failing === "text/closeFile" ? [content] : []);
+		}
+	},
+);
 test("an unchanged buffer still reports close failure", upstream, async () => {
 	const { session, original } = await simulated();
 	const rpc = session.request;

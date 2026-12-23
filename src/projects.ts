@@ -65,11 +65,8 @@ function localProject(onLost?: () => void): Project {
 		body: unknown = {},
 	) {
 		const json = JSON.stringify(body);
-		if (method === "commit") {
-			if (new TextEncoder().encode(json).length > ensoRequestLimit)
-				return oversized;
-			if (graph.capabilities.editSource) mayHaveSavedCode = true;
-		}
+		if (method === "commit" && graph.capabilities.editSource)
+			mayHaveSavedCode = true;
 		const response = await fetch("/api/studio/" + method, {
 			method: "POST",
 			headers: {
@@ -203,6 +200,13 @@ function localProject(onLost?: () => void): Project {
 		return trusted;
 	}
 	async function commit(edit: unknown) {
+		// Check the size first so an edit that cannot run never asks for permission.
+		if (
+			new TextEncoder().encode(JSON.stringify(edit)).length > ensoRequestLimit
+		)
+			return oversized;
+		if (graph.capabilities.editSource && !authorize())
+			return { status: "rejected", message: "Execution cancelled." };
 		const data = await send("commit", edit);
 		if (data.status === "committed") update(data);
 		return data;
@@ -218,7 +222,6 @@ function localProject(onLost?: () => void): Project {
 		async applySource(source, baseRevision) {
 			if (!graph.capabilities.editSource || baseRevision !== graph.revision)
 				throw Error("Workflow changed. Reopen Code.");
-			if (!authorize()) throw Error("Execution cancelled.");
 			const data = await commit({
 				graphId: graph.graphId,
 				baseRevision,
@@ -322,11 +325,7 @@ function localProject(onLost?: () => void): Project {
 				affected: [],
 			};
 		},
-		async commitGraphEdit(edit) {
-			if (graph.capabilities.editSource && !authorize())
-				return { status: "rejected", message: "Execution cancelled." };
-			return commit(edit);
-		},
+		commitGraphEdit: commit,
 		discovery: {
 			async discover(query) {
 				const result: DiscoveryResult = await send("discover", query);

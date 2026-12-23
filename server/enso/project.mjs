@@ -111,11 +111,16 @@ async function openProject(signal, saved, save, editable) {
 		}
 		async function apply(content) {
 			let candidate;
-			await replaceSource(session, content, verifyRestored, async () => {
-				candidate = await project(state.graph.revision + 1, content);
-			});
+			await replaceSource(
+				session,
+				content,
+				verifyRestored,
+				async () => {
+					candidate = await project(state.graph.revision + 1, content);
+				},
+				save,
+			);
 			state = candidate;
-			save(content);
 		}
 		function history() {
 			return { canUndo: past.length > 0, canRedo: future.length > 0 };

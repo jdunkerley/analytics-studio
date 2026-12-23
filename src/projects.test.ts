@@ -36,6 +36,24 @@ it("lets the user shorten an oversized Code request without reconnecting", async
 			await expect(project.applySource("é".repeat(33000), 1)).rejects.toThrow(
 				/too large/i,
 			);
+			expect(
+				await project.commitGraphEdit({
+					graphId: "demo",
+					baseRevision: 1,
+					commands: [
+						{
+							kind: "setExpression",
+							nodeId: "a",
+							expression: "x".repeat(65536),
+						},
+					],
+				}),
+			).toMatchObject({
+				status: "rejected",
+				message: expect.stringMatching(/too large/i),
+			});
+			// An edit that cannot run must not ask for or gain permission.
+			expect(confirm).not.toHaveBeenCalled();
 			expect(sent).toHaveLength(0);
 			await expect(project.applySource("backstop", 1)).rejects.toThrow(
 				/too large/i,

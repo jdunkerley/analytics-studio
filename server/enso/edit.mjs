@@ -99,6 +99,7 @@ export async function replaceSource(
 	content,
 	verifyRestored,
 	verifyCandidate,
+	onSaved,
 ) {
 	if (writing.has(session)) throw Error("Enso edit already in progress.");
 	writing.add(session);
@@ -246,6 +247,8 @@ export async function replaceSource(
 			if (!reverted) {
 				session.file.content = content;
 				session.file.imports = imports;
+				// Closing the file can still fail. Checkpoint the saved Code first.
+				onSaved?.(content);
 			}
 		}
 	} finally {

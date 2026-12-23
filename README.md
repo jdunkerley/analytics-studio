@@ -311,11 +311,13 @@ three variables set. Unset `STUDIO_ENSO_EDIT` for the preview suite.
 
 Studio sends same-origin JSON POST requests to `/api/studio/open`,
 `/read`, `/source`, `/status`, `/discover`, `/commit`, `/undo`, `/redo` and `/close` under the same prefix. A per-tab token identifies the
-owner. Another owner receives HTTP 409 until teardown finishes. Idle
+owner. Another owner receives HTTP 409 until teardown finishes. The
+exception is `/source`, which returns the saved Code to any request that
+sends the project's private key. It never starts or closes a session. Idle
 sessions expire after 15 minutes. A status check every five seconds does
 not extend this timeout. After connection loss, previews are stale and
 edits are disabled. Copy any open draft before switching away and back
-through File. Reopening restores the last server-confirmed source.
+through File. Reopening restores the last source the server saved.
 
 Use Vite’s q command to stop Studio.
 The development and preview close hooks await cleanup. Ctrl+C and abrupt
