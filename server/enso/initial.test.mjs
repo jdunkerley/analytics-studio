@@ -1585,3 +1585,40 @@ for (const remaining of [500, 100000])
 			assert.equal(db.entries.size, entries.length);
 		},
 	);
+
+for (const timers of ["running", "delayed"])
+	test(
+		"live batches cannot hold back receiver methods with timers " + timers,
+		async (t) => {
+			t.mock.timers.enable({
+				apis: timers === "running" ? ["Date", "setTimeout"] : ["Date"],
+			});
+			const entries = [
+				...coreMethods(),
+				...concurrentBatches(false)[2].updates.filter((u) => u.id !== 103),
+			].map(({ id, suggestion }) => ({ id, suggestion }));
+			const db = session.liveSuggestions(
+				session.initialSuggestions({ currentVersion: 1, entries: [] }, []),
+				async () => ({ currentVersion: 8, entries }),
+				() => true,
+				true,
+			);
+			await db.receive({ currentVersion: 8, updates: [] });
+			for (let version = 9; version <= 10; version++) {
+				t.mock.timers.tick(2000);
+				await db.receive({ currentVersion: version, updates: [] });
+				assert.equal(db.snapshot, undefined, "source wait ended early");
+			}
+			// A busy process can deliver this batch before an overdue timer.
+			t.mock.timers.tick(timers === "running" ? 1000 : 26000);
+			if (timers === "delayed")
+				await db.receive({ currentVersion: 11, updates: [] });
+			assert.ok(db.snapshot, "receiver methods stayed unavailable");
+			await db.receive({
+				currentVersion: timers === "running" ? 11 : 12,
+				updates: [tableNew()],
+			});
+			assert.ok(db.snapshot.entries.some(({ id }) => id === 103));
+			db.stop();
+		},
+	);

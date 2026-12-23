@@ -318,8 +318,11 @@ async function restrictedProject(page: Page) {
 	await expect(trips).toBeFocused();
 	expect(initial.graph.capabilities.editSource).toBeFalsy();
 	const headers = (await opened).request().headers();
+	// Use a supported edit so only the restricted mode can reject it.
+	const source = initial.snapshot.source.replace("count + 0", "count + 1");
+	expect(source).not.toBe(initial.snapshot.source);
 	const denied = await page.evaluate(
-		async ({ headers, graph }) => {
+		async ({ headers, graph, source }) => {
 			const response = await fetch("/api/studio/commit", {
 				method: "POST",
 				headers: {
@@ -330,14 +333,17 @@ async function restrictedProject(page: Page) {
 				body: JSON.stringify({
 					graphId: graph.graphId,
 					baseRevision: graph.revision,
-					commands: [{ kind: "setSource", source: "main = 1" }],
+					commands: [{ kind: "setSource", source }],
 				}),
 			});
 			return response.json();
 		},
-		{ headers, graph: initial.graph },
+		{ headers, graph: initial.graph, source },
 	);
-	expect(denied.status).toBe("rejected");
+	expect(denied).toEqual({
+		status: "rejected",
+		message: "Choose one method and a receiver.",
+	});
 	await expect(trips.getByRole("table")).toContainText("North");
 	await expect(
 		page.getByRole("article", { name: "count", exact: true }),
