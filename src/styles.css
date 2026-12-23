@@ -154,18 +154,66 @@ body {
 	color: var(--color-muted);
 	cursor: pointer;
 }
-.theme-control:focus-within {
-	outline: 2px solid var(--color-brand);
+.theme-control:hover,
+.theme-control[data-popup-open] {
+	background: var(--selected);
+	color: var(--blue);
 }
-.theme-control:hover {
-	background: var(--color-line);
+.select-positioner {
+	z-index: 100;
 }
-.theme-control select {
-	position: absolute;
-	inset: 0;
-	width: 100%;
-	opacity: 0;
+.select-popup {
+	width: 178px;
+	max-width: var(--available-width);
+	max-height: var(--available-height);
+	overflow-y: auto;
+	background: var(--surface);
+	color: var(--ink);
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	padding: 5px;
+	box-shadow:
+		0 10px 26px var(--shadow-color),
+		0 2px 5px var(--shadow-color);
+}
+.select-item {
+	display: flex;
+	align-items: center;
+	gap: 11px;
+	min-height: 39px;
+	margin-block: 1px;
+	padding: 0 11px;
+	font-size: 14px;
+	border-radius: 7px;
 	cursor: pointer;
+	user-select: none;
+	outline: none;
+}
+.select-item svg {
+	color: var(--subtle);
+}
+.select-item[data-highlighted] {
+	background: var(--canvas);
+}
+.select-item[data-selected] {
+	background: color-mix(in srgb, var(--blue) 13%, var(--surface));
+	color: var(--blue);
+	font-weight: 550;
+}
+.select-item:where([data-selected]) svg {
+	color: inherit;
+}
+.select-item:focus-visible {
+	outline: 2px solid var(--blue);
+	outline-offset: -2px;
+}
+.select-check {
+	margin-left: auto;
+}
+@media (pointer: coarse) {
+	.select-item {
+		min-height: 44px;
+	}
 }
 .project-name {
 	appearance: none;
