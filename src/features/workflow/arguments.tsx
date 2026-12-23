@@ -94,6 +94,11 @@ export function ArgumentWidget({
 		onKeyDown: (e: React.KeyboardEvent) => {
 			if (e.key === "Escape") {
 				e.stopPropagation();
+				dirty.current = false;
+				typedPort.current = undefined;
+				set(text);
+				editLiteral(!selected);
+				report("");
 				cancel();
 			}
 		},
@@ -233,7 +238,7 @@ export function ArgumentWidget({
 								set(text);
 								editLiteral(!selected);
 								report("");
-								if (selected) selector.current?.focus();
+								if (selected || rejected) selector.current?.focus();
 								cancel();
 							} else if (e.key === "Enter") {
 								e.preventDefault();

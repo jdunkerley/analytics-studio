@@ -685,6 +685,16 @@ test("edits connected Filter and Join arguments in place", async ({ page }) => {
 	await expect(b("minimum · number")).toBeVisible();
 	await choice("minimum").selectOption("");
 	const value = page.getByRole("spinbutton", { name: /minimum/ });
+	await choice("minimum").press("Escape");
+	await expect.soft(choice("minimum")).toHaveValue("From number");
+	await choice("minimum").selectOption("");
+	await value.fill("-0");
+	await value.press("Enter");
+	await expect(value).toBeFocused();
+	await value.press("Escape");
+	await expect(choice("minimum")).toHaveValue("From number");
+	await expect(value).toHaveCount(0);
+	await choice("minimum").selectOption("");
 	await value.fill("0");
 	await value.press("Enter");
 	await expect(b("minimum · 0")).toBeVisible();
