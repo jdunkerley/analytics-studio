@@ -42,6 +42,8 @@ export function structuredSession(graph: StructuredGraph): SessionCore {
 	let state = project("open");
 	const listeners = new Set<() => void>();
 	const leave = graph.subscribe(() => {
+		// An earlier graph subscriber can edit again, which announces the newest graph first.
+		if (graph.readGraph() === state.graph) return;
 		state = project("open");
 		notifySubscribers(listeners);
 	});

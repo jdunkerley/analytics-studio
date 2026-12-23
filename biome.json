@@ -152,6 +152,10 @@
 									{
 										"group": ["@analytics-studio/sdk/example"],
 										"message": "Inject the client in main.tsx."
+									},
+									{
+										"group": ["@analytics-studio/sdk/session-contract"],
+										"message": "Only tests can import the contract suite."
 									}
 								]
 							}
@@ -172,6 +176,10 @@
 									{
 										"group": ["@analytics-studio/sdk/example"],
 										"message": "Inject the client in main.tsx."
+									},
+									{
+										"group": ["@analytics-studio/sdk/session-contract"],
+										"message": "Only tests can import the contract suite."
 									}
 								]
 							}

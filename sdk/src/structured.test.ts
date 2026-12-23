@@ -587,3 +587,29 @@ it("labels each card by its operation without storing the label", async () => {
 	});
 	expect(session.save()).not.toContain("label");
 });
+it("announces each committed change to its subscribers and nothing else", async () => {
+	const graph = StructuredGraph.create("observed");
+	const seen: number[] = [];
+	const failing = graph.subscribe(() => {
+		throw Error("Listener failed.");
+	});
+	const leave = graph.subscribe(() => {
+		seen.push(graph.readGraph().revision);
+	});
+	await commit(graph, create("table", "orders"));
+	expect(seen).toEqual([1]);
+	const refused = request(graph, {
+		kind: "rename",
+		nodeId: "absent",
+		name: "x",
+	});
+	expect((await graph.commitGraphEdit(refused)).status).toBe("rejected");
+	expect(graph.redo()).toBeUndefined();
+	expect(seen).toEqual([1]);
+	expect(graph.undo()).toBe(graph.readGraph());
+	expect(seen).toEqual([1, 2]);
+	failing();
+	leave();
+	expect(graph.redo()?.revision).toBe(3);
+	expect(seen).toEqual([1, 2]);
+});

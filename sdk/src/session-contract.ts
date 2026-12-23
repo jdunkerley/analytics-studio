@@ -1,11 +1,16 @@
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished } from "vitest";
 import type { GraphEdit, SessionCore, SessionState } from "./index";
 
 /** Backends that connect first can return a promise. */
 type Open<T> = () => T | Promise<T>;
 
 /** Rules for every session, including read-only projects. Each call opens a new one. */
-export function readingContract(name: string, open: Open<SessionCore>) {
+export function readingContract(name: string, create: Open<SessionCore>) {
+	async function open() {
+		const session = await create();
+		onTestFinished(() => session.close());
+		return session;
+	}
 	it(`${name}: returns the same state until something changes`, async () => {
 		const session = await open();
 		expect(session.read()).toBe(session.read());
@@ -50,7 +55,9 @@ export function readingContract(name: string, open: Open<SessionCore>) {
 	});
 }
 
+/** One open project. The suite closes the session when each test ends. */
 export interface EditingFixture {
+	/** Must open with empty history, so there is nothing to undo or redo. */
 	readonly session: SessionCore;
 	/** A new edit that succeeds against the current revision. */
 	edit(): GraphEdit;
@@ -114,7 +121,12 @@ async function undoAndRedo(
 }
 
 /** Rules for every session that accepts graph edits. Each call opens a new one. */
-export function editingContract(name: string, open: Open<EditingFixture>) {
+export function editingContract(name: string, create: Open<EditingFixture>) {
+	async function open() {
+		const fixture = await create();
+		onTestFinished(() => fixture.session.close());
+		return fixture;
+	}
 	it(`${name}: publishes one new revision for a committed edit`, async () => {
 		const { session, edit } = await open();
 		const before = session.read().graph;
