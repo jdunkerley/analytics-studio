@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { editAction } from "./menus";
 
 const editing =
@@ -10,6 +10,29 @@ test("live editing keeps member links, source, previews and history together", a
 }) => {
 	test.skip(!editing, "Requires the opt-in Enso development server");
 	test.setTimeout(240000);
+	let owned = false;
+	page.on("response", (response) => {
+		if (response.ok() && response.url().endsWith("/api/studio/open"))
+			owned = true;
+		if (response.ok() && response.url().endsWith("/api/studio/close"))
+			owned = false;
+	});
+	try {
+		await editLiveProject(page);
+	} finally {
+		if (owned && !page.isClosed()) {
+			// Exercise normal tab teardown even when a failed assertion leaves a modal open.
+			const closed = page.waitForResponse("**/api/studio/close", {
+				timeout: 5000,
+			});
+			await page.evaluate(() =>
+				window.dispatchEvent(new PageTransitionEvent("pagehide")),
+			);
+			expect((await closed).ok()).toBe(true);
+		}
+	}
+});
+async function editLiveProject(page: Page) {
 	const button = (name: string) =>
 		page.getByRole("button", { name, exact: true });
 	const card = (name: string) =>
@@ -29,6 +52,7 @@ test("live editing keeps member links, source, previews and history together", a
 	async function checkSwitchDuringWrite(
 		action: string,
 		start: () => Promise<void>,
+		modal = false,
 	) {
 		const path = "**/api/studio/" + action;
 		let release!: () => void;
@@ -45,6 +69,17 @@ test("live editing keeps member links, source, previews and history together", a
 		);
 		try {
 			await Promise.all([page.waitForRequest(path), start()]);
+			if (modal) {
+				expect(
+					await page.evaluate(
+						() =>
+							!window.dispatchEvent(
+								new Event("beforeunload", { cancelable: true }),
+							),
+					),
+				).toBe(true);
+				return;
+			}
 			await switchTo("Bike trips");
 			await expect(card("count")).toBeVisible();
 		} finally {
@@ -89,7 +124,7 @@ test("live editing keeps member links, source, previews and history together", a
 	await dialog
 		.getByRole("textbox", { name: /columns/i })
 		.fill('[["Value", [10, 20, 30]]]');
-	await button("Add").click();
+	await checkSwitchDuringWrite("commit", () => button("Add").click(), true);
 	await expect(card("sample").getByRole("table")).toContainText("30", {
 		timeout: 40000,
 	});
@@ -239,8 +274,7 @@ test("live editing keeps member links, source, previews and history together", a
 	expect(warnings.at(-1)).toContain("unsaved card edit");
 	await switchTo("Enso tables");
 	await expect(button("Rename rides")).toBeVisible({ timeout: 120000 });
-	await switchTo("Bike trips");
-});
+}
 
 test("live project opens in the shared Studio workspace", async ({ page }) => {
 	test.skip(editing, "Tests the restricted preview");

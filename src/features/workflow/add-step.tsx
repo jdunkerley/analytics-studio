@@ -17,6 +17,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { CardForm } from "./card-form";
 import { ComponentBrowser, useAnchor } from "./component-browser";
 import {
 	appendStep,
@@ -115,6 +116,7 @@ export function AddStep({
 	const [error, report] = useState("");
 	const [editingCard, setEditingCard] = useState(false);
 	const [pending, setPending] = useState(false);
+	const { register } = useContext(CardForm);
 	const [menu, setMenu] = useState<readonly Choice[]>();
 
 	function available(): readonly Choice[] | undefined {
@@ -347,6 +349,8 @@ export function AddStep({
 				)}
 				{choice && (
 					<form
+						ref={remote && !inspectOnly ? register : undefined}
+						aria-busy={pending}
 						className="space-y-3"
 						onSubmit={async (e) => {
 							e.preventDefault();
