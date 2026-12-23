@@ -27,7 +27,7 @@ import { Disconnected } from "./add-step";
 import { highlights } from "./syntax";
 import { WorkflowCanvas } from "./workflow-canvas";
 
-function ReadOnlyCode({ snapshot }: { snapshot: WorkflowSnapshot }) {
+export function ReadOnlyCode({ snapshot }: { snapshot: WorkflowSnapshot }) {
 	const parts = [];
 	let cursor = 0;
 	for (const mark of highlights(snapshot)) {

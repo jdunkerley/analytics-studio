@@ -405,6 +405,11 @@ export function liveSuggestions(
 		importRetryAt = 0;
 		settleAt = 0;
 	}
+	function reload() {
+		if (failed) return;
+		retried = true;
+		void refresh(index.pendingVersion ?? index.currentVersion);
+	}
 	function armRecovery() {
 		clearTimeout(timer);
 		if (failed) return;
@@ -415,15 +420,15 @@ export function liveSuggestions(
 				settleAt ||= Math.min(Date.now() + 5000, rebuildingUntil);
 				timer = setTimeout(settle, Math.max(0, settleAt - Date.now()));
 				timer.unref?.();
+			} else if (rebuildingUntil && !retried) {
+				// A quiet, incomplete index gets one reload when its window ends.
+				timer = setTimeout(reload, Math.max(0, rebuildingUntil - Date.now()));
+				timer.unref?.();
 			}
 			return;
 		}
 		timer = setTimeout(
-			() => {
-				if (failed) return;
-				retried = true;
-				void refresh(index.pendingVersion ?? index.currentVersion);
-			},
+			reload,
 			importRetryAt ? Math.max(0, importRetryAt - Date.now()) : 1000,
 		);
 		timer.unref?.();
@@ -451,11 +456,10 @@ export function liveSuggestions(
 			clearTimeout(timer);
 			settle();
 		}
-		if (rebuildingUntil && Date.now() >= rebuildingUntil) {
-			failed = true;
-			return;
-		}
 		if (rebuildingUntil) {
+			// Discovery stays unavailable after the window ends, but a later batch
+			// can still complete the index.
+			const expired = Date.now() >= rebuildingUntil;
 			const minimum = Math.max(index.pendingVersion ?? 0, batch.currentVersion);
 			index.merge(batch, true);
 			if (index.invalid) {
@@ -466,9 +470,8 @@ export function liveSuggestions(
 				retried = true;
 				return refresh(minimum);
 			}
-			if (ready()) settle();
+			if (ready(expired)) settle();
 			armRecovery();
-
 			return;
 		}
 		if (!index.hasGap(batch)) {

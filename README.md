@@ -269,8 +269,10 @@ Enso variables before starting `pnpm dev --host 127.0.0.1`. This lets the
 server execute code with your account's file and network permissions.
 Only run code you trust. Studio asks for confirmation before the first
 edit in a session and before reopening a project that may contain saved
-user code. Undo cannot reverse external effects. Preview builds
-keep the restricted operation set even with the switch set.
+user code. If an edit fails, Studio restores the previous module and may
+run it again, repeating its external effects. Undo cannot reverse external
+effects. Preview builds keep the restricted operation set even with the
+switch set.
 
 Setting the switch authorises every eligible local client to run Enso
 code until you stop the server. Studio's prompts help you avoid running
@@ -299,18 +301,24 @@ sample's supported tables and integers. The source picker offers
 requires writing the constructor in Code. Reopening runs the confirmed
 module again, including any external effects. Studio never automatically
 recomputes a slow saved module at startup. If that module no longer runs,
-reload the page to reset to the sample and lose the temporary edits.
+Studio shows the last Code the server saved so you can copy it. This never
+runs it and includes an edit whose reply was lost. If the server cannot be
+reached, Studio shows the last Code this page received. Copy it before you
+retry, because a restarted server opens the sample instead. Reload the page
+to reset to the sample and lose the temporary edits.
 Run the editing scenario with
 `pnpm exec playwright test e2e/enso.spec.ts -g "live editing"` with all
 three variables set. Unset `STUDIO_ENSO_EDIT` for the preview suite.
 
 Studio sends same-origin JSON POST requests to `/api/studio/open`,
-`/read`, `/status`, `/discover`, `/commit`, `/undo`, `/redo` and `/close` under the same prefix. A per-tab token identifies the
-owner. Another owner receives HTTP 409 until teardown finishes. Idle
+`/read`, `/source`, `/status`, `/discover`, `/commit`, `/undo`, `/redo` and `/close` under the same prefix. A per-tab token identifies the
+owner. Another owner receives HTTP 409 until teardown finishes. The
+exception is `/source`, which returns the saved Code to any request that
+sends the project's private key. It never starts or closes a session. Idle
 sessions expire after 15 minutes. A status check every five seconds does
 not extend this timeout. After connection loss, previews are stale and
 edits are disabled. Copy any open draft before switching away and back
-through File. Reopening restores the last server-confirmed source.
+through File. Reopening restores the last source the server saved.
 
 Use Vite’s q command to stop Studio.
 The development and preview close hooks await cleanup. Ctrl+C and abrupt

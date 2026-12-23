@@ -94,6 +94,7 @@ test("local project routes isolate owners, cap bodies and never forward client p
 	const rejection = await failed.json();
 	assert.equal(rejection.status, "rejected");
 	assert.match(rejection.message, /ran.*preview/);
+	assert.match(rejection.message, /may have run again/);
 	assert.equal(closed, 0);
 	assert.equal((await (await send("commit", edit)).json()).status, "committed");
 	assert.equal(
@@ -609,6 +610,8 @@ test("temporary project storage isolates keys and evicts the least recently edit
 	controller.abort();
 	cancelled.save("lost");
 	assert.equal((await open(signal, 0)).source, "new");
+	assert.equal(open.saved(0), "new");
+	assert.equal(open.saved(1), undefined);
 });
 
 test("project diagnostics distinguish startup failures without reporting user text", async () => {
@@ -625,4 +628,52 @@ test("project diagnostics distinguish startup failures without reporting user te
 		failureStage(Error("custom expression with private values")),
 		"",
 	);
+});
+
+test("saved Code can be read after a failed open without starting the project", async (t) => {
+	const key = randomUUID();
+	let opens = 0;
+	const routes = projectRoutes(
+		async () => {
+			if (++opens === 1) throw Error("engine");
+			return { read: () => ({}), close() {} };
+		},
+		async (requested) => (requested === key ? "main = 1" : undefined),
+	);
+	t.mock.method(console, "error", () => {});
+	const server = createServer(routes).listen(0, "127.0.0.1");
+	await once(server, "listening");
+	t.after(() => server.close());
+	const origin = "http://127.0.0.1:" + server.address().port;
+	const send = (path, project = key, headers = {}, body = "{}") =>
+		fetch(origin + "/" + path, {
+			method: "POST",
+			headers: {
+				origin,
+				"x-studio-session": randomUUID(),
+				"x-studio-project": project,
+				"content-type": "application/json",
+				...headers,
+			},
+			body,
+		});
+	assert.equal((await send("open")).status, 503);
+	const saved = await send("source");
+	assert.equal(saved.status, 200);
+	assert.deepEqual(await saved.json(), { source: "main = 1" });
+	assert.deepEqual(await (await send("source", randomUUID())).json(), {});
+	assert.equal(
+		(await send("source", key, { origin: "https://example.org" })).status,
+		403,
+	);
+	assert.equal((await send("source", key, {}, '{"path":"x"}')).status, 400);
+	assert.equal(opens, 1);
+	// A live owner cannot block recovery and is not disturbed by it.
+	const owner = { "x-studio-session": randomUUID() };
+	assert.equal((await send("open", key, owner)).status, 200);
+	assert.equal((await send("read")).status, 409);
+	assert.equal((await send("source")).status, 200);
+	assert.equal((await send("read", key, owner)).status, 200);
+	assert.equal(opens, 2);
+	await routes.close();
 });
