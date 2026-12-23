@@ -425,3 +425,50 @@ it("keeps optional controls on multiline cards without flattening block text", a
 		),
 	);
 });
+
+it("focuses Remove and handles Escape on a disabled optional password", async () => {
+	const code = '"""\n    first\n    second';
+	const { remote, source, writer } = fixture("Table.new " + code);
+	const parameters = {
+		key: "new",
+		name: "new",
+		label: "new",
+		aliases: [],
+		category: "Table",
+		result: "Table",
+		arguments: [
+			{ label: "columns", editor: "expression" as const, choices: [] },
+			{
+				label: "password",
+				widget: "password" as const,
+				optional: true,
+				choices: [],
+			},
+		],
+		defaults: [code, ""],
+	};
+	render(
+		<AsyncComponents.Provider
+			value={{
+				...remote,
+				graph: {
+					...remote.graph,
+					nodes: remote.graph.nodes.map((n) => ({ ...n, parameters })),
+				},
+			}}
+		>
+			<WorkflowCanvas
+				nodes={[{ ...source, source, kind: "table" }]}
+				addTrigger={createRef()}
+			/>
+		</AsyncComponents.Provider>,
+	);
+	expect(screen.queryByLabelText("columns")).toBeNull();
+	fireEvent.click(button("Add argument to trips"));
+	fireEvent.click(button("password"));
+	expect(document.activeElement === button("Remove password")).toBe(true);
+	fireEvent.keyDown(button("Remove password"), { key: "Escape" });
+	expect(screen.queryByRole("button", { name: "Remove password" })).toBeNull();
+	expect(document.activeElement).toBe(button("Add argument to trips"));
+	expect(writer.commitGraphEdit).not.toHaveBeenCalled();
+});
