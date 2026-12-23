@@ -1304,3 +1304,61 @@ for (const attempt of [1, 2])
 		);
 		assert.equal(loads, attempt);
 	});
+
+test("editable recovery accepts a runnable Table constructor", async () => {
+	const source = tableNew();
+	source.suggestion.type = "constructor";
+	source.suggestion.returnType = source.suggestion.selfType;
+	delete source.suggestion.selfType;
+	delete source.suggestion.isStatic;
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 1, entries: [] }, []),
+		async () => ({ currentVersion: 0, entries: [] }),
+		() => true,
+		true,
+	);
+	await db.refresh();
+	await db.receive({
+		currentVersion: 1,
+		updates: [
+			...coreMethods(),
+			...concurrentBatches(false)[2].updates.filter((u) => u.id !== 103),
+			source,
+		],
+	});
+	assert.equal(db.snapshot?.currentVersion, 1);
+});
+test("an import rebuild has its own recovery after a successful retry", async () => {
+	let loads = 0,
+		required = false;
+	const db = session.liveSuggestions(
+		session.initialSuggestions({ currentVersion: 1, entries: [] }, []),
+		async () => {
+			loads++;
+			if (loads === 1) return { currentVersion: 0, entries: [] };
+			const updates =
+				loads === 2
+					? coreMethods()
+					: [...coreMethods(), ...concurrentBatches(false)[2].updates];
+			return {
+				currentVersion: loads,
+				entries: updates.map(({ id, suggestion }) => ({ id, suggestion })),
+			};
+		},
+		() => required,
+		true,
+	);
+	const unknown = {
+		type: "Modify",
+		id: 555,
+		documentation: { tag: "Set", value: "updated" },
+	};
+	await db.refresh();
+	await db.receive({ currentVersion: 1, updates: [unknown] });
+	assert.equal(db.snapshot?.currentVersion, 2);
+	required = true;
+	assert.equal(db.refreshing, true);
+	await db.receive({ currentVersion: 3, updates: [unknown] });
+	assert.equal(loads, 3);
+	assert.equal(db.snapshot?.currentVersion, 3);
+});
