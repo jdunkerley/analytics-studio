@@ -1,6 +1,7 @@
 import type {
 	ComponentContext,
 	Connection,
+	DiscoveryCursor,
 	DiscoveryResult,
 	GraphCommand,
 	GraphEdit,
@@ -193,12 +194,12 @@ function targetQuery(
 	};
 }
 export async function remoteTargets(
+	cursor: DiscoveryCursor,
 	session: RemotePicker,
 	start: Pick<Connection, "producer" | "from">,
 ) {
-	const result = await session.discovery.discover(
-		targetQuery(session.graph, start),
-	);
+	const result = await cursor.query(targetQuery(session.graph, start).context);
+	if (!result) return;
 	return targetChoices(session, session.graph, start, result);
 }
 export function graphChoices(

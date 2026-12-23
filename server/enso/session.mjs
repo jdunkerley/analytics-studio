@@ -323,7 +323,6 @@ export function initialSuggestions(
 			return held?.currentVersion;
 		},
 		entries,
-		streamed: !initial.entries.length,
 		hasGap,
 		merge,
 		get invalid() {
@@ -342,19 +341,21 @@ function suggestionsReady(entries, needsTable, editable) {
 		source = !needsTable || !editable,
 		table = !needsTable;
 	for (const { suggestion: s } of entries.values()) {
-		if (s.type !== "method" || s.fromCatalogue) continue;
-		if (s.module === "local.Studio.Main" && s.name === "main") project = true;
-		if (
-			s.module === "Standard.Base.Data.Numbers" &&
-			s.selfType === "Standard.Base.Data.Numbers.Number"
-		)
-			number = true;
-		if (s.module === "Standard.Table.Table" && s.name === "take") table = true;
-		if (!source && s.name === "new" && s.isStatic) {
+		if (!source && s.name === "new") {
 			source = methods(
 				{ entries: [{ suggestion: s }] },
 				{ modules: ["Standard.Table.Table"], sources: true },
 			).some((d) => supported(d, true));
+		}
+		if (s.type === "method" && !s.fromCatalogue) {
+			if (s.module === "local.Studio.Main" && s.name === "main") project = true;
+			if (
+				s.module === "Standard.Base.Data.Numbers" &&
+				s.selfType === "Standard.Base.Data.Numbers.Number"
+			)
+				number = true;
+			if (s.module === "Standard.Table.Table" && s.name === "take")
+				table = true;
 		}
 		if (project && number && table && source) return true;
 	}
@@ -369,16 +370,12 @@ export function liveSuggestions(
 	editable = false,
 ) {
 	let rebuildingUntil = 0;
-	let streamed = index.streamed;
+
 	let required = needsTable();
 	function checkImports() {
-		if (
-			index.pendingVersion !== undefined ||
-			!streamed ||
-			required === needsTable()
-		)
-			return;
+		if (index.pendingVersion !== undefined || required === needsTable()) return;
 		required = needsTable();
+		retried = false;
 		rebuildingUntil = ready() ? 0 : Date.now() + 30000;
 	}
 
@@ -474,11 +471,13 @@ export function liveSuggestions(
 					continue;
 				}
 				index = candidate;
-				streamed = !fresh.entries.length;
+
 				required = needsTable();
 
 				rebuildingUntil =
-					!fresh.entries.length && !ready() ? Date.now() + 30000 : 0;
+					(editable || !fresh.entries.length) && !ready()
+						? Date.now() + 30000
+						: 0;
 
 				armRecovery();
 				return;
@@ -725,7 +724,6 @@ export async function openSession({
 			updates,
 			startup,
 			(entries) =>
-				nodes.every((n) => types.has(n.id)) &&
 				suggestionsReady(
 					entries,
 					imports.includes("Standard.Table.Table"),
@@ -746,6 +744,7 @@ export async function openSession({
 				updates.length = 0;
 				return live;
 			},
+			() => nodes.every((n) => types.has(n.id)),
 		);
 		return {
 			pid: child.pid,
@@ -910,36 +909,54 @@ export async function waitForSuggestions(
 	ready,
 	pause = timers.setTimeout,
 	handoff = (index) => index,
+	typesReady = () => true,
 ) {
-	let { index, processed, retries } = await startupSuggestions(
-		request,
-		updates,
-	);
-	let heldSince, heldVersion;
-
-	while (true) {
-		startup.throwIfAborted();
-		while (processed < updates.length) index.merge(updates[processed++], true);
-		if (index.pendingVersion !== heldVersion) {
-			heldVersion = index.pendingVersion;
-			heldSince = heldVersion === undefined ? undefined : Date.now();
+	let index, processed, retries, heldSince, heldVersion;
+	let waitingForTypes = false;
+	try {
+		({ index, processed, retries } = await startupSuggestions(
+			request,
+			updates,
+		));
+		while (true) {
+			startup.throwIfAborted();
+			while (processed < updates.length)
+				index.merge(updates[processed++], true);
+			if (index.pendingVersion !== heldVersion) {
+				heldVersion = index.pendingVersion;
+				heldSince = heldVersion === undefined ? undefined : Date.now();
+			}
+			if (
+				index.invalid ||
+				(retries && heldSince !== undefined && Date.now() - heldSince >= 1000)
+			) {
+				if (!retries) throw Error("Incomplete initial suggestion stream.");
+				waitingForTypes = false;
+				({ index, processed, retries } = await startupSuggestions(
+					request,
+					updates,
+					0,
+				));
+				heldVersion = undefined;
+				heldSince = undefined;
+				continue;
+			}
+			waitingForTypes =
+				index.pendingVersion === undefined && ready(index.entries);
+			if (waitingForTypes && typesReady()) break;
+			await pause(100, undefined, { signal: startup });
 		}
-		if (
-			index.invalid ||
-			(retries && heldSince !== undefined && Date.now() - heldSince >= 1000)
-		) {
-			if (!retries) throw Error("Incomplete initial suggestion stream.");
-			({ index, processed, retries } = await startupSuggestions(
-				request,
-				updates,
-				0,
-			));
-			heldVersion = undefined;
-			heldSince = undefined;
-			continue;
-		}
-		if (index.pendingVersion === undefined && ready(index.entries)) break;
-		await pause(100, undefined, { signal: startup });
+	} catch (error) {
+		if (startup.aborted && startup.reason?.name === "TimeoutError")
+			throw Object.assign(
+				Error("Suggestion readiness deadline exceeded.", { cause: error }),
+				{
+					code: waitingForTypes
+						? "card type readiness timeout"
+						: "suggestion readiness timeout",
+				},
+			);
+		throw error;
 	}
 	return handoff(index);
 }
