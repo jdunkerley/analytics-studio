@@ -61,6 +61,7 @@ export async function openResults(session) {
 		const abort = () => pending.reject(signal.reason);
 		signal?.addEventListener("abort", abort, { once: true });
 		const ids = [];
+		let retry;
 		function check() {
 			let ready = true;
 			for (const id of ids) {
@@ -73,10 +74,18 @@ export async function openResults(session) {
 			}
 			if (ready) pending.resolve();
 		}
-		const timer = setTimeout(
-			() => pending.reject(Error("Enso visualization timed out.")),
-			30000,
-		);
+		const timer = setTimeout(() => {
+			const phase = !ids.length
+				? "sync"
+				: ids.some((id) => vis.getSlot(id)?.status === "ready")
+					? "partial"
+					: "pending";
+			pending.reject(
+				Object.assign(Error("Enso visualization timed out."), {
+					code: "visualization timeout: " + phase,
+				}),
+			);
+		}, 30000);
 		try {
 			// Yjs reconnects during the initial handshake. No slots or results are
 			// valid until the visualization subdocument has synchronized.
@@ -95,16 +104,47 @@ export async function openResults(session) {
 				if (closed || !provider.synced || project.visualizationsDoc !== doc)
 					throw Error("Enso visualization session closed.");
 			}
+			function attachSlot(node) {
+				return vis.createSlot({
+					visualizationId: crypto.randomUUID(),
+					contextId: session.contextId,
+					nodeExternalId: node.id,
+					request: preprocessor(node.outputs[0].type),
+				});
+			}
+			const initial = !initialized;
 			initialized = true;
-			for (const node of graph.nodes) {
-				ids.push(
-					vis.createSlot({
-						visualizationId: crypto.randomUUID(),
-						contextId: session.contextId,
-						nodeExternalId: node.id,
-						request: preprocessor(node.outputs[0].type),
-					}),
-				);
+			for (const node of graph.nodes) ids.push(attachSlot(node));
+			// The initial subdocument can synchronize without every slot receiving
+			// a response. Reattach once with fresh IDs under the original deadline.
+			if (initial) {
+				retry = setTimeout(() => {
+					if (
+						closed ||
+						signal?.aborted ||
+						!provider.synced ||
+						project.visualizationsDoc !== doc ||
+						!ids.some((id) => vis.getSlot(id)?.status === "pending")
+					)
+						return;
+					try {
+						console.warn(
+							ids.some((id) => vis.getSlot(id)?.status === "ready")
+								? "Studio reattaching partial initial previews"
+								: "Studio reattaching pending initial previews",
+						);
+						doc.transact(() => {
+							// Keep ready responses and replace pending subscriptions in graph order.
+							for (const [i, id] of ids.entries()) {
+								if (vis.getSlot(id)?.status !== "pending") continue;
+								vis.removeSlot(id);
+								ids[i] = attachSlot(graph.nodes[i]);
+							}
+						});
+					} catch (error) {
+						pending.reject(error);
+					}
+				}, 10000);
 			}
 			vis.slots.observeDeep(check);
 			check();
@@ -130,6 +170,7 @@ export async function openResults(session) {
 			signal?.removeEventListener("abort", abort);
 			active = undefined;
 			clearTimeout(timer);
+			clearTimeout(retry);
 			vis.slots.unobserveDeep(check);
 			doc.transact(() => {
 				for (const id of ids) vis.removeSlot(id);

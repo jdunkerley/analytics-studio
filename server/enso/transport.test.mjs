@@ -610,3 +610,19 @@ test("temporary project storage isolates keys and evicts the least recently edit
 	cancelled.save("lost");
 	assert.equal((await open(signal, 0)).source, "new");
 });
+
+test("project diagnostics distinguish startup failures without reporting user text", async () => {
+	const { failureStage } = await import("./transport.mjs");
+	assert.equal(
+		failureStage(Error("Enso visualization timed out.")),
+		"visualization timeout",
+	);
+	assert.equal(
+		failureStage(Error("Incomplete initial suggestion stream.")),
+		"initial suggestions",
+	);
+	assert.equal(
+		failureStage(Error("custom expression with private values")),
+		"",
+	);
+});
