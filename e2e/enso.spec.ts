@@ -433,26 +433,30 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 		},
 		{ times: 1 },
 	);
-	await button("Add").click();
-	await adding;
-	await page.route("**/api/studio/status", (route) => route.abort());
-	await expect(dialog).toContainText("Connection lost", { timeout: 13000 });
-	await expect.soft(button("Cancel")).toBeEnabled({ timeout: 1500 });
-	await expect(button("Add")).toBeDisabled({ timeout: 13000 });
-	await expect(dialog.getByLabel("Step name")).toHaveValue("keep_draft");
-	await page.keyboard.press("Escape");
-	await expect.soft(dialog).not.toBeVisible({ timeout: 1500 });
-	releaseAdd();
-	await expect(
-		page.locator(".stream-graph:visible").locator(".."),
-	).toBeVisible();
-	await expect(
-		page.locator('section[aria-label="Workflow"]:visible'),
-	).toHaveAttribute("data-stale", "true");
-	await expect(button("Add step from trips")).toBeDisabled();
-	// Release the owner before another browser context starts on this server.
-	const closed = page.waitForResponse("**/api/studio/close");
-	await page.getByLabel("File", { exact: true }).click();
-	await button("Bike trips").click();
-	expect((await closed).ok()).toBe(true);
+	try {
+		await button("Add").click();
+		await adding;
+		await page.route("**/api/studio/status", (route) => route.abort());
+		await expect(dialog).toContainText("Connection lost", { timeout: 13000 });
+		await expect.soft(button("Cancel")).toBeEnabled({ timeout: 1500 });
+		await expect(button("Add")).toBeDisabled({ timeout: 13000 });
+		await expect(dialog.getByLabel("Step name")).toHaveValue("keep_draft");
+		await page.keyboard.press("Escape");
+		await expect.soft(dialog).not.toBeVisible({ timeout: 1500 });
+		await expect(
+			page.locator(".stream-graph:visible").locator(".."),
+		).toBeVisible();
+		await expect(
+			page.locator('section[aria-label="Workflow"]:visible'),
+		).toHaveAttribute("data-stale", "true");
+		await expect(button("Add step from trips")).toBeDisabled();
+	} finally {
+		releaseAdd();
+		if (await dialog.isVisible()) await page.keyboard.press("Escape");
+		// Release the owner before another browser context starts on this server.
+		const closed = page.waitForResponse("**/api/studio/close");
+		await page.getByLabel("File", { exact: true }).click();
+		await button("Bike trips").click();
+		expect((await closed).ok()).toBe(true);
+	}
 });
