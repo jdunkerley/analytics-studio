@@ -29,6 +29,7 @@ import {
 	type OutputResult,
 	projectResults,
 } from "./results";
+import type { SessionCapabilities } from "./studio-session";
 import { notifySubscribers } from "./subscribers";
 
 // Project only declared fields. Adapter metadata can contain mutable state
@@ -179,6 +180,8 @@ export interface EvaluationAdapter {
 		connection: Connection,
 	): { source: string; description: string };
 	operations?(snapshot: WorkflowSnapshot): readonly Operation[];
+	/** What the user can do with this applied document. Required by sourceSession. */
+	capabilities?(snapshot: WorkflowSnapshot): SessionCapabilities;
 	/** Set true only when patch supports reconnect edits. Defaults to disabled. */
 	readonly reconnect?: boolean;
 	readonly files?: ProjectFiles;
@@ -223,6 +226,10 @@ export class WorkflowSession implements GraphEditor, ObservableEditor {
 			this.adapter.graph &&
 			this.adapter.planGraphEdit
 		);
+	}
+	/** Capabilities of the applied document, when the adapter declares them. */
+	get capabilities() {
+		return this.adapter.capabilities?.(this.applied);
 	}
 	discover(query: DiscoveryRequest): DiscoveryResult {
 		if (!this.graphControls)
@@ -455,7 +462,7 @@ export class WorkflowSession implements GraphEditor, ObservableEditor {
 				source: this.applied.source,
 				logs: [`Revision ${revision} failed · ${message}`],
 			});
-			return { status: "rejected", message };
+			return { status: "rejected", message, restored: revision };
 		}
 		if (superseded()) return conflict();
 		this.past.push(this.applied);

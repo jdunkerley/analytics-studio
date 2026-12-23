@@ -8,6 +8,7 @@ import { bikeInput } from "@analytics-studio/sdk/example";
 import { AsyncDuckDB, VoidLogger } from "@duckdb/duckdb-wasm";
 import worker from "@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url";
 import wasm from "@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url";
+import { bikeCapabilities } from "./bike-capabilities";
 import { planBikeConnection } from "./bike-connection";
 import { planBikeEdit } from "./bike-edits";
 import { bikeGraph } from "./bike-graph";
@@ -209,6 +210,7 @@ export async function openBikeSession(
 		const graphId = crypto.getRandomValues(new Uint32Array(4)).join("-");
 		return new WorkflowSession(initial, {
 			results: stepResults,
+			capabilities: (snapshot) => bikeCapabilities(snapshot, numeric),
 			components: (snapshot, context) =>
 				describeBikeComponents(snapshot, context, numeric),
 			planGraphEdit: (snapshot, commands) =>

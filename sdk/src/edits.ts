@@ -63,7 +63,12 @@ export interface EditSummary {
 
 export type EditFailure =
 	| { readonly status: "conflict"; readonly revision: number }
-	| { readonly status: "rejected"; readonly message: string }
+	| {
+			readonly status: "rejected";
+			readonly message: string;
+			/** The same document is readable again at this revision, so an unchanged value may be retried. */
+			readonly restored?: number;
+	  }
 	| { readonly status: "unchanged" };
 
 export type EditPreview =
