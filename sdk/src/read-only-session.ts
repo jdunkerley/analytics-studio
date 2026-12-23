@@ -1,51 +1,12 @@
 import type { EditFailure, GraphEdit } from "./edits";
-import { type GraphInput, type GraphSnapshot, graphEdges } from "./graph";
-import type { Step, WorkflowSnapshot } from "./index";
+import { type GraphSnapshot, graphEdges } from "./graph";
+import type { WorkflowSnapshot } from "./index";
 import { projectResults, stepResults } from "./results";
 import { immutableGraph } from "./session";
+import { stepGraph } from "./step-graph";
 import type { SessionCore, SessionState } from "./studio-session";
 
 const message = "This project is read-only.";
-
-function inputs(step: Step): GraphInput[] {
-	let primary = false;
-	return (step.bindings ?? []).map((input) => {
-		const role =
-			input.kind === "scalar" ? "parameter" : primary ? "secondary" : "primary";
-		if (role === "primary") primary = true;
-		return {
-			id: input.argument,
-			type: input.kind,
-			role,
-			required: true,
-			binding:
-				input.stepId !== undefined
-					? {
-							kind: "connection",
-							source: { nodeId: input.stepId, portId: "result" },
-						}
-					: { kind: "literal", value: input.literal },
-		};
-	});
-}
-function project(graphId: string, snapshot: WorkflowSnapshot): GraphSnapshot {
-	const graph = immutableGraph(
-		{
-			graphId,
-			capabilities: { source: true, execution: true, history: false },
-			nodes: snapshot.steps.map((step) => ({
-				id: step.id,
-				name: step.name,
-				expression: step.expression,
-				inputs: inputs(step),
-				outputs: [{ id: "result", type: step.result.kind }],
-			})),
-		},
-		0,
-	);
-	graphEdges(graph);
-	return graph;
-}
 
 function results(graph: GraphSnapshot, snapshot: WorkflowSnapshot) {
 	try {
@@ -60,7 +21,8 @@ export function readOnlySession(
 	graphId: string,
 	snapshot: WorkflowSnapshot,
 ): SessionCore {
-	const graph = project(graphId, snapshot);
+	const graph = immutableGraph(stepGraph(graphId, snapshot), 0);
+	graphEdges(graph);
 	const open: SessionState = Object.freeze({
 		graph,
 		capabilities: Object.freeze({

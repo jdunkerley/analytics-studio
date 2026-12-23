@@ -1,4 +1,8 @@
-import type { GraphSnapshot, WorkflowSnapshot } from "@analytics-studio/sdk";
+import {
+	type GraphSnapshot,
+	stepGraph,
+	type WorkflowSnapshot,
+} from "@analytics-studio/sdk";
 import {
 	bikeComponents,
 	bikeNumberArgument,
@@ -43,30 +47,12 @@ export function bikeGraph(
 	graphId: string,
 	snapshot: WorkflowSnapshot,
 ): Omit<GraphSnapshot, "revision"> {
-	return {
-		graphId,
-		capabilities: { source: true, execution: true, history: true },
-		nodes: snapshot.steps.map((step) => ({
-			id: step.id,
-			name: step.name,
-			expression: step.expression,
-			parameters: parameters(snapshot.steps, step),
-			outputs: [{ id: "result", type: step.result.kind }],
-			inputs: (step.bindings ?? []).map((input) => ({
-				id: input.argument,
-				type: input.kind,
-				role: input.argument === "table" ? "primary" : "parameter",
-				required: true,
-				binding:
-					input.stepId !== undefined
-						? {
-								kind: "connection",
-								source: { nodeId: input.stepId, portId: "result" },
-							}
-						: input.literal === "missing()"
-							? { kind: "missing" }
-							: { kind: "literal", value: Number(input.literal) },
-			})),
-		})),
-	};
+	return stepGraph(graphId, snapshot, {
+		history: true,
+		parameters: (step) => parameters(snapshot.steps, step),
+		literal: (text) =>
+			text === "missing()"
+				? { kind: "missing" }
+				: { kind: "literal", value: Number(text) },
+	});
 }
