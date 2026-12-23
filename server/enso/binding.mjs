@@ -1,5 +1,11 @@
 export { identifier } from "../../src/enso-append.ts";
 export function insertAssignment(ast, block, name, expression) {
+	const result = [...block.statements()].at(-1);
+	if (result instanceof ast.ExpressionStatement)
+		ast.visitRecursive(result.expression, (n) => {
+			if (n instanceof ast.Ident && n.code() === name)
+				throw Error("Name would shadow a reference in the result.");
+		});
 	const module = block.module;
 	const index = block.lines.findLastIndex(
 		(l) => l.statement?.node instanceof ast.Assignment,

@@ -207,7 +207,6 @@ export function StepEdit({
 				ref={input}
 				onBlur={(event) => {
 					if (
-						field === "expression" &&
 						"discovery" in session &&
 						event.currentTarget.value !== event.currentTarget.defaultValue
 					)

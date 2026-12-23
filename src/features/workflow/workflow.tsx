@@ -146,8 +146,7 @@ export function Workflow({
 	const locked = calls !== "idle" || moving || lost || !!form;
 	const guard = useContext(LeaveGuard);
 	const dirty = !!draft;
-	const blockSwitch =
-		calls === "pending" || pending || moving || (!!form && !lost);
+	const blockSwitch = calls === "pending" || pending || moving;
 	useLayoutEffect(() => {
 		if (calls === "idle" && !dirty && !blockSwitch && !form) return;
 		function warn(event: BeforeUnloadEvent) {

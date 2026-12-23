@@ -190,12 +190,21 @@ function editableChoices(components, graph, context, parents) {
 export function discoverMethods(session, graph, request) {
 	const validation = discoverGraph(graph, request, undefined, () => []);
 	if (validation.kind !== "components") return validation;
-	if (
-		request.context?.kind === "source" &&
-		graph.capabilities?.createSource &&
-		session.snapshot
-	) {
-		const components = methods(session.snapshot, {
+	const source =
+		request.context?.kind === "source" && graph.capabilities?.createSource;
+	if (!source && request.context?.kind !== "append")
+		return { kind: "unavailable", message: "Output unavailable." };
+	const snapshot = session.snapshot;
+	if (!snapshot) {
+		return {
+			kind: "unavailable",
+			message: session.refreshing
+				? "Suggestions are refreshing. Try again shortly."
+				: "Suggestions out of sync. Reopen the project.",
+		};
+	}
+	if (source) {
+		const components = methods(snapshot, {
 			sources: true,
 			receivers: [],
 			modules: graph.imports ?? [],
@@ -205,7 +214,7 @@ export function discoverMethods(session, graph, request) {
 				components,
 				graph,
 				request.context,
-				typeParents(session.snapshot),
+				typeParents(snapshot),
 			);
 		return {
 			kind: "components",
@@ -215,16 +224,6 @@ export function discoverMethods(session, graph, request) {
 			})),
 		};
 	}
-	if (request.context?.kind !== "append")
-		return { kind: "unavailable", message: "Output unavailable." };
-	const snapshot = session.snapshot;
-	if (!snapshot)
-		return {
-			kind: "unavailable",
-			message: session.refreshing
-				? "Suggestions are refreshing. Try again shortly."
-				: "Suggestions out of sync. Reopen the project.",
-		};
 	const node = graph.nodes.find(
 		(n) => n.id === request.context.producer.nodeId,
 	);
