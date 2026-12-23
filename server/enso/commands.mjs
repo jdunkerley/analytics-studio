@@ -66,20 +66,22 @@ export function plan(session, graph, edit) {
 			? edit.commands[0]
 			: undefined;
 	if (command?.kind === "setInput" || command?.kind === "swapInputs") {
-		const preview = planWire(graph, command);
-		if (preview.status !== "ready") return preview;
+		const affected =
+			command.kind === "setInput"
+				? [command.target?.nodeId]
+				: [command.first?.nodeId, command.second?.nodeId];
 		// Suggestions can change without a new graph revision. Re-resolve only
 		// the targeted calls, leaving the confirmed projection untouched.
 		const snapshot = session.snapshot;
 		const current = {
 			...graph,
 			nodes: graph.nodes.map((node) => {
-				if (!node.call || !preview.affected.includes(node.id)) return node;
+				if (!node.call || !affected.includes(node.id)) return node;
 				return {
 					...node,
 					inputs: node.inputs.map((input) => ({
 						...input,
-						compatibleSources: input.compatibleSources ? [] : undefined,
+						compatibleSources: undefined,
 					})),
 				};
 			}),
@@ -87,7 +89,7 @@ export function plan(session, graph, edit) {
 		if (snapshot) {
 			const project = wireSources(snapshot, current);
 			for (const node of current.nodes) {
-				if (node.call && preview.affected.includes(node.id))
+				if (node.call && affected.includes(node.id))
 					project(node, callChoices({ snapshot }, current, node)?.[0]);
 			}
 		}
@@ -208,7 +210,8 @@ export function plan(session, graph, edit) {
 				}
 				if (
 					(arg.editor === "feed" && !arg.choices.includes(value)) ||
-					(graph.nodes.some((n) => n.name === value.trim()) &&
+					((!existing || value !== descriptor.defaults[i]) &&
+						graph.nodes.some((n) => n.name === value.trim()) &&
 						!arg.feeds?.includes(value.trim()))
 				)
 					throw Error("Choose a compatible input for " + arg.label + ".");

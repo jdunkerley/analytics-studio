@@ -46,7 +46,7 @@ it("resolves remote operations in the shared picker and explains unsupported arg
 			],
 		},
 	};
-	render(
+	const picker = render(
 		<AddStep
 			trigger={createRef()}
 			producer="a"
@@ -93,6 +93,19 @@ it("resolves remote operations in the shared picker and explains unsupported arg
 	const option = await screen.findByRole("button", {
 		name: "choose · from table",
 	});
+	const search = screen.getByRole("searchbox") as HTMLInputElement;
+	search.focus();
+	fireEvent.change(search, { target: { value: "cho" } });
+	picker.rerender(
+		<AddStep
+			trigger={createRef()}
+			producer="a"
+			session={{ ...session, graph: { ...session.graph } }}
+			disabled={false}
+		/>,
+	);
+	expect(document.activeElement).toBe(search);
+	expect(search.value).toBe("cho");
 	expect(option.textContent).toContain("A.choose");
 	expect(option.textContent).toContain("Choose a column.");
 	fireEvent.click(option);
@@ -598,6 +611,8 @@ it.each([
 	"lost required",
 	"lost optional",
 	"during refresh",
+	"same revision",
+	"unavailable once",
 	"during mixed",
 	"during reuse",
 	"during typed reuse",
@@ -606,6 +621,7 @@ it.each([
 	"during widget replacement",
 	"during widget focus",
 ])("handles delayed feed rediscovery: %s", async (scenario) => {
+	let pendingRefresh = scenario === "unavailable once";
 	const focused = scenario === "during widget focus";
 	const replacing = focused || scenario === "during widget replacement";
 	const complete = scenario !== "waiting" && !replacing;
@@ -662,7 +678,19 @@ it.each([
 				},
 			],
 		},
-		discovery: { discover: () => promise },
+		discovery: {
+			discover: async () => {
+				await promise;
+				if (pendingRefresh) {
+					return {
+						kind: "unavailable" as const,
+						message: "refreshing",
+						retryable: true,
+					};
+				}
+				return promise;
+			},
+		},
 		writer: {
 			previewGraphEdit: () => ({
 				status: "ready" as const,
@@ -700,6 +728,28 @@ it.each([
 		const c = calls().drafts[0];
 		if (!c) throw Error();
 		act(() => calls().change(c, i, v));
+	}
+	if (scenario === "same revision") {
+		set(1, "2");
+		await act(async () => {
+			resolve({
+				kind: "components",
+				components: [
+					{
+						...component,
+						arguments: component.arguments.map((a, i) =>
+							i
+								? a
+								: { ...a, feeds: ["old", "extra"], choices: ["old", "extra"] },
+						),
+					},
+				],
+			});
+			hook.rerender({ ...remote, graph: { ...remote.graph } });
+		});
+		expect(calls().drafts[0]?.op.arguments[0]?.feeds).toContain("extra");
+		expect(calls().drafts[0]?.values[1]).toBe("2");
+		return;
 	}
 	if (!during || replacing) set(0, "old");
 	hook.rerender({
@@ -745,6 +795,7 @@ it.each([
 				? ["renamed", "old"]
 				: ["renamed"];
 	expect(commitGraphEdit).not.toHaveBeenCalled();
+	if (pendingRefresh) vi.useFakeTimers();
 	await act(async () =>
 		resolve({
 			kind: "components",
@@ -794,6 +845,21 @@ it.each([
 		expect(calls().drafts[0]?.values).toEqual(["", "2", "3"]);
 		expect(calls().drafts[0]?.error).toContain("right");
 	} else if (complete) {
+		if (pendingRefresh) {
+			try {
+				await act(async () => {
+					await vi.advanceTimersByTimeAsync(33000);
+				});
+				expect(calls().drafts[0]?.stale).not.toBe(true);
+				pendingRefresh = false;
+				await act(async () => {
+					await vi.advanceTimersByTimeAsync(1500);
+				});
+			} finally {
+				vi.useRealTimers();
+			}
+		}
+
 		expect(commitGraphEdit).toHaveBeenCalledTimes(1);
 		expect(commitGraphEdit).toHaveBeenCalledWith(
 			expect.objectContaining({
@@ -813,7 +879,7 @@ it.each([
 	}
 });
 
-it.each(["revision", "disconnect"])("blocks wire on %s", (change) => {
+it.each(["revision", "disconnect"])("blocks wire on %s", async (change) => {
 	const commitGraphEdit = vi.fn(async () => ({ status: "unchanged" as const }));
 	const a = {
 		id: "a",
@@ -856,18 +922,30 @@ it.each(["revision", "disconnect"])("blocks wire on %s", (change) => {
 							connect: true,
 						},
 					},
-					discovery: { discover: () => ({ kind: "conflict" }) },
-					writer: {
-						commitGraphEdit,
-						previewGraphEdit: (edit) =>
-							edit.commands[0]?.kind === "swapInputs" &&
-							edit.commands[0].second.nodeId === "d"
-								? {
+					discovery: {
+						discover: async () => ({
+							kind: "targets",
+							choices: [
+								{
+									name: "d.self",
+									target: { nodeId: "d", portId: "self" },
+									command: {
+										kind: "swapInputs",
+										first: { nodeId: "c", portId: "self" },
+										second: { nodeId: "d", portId: "self" },
+									},
+									preview: {
 										status: "ready",
 										description: "swap c and d",
 										affected: ["c", "d"],
-									}
-								: { status: "unchanged" },
+									},
+								},
+							],
+						}),
+					},
+					writer: {
+						commitGraphEdit,
+						previewGraphEdit: () => ({ status: "unchanged" }),
 					},
 				}}
 			>
@@ -878,20 +956,22 @@ it.each(["revision", "disconnect"])("blocks wire on %s", (change) => {
 	const show = HTMLDialogElement.prototype.showModal;
 	HTMLDialogElement.prototype.showModal = function () {
 		this.open = true;
+		this.close = () => {
+			this.open = false;
+			fireEvent(this, new Event("close"));
+		};
 	};
 	try {
 		const { rerender } = render(renderAt(1));
 		fireEvent.click(
 			screen.getByRole("button", { name: "Move a connection to c self" }),
 		);
-		if (change === "disconnect") {
-			rerender(renderAt(1, true));
-			const swap = screen.getByRole("button", {
-				name: /Swap inputs/,
-			}) as HTMLButtonElement;
-			fireEvent.click(swap);
-			expect(commitGraphEdit).not.toHaveBeenCalled();
-			expect(swap.disabled).toBe(true);
+		const swap = await screen.findByRole("button", { name: /Swap inputs/ });
+		rerender(change === "disconnect" ? renderAt(1, true) : renderAt(2));
+		expect(screen.queryByRole("dialog")).toBeNull();
+		fireEvent.click(swap);
+		expect(commitGraphEdit).not.toHaveBeenCalled();
+		if (change === "disconnect")
 			expect(
 				(
 					screen.getByRole("button", {
@@ -899,12 +979,6 @@ it.each(["revision", "disconnect"])("blocks wire on %s", (change) => {
 					}) as HTMLButtonElement
 				).disabled,
 			).toBe(true);
-			return;
-		}
-		rerender(renderAt(2));
-		fireEvent.click(screen.getByRole("button", { name: /Swap inputs/ }));
-		expect(commitGraphEdit).not.toHaveBeenCalled();
-		expect(screen.getByRole("alert").textContent).toContain("Workflow changed");
 	} finally {
 		HTMLDialogElement.prototype.showModal = show;
 	}

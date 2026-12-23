@@ -19,6 +19,7 @@ import {
 	type CanvasEditor,
 	callAdapter,
 	graphChoices,
+	remoteTargets,
 	submit,
 } from "./graph-edit";
 
@@ -228,7 +229,23 @@ export function Outputs({
 	function choices(start: Start) {
 		try {
 			if (session) return discoverChoices(session, start);
-			return remote && canConnect ? graphChoices(remote, start) : [];
+			// During a remote drag use ports only for hit testing. The server previews the drop.
+			if (!remote || !canConnect) return [];
+			return remote.graph.nodes.flatMap((node) =>
+				node.inputs.map(
+					(port) =>
+						({
+							name: node.name + "." + port.id,
+							connection: {
+								...start,
+								to: { stepId: node.id, argument: port.id },
+							},
+							revision: remote.graph.revision,
+							description: "Drop to check this connection",
+							valid: false,
+						}) as Choice,
+				),
+			);
 		} catch (reason) {
 			report(reason instanceof Error ? reason.message : "Input unavailable.");
 			show([]);
@@ -239,6 +256,44 @@ export function Outputs({
 		if (!options) return;
 		report("");
 		show(options);
+	}
+	const requestId = useRef(0);
+	const [checking, check] = useState(false);
+	const graphId = remote?.graph.graphId;
+	const revision = state?.revision;
+	useLayoutEffect(() => {
+		if (graphId === undefined || revision === undefined || !enabled) return;
+		return () => {
+			requestId.current++;
+			if (dialog.current?.open) dialog.current.close();
+		};
+	}, [graphId, revision, enabled]);
+	async function connect(start: Start, drop?: Choice) {
+		if (session || !remote) {
+			open(drop ? [drop] : choices(start));
+			return;
+		}
+		const id = ++requestId.current;
+		check(true);
+		open([]);
+		try {
+			const targets = await remoteTargets(remote, start);
+			if (id !== requestId.current || !dialog.current?.open) return;
+			show(
+				drop
+					? targets.filter(
+							(t) =>
+								t.connection.to.stepId === drop.connection.to.stepId &&
+								t.connection.to.argument === drop.connection.to.argument,
+						)
+					: targets,
+			);
+		} catch (e) {
+			if (id === requestId.current)
+				report(e instanceof Error ? e.message : "Input unavailable.");
+		} finally {
+			if (id === requestId.current) check(false);
+		}
 	}
 	const producer = step.id;
 	const slots = steps.flatMap(
@@ -323,7 +378,8 @@ export function Outputs({
 								o.connection.to.argument ===
 									(port.dataset.argument ?? port.dataset.input),
 						);
-						if (entry) port.dataset.eligible = String(entry.valid);
+						if (entry && (session || entry.accept))
+							port.dataset.eligible = String(entry.valid);
 					}
 				}
 				const r = g.button.getBoundingClientRect();
@@ -350,7 +406,7 @@ export function Outputs({
 					if (hit.choice.accept && !hit.choice.valid)
 						report(hit.choice.description);
 					else if (hit.choice.accept) hit.choice.accept();
-					else open([hit.choice]);
+					else void connect(g.start, hit.choice);
 					return;
 				}
 				if (g.start.from) return;
@@ -396,12 +452,10 @@ export function Outputs({
 						className="output-slot"
 						aria-label={`Move ${step.name} connection to ${consumer.name} ${argument}`}
 						onClick={() =>
-							open(
-								choices({
-									producer,
-									from: { stepId: consumer.id, argument },
-								}),
-							)
+							void connect({
+								producer,
+								from: { stepId: consumer.id, argument },
+							})
 						}
 					>
 						<span className="output-dot" />
@@ -424,7 +478,7 @@ export function Outputs({
 					}
 					connect={
 						canConnect && !disconnected
-							? () => open(choices({ producer }))
+							? () => void connect({ producer })
 							: undefined
 					}
 				/>
@@ -471,7 +525,11 @@ export function Outputs({
 						}}
 						onClose={(event) => {
 							// A queued close event can arrive after a keyboard reopen.
-							if (!event.currentTarget.open) show(undefined);
+							if (!event.currentTarget.open) {
+								requestId.current++;
+								check(false);
+								show(undefined);
+							}
 						}}
 					>
 						<h2 className="text-lg font-semibold">Connect {step.name}</h2>
@@ -480,7 +538,10 @@ export function Outputs({
 								Disconnected. Reopen the project to change connections.
 							</p>
 						)}
-						{!error && !menu.length && <p>No inputs available yet.</p>}
+						{checking && <p role="status">Checking connections…</p>}
+						{!checking && !error && !menu.length && (
+							<p>No inputs available yet.</p>
+						)}
 						{menu.map((item) =>
 							item.valid ? (
 								<button

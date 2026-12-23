@@ -30,7 +30,7 @@ test("reopen a saved scalar module without loading Table", {
 	const { openSession } = await import("./session.mjs");
 	const { trackSource, projectGraph } = await import("./graph.mjs");
 	const saved = await trackSource(
-		"from Standard.Base import all\n\nmain =\n    n = 7\n    n + 0\n",
+		"from Standard.Base import all\n\nmain =\n    n = 7\n    n\n",
 	);
 	const fixture = await createFixture(engine, undefined, saved);
 	t.after(() => fixture.close());
@@ -207,15 +207,15 @@ test("a new project method enters discovery without reopening the project", {
 		revision: 0,
 		types: session.types,
 	});
-	const hasMethod = (consumer = session) =>
-		discoverMethods(consumer, graph, {
+	const hasMethod = () =>
+		discoverMethods(session, graph, {
 			graphId: graph.graphId,
 			revision: 0,
 			context: {
 				kind: "append",
 				producer: { nodeId: graph.nodes[0].id, portId: "result" },
 			},
-		}).components.some((d) => d.name === "studio_rows");
+		}).components?.some((d) => d.name === "studio_rows");
 	assert.equal(hasMethod(), false);
 	const { file } = await loadTooling();
 	const original = session.file.content;
@@ -241,17 +241,13 @@ test("a new project method enters discovery without reopening the project", {
 	assert.ok(received.length, "The raw engine never announced the method");
 	assert.ok(hasMethod(), received.join(","));
 	await replaceSource(session, original);
-	for (let i = 0; i < 60 && hasMethod(); i++) await delay(100);
+	for (let i = 0; i < 60 && hasMethod() !== false; i++) await delay(100);
 	assert.equal(hasMethod(), false);
 	await addMethod();
 	for (let i = 0; i < 60 && !hasMethod(); i++) await delay(100);
 	assert.equal(hasMethod(), true);
-	// Inject a version gap into a second consumer of the real notification stream.
-	const { liveSuggestions, initialSuggestions } = await import("./session.mjs");
-	const prior = session.snapshot;
-	const copy = liveSuggestions(initialSuggestions(prior, []), (reply) =>
-		session.request("search/getSuggestionsDatabase", {}, reply),
-	);
+	// The engine reset is global. Use the production subscriber so exactly
+	// one consumer can trigger a reset and own the rebuilt suggestion IDs.
 	const batches = [];
 	const off = session.on("search/suggestionsDatabaseUpdates", (batch) => {
 		batches.push([
@@ -259,24 +255,20 @@ test("a new project method enters discovery without reopening the project", {
 			batch.updates.length,
 			batch.updates[0]?.suggestion?.module,
 		]);
-		return copy.receive(batch);
 	});
 	try {
-		const resync = copy.receive({
-			currentVersion: prior.currentVersion + 2,
-			updates: [],
-		});
-		assert.equal(copy.snapshot, undefined);
+		const resync = session.refreshSuggestions();
+		assert.equal(session.snapshot, undefined);
 		await resync;
-		for (let i = 0; i < 300 && !copy.snapshot && copy.refreshing; i++)
+		for (let i = 0; i < 300 && !session.snapshot && session.refreshing; i++)
 			await delay(100);
 		assert.ok(
-			copy.snapshot,
+			session.snapshot,
 			"Incomplete refresh. Received " + JSON.stringify(batches),
 		);
 		for (const module of ["Standard.Base.Data.Numbers", "local.Studio.Main"])
 			assert.ok(
-				copy.snapshot?.entries.some(
+				session.snapshot?.entries.some(
 					(e) =>
 						e.suggestion.module === module &&
 						e.suggestion.type === "method" &&
@@ -287,27 +279,20 @@ test("a new project method enters discovery without reopening the project", {
 				module,
 			);
 		assert.ok(
-			copy.snapshot?.entries.some(
+			session.snapshot?.entries.some(
 				(e) =>
 					e.suggestion.module === "Standard.Table.Table" &&
 					e.suggestion.name === "take",
 			),
 			"A refreshed index must include table methods",
 		);
-		// Only the consumer which requested the reset owns the rebuilt IDs.
-		const refreshed = {
-			get snapshot() {
-				return copy.snapshot;
-			},
-			types: session.types,
-		};
-		assert.equal(hasMethod(refreshed), true);
+		assert.equal(hasMethod(), true);
 		await replaceSource(session, original);
-		for (let i = 0; i < 60 && hasMethod(refreshed); i++) await delay(100);
+		for (let i = 0; i < 60 && hasMethod() !== false; i++) await delay(100);
 		assert.equal(
-			hasMethod(refreshed),
+			hasMethod(),
 			false,
-			"removed project method remains available",
+			"removed project method remains available: " + JSON.stringify(batches),
 		);
 	} finally {
 		off();

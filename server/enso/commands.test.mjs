@@ -190,6 +190,38 @@ test("editable discovery accepts general functions, required feeds and omitted a
 	assert.equal(make(["absent"]).status, "rejected");
 	assert.equal(make(["other", "trips"]).status, "rejected");
 	assert.equal(make(["other", "False"]).status, "ready");
+	const existing = {
+		...editable,
+		nodes: [
+			...editable.nodes,
+			{
+				id: "t",
+				name: "t",
+				call: {
+					callee: "trips.combine",
+					args: [
+						{ name: "right", code: "other" },
+						{ name: "flag", code: "trips" },
+					],
+				},
+			},
+		],
+	};
+	const configure = (flag) =>
+		adapter.plan(session, existing, {
+			...edit,
+			commands: [
+				{
+					kind: "configure",
+					nodeId: "t",
+					producer,
+					operationId: d.key,
+					values: ["other", flag, JSON.stringify("changed")],
+				},
+			],
+		});
+	assert.equal(configure("trips").status, "ready");
+	assert.equal(configure("other").status, "rejected");
 	assert.equal(
 		make(["other"], { ...editable, capabilities: {} }).status,
 		"rejected",
@@ -722,6 +754,17 @@ test("positional and receiver wires accept sibling types but respect method over
 				},
 			],
 		}).status;
+	const cached = pair.inputs[1].compatibleSources;
+	pair.inputs[1].compatibleSources = [];
+	assert.equal(move("#1", "Right"), "ready");
+	pair.inputs[1].compatibleSources = cached;
+	const before = db.snapshot;
+	db.snapshot = undefined;
+	nodes[1].outputs[0].type = "Demo.Left";
+	assert.equal(move("self", "Right"), "ready");
+	assert.equal(move("#1", "Right"), "rejected");
+	nodes[1].outputs[0].type = "Demo.Right";
+	db.snapshot = before;
 	assert.equal(move("#1", "Right"), "ready");
 	assert.equal(move("#1", "Extra"), "ready");
 	assert.equal(move("self", "Right"), "ready");
@@ -890,4 +933,27 @@ test("wire eligibility alone cannot fail rollback but a changed binding does", a
 		sameProjection(state("a", ["a", "b"]), state("b", ["a", "b"])),
 		false,
 	);
+});
+test("controls refresh when a late descriptor arrives and only for an installed revision", async () => {
+	const { controlRefresh } = await import("./project.mjs");
+	let receive;
+	const session = {
+		snapshot: { entries: [] },
+		on: (_, fn) => {
+			receive = fn;
+		},
+	};
+	const graph = { revision: 3, nodes: [{}] };
+	const controls = controlRefresh(session, (g) => {
+		g.nodes[0].parameters = session.snapshot.entries[0];
+	});
+	controls.configure(graph);
+	session.snapshot.entries.push({ key: "new" });
+	receive();
+	assert.equal(controls.status(graph, 2, false), undefined);
+	assert.equal(controls.status(graph, 3, true), undefined);
+	assert.deepEqual(controls.status(graph, 3, false).graph.nodes[0].parameters, {
+		key: "new",
+	});
+	assert.equal(controls.status(graph, 3, false), undefined);
 });

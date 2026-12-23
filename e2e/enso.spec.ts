@@ -414,6 +414,16 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 	).toBeVisible();
 	await expect(button("take · from count")).toHaveCount(0);
 	await page.keyboard.press("Escape");
+	await expect(dialog).not.toBeVisible();
+	await button("Add step from count").click({ timeout: 5000 });
+	await dialog.getByRole("searchbox").fill("sqrt");
+	await expect(button("sqrt · from count")).toHaveCount(1);
+	await expect(
+		dialog
+			.locator(".component-choice")
+			.filter({ hasText: "On Standard.Base.Data.Numbers.Number" }),
+	).toHaveCount(1);
+	await page.keyboard.press("Escape");
 	await page.getByLabel("File", { exact: true }).click({ timeout: 5000 });
 
 	await button("Bike trips").click();
@@ -530,6 +540,14 @@ test("live editing functions with feeds and optional arguments", async ({
 	await page.screenshot({ path: test.info().outputPath("enso-arguments.png") });
 	const zipLine = page.locator(".cm-line").filter({ hasText: "trips.zip" });
 	await button("Code").click();
+	let targetQueries = 0;
+	page.on("request", (req) => {
+		if (
+			req.url().endsWith("/api/studio/discover") &&
+			req.postDataJSON()?.context?.kind === "targets"
+		)
+			targetQueries++;
+	});
 	const beforeMove = await zipLine.innerText();
 	expect(beforeMove).toContain("right=drop");
 	await button("Code").click();
@@ -538,6 +556,7 @@ test("live editing functions with feeds and optional arguments", async ({
 		name: /Connect .*trips → zip.right/,
 	});
 	await expect(confirmMove).toBeVisible();
+	expect(targetQueries).toBeGreaterThan(0);
 	await page.screenshot({ path: test.info().outputPath("enso-move.png") });
 	await expect(button("Trace zip right to drop")).toBeAttached();
 	const request = page.waitForRequest("**/api/studio/commit");
@@ -604,7 +623,9 @@ test("live editing functions with feeds and optional arguments", async ({
 	});
 	await editAction(page, "Undo");
 	await expect(card("zip2")).toHaveCount(0);
+	const beforeKeyboard = targetQueries;
 	await dot.press("Enter");
+	await expect.poll(() => targetQueries).toBeGreaterThan(beforeKeyboard);
 	await dialog
 		.getByRole("button", { name: /Swap inputs.*zip.right/ })
 		.press("Enter");
