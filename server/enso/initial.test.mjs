@@ -1204,3 +1204,32 @@ test("restricted recovery requires receiver methods without an executable source
 	});
 	assert.equal(db.snapshot?.currentVersion, 1);
 });
+
+for (const mode of ["editable", "scalar", "restricted"])
+	test(
+		"populated recovery checks required Table sources: " + mode,
+		async () => {
+			let requiresTable = mode !== "scalar";
+			const entries = [
+				...coreMethods(),
+				...concurrentBatches(false)[2].updates.filter((u) => u.id !== 103),
+			].map(({ id, suggestion }) => ({ id, suggestion }));
+			const db = session.liveSuggestions(
+				session.initialSuggestions({ currentVersion: 1, entries: [] }, []),
+				async () => ({ currentVersion: 8, entries }),
+				() => requiresTable,
+				mode !== "restricted",
+			);
+			await db.receive({ currentVersion: 8, updates: [] });
+			if (mode === "scalar") {
+				assert.equal(db.snapshot?.currentVersion, 8);
+				requiresTable = true;
+			}
+			if (mode !== "restricted") {
+				assert.equal(db.refreshing, true);
+				assert.equal(db.snapshot, undefined);
+				await db.receive({ currentVersion: 9, updates: [tableNew()] });
+			}
+			assert.ok(db.snapshot);
+		},
+	);
