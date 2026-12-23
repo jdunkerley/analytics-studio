@@ -514,7 +514,11 @@ test(
 			code.replace("    count\n", "    helper count\n"),
 		);
 		await assert.rejects(
-			editSource(source, { kind: "create", name: "helper", values: ["[]"] }),
+			editSource(
+				source,
+				{ kind: "create", name: "helper", values: ["[]"] },
+				tablePlan,
+			),
 			/result/,
 		);
 	},
