@@ -1454,3 +1454,49 @@ test("an import added during a snapshot load gets a quiet retry", async (t) => {
 	assert.equal(db.snapshot?.currentVersion, 2);
 	db.stop();
 });
+test("active startup batches keep the quiet retry available past five seconds", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"] });
+	const updates = [];
+	let loads = 0;
+	const db = await session.waitForSuggestions(
+		async () => {
+			assert.equal(++loads, 1, "active stream was restarted");
+			return { currentVersion: 1, entries: [] };
+		},
+		updates,
+		new AbortController().signal,
+		(entries) => entries.size === 3,
+		async () => {
+			t.mock.timers.tick(3000);
+			updates.push({
+				currentVersion: updates.length + 2,
+				updates: [[...coreMethods(), tableNew()][updates.length]],
+			});
+			assert.ok(Date.now() <= 9000);
+		},
+	);
+	assert.equal(db.entries.size, 3);
+});
+
+test("quiet startup exposes unsupported Table.new for inspection without blocking Code", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"] });
+	const unsupported = tableNew();
+	unsupported.suggestion.arguments = [];
+	const entries = [
+		...coreMethods(),
+		...concurrentBatches(false)[2].updates.filter((u) => u.id !== 103),
+		unsupported,
+	].map(({ id, suggestion }) => ({ id, suggestion }));
+	const db = await session.waitForSuggestions(
+		async () => ({ currentVersion: 1, entries }),
+		[],
+		new AbortController().signal,
+		(items, quiet) => session.suggestionsReady(items, true, true, quiet),
+		async () => {
+			t.mock.timers.tick(100);
+			assert.ok(Date.now() <= 5100, "unsupported signature blocked startup");
+		},
+	);
+	assert.equal(Date.now(), 5000);
+	assert.equal(db.entries.get(103).suggestion.arguments.length, 0);
+});

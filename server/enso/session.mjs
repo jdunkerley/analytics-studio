@@ -335,7 +335,7 @@ export function initialSuggestions(
 }
 // A streamed reset has no completion event. Wait for the project and the
 // receiver families the example exposes, regardless of notification order.
-function suggestionsReady(entries, needsTable, editable) {
+export function suggestionsReady(entries, needsTable, editable, quiet = false) {
 	let project = false,
 		number = !needsTable,
 		source = !needsTable || !editable,
@@ -345,7 +345,8 @@ function suggestionsReady(entries, needsTable, editable) {
 			source = methods(
 				{ entries: [{ suggestion: s }] },
 				{ modules: ["Standard.Table.Table"], sources: true },
-			).some((d) => supported(d, true));
+				// Once startup settles, discovery can explain an unsupported signature.
+			).some((d) => supported(d, true) || (quiet && d.label === "Table.new"));
 		}
 		if (s.type === "method" && !s.fromCatalogue) {
 			if (s.module === "local.Studio.Main" && s.name === "main") project = true;
@@ -739,11 +740,12 @@ export async function openSession({
 			request,
 			updates,
 			startup,
-			(entries) =>
+			(entries, quiet) =>
 				suggestionsReady(
 					entries,
 					imports.includes("Standard.Table.Table"),
 					editable,
+					quiet,
 				),
 			timers.setTimeout,
 			(index) => {
@@ -937,25 +939,27 @@ export async function waitForSuggestions(
 		));
 		while (true) {
 			startup.throwIfAborted();
+			if (processed < updates.length) incompleteSince = undefined;
 			while (processed < updates.length)
 				index.merge(updates[processed++], true);
 			if (index.pendingVersion !== heldVersion) {
 				heldVersion = index.pendingVersion;
 				heldSince = heldVersion === undefined ? undefined : Date.now();
 			}
+			const quiet =
+				incompleteSince !== undefined && Date.now() - incompleteSince >= 5000;
 			waitingForTypes =
-				!index.invalid && heldVersion === undefined && ready(index.entries);
+				!index.invalid &&
+				heldVersion === undefined &&
+				ready(index.entries, quiet);
 			if (waitingForTypes && typesReady()) break;
 			// The first library stream may be slow. Reserve one database-only reload
 			// for missing suggestions, never for outstanding execution types.
-			if (waitingForTypes || heldVersion !== undefined)
-				incompleteSince = undefined;
+			if (heldVersion !== undefined) incompleteSince = undefined;
 			else incompleteSince ??= Date.now();
 			if (
 				index.invalid ||
-				(retries &&
-					incompleteSince !== undefined &&
-					Date.now() - incompleteSince >= 5000) ||
+				(retries && quiet && !waitingForTypes) ||
 				(retries && heldSince !== undefined && Date.now() - heldSince >= 1000)
 			) {
 				if (!retries) throw Error("Incomplete initial suggestion stream.");
@@ -965,6 +969,7 @@ export async function waitForSuggestions(
 					updates,
 					0,
 				));
+				incompleteSince = undefined;
 				heldVersion = undefined;
 				heldSince = undefined;
 				continue;
