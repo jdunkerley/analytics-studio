@@ -500,6 +500,37 @@ test("maps concrete suggestions to inline controls without guessing union litera
 
 import { displayValue } from "./literals.mjs";
 
+test("only required passwords prevent creating a call", () => {
+	for (const hasDefault of [true, false]) {
+		const db = {
+			snapshot: {
+				entries: [
+					{
+						suggestion: {
+							...suggestion,
+							arguments: [
+								{
+									name: "password",
+									reprType: "Standard.Base.Data.Text.Text",
+									hasDefault,
+								},
+							],
+						},
+					},
+				],
+			},
+		};
+		const [d] = discoverMethods(
+			db,
+			{ ...graph, capabilities: { editSource: true } },
+			{ ...graph, context: { kind: "append", producer } },
+		).components;
+		assert.equal(
+			d.unavailable,
+			hasDefault ? undefined : "Secure binding unavailable.",
+		);
+	}
+});
 test("password defaults never reach descriptor keys or hints", () => {
 	const args = [
 		{
