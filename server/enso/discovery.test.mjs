@@ -180,3 +180,41 @@ test("include parent receiver methods once even with cyclic type metadata", () =
 		[parent],
 	);
 });
+
+test("child overrides hide ancestor names and retain distinct same-level extensions", () => {
+	const child = "Demo.Tables.Integer",
+		parent = "Demo.Tables.Number";
+	const db = snapshot(
+		{ ...method, selfType: parent },
+		{ ...method, selfType: parent, name: "other" },
+		{
+			type: "type",
+			module: "Demo.Tables",
+			name: "Integer",
+			parentType: parent,
+		},
+		{ ...method, selfType: child },
+		{ ...method, selfType: child, module: "Standard.Base" },
+	);
+	const result = discoverMethods(
+		{ snapshot: db, types: new Map([["n", [child]]]) },
+		{
+			graphId: "g",
+			revision: 1,
+			nodes: [{ id: "n", outputs: [{ id: "out" }] }],
+		},
+		{
+			graphId: "g",
+			revision: 1,
+			context: { kind: "append", producer: { nodeId: "n", portId: "out" } },
+		},
+	);
+	assert.deepEqual(
+		result.components.map((c) => [c.receiverType, c.name]),
+		[
+			[child, "choose"],
+			[child, "choose"],
+			[parent, "other"],
+		],
+	);
+});

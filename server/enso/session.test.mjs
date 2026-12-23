@@ -241,4 +241,31 @@ test("a new project method enters discovery without reopening the project", {
 	await replaceSource(session, original);
 	for (let i = 0; i < 60 && hasMethod(); i++) await delay(100);
 	assert.equal(hasMethod(), false, "removed project method remains available");
+	// Inject a version gap into a second consumer of the real notification stream.
+	const { liveSuggestions, initialSuggestions } = await import("./session.mjs");
+	const prior = session.snapshot;
+	const copy = liveSuggestions(initialSuggestions(prior, []), () =>
+		session.request("search/getSuggestionsDatabase"),
+	);
+	const off = session.on("search/suggestionsDatabaseUpdates", copy.receive);
+	try {
+		const resync = copy.receive({
+			currentVersion: prior.currentVersion + 2,
+			updates: [],
+		});
+		assert.equal(copy.snapshot, undefined);
+		await resync;
+		for (let i = 0; i < 300 && !copy.snapshot && copy.refreshing; i++)
+			await delay(100);
+		assert.ok(
+			copy.snapshot?.entries.some(
+				(e) =>
+					e.suggestion.module === "Standard.Table.Table" &&
+					e.suggestion.name === "take",
+			),
+			"A refreshed index must include table methods",
+		);
+	} finally {
+		off();
+	}
 });
