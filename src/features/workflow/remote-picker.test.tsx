@@ -613,6 +613,7 @@ it.each([
 	"during refresh",
 	"same revision",
 	"unavailable once",
+	"metadata pending",
 	"during mixed",
 	"during reuse",
 	"during typed reuse",
@@ -621,7 +622,8 @@ it.each([
 	"during widget replacement",
 	"during widget focus",
 ])("handles delayed feed rediscovery: %s", async (scenario) => {
-	let pendingRefresh = scenario === "unavailable once";
+	const metadata = scenario === "metadata pending";
+	let pendingRefresh = metadata || scenario === "unavailable once";
 	const focused = scenario === "during widget focus";
 	const replacing = focused || scenario === "during widget replacement";
 	const complete = scenario !== "waiting" && !replacing;
@@ -756,7 +758,7 @@ it.each([
 		...remote,
 		graph: {
 			...remote.graph,
-			revision: 2,
+			revision: metadata ? 1 : 2,
 			nodes: remote.graph.nodes.flatMap((n) => [
 				...(removed ? [] : [{ ...n, name: "renamed" }]),
 				...(reuse ? [{ ...n, id: "different" }] : []),
@@ -863,7 +865,7 @@ it.each([
 		expect(commitGraphEdit).toHaveBeenCalledTimes(1);
 		expect(commitGraphEdit).toHaveBeenCalledWith(
 			expect.objectContaining({
-				baseRevision: 2,
+				baseRevision: metadata ? 1 : 2,
 				commands: [
 					expect.objectContaining({
 						kind: "create",
@@ -967,6 +969,7 @@ it.each(["revision", "disconnect"])("blocks wire on %s", async (change) => {
 			screen.getByRole("button", { name: "Move a connection to c self" }),
 		);
 		const swap = await screen.findByRole("button", { name: /Swap inputs/ });
+		expect(document.activeElement).toBe(swap);
 		rerender(change === "disconnect" ? renderAt(1, true) : renderAt(2));
 		expect(screen.queryByRole("dialog")).toBeNull();
 		fireEvent.click(swap);

@@ -206,6 +206,7 @@ export function useCalls(
 				} else throw Error("This project is read-only.");
 			},
 			!immediate,
+			!local && !immediate && c.choiceGraph !== graph,
 		);
 	}
 	const resume = useEffectEvent((c: Call) => {
@@ -218,10 +219,11 @@ export function useCalls(
 				c.submitAfterRefresh &&
 				!c.stale &&
 				c.graphId === graph.graphId &&
-				c.revision === graph.revision,
+				c.revision === graph.revision &&
+				(local || immediate || c.choiceGraph === graph),
 		);
 		if (ready) resume(ready);
-	}, [drafts, graph, pending, locked]);
+	}, [drafts, graph, pending, locked, local, immediate]);
 	function start(op: Choice) {
 		const id = crypto.randomUUID();
 		const { name, values } = startCall(

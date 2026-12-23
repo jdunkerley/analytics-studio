@@ -135,6 +135,7 @@ export class CallSession {
 		card: CallDraft,
 		write: () => Promise<void>,
 		showPending = true,
+		awaitingMetadata = false,
 	) {
 		const { graph, drafts, pending } = this.state;
 		if (pending !== undefined || card.stale) return;
@@ -149,7 +150,7 @@ export class CallSession {
 			!!graph &&
 			graph.graphId === card.graphId &&
 			!card.existing &&
-			graph.revision !== card.revision;
+			(graph.revision !== card.revision || awaitingMetadata);
 		if (incomplete || waiting) {
 			this.publish({
 				removed: [],
