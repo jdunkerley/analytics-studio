@@ -110,6 +110,17 @@ export function AddStep({
 	const [opening, setOpening] = useState<number>();
 	const open = opening !== undefined;
 	useAnchor(dialog, trigger, open);
+	const restoreFocus = useRef(false);
+	// Wait for the form to unregister and the opener to become enabled.
+	useLayoutEffect(() => {
+		if (open || disabled || !restoreFocus.current) return;
+		restoreFocus.current = false;
+		if (
+			document.activeElement === document.body ||
+			dialog.current?.contains(document.activeElement)
+		)
+			trigger.current?.focus();
+	}, [open, disabled, trigger]);
 	const [choice, choose] = useState<Choice>();
 	const [name, rename] = useState("");
 	const [values, setValues] = useState<string[]>([]);
@@ -258,6 +269,7 @@ export function AddStep({
 							?.closest(".canvas")
 							?.querySelector(".step form:not(dialog form)"),
 					);
+					restoreFocus.current = false;
 					openedAt.current = revision;
 					setOpening((previous) => (previous ?? 0) + 1);
 					choose(undefined);
@@ -281,6 +293,7 @@ export function AddStep({
 				aria-describedby={editingCard ? hint : undefined}
 				onCancel={(e) => {
 					if (pending && !disconnected) e.preventDefault();
+					else restoreFocus.current = !!remote;
 				}}
 				className="component-panel"
 			>
@@ -529,7 +542,10 @@ export function AddStep({
 					type="button"
 					disabled={pending && !disconnected}
 					className="disclosure mt-3"
-					onClick={() => dialog.current?.close()}
+					onClick={() => {
+						restoreFocus.current = !!remote;
+						dialog.current?.close();
+					}}
 				>
 					Cancel
 				</button>
