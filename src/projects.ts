@@ -361,11 +361,14 @@ function localProject(onLost?: () => void): Project {
 		discovery: {
 			async discover(query) {
 				const key =
-					query.context.kind === "source"
-						? "source"
-						: query.context.kind === "append"
-							? outputKey(query.context.producer)
-							: undefined;
+					"configureNodeId" in query.context &&
+					query.context.configureNodeId !== undefined
+						? JSON.stringify(["configure", query.context])
+						: query.context.kind === "source"
+							? "source"
+							: query.context.kind === "append"
+								? outputKey(query.context.producer)
+								: undefined;
 				const request = ++sequence;
 				const result: DiscoveryResult = await send("discover", query);
 				if (

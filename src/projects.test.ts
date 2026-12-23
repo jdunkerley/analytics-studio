@@ -413,89 +413,96 @@ it("refreshes missing controls on a heartbeat only for the confirmed graph and r
 	}
 });
 
-it.each(["first pending", "second pending", "newer retry", "older success"])(
-	"keeps the latest usable discovery result: %s",
-	async (order) => {
-		vi.stubEnv("STUDIO_LOCAL", "1");
-		const graph = {
+it.each([
+	"first pending",
+	"second pending",
+	"newer retry",
+	"older success",
+	"configure",
+])("keeps the latest usable discovery result: %s", async (order) => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	const graph = {
+		graphId: "g",
+		revision: 1,
+		capabilities: { editSource: true, createSource: true },
+		nodes: [],
+	};
+	let release!: (r: Response) => void;
+	let reads = 0;
+	vi.stubGlobal("fetch", async (url: string) => {
+		if (!url.endsWith("/discover"))
+			return Response.json({
+				graph,
+				snapshot: { source: "", steps: [], logs: [] },
+			});
+		if (++reads === (order === "second pending" ? 2 : 1)) {
+			return new Promise<Response>((done) => {
+				release = done;
+			});
+		}
+		if (order === "newer retry")
+			return Response.json({
+				kind: "unavailable",
+				retryable: true,
+				message: "waiting",
+			});
+		return Response.json({
+			kind: "components",
+			components: [{ key: order === "configure" ? "existing" : "fresh" }],
+		});
+	});
+	const { providers } = await import("./projects");
+	const project = providers.enso?.connect();
+	if (!project) throw Error();
+	try {
+		await project.readWorkflow();
+		const query = {
 			graphId: "g",
 			revision: 1,
-			capabilities: { editSource: true, createSource: true },
-			nodes: [],
+			context: { kind: "source" as const },
 		};
-		let release!: (r: Response) => void;
-		let reads = 0;
-		vi.stubGlobal("fetch", async (url: string) => {
-			if (!url.endsWith("/discover"))
-				return Response.json({
-					graph,
-					snapshot: { source: "", steps: [], logs: [] },
-				});
-			if (++reads === (order === "second pending" ? 2 : 1)) {
-				return new Promise<Response>((done) => {
-					release = done;
-				});
-			}
-			if (order === "newer retry")
-				return Response.json({
-					kind: "unavailable",
-					retryable: true,
-					message: "waiting",
-				});
-			return Response.json({
+		const old = project.discovery.discover(query);
+		const second = project.discovery.discover(
+			order === "configure"
+				? { ...query, context: { kind: "source", configureNodeId: "existing" } }
+				: query,
+		);
+		if (order === "second pending") await old;
+		else {
+			await second;
+			release(
+				Response.json(
+					order === "first pending"
+						? { kind: "unavailable", retryable: true, message: "waiting" }
+						: {
+								kind: "components",
+								components: [
+									{ key: order === "older success" ? "obsolete" : "fresh" },
+								],
+							},
+				),
+			);
+			expect(await old).toMatchObject({
 				kind: "components",
 				components: [{ key: "fresh" }],
 			});
-		});
-		const { providers } = await import("./projects");
-		const project = providers.enso?.connect();
-		if (!project) throw Error();
-		try {
-			await project.readWorkflow();
-			const query = {
-				graphId: "g",
-				revision: 1,
-				context: { kind: "source" as const },
-			};
-			const old = project.discovery.discover(query);
-			const second = project.discovery.discover(query);
-			if (order === "second pending") await old;
-			else {
-				await second;
-				release(
-					Response.json(
-						order === "first pending"
-							? { kind: "unavailable", retryable: true, message: "waiting" }
-							: {
-									kind: "components",
-									components: [
-										{ key: order === "older success" ? "obsolete" : "fresh" },
-									],
-								},
-					),
-				);
-				expect(await old).toMatchObject({
-					kind: "components",
-					components: [{ key: "fresh" }],
-				});
-			}
-			expect(
-				await project.previewGraphEdit({
-					graphId: "g",
-					baseRevision: 1,
-					commands: [
-						{ kind: "create", operationId: "fresh", name: "x", values: [] },
-					],
-				}),
-			).toMatchObject({ status: "ready" });
-			if (order === "second pending") {
-				release(Response.json({ kind: "components", components: [] }));
-				await second;
-			}
-		} finally {
-			project.close();
-			vi.unstubAllGlobals();
-			vi.unstubAllEnvs();
 		}
-	},
-);
+		expect(
+			await project.previewGraphEdit({
+				graphId: "g",
+				baseRevision: 1,
+				commands: [
+					{ kind: "create", operationId: "fresh", name: "x", values: [] },
+				],
+			}),
+		).toMatchObject({ status: "ready" });
+		if (order === "second pending") {
+			release(Response.json({ kind: "components", components: [] }));
+			await second;
+		}
+	} finally {
+		project.close();
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	}
+});

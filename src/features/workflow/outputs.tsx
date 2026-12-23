@@ -190,7 +190,10 @@ export function Outputs({
 	const card = useContext(CardForm);
 	const disconnected = useContext(Disconnected);
 	const enabled =
-		!disconnected && !!picker && state?.status === "applied" && !card.open;
+		!disconnected &&
+		!!picker &&
+		state?.status === "applied" &&
+		(!card.open || pending);
 	const cancel = useCallback(() => {
 		const g = gesture.current;
 		gesture.current = null;
@@ -563,6 +566,7 @@ export function Outputs({
 									key={item.name}
 									onClick={async () => {
 										setPending(true);
+										if (remote) calls?.setWirePending(true);
 										try {
 											if (!enabled) throw Error("Input unavailable.");
 											if (item.edit) {
@@ -593,6 +597,7 @@ export function Outputs({
 											);
 										} finally {
 											setPending(false);
+											if (remote) calls?.setWirePending(false);
 										}
 									}}
 								>
