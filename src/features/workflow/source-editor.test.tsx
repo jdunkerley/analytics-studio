@@ -1,4 +1,4 @@
-import { undoDepth } from "@codemirror/commands";
+import { undo, undoDepth } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import {
 	act,
@@ -147,7 +147,7 @@ it("blocks writes after disconnect but keeps the draft available", async () => {
 	expect(view.state.sliceDoc()).toBe("n = 2");
 });
 
-it("leaves committed edits to project undo while preserving the cursor", async () => {
+it("retains local undo and the cursor after automatic confirmation", async () => {
 	const { view, ui, props, applySource } = await startDraft();
 	act(() => view.dispatch({ selection: { anchor: 4 } }));
 	applySource.mockImplementation(async (source) => {
@@ -165,7 +165,11 @@ it("leaves committed edits to project undo while preserving the cursor", async (
 	await waitFor(() => expect(applySource).toHaveBeenCalledOnce());
 	expect(view.state.sliceDoc()).toBe("n = 2");
 	expect(view.state.selection.main.head).toBe(4);
-	expect(undoDepth(view.state)).toBe(0);
+	expect(undoDepth(view.state)).toBe(1);
+	act(() => {
+		undo(view);
+	});
+	expect(view.state.sliceDoc()).toBe("n = 1");
 });
 
 it("keeps the current project if the user cancels leaving a draft", async () => {
@@ -278,4 +282,31 @@ it("requires explicit consent, coalesces typing and clears timers on unmount", a
 	} finally {
 		vi.useRealTimers();
 	}
+});
+
+it("pauses automatic submission throughout composition", async () => {
+	const { view, applySource } = await startDraft();
+	fireEvent.compositionStart(view.contentDOM);
+	await new Promise((resolve) => setTimeout(resolve, 500));
+	expect(applySource).not.toHaveBeenCalled();
+	applySource.mockRejectedValueOnce(Error("test"));
+	fireEvent.compositionEnd(view.contentDOM);
+	await waitFor(() => expect(applySource).toHaveBeenCalledOnce());
+});
+it("isolates undo across a pending automatic write", async () => {
+	const { view, applySource } = await startDraft();
+	let finish!: () => void;
+	applySource.mockReturnValue(
+		new Promise((resolve) => {
+			finish = () =>
+				resolve({ snapshot: { ...snapshot, source: "n = 2" }, revision: 8 });
+		}),
+	);
+	await waitFor(() => expect(applySource).toHaveBeenCalledOnce());
+	act(() => view.dispatch({ changes: { from: 5, insert: "3" } }));
+	await act(async () => finish());
+	act(() => {
+		undo(view);
+	});
+	expect(view.state.sliceDoc()).toBe("n = 2");
 });

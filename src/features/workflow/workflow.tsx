@@ -167,18 +167,26 @@ export function Workflow({
 			window.removeEventListener("beforeunload", warn);
 		};
 	}, [dirty, guard, blockSwitch, form]);
+	const [composing, setComposing] = useState(false);
 	const lastKeystroke = useRef(0);
 	function changeDraft(source: string) {
 		lastKeystroke.current = Date.now();
 		session?.change(source);
 	}
 	useLayoutEffect(() => {
-		if (!session || paused || locked || conflict || draft?.status !== "draft")
+		if (
+			composing ||
+			!session ||
+			paused ||
+			locked ||
+			conflict ||
+			draft?.status !== "draft"
+		)
 			return;
 		const delay = Math.max(0, lastKeystroke.current + 400 - Date.now());
 		const timer = setTimeout(() => void session.apply(), delay);
 		return () => clearTimeout(timer);
-	}, [session, paused, locked, conflict, draft]);
+	}, [session, paused, locked, conflict, draft, composing]);
 	const canDraft = !!session;
 	const drawer = useId();
 	const previewFor = cardResults(
@@ -354,7 +362,14 @@ export function Workflow({
 					className="max-h-[35dvh] overflow-auto border-t border-line px-5 py-4 text-sm leading-6"
 				>
 					{editorState && (
-						<div hidden={panel !== "Code"}>
+						<div
+							hidden={panel !== "Code"}
+							onCompositionStartCapture={() => setComposing(true)}
+							onCompositionEndCapture={() => {
+								lastKeystroke.current = Date.now();
+								setComposing(false);
+							}}
+						>
 							<EditorBoundary>
 								<Suspense fallback="Opening editor…">
 									<SourceEditor
@@ -362,7 +377,9 @@ export function Workflow({
 										consume={setRequest}
 										session={editing?.session}
 										onDraft={changeDraft}
-										onRestore={dirty ? () => session?.discard() : undefined}
+										onRestore={
+											dirty && !lost ? () => session?.discard() : undefined
+										}
 										locked={!!canDraft && locked}
 										formOpen={canDraft ? !!form : undefined}
 										request={request}

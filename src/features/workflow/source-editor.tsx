@@ -9,6 +9,7 @@ import {
 	history,
 	historyKeymap,
 	invertedEffects,
+	isolateHistory,
 } from "@codemirror/commands";
 import {
 	type ChangeSet,
@@ -77,7 +78,9 @@ function coordinates(source: string, range: Step["range"]) {
 	return { anchor: offset(range.from), head: offset(range.to) };
 }
 
-type DocumentState = Pick<SessionState, "snapshot" | "source">;
+type DocumentState = Pick<SessionState, "snapshot" | "source"> & {
+	status?: string;
+};
 
 function stepAt(state: DocumentState, selection: { from: number; to: number }) {
 	return state.snapshot.steps.find(({ range }) => {
@@ -116,7 +119,7 @@ export default function SourceEditor({
 	const external = useRef(false);
 	// Track raw text because CodeMirror normalizes CRLF to LF.
 	const editorSource = useRef(state.source);
-	const confirmed = useRef(state.snapshot);
+
 	const pendingSelection = useRef(false);
 	const documentState = useRef({ state, onDraft, onRestore, locked, formOpen });
 	useLayoutEffect(() => {
@@ -304,22 +307,23 @@ export default function SourceEditor({
 		};
 	}, [session, onSelect]);
 	useLayoutEffect(() => {
+		if (!session && state.status === "pending")
+			editor.current?.dispatch({ annotations: isolateHistory.of("after") });
+	}, [session, state.status]);
+	useLayoutEffect(() => {
 		const view = editor.current;
 		if (!view) return;
 		const { source, snapshot } = state;
 		const replaced = editorSource.current !== source;
-		const committed =
-			!session && snapshot.source === source && confirmed.current !== snapshot;
-		if (committed) confirmed.current = snapshot;
-		if (replaced || committed) {
+		if (replaced) {
 			editorSource.current = source;
-			external.current = replaced;
-			if (replaced) pendingSelection.current = false;
+			external.current = true;
+			pendingSelection.current = false;
 			// History from a different document revision must not leak into local undo.
 			view.setState(
 				EditorState.create({
 					doc: source,
-					selection: replaced ? undefined : view.state.selection,
+
 					extensions: extensions.current,
 				}),
 			);
@@ -338,7 +342,7 @@ export default function SourceEditor({
 			);
 			if (selection) view.dispatch({ selection, scrollIntoView: true });
 		}
-	}, [state, selected, onSelect, session]);
+	}, [state, selected, onSelect]);
 	useLayoutEffect(() => {
 		const view = editor.current;
 		if (!view || state.snapshot.source !== state.source) return;

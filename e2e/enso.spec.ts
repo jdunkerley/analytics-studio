@@ -17,7 +17,8 @@ test("live editing keeps member links, source, previews and history together", a
 	const warnings: string[] = [];
 	page.on("dialog", async (d) => {
 		warnings.push(d.message());
-		await d.accept();
+		if (warnings.length === 1) await d.dismiss();
+		else await d.accept();
 	});
 	await page.goto("/");
 	const switchTo = async (name: string) => {
@@ -50,7 +51,15 @@ test("live editing keeps member links, source, previews and history together", a
 			release();
 		}
 	}
-	await button("Rename trips").click({ timeout: 120000 });
+	await expect(button("Rename trips")).toBeVisible({ timeout: 120000 });
+	await button("Code").click();
+	const enable = button("Enable live editing");
+	await enable.click();
+	await expect(page.getByText("Live editing paused")).toBeVisible();
+	await enable.click();
+	await expect(enable).toBeHidden();
+	await button("Code").click();
+	await button("Rename trips").click();
 	const name = page.getByLabel("Name", { exact: true });
 	await name.fill("rides");
 	await checkSwitchDuringWrite("commit", () => name.press("Enter"));
@@ -190,7 +199,7 @@ test("live editing keeps member links, source, previews and history together", a
 	await expect(card("size")).toContainText("1", { timeout: 120000 });
 	expect(
 		warnings.filter((message) => message.includes("files and the network")),
-	).toHaveLength(2);
+	).toHaveLength(3);
 	await expect(button("Trace count self to rides")).toBeVisible();
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.emulateMedia({ colorScheme: "dark" });
