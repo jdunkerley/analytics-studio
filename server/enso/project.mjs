@@ -22,8 +22,8 @@ async function openProject(signal, saved, save) {
 		view = await openResults(session);
 		signal.throwIfAborted();
 		const graphId = randomUUID();
-		async function project(revision) {
-			const graph = await projectGraph(session.file.content, {
+		async function project(revision, content = session.file.content) {
+			const graph = await projectGraph(content, {
 				graphId,
 				revision,
 				types: session.types,
@@ -33,7 +33,7 @@ async function openProject(signal, saved, save) {
 				results.outputs.map(({ output, preview }) => [output.nodeId, preview]),
 			);
 			const { file } = await loadTooling();
-			const source = file.splitFileContents(session.file.content).code;
+			const source = file.splitFileContents(content).code;
 			const steps = graph.nodes.map(({ id, name, expression, inputs }) => {
 				const result = previews.get(id);
 				if (!result) throw Error("Result unavailable.");
@@ -64,6 +64,14 @@ async function openProject(signal, saved, save) {
 					"Restored project differs from the last confirmed revision.",
 				);
 		}
+		async function apply(content) {
+			let candidate;
+			await replaceSource(session, content, verifyRestored, async () => {
+				candidate = await project(state.graph.revision + 1, content);
+			});
+			state = candidate;
+			save(content);
+		}
 		function history() {
 			return { canUndo: past.length > 0, canRedo: future.length > 0 };
 		}
@@ -85,9 +93,7 @@ async function openProject(signal, saved, save) {
 				busy = true;
 				try {
 					const previous = session.file.content;
-					await replaceSource(session, from.at(-1), verifyRestored);
-					state = await project(state.graph.revision + 1);
-					save(session.file.content);
+					await apply(from.at(-1));
 					from.pop();
 					to.push(previous);
 					return {
@@ -126,9 +132,7 @@ async function openProject(signal, saved, save) {
 						name,
 						values,
 					});
-					await replaceSource(session, content, verifyRestored);
-					state = await project(state.graph.revision + 1);
-					save(session.file.content);
+					await apply(content);
 					past.push(previous);
 					future.length = 0;
 					const added = state.graph.nodes.find((n) => n.name === name);

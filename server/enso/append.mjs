@@ -1,48 +1,8 @@
-import { ensoInteger } from "../../src/enso-integer.ts";
+import { argumentsFor, identifier } from "../../src/enso-append.ts";
+
+export { argumentsFor, identifier };
+
 import { loadTooling } from "./graph.mjs";
-
-export function identifier(name) {
-	if (
-		typeof name !== "string" ||
-		!/^[a-z][a-zA-Z0-9_]*$/.test(name) ||
-		[
-			"type",
-			"import",
-			"export",
-			"from",
-			"as",
-			"all",
-			"hiding",
-			"case",
-			"of",
-			"private",
-			"foreign",
-			"in",
-		].includes(name)
-	)
-		throw Error("Invalid identifier.");
-	return name;
-}
-
-export function argumentsFor(parameters, values) {
-	if (!Array.isArray(values) || values.length > parameters.length)
-		throw Error("Unexpected method arguments.");
-	const args = [];
-	for (const [i, param] of parameters.entries()) {
-		const value = values[i];
-		if (i >= values.length || value === "") {
-			if (!param.optional) throw Error("A required value is missing.");
-			continue;
-		}
-		if (args.length !== i)
-			throw Error("Only trailing defaults may be omitted.");
-		const parsed = ensoInteger(value);
-		if (parsed === undefined) throw Error("Expected a safe integer.");
-		args.push(parsed);
-	}
-	return args;
-}
-
 // Accept only a descriptor selected by the server for the current receiver.
 export async function appendMethod(
 	content,

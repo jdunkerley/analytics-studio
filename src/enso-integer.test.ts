@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ensoInteger } from "./enso-integer";
+import { ensoInteger } from "./enso-append";
 
 test("Enso accepts only safe whole numbers and their decimal spellings", () => {
 	for (const n of [-2, 0, Number.MAX_SAFE_INTEGER]) {

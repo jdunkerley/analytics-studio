@@ -1,11 +1,13 @@
 import type {
+	ComponentDescriptor,
+	DiscoveryResult,
 	GraphDiscovery,
 	GraphEditor,
 	GraphSnapshot,
 	WorkflowClient,
 	WorkflowSnapshot,
 } from "@analytics-studio/sdk";
-import { ensoInteger } from "./enso-integer";
+import { validateAppend } from "./enso-append";
 export interface Project extends WorkflowClient, GraphEditor {
 	snapshot(): WorkflowSnapshot;
 	readonly canUndo: boolean;
@@ -84,7 +86,9 @@ function localProject(onLost?: () => void): Project {
 				clearTimeout(timer);
 				onLost?.();
 			}
-			throw Error("Connection lost. Reopen the project.");
+			throw Error(
+				"Connection lost. Switch projects and reopen Enso tables from File.",
+			);
 		}
 	}
 	function monitor() {
@@ -111,6 +115,10 @@ function localProject(onLost?: () => void): Project {
 		}
 	}
 	window.addEventListener("pagehide", close);
+	const menus = new Map<string, readonly ComponentDescriptor[]>();
+	function outputKey({ nodeId, portId }: { nodeId: string; portId: string }) {
+		return JSON.stringify([nodeId, portId]);
+	}
 	let graph: GraphSnapshot;
 	let snapshot: WorkflowSnapshot;
 	let canUndo = false,
@@ -121,6 +129,7 @@ function localProject(onLost?: () => void): Project {
 		canUndo: boolean;
 		canRedo: boolean;
 	}) {
+		menus.clear();
 		({ graph, snapshot, canUndo, canRedo } = data);
 	}
 	return {
@@ -167,11 +176,28 @@ function localProject(onLost?: () => void): Project {
 				return { status: "rejected", message: "Choose a method and receiver." };
 			if (!command.name.trim())
 				return { status: "rejected", message: "Enter a step name." };
-			if (command.values.some((v) => v !== "" && ensoInteger(v) === undefined))
+			const method = menus
+				.get(outputKey(command.producer))
+				?.find((d) => d.key === command.operationId);
+			if (!method || method.unavailable)
 				return {
 					status: "rejected",
-					message: "This project supports whole numbers or the Enso default.",
+					message: method?.unavailable ?? "Choose an available method.",
 				};
+			try {
+				validateAppend(
+					graph.nodes,
+					command.name,
+					method.arguments,
+					command.values,
+				);
+			} catch (error) {
+				return {
+					status: "rejected",
+					message:
+						error instanceof Error ? error.message : "Invalid arguments.",
+				};
+			}
 			return {
 				status: "ready",
 				description: "Add " + command.name,
@@ -185,7 +211,21 @@ function localProject(onLost?: () => void): Project {
 			}
 			return data;
 		},
-		discovery: { discover: (query) => send("discover", query) },
+		discovery: {
+			async discover(query) {
+				const result: DiscoveryResult = await send("discover", query);
+				if (
+					query.context.kind === "append" &&
+					query.graphId === graph?.graphId &&
+					query.revision === graph.revision
+				) {
+					const key = outputKey(query.context.producer);
+					if (result.kind === "components") menus.set(key, result.components);
+					else menus.delete(key);
+				}
+				return result;
+			},
+		},
 		close,
 	};
 }

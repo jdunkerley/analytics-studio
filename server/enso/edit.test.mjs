@@ -70,6 +70,27 @@ test("apply live AST edits and read actual take and row_count values in the same
 			name,
 			values,
 		});
+		if (name === "n") {
+			const confirmed = await project();
+			const results = await view.read(confirmed);
+			let restored = false;
+			await assert.rejects(
+				replaceSource(
+					session,
+					source,
+					async () => {
+						assert.deepEqual(await view.read(confirmed), results);
+						restored = true;
+					},
+					async () => {
+						throw Error("Preview unavailable");
+					},
+				),
+				{ code: "ENSO_EDIT_REVERTED" },
+			);
+			assert.equal(restored, true);
+			assert.deepEqual(await project(), confirmed);
+		}
 		await replaceSource(session, source);
 		assert.equal(session.contextId, contextId);
 		const graph = await project();

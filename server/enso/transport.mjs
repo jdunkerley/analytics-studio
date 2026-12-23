@@ -177,7 +177,7 @@ export function projectRoutes(open) {
 				await close();
 				return send(409);
 			}
-if (req.url === "/status") return send(200);
+			if (req.url === "/status") return send(200);
 			const snapshot =
 				req.url === "/discover"
 					? await project.discover(data)

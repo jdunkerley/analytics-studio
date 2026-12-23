@@ -42,8 +42,8 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 	await dialog.getByLabel("Step name").fill("first");
 	await dialog.getByRole("textbox", { name: /whole number/ }).fill("2");
 	await dialog.getByLabel("Step name").fill("trips");
-	await button("Add").click();
-	await expect(dialog.getByRole("alert")).toContainText("Name already exists.");
+	await expect(button("Add")).toBeDisabled();
+	await expect(dialog).toContainText("Name already exists.");
 	await expect(
 		dialog.getByRole("textbox", { name: /whole number/ }),
 	).toHaveValue("2");

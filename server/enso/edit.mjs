@@ -61,7 +61,12 @@ async function evaluate(session, params, needed, watched = new Set(needed)) {
 
 // Only the server's AST writer supplies content. Keep one writer per project
 // and validate the live text buffer again before using its current version.
-export async function replaceSource(session, content, verifyRestored) {
+export async function replaceSource(
+	session,
+	content,
+	verifyRestored,
+	verifyCandidate,
+) {
 	if (writing.has(session)) throw Error("Enso edit already in progress.");
 	writing.add(session);
 	const path = { rootId: session.rootId, segments: ["src", "Main.enso"] };
@@ -113,6 +118,11 @@ export async function replaceSource(session, content, verifyRestored) {
 						throw error;
 					await acquire();
 					await evaluate(session, params, needed);
+				}
+				try {
+					await verifyCandidate?.();
+				} catch (cause) {
+					throw new EvaluationFailed("Cannot preview this result.", { cause });
 				}
 				await session.request("text/save", {
 					path,

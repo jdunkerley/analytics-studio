@@ -1,4 +1,4 @@
-import { argumentsFor, identifier } from "./append.mjs";
+import { validateAppend } from "../../src/enso-append.ts";
 import { discoverMethods } from "./discovery.mjs";
 
 // Discovery is broad. Only permit the two tested, pure table operations
@@ -29,10 +29,7 @@ export function plan(session, graph, edit) {
 	if (!descriptor || !supported(descriptor))
 		return { status: "rejected", message: "This method cannot be run here." };
 	try {
-		identifier(name);
-		if (graph.nodes.some((n) => n.name === name))
-			throw Error("Name already exists.");
-		argumentsFor(descriptor.arguments, values);
+		validateAppend(graph.nodes, name, descriptor.arguments, values);
 	} catch (error) {
 		return { status: "rejected", message: error.message };
 	}
