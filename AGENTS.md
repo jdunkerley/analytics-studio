@@ -112,7 +112,7 @@ once all required checks and reviews pass.
 ## Run Council for every change
 
 After verification, commit the exact staged tree and start Council.
-As soon as both reviews have launched, open the PR for that commit so
+Once each available review has launched, open the PR for that commit so
 CodeRabbit and CI run alongside Council. Mark unfinished reviews as
 pending with no score. If a reviewer is unavailable, record that and
 continue the other reviews. Approval is required at merge time. Use the
@@ -136,7 +136,7 @@ reviews, so the agent must check Council completion separately.
 ## Open and monitor the PR
 
 1. Target `main` for independent PRs and the immediate dependency branch
-   for stacked PRs. Publish each slice as soon as Council starts. Use
+   for stacked PRs. Follow the Council launch rule above. Use
    a descriptive title and explain the change, tests and Council results
    in the body. GitHub uses the PR title and body for the squash commit.
    Link the issue. Keep a **Council review** section in the description
@@ -152,7 +152,8 @@ reviews, so the agent must check Council completion separately.
    the PR body.
 2. Read checks, comments and review threads. In T3 Code, watch the PR
    through merge and act on updates. Keep the existing watch on each wake.
-   Keep each feature PR branch current with `main`. After syncing, inspect the
+   Sync root PRs with `main`, then stacked PRs with their immediate parent
+   in dependency order. After syncing, inspect the
    diff, rerun affected checks and review conflict resolutions with Council.
    After each PR branch push, verify the [required checks](.github/workflows/ci.yml)
    on the latest commit. **Biome**, **Build and test** and **TruffleHog**
@@ -174,8 +175,9 @@ reviews, so the agent must check Council completion separately.
    published children. For unpublished work use
    `git rebase --onto origin/main <dependency-commit>`. Verify the PR
    diff contains only the intended slice, review any resolutions and
-   recheck all merge gates on the updated head. Keep building other
-   slices during these checks.
+   recheck all merge gates. Require fresh checks against the new base even
+   if the head SHA did not change. If retargeting triggers no CI, push
+   an empty commit on the feature branch to trigger the PR workflow.
 
 ## Check CodeRabbit separately
 
@@ -184,8 +186,8 @@ reviews, so the agent must check Council completion separately.
   A passing check, walkthrough, lack of comments
   or rate-limit notice alone does not satisfy this requirement.
 - Verify inline and architecture findings even at Low or Minimal. Fix
-  valid issues, rerun checks and Council on revisions, push and resolve
-  addressed threads. Explain any accepted limitations in the PR body.
+  valid issues, verify revisions, launch Council, then push while it runs.
+  Resolve addressed threads. Explain any accepted limitations in the PR body.
 - While the latest rating is Minimal or Low, do not request or wait for
   another CodeRabbit review. Retain the rating across later commits,
   including behaviour changes, fixes and merges from main.
@@ -193,7 +195,8 @@ reviews, so the agent must check Council completion separately.
   Council approvals and required checks still apply to revisions.
 - A newer rating supersedes the previous one, including automatic reviews.
   If it is Moderate or higher, address the findings and obtain a new rating.
-  Wait for automatic review first. On any open PR missing a qualifying
+  Wait for automatic review first. If CodeRabbit skips a stacked PR,
+  apply the request rules below immediately. On any open PR missing a qualifying
   rating, check for an active review, an unanswered request and a shared
   rate limit. If none applies, post exactly `@coderabbitai review`.
   Allow only one outstanding request per PR. A rate-limit reply ends
