@@ -56,6 +56,8 @@ export function ArgumentWidget({
 	const typedPort = useRef<PortRef | undefined>(undefined);
 	// Rediscovery may rename the current feed while its replacement is being typed.
 	const selected = a.choices.includes(value);
+	// An empty field over a feed keeps the connection, except where empty text is a value.
+	const unfilled = (raw: string) => selected && !raw && kind !== "string";
 	useLayoutEffect(() => {
 		if (dirty.current || (selected && field.current?.matches(":focus"))) return;
 		typedPort.current = undefined;
@@ -190,10 +192,7 @@ export function ArgumentWidget({
 							if (e.currentTarget.validity.badInput) {
 								dirty.current = true;
 								mark(true);
-							} else if (
-								raw === entry &&
-								(raw === text || (selected && !raw))
-							) {
+							} else if (raw === entry && (raw === text || unfilled(raw))) {
 								dirty.current = false;
 								mark(false);
 								report("");
@@ -207,8 +206,9 @@ export function ArgumentWidget({
 								raw.trim() !== entry.trim()
 							)
 								typedPort.current = feedPort(choiceGraph, a, raw);
-							dirty.current = true;
-							mark(raw !== text || e.target.validity.badInput);
+							const bad = e.target.validity.badInput;
+							dirty.current = bad || !unfilled(raw);
+							mark(bad || (raw !== text && !unfilled(raw)));
 							report("");
 							set(e.target.value);
 						}}
@@ -227,7 +227,7 @@ export function ArgumentWidget({
 								e.preventDefault();
 								dirty.current =
 									(kind === "string" && !value) ||
-									entry !== text ||
+									(entry !== text && !unfilled(entry)) ||
 									e.currentTarget.validity.badInput;
 								e.currentTarget.blur();
 							}

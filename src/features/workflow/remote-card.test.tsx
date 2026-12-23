@@ -633,6 +633,8 @@ it.each(["", "feed"])(
 		const number = screen.getByRole("spinbutton");
 		partial(number, true);
 		expect(onCalls).toHaveBeenLastCalledWith("draft");
+		fireEvent.blur(number);
+		expect(screen.getByRole("alert").textContent).toContain("valid value");
 		partial(number, false);
 		expect(onCalls).toHaveBeenLastCalledWith("idle");
 		fireEvent.blur(number);
@@ -650,3 +652,23 @@ it("explains an incomplete number on Enter and keeps its guard", () => {
 	expect(screen.getByRole("alert").textContent).toContain("valid value");
 	expect(onCalls).toHaveBeenLastCalledWith("draft");
 });
+
+it.each(["erased", "submitted untouched"])(
+	"restores the feed when an opened number is %s",
+	(how) => {
+		const { onCalls, field } = inlineCanvas("feed");
+		fireEvent.change(field, { target: { value: "" } });
+		const number = screen.getByRole("spinbutton");
+		number.focus();
+		if (how === "erased") {
+			fireEvent.change(number, { target: { value: "5" } });
+			expect(onCalls).toHaveBeenLastCalledWith("draft");
+			fireEvent.change(number, { target: { value: "" } });
+			expect(onCalls).toHaveBeenLastCalledWith("idle");
+			fireEvent.blur(number);
+		} else fireEvent.keyDown(number, { key: "Enter" });
+		expect(screen.queryByRole("alert")).toBeNull();
+		expect(screen.queryByRole("spinbutton")).toBeNull();
+		expect(onCalls).toHaveBeenLastCalledWith("idle");
+	},
+);
