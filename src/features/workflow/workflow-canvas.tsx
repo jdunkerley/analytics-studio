@@ -1,8 +1,8 @@
 import type {
+	EvaluationState,
 	GraphNode,
 	PortRef,
 	Preview,
-	SessionState,
 	Step,
 	WorkflowSession,
 } from "@analytics-studio/sdk";
@@ -40,7 +40,7 @@ export type CanvasNode = Pick<Step, "id" | "name" | "bindings"> & {
 type Props = {
 	nodes: readonly CanvasNode[];
 	session?: WorkflowSession | CanvasEditor;
-	status?: SessionState["status"];
+	status?: EvaluationState["status"];
 	pendingStepId?: string;
 	selected?: string;
 	onInspect?: (id?: string) => void;

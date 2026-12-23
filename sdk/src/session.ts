@@ -187,7 +187,7 @@ export interface EvaluationAdapter {
 	evaluate(source: string): Promise<WorkflowSnapshot>;
 	close(): void;
 }
-export interface SessionState {
+export interface EvaluationState {
 	readonly revision: number;
 	readonly source: string;
 	readonly snapshot: WorkflowSnapshot;
@@ -313,7 +313,7 @@ export class WorkflowSession implements GraphEditor, ObservableEditor {
 			? changes
 			: [];
 	}
-	private state: SessionState;
+	private state: EvaluationState;
 	private listeners = new Set<() => void>();
 	private closed = false;
 	constructor(
@@ -477,7 +477,7 @@ export class WorkflowSession implements GraphEditor, ObservableEditor {
 			this.listeners.delete(listener);
 		};
 	};
-	private publish(state: SessionState) {
+	private publish(state: EvaluationState) {
 		this.state = state;
 		notifySubscribers(this.listeners, this.onSubscriberError);
 	}

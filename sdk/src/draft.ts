@@ -1,8 +1,8 @@
 import type {
+	EvaluationState,
 	GraphDiscovery,
 	GraphEditor,
 	GraphSnapshot,
-	SessionState,
 	SourceDraftEditor,
 	WorkflowSnapshot,
 } from "./index";
@@ -11,7 +11,7 @@ import type {
 export interface ObservableEditor
 	extends Partial<GraphEditor>,
 		Partial<GraphDiscovery> {
-	read(): SessionState;
+	read(): EvaluationState;
 	subscribe(listener: () => void): () => void;
 	readGraph?(): GraphSnapshot | undefined;
 	readonly canUndo?: boolean;
@@ -27,8 +27,8 @@ export class DraftSession implements ObservableEditor {
 	private submitted?: string;
 	private conflicted = false;
 	private listeners = new Set<() => void>();
-	private state: SessionState;
-	private confirmed: SessionState;
+	private state: EvaluationState;
+	private confirmed: EvaluationState;
 	constructor(
 		private writer: SourceDraftEditor,
 		snapshot: WorkflowSnapshot,
@@ -36,7 +36,10 @@ export class DraftSession implements ObservableEditor {
 	) {
 		this.state = this.confirmed = this.applied(snapshot, revision);
 	}
-	private applied(snapshot: WorkflowSnapshot, revision: number): SessionState {
+	private applied(
+		snapshot: WorkflowSnapshot,
+		revision: number,
+	): EvaluationState {
 		return {
 			snapshot,
 			revision,
@@ -52,7 +55,7 @@ export class DraftSession implements ObservableEditor {
 			this.listeners.delete(listener);
 		};
 	};
-	private publish(state: SessionState) {
+	private publish(state: EvaluationState) {
 		this.state = state;
 		for (const listener of this.listeners) listener();
 	}
