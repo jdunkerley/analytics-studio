@@ -333,6 +333,14 @@ function suggestionsReady(entries, needsTable = true) {
 // jump, never offer a partial index to discovery or commit validation.
 export function liveSuggestions(index, load) {
 	let rebuildingUntil = 0;
+	let minimumVersion = 0;
+	function ready() {
+		return (
+			index.currentVersion >= minimumVersion &&
+			index.pendingVersion === undefined &&
+			suggestionsReady(index.entries)
+		);
+	}
 	let timer;
 	let retried = false;
 	function armRecovery() {
@@ -377,8 +385,7 @@ export function liveSuggestions(index, load) {
 				return refresh(minimum);
 			}
 			armRecovery();
-			if (index.pendingVersion === undefined && suggestionsReady(index.entries))
-				rebuildingUntil = 0;
+			if (ready()) rebuildingUntil = 0;
 			return;
 		}
 		if (!index.hasGap(batch)) {
@@ -399,6 +406,7 @@ export function liveSuggestions(index, load) {
 	}
 	async function refresh(minimum) {
 		clearTimeout(timer);
+		minimum = Math.max(minimum, minimumVersion);
 		try {
 			for (let attempt = 0; attempt < 2; attempt++) {
 				queued = [];
@@ -413,12 +421,11 @@ export function liveSuggestions(index, load) {
 					continue;
 				}
 				index = candidate;
+				// Only the engine's explicit version-zero reset restarts its counter.
+				minimumVersion =
+					!fresh.entries.length && fresh.currentVersion !== 0 ? minimum : 0;
 				rebuildingUntil =
-					!fresh.entries.length &&
-					(index.pendingVersion !== undefined ||
-						!suggestionsReady(index.entries))
-						? Date.now() + 30000
-						: 0;
+					!fresh.entries.length && !ready() ? Date.now() + 30000 : 0;
 				armRecovery();
 				return;
 			}
