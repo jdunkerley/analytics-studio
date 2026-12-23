@@ -22,13 +22,15 @@ const capabilities: SessionCapabilities = Object.freeze({
 	delete: true,
 });
 
-/** Present a Structured graph as a session. Edit the graph only through it. */
+const logs: readonly string[] = Object.freeze([]);
+
+/** Present a Structured graph as a session. It also follows edits made directly on the graph. */
 export function structuredSession(graph: StructuredGraph): SessionCore {
 	function project(connection: SessionState["connection"]): SessionState {
 		return Object.freeze({
 			graph: graph.readGraph(),
 			capabilities,
-			logs: [],
+			logs,
 			connection,
 			history: Object.freeze({
 				position: graph.historyPosition,
@@ -39,10 +41,10 @@ export function structuredSession(graph: StructuredGraph): SessionCore {
 	}
 	let state = project("open");
 	const listeners = new Set<() => void>();
-	function publish() {
-		state = project(state.connection);
+	const leave = graph.subscribe(() => {
+		state = project("open");
 		notifySubscribers(listeners);
-	}
+	});
 	const closed = () => state.connection === "closed";
 	const conflict = () => ({
 		status: "conflict" as const,
@@ -50,15 +52,11 @@ export function structuredSession(graph: StructuredGraph): SessionCore {
 	});
 	async function restore(action: "undo" | "redo"): Promise<EditResult> {
 		if (closed()) return conflict();
-		if (!(action === "undo" ? graph.canUndo : graph.canRedo))
-			return { status: "unchanged" };
-		graph[action]();
-		// A subscriber can edit again before publish returns.
-		const { revision } = graph.readGraph();
-		publish();
+		const restored = graph[action]();
+		if (!restored) return { status: "unchanged" };
 		return {
 			status: "committed",
-			revision,
+			revision: restored.revision,
 			description: action,
 			affected: [],
 		};
@@ -66,6 +64,7 @@ export function structuredSession(graph: StructuredGraph): SessionCore {
 	return {
 		read: () => state,
 		subscribe(listener) {
+			if (closed()) return () => {};
 			listeners.add(listener);
 			return () => {
 				listeners.delete(listener);
@@ -77,18 +76,15 @@ export function structuredSession(graph: StructuredGraph): SessionCore {
 		async preview(edit) {
 			return closed() ? conflict() : graph.previewGraphEdit(edit);
 		},
-		commit(edit) {
-			if (closed()) return Promise.resolve(conflict());
-			const before = graph.readGraph();
-			// The graph applies the edit before its first await.
-			const result = graph.commitGraphEdit(edit);
-			if (graph.readGraph() !== before) publish();
-			return result;
+		async commit(edit) {
+			// The graph applies and announces the edit before its first await.
+			return closed() ? conflict() : graph.commitGraphEdit(edit);
 		},
 		undo: () => restore("undo"),
 		redo: () => restore("redo"),
 		close() {
 			if (closed()) return;
+			leave();
 			listeners.clear();
 			state = project("closed");
 		},

@@ -388,7 +388,9 @@ The contract suite checks each rule against every adapter.
    were. It may advance the revision, and then reports `restored`.
 5. **One publication.** Graph, document, results and history change
    together in one notification.
-6. **History.** One committed batch is one undo step. Undo and redo
+6. **History.** One committed edit is one undo step, however many commands
+   it holds. A backend may reject edits with more than one command, as Enso
+   does. Undo and redo
    produce a new revision and keep node IDs. With nothing to restore they
    return `unchanged`.
 7. **Results.** `results` always matches `graph.revision`, or is absent.
@@ -398,13 +400,17 @@ The contract suite checks each rule against every adapter.
 9. **Observers.** A throwing subscriber cannot stop a commit or starve
    other subscribers.
 10. **Close.** `close` is idempotent, ends notifications and releases the
-    backend once.
+    backend once. The host that closes a session owns the change to
+    `connection: "closed"`. Subscribers are not told, so other views must
+    not wait for it.
 
 ## How each backend adapts
 
 **Read-only Bike trips.** `readOnlySession(graphId, snapshot)` in the SDK projects
 the snapshot's steps and bindings to a graph with no editing capabilities.
-It needs no backend and gives the canvas a session in every case.
+It needs no backend and gives the canvas a session in every case. It throws
+on opening if a wire refers to a missing or later step. A malformed result
+only leaves `results` absent.
 
 **Bike.** `sourceSession(engine)` in the SDK wraps `WorkflowSession`, which
 keeps evaluation, supersession, history and drafts.
@@ -421,8 +427,9 @@ keeps evaluation, supersession, history and drafts.
   `editableValue` stays because it selects the colour of number cards.
 
 **Structured.** `structuredSession(graph)` in the SDK wraps
-`StructuredGraph` and adds the missing subscription. Commits and history
-publish synchronously. Labels currently inferred in
+`StructuredGraph`, which becomes observable. The session therefore follows
+edits made directly on the graph while slices 6 to 9 hold both the session
+and the old `CanvasEditor`. Commits and history publish synchronously. Labels currently inferred in
 `structured-project.tsx` ("Join", "Filter") come from the document's
 operation through an optional `GraphNode.label`. There is no `document`,
 `results`, `source` or `consent`.
@@ -532,8 +539,12 @@ Left open for owner review, as the widgets spec requires:
 
 ## Testing
 
-**Contract suite (Vitest).** One exported function takes a session factory
-and checks every contract rule. It runs against all adapters: Bike with its
+**Contract suite (Vitest).** Two functions are exported from
+`@analytics-studio/sdk/session-contract`. `readingContract` takes a function
+that opens a session. `editingContract` takes one that opens a fixture: the
+session, edits that should succeed or be refused, and an optional
+multi-command batch. Either may be asynchronous. Together they check every
+contract rule. It runs against all adapters: Bike with its
 non-DuckDB evaluator now in `bike-controls.test.ts`, moved to a shared test
 helper, and Enso through the real transport code with a stubbed `fetch`.
 
@@ -607,6 +618,9 @@ Depends on 1. `sourceSession`, `restored`, code drafts, completions.
       during evaluation gives `conflict` instead.
 - [ ] Ambiguous renames return `confirm` and commit only when confirmed.
 
+Decide here whether Bike and read-only sessions can share one helper that
+projects steps to a graph.
+
 ### 3. Enso adapter and test double
 
 Depends on 1.
@@ -615,6 +629,9 @@ Depends on 1.
 - [ ] Every existing test in `projects.test.ts` still passes.
 - [ ] Recorded requests are identical to those sent before the change.
 - [ ] Declined consent and oversized edits send nothing and never pend.
+
+Decide here whether `consent.authorized` belongs in `SessionState`, so that
+granting consent notifies subscribers.
 
 ### 4. Interaction suite on today's UI
 
@@ -632,6 +649,9 @@ Depends on 2 and 3. `createStudioSession`, `CallActions`, thin `useCalls`.
 - [ ] Refresh, retry, resume and undo order are tested without React.
 - [ ] `local` and `immediate` are gone from `calls.ts`.
 - [ ] Existing card and argument tests pass with their assertions unchanged.
+
+Decide here whether undo and redo should report `affected` nodes, which are
+empty until then, and whether sessions need a hook for subscriber errors.
 
 ### 6. Cards, history and deletion
 

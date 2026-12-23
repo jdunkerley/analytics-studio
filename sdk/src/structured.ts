@@ -27,6 +27,7 @@ import {
 	type Slot,
 	validNumber,
 } from "./structured-document";
+import { notifySubscribers } from "./subscribers";
 
 function find(doc: Document, id: string) {
 	const node = doc.items.find((item) => item.id === id);
@@ -253,6 +254,7 @@ export class StructuredGraph implements GraphEditor, GraphDiscovery {
 	private graph: GraphSnapshot;
 	private past: Item[][] = [];
 	private future: Item[][] = [];
+	private listeners = new Set<() => void>();
 	private constructor(private doc: Document) {
 		this.graph = project(doc);
 	}
@@ -266,6 +268,13 @@ export class StructuredGraph implements GraphEditor, GraphDiscovery {
 		return JSON.stringify({ format: "structured-1", ...this.doc });
 	}
 	readGraph = () => this.graph;
+	/** Called after each committed edit, undo or redo, before the action returns. */
+	subscribe = (listener: () => void) => {
+		this.listeners.add(listener);
+		return () => {
+			this.listeners.delete(listener);
+		};
+	};
 	discover(request: DiscoveryRequest) {
 		if (
 			request.graphId !== this.doc.graphId ||
@@ -343,9 +352,10 @@ export class StructuredGraph implements GraphEditor, GraphDiscovery {
 		this.future = [];
 		this.doc = plan.candidate;
 		this.graph = plan.graph;
+		notifySubscribers(this.listeners);
 		return {
 			status: "committed",
-			revision: this.doc.revision,
+			revision: plan.graph.revision,
 			description: plan.description,
 			affected: plan.affected,
 		};
@@ -362,11 +372,12 @@ export class StructuredGraph implements GraphEditor, GraphDiscovery {
 	get canRedo() {
 		return this.canAdvance && !!this.future.length;
 	}
+	/** Returns the restored graph, or nothing when there is no step to take. */
 	undo() {
-		this.restore(this.past, this.future);
+		return this.restore(this.past, this.future);
 	}
 	redo() {
-		this.restore(this.future, this.past);
+		return this.restore(this.future, this.past);
 	}
 	private restore(from: Item[][], to: Item[][]) {
 		const items = from.at(-1);
@@ -377,5 +388,7 @@ export class StructuredGraph implements GraphEditor, GraphDiscovery {
 		to.push(this.doc.items);
 		this.doc = next;
 		this.graph = graph;
+		notifySubscribers(this.listeners);
+		return graph;
 	}
 }

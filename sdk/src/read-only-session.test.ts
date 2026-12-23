@@ -126,3 +126,10 @@ it("omits malformed results instead of failing to open", () => {
 	expect(state.results).toBeUndefined();
 	expect(state.graph.nodes).toHaveLength(1);
 });
+it("refuses to open a snapshot whose wires do not resolve", () => {
+	const [, total] = example.steps;
+	if (!total) throw Error("Missing sample step");
+	expect(() => open({ ...example, steps: [total] })).toThrow(
+		"Expected an existing output on an earlier node.",
+	);
+});

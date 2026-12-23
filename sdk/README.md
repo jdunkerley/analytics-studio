@@ -13,15 +13,19 @@ Read `state.capabilities` to decide which controls to show. An absent
 capability is unsupported, and one with an `unavailable` reason cannot be
 used at the moment. Never test which backend supplied a session.
 
-- `structuredSession(graph)` presents a `StructuredGraph`. Edit the graph
-  only through the session, or subscribers miss the change. An edit publishes
-  before `commit` returns, so it never appears as pending.
+- `structuredSession(graph)` presents a `StructuredGraph`. It
+  follows edits made directly on the graph too. An edit publishes before
+  `commit` returns, so it never appears as pending.
 - `readOnlySession(graphId, snapshot)` presents an evaluated snapshot. List
-  steps in dependency order and pass a fresh graph ID for each session.
+  steps in dependency order and pass a fresh graph ID for each session. It
+  throws if a wire refers to a missing or later step.
 
 The canvas still uses the older interfaces described below while it moves
-to sessions. To check an adapter, run `readingContract` and
-`editingContract` from `session-contract.ts` in its tests.
+to sessions. To check an adapter, call `readingContract` and
+`editingContract` from `@analytics-studio/sdk/session-contract` in its Vitest
+tests. The functions that open a session may be asynchronous. Supply `batch`
+only if the backend accepts several commands in one edit. This entry point
+imports Vitest, so never import it from application code.
 
 # Graph snapshots
 
