@@ -160,8 +160,19 @@ function gap(baseline, batch, entries) {
 		return false;
 	if (batch.currentVersion > baseline + batch.updates.length) return true;
 	// Project batches may add and then modify the same entry.
+	let increments = 0;
 	const introduced = new Set();
 	for (const change of batch.updates) {
+		// The engine attaches reexports to new methods without advancing the version.
+		if (
+			!(
+				change?.type === "Modify" &&
+				introduced.has(change.id) &&
+				"reexport" in change &&
+				Object.keys(change).length === 3
+			)
+		)
+			increments++;
 		if (
 			change?.type === "Add" &&
 			change.suggestion?.module === "local.Studio.Main"
@@ -173,7 +184,7 @@ function gap(baseline, batch, entries) {
 		)
 			return true;
 	}
-	return false;
+	return batch.currentVersion > baseline + increments;
 }
 function validFields(s) {
 	return (
@@ -369,6 +380,20 @@ export async function startMain(request, contextId, executionComplete) {
 	});
 	await executionComplete;
 }
+export async function startupSuggestions(request, updates) {
+	const initial = await request(
+		"search/getSuggestionsDatabase",
+		{},
+		(reply) => {
+			if (reply?.currentVersion === 0 && reply.entries?.length === 0)
+				updates.length = 0;
+		},
+	);
+	return {
+		index: initialSuggestions(initial, updates),
+		processed: updates.length,
+	};
+}
 export async function openSession({ engine, project, signal }) {
 	signal?.throwIfAborted();
 	const port = await freePort(),
@@ -516,10 +541,9 @@ export async function openSession({ engine, project, signal }) {
 		await startMain(request, contextId, executionComplete);
 		// Request the snapshot only after imports have executed. This engine
 		// invalidates its index and delivers library entries as notifications.
-		const initial = await request("search/getSuggestionsDatabase");
-		const index = initialSuggestions(initial, updates);
+		let { index, processed } = await startupSuggestions(request, updates);
 		const { entries, merge } = index;
-		let processed = updates.length;
+
 		while (true) {
 			startup.throwIfAborted();
 			while (processed < updates.length) merge(updates[processed++]);

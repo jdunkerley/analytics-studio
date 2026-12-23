@@ -481,3 +481,58 @@ test("a project update can modify a binding introduced earlier in the batch", ()
 	]);
 	assert.equal(db.invalid, false);
 });
+
+test("a synthetic reexport must not conceal a skipped project removal", () => {
+	const updates = [1, 2, 3, 4].map((id) => ({
+		type: "Add",
+		id,
+		suggestion: { module: "local.Studio.Main" },
+	}));
+	updates.push({
+		type: "Modify",
+		id: 2,
+		reexport: { tag: "Set", value: "local.Studio.Main" },
+	});
+	for (const currentVersion of [6, 7]) {
+		const db = session.initialSuggestions(
+			{
+				currentVersion: 2,
+				entries: [{ id: 10, suggestion: { name: "removed" } }],
+			},
+			[{ currentVersion, updates }],
+		);
+		assert.equal(db.invalid, currentVersion === 7);
+	}
+});
+test("startup discards old Table entries at a zero reset before the next notification", async () => {
+	const buffered = [
+		{
+			currentVersion: 12,
+			updates: [
+				{
+					type: "Add",
+					id: 1,
+					suggestion: {
+						name: "old",
+						module: "Standard.Table.Table",
+						type: "method",
+						arguments: [],
+					},
+				},
+			],
+		},
+	];
+	const { index: db } = await session.startupSuggestions(
+		async (_method, _params, dispatch) => {
+			const reset = { currentVersion: 0, entries: [] };
+			dispatch(reset);
+			buffered.push({
+				currentVersion: 1,
+				updates: [{ type: "Add", id: 2, suggestion: { name: "current" } }],
+			});
+			return reset;
+		},
+		buffered,
+	);
+	assert.deepEqual([...db.entries.keys()], [2]);
+});
