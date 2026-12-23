@@ -1,6 +1,12 @@
-import { undoDepth } from "@codemirror/commands";
+import { undo, undoDepth } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { Shell } from "@/features/shell/shell";
 import { Disconnected } from "./add-step";
@@ -31,10 +37,17 @@ it("does not offer range navigation without an editor", () => {
 	expect(document.querySelector("pre")?.textContent).toBe(snapshot.source);
 });
 
-async function startDraft() {
+async function startDraft(consent?: {
+	authorize: () => boolean;
+	authorized: boolean;
+}) {
 	const applySource =
 		vi.fn<import("@analytics-studio/sdk").SourceDraftEditor["applySource"]>();
-	const props = { snapshot, sourceEditor: { applySource }, sourceRevision: 7 };
+	const props = {
+		snapshot,
+		sourceEditor: { applySource, consent },
+		sourceRevision: 7,
+	};
 	const ui = render(
 		<Disconnected.Provider value={false}>
 			<Workflow {...props} />
@@ -49,26 +62,27 @@ async function startDraft() {
 	return { view, applySource, ui, props };
 }
 it("hides confirmed range navigation until a draft is discarded", async () => {
-	await startDraft();
+	const { view } = await startDraft();
 	expect(screen.queryByRole("button", { name: "Actions for n" })).toBeNull();
-	fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+	fireEvent.keyDown(view.contentDOM, { key: "Escape" });
 	expect(screen.getByRole("button", { name: "Actions for n" })).toBeTruthy();
 });
 
-it("only executes on Apply, retaining rejected text until Discard", async () => {
+it("updates automatically, retaining rejected text until Escape", async () => {
 	const { view, applySource } = await startDraft();
 	expect(applySource).not.toHaveBeenCalled();
 	applySource.mockRejectedValueOnce(Error("Invalid module"));
-	fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+	expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
+	await waitFor(() => expect(applySource).toHaveBeenCalledOnce());
 	expect(applySource).toHaveBeenCalledWith("n = 2", 7);
 	expect(await screen.findByText("Invalid module")).toBeTruthy();
 	expect(view.state.sliceDoc()).toBe("n = 2");
-	fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+	fireEvent.keyDown(view.contentDOM, { key: "Escape" });
 	expect(view.state.sliceDoc()).toBe("n = 1");
 	expect(screen.queryByText("Invalid module")).toBeNull();
 });
-it("protects an in-flight draft from typing and repeat writes", async () => {
-	const { view, applySource } = await startDraft();
+it("retains typing while a write is pending", async () => {
+	const { view, applySource, ui, props } = await startDraft();
 	let finish!: () => void;
 	applySource.mockReturnValue(
 		new Promise((resolve) => {
@@ -76,15 +90,28 @@ it("protects an in-flight draft from typing and repeat writes", async () => {
 				resolve({ snapshot: { ...snapshot, source: "n = 2" }, revision: 8 });
 		}),
 	);
-	const apply = screen.getByRole<HTMLButtonElement>("button", {
-		name: "Apply",
-	});
-	fireEvent.click(apply);
-	expect(apply.disabled).toBe(true);
-	act(() => view.dispatch({ changes: { from: 4, to: 5, insert: "3" } }));
-	expect(view.state.sliceDoc()).toBe("n = 2");
-	await act(async () => finish());
-	expect(apply.disabled).toBe(true);
+	await waitFor(() => expect(applySource).toHaveBeenCalledOnce());
+	vi.useFakeTimers();
+	try {
+		act(() => view.dispatch({ changes: { from: 4, to: 5, insert: "3" } }));
+		await act(() => vi.advanceTimersByTimeAsync(500));
+		await act(async () => finish());
+		expect(view.state.sliceDoc()).toBe("n = 3");
+		expect(applySource).toHaveBeenCalledOnce();
+		ui.rerender(
+			<Disconnected.Provider value={false}>
+				<Workflow
+					{...props}
+					sourceRevision={8}
+					snapshot={{ ...snapshot, source: "n = 2" }}
+				/>
+			</Disconnected.Provider>,
+		);
+		await act(() => vi.advanceTimersByTimeAsync(1));
+		expect(applySource).toHaveBeenLastCalledWith("n = 3", 8);
+	} finally {
+		vi.useRealTimers();
+	}
 });
 
 it("prevents writes to a newer revision without dropping the draft", async () => {
@@ -94,9 +121,8 @@ it("prevents writes to a newer revision without dropping the draft", async () =>
 			<Workflow {...props} sourceRevision={8} />
 		</Disconnected.Provider>,
 	);
-	expect(
-		screen.getByRole<HTMLButtonElement>("button", { name: "Apply" }).disabled,
-	).toBe(true);
+	await new Promise((resolve) => setTimeout(resolve, 500));
+	expect(props.sourceEditor.applySource).not.toHaveBeenCalled();
 	expect(view.state.sliceDoc()).toBe("n = 2");
 });
 
@@ -116,13 +142,12 @@ it("blocks writes after disconnect but keeps the draft available", async () => {
 			<Workflow {...props} />
 		</Disconnected.Provider>,
 	);
-	expect(
-		screen.getByRole<HTMLButtonElement>("button", { name: "Apply" }).disabled,
-	).toBe(true);
+	await new Promise((resolve) => setTimeout(resolve, 500));
+	expect(props.sourceEditor.applySource).not.toHaveBeenCalled();
 	expect(view.state.sliceDoc()).toBe("n = 2");
 });
 
-it("leaves committed edits to project undo while preserving the cursor", async () => {
+it("retains local undo and the cursor after automatic confirmation", async () => {
 	const { view, ui, props, applySource } = await startDraft();
 	act(() => view.dispatch({ selection: { anchor: 4 } }));
 	applySource.mockImplementation(async (source) => {
@@ -137,12 +162,14 @@ it("leaves committed edits to project undo while preserving the cursor", async (
 		);
 		return { snapshot: { ...snapshot, source }, revision: 8 };
 	});
-	await act(async () => {
-		fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-	});
+	await waitFor(() => expect(applySource).toHaveBeenCalledOnce());
 	expect(view.state.sliceDoc()).toBe("n = 2");
 	expect(view.state.selection.main.head).toBe(4);
-	expect(undoDepth(view.state)).toBe(0);
+	expect(undoDepth(view.state)).toBe(1);
+	act(() => {
+		undo(view);
+	});
+	expect(view.state.sliceDoc()).toBe("n = 1");
 });
 
 it("keeps the current project if the user cancels leaving a draft", async () => {
@@ -223,4 +250,63 @@ it("links a mapped member expression to Code even with a hidden local form", asy
 		}),
 	);
 	expect(view.state.sliceDoc()).toBe("trips = 1\ncount = 2");
+});
+it("requires explicit consent, coalesces typing and clears timers on unmount", async () => {
+	const authorize = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+	const { view, applySource, ui } = await startDraft({
+		authorize,
+		get authorized() {
+			return authorize.mock.calls.length >= 2;
+		},
+	});
+	vi.useFakeTimers();
+	try {
+		const enable = screen.getByRole("button", { name: "Enable live editing" });
+		fireEvent.click(enable);
+		act(() => view.dispatch({ changes: { from: 4, to: 5, insert: "3" } }));
+		await act(() => vi.advanceTimersByTimeAsync(800));
+		expect(authorize).toHaveBeenCalledOnce();
+		expect(applySource).not.toHaveBeenCalled();
+		fireEvent.click(enable);
+		await act(() => vi.advanceTimersByTimeAsync(200));
+		act(() => view.dispatch({ changes: { from: 4, to: 5, insert: "4" } }));
+		await act(() => vi.advanceTimersByTimeAsync(399));
+		expect(applySource).not.toHaveBeenCalled();
+		applySource.mockRejectedValue(Error("Invalid"));
+		await act(() => vi.advanceTimersByTimeAsync(1));
+		expect(applySource).toHaveBeenCalledWith("n = 4", 7);
+		act(() => view.dispatch({ changes: { from: 4, to: 5, insert: "5" } }));
+		ui.unmount();
+		await vi.advanceTimersByTimeAsync(500);
+		expect(applySource).toHaveBeenCalledOnce();
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
+it("pauses automatic submission throughout composition", async () => {
+	const { view, applySource } = await startDraft();
+	fireEvent.compositionStart(view.contentDOM);
+	await new Promise((resolve) => setTimeout(resolve, 500));
+	expect(applySource).not.toHaveBeenCalled();
+	applySource.mockRejectedValueOnce(Error("test"));
+	fireEvent.compositionEnd(view.contentDOM);
+	await waitFor(() => expect(applySource).toHaveBeenCalledOnce());
+});
+it("isolates undo across a pending automatic write", async () => {
+	const { view, applySource } = await startDraft();
+	let finish!: () => void;
+	applySource.mockReturnValue(
+		new Promise((resolve) => {
+			finish = () =>
+				resolve({ snapshot: { ...snapshot, source: "n = 2" }, revision: 8 });
+		}),
+	);
+	await waitFor(() => expect(applySource).toHaveBeenCalledOnce());
+	act(() => view.dispatch({ changes: { from: 5, insert: "3" } }));
+	await act(async () => finish());
+	act(() => {
+		undo(view);
+	});
+	expect(view.state.sliceDoc()).toBe("n = 2");
 });

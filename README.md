@@ -287,9 +287,10 @@ the receiver wire from **row_count** back to the renamed table. Use
 **+ Source** to search for **Table.new** and enter
 `[["Value", [10, 20, 30]]]` for columns. Click a card expression to
 edit it, for example to change `rides.take 2` to `rides.take 3`.
-Press Enter to submit or Escape to cancel. In **Code**, typing only
-changes a draft. **Apply** evaluates it and **Discard** restores the
-last confirmed module. If the encoded edit exceeds 64 KiB, shorten the
+Press Enter to submit or Escape to cancel. In **Code**, choose **Enable live editing** if prompted. Once trusted,
+changes run automatically after a 400 ms pause.
+Keep typing while an update runs. Escape restores the last confirmed
+module for an unsent or rejected change. It cannot cancel running code. If the encoded edit exceeds 64 KiB, shorten the
 draft and try again. Both views share **Edit → Undo** and **Redo**.
 
 Keep imports followed by a single argumentless `main` block with named

@@ -60,7 +60,8 @@ async function editLiveProject(page: Page) {
 	const warnings: string[] = [];
 	page.on("dialog", async (d) => {
 		warnings.push(d.message());
-		await d.accept();
+		if (warnings.length === 1) await d.dismiss();
+		else await d.accept();
 	});
 	await page.goto("/");
 	const switchTo = async (name: string) => {
@@ -105,7 +106,23 @@ async function editLiveProject(page: Page) {
 			release();
 		}
 	}
-	await button("Rename trips").click({ timeout: 120000 });
+	await expect(button("Rename trips")).toBeVisible({ timeout: 120000 });
+	await button("Code").click();
+	const initial = page.getByRole("textbox", { name: "Workflow source" });
+	await initial.press("ControlOrMeta+End");
+	await page.keyboard.insertText("\n# Code first");
+	const enable = button("Enable live editing");
+	await enable.click();
+	await expect(page.getByText("Live editing paused")).toBeVisible();
+	const consentWrite = page.waitForResponse((r) => r.url().endsWith("/commit"));
+	await enable.click();
+	await expect(enable).toBeHidden();
+	expect(await (await consentWrite).json()).toMatchObject({
+		status: "committed",
+	});
+	await expect(button("Rename trips")).toBeEnabled();
+	await button("Code").click();
+	await button("Rename trips").click();
 	const name = page.getByLabel("Name", { exact: true });
 	await name.fill("rides");
 	await checkSwitchDuringWrite("commit", () => name.press("Enter"));
@@ -175,21 +192,29 @@ async function editLiveProject(page: Page) {
 	await expect(page.getByLabel("Inspector", { exact: true })).toContainText(
 		"3",
 	);
-	await button("Inspector").click();
 	await button("Code").click();
 	const editor = page.getByRole("textbox", { name: "Workflow source" });
 	const original = await editor.innerText();
 	const source = "import Standard.Base.Data.Vector\n" + original;
 	await editor.press("ControlOrMeta+a");
-	await page.keyboard.insertText(source);
 	const applied = page.waitForResponse((r) => r.url().endsWith("/commit"));
-	await button("Apply").click();
+	await page.keyboard.insertText(source);
 	const receipt = await applied;
 	expect(receipt.status()).toBe(200);
 	expect(await receipt.json()).toMatchObject({ status: "committed" });
 	await expect(card("size")).toContainText("3");
 	expect(source).toContain("rides.take 3");
 	expect(source).not.toContain("#### METADATA");
+	const inspector = page.getByLabel("Inspector", { exact: true });
+	for (const n of ["2", "3"]) {
+		await editor.press("ControlOrMeta+a");
+		await page.keyboard.insertText(
+			source.replace("rides.take 3", "rides.take " + n),
+		);
+		await expect(card("size")).toContainText(n, { timeout: 40000 });
+		await expect(inspector).toContainText(n, { timeout: 40000 });
+	}
+	await button("Inspector").click();
 	await editor.press("ControlOrMeta+a");
 	await editor.evaluate((element, text) => {
 		const data = new DataTransfer();
@@ -202,14 +227,14 @@ async function editLiveProject(page: Page) {
 			}),
 		);
 	}, source);
-	await button("Apply").click();
+
 	await expect(page.getByRole("alert")).toContainText("Edit too large");
 	await editor.press("ControlOrMeta+a");
 	await page.keyboard.insertText("main =");
-	await button("Apply").click();
+
 	await expect(page.getByRole("alert")).toContainText("main block");
 	await expect(editor).toContainText("main =");
-	await button("Discard").click();
+	await editor.press("Escape");
 	await expect(editor).toContainText("rides.take 3");
 	await editor.press("ControlOrMeta+a");
 	await page.keyboard.insertText(
@@ -217,8 +242,6 @@ async function editLiveProject(page: Page) {
 			.replace("rides.take 3", "rides.take 1")
 			.replace("count + 0", "[0, 1, 2, 3, 4].at count"),
 	);
-	await expect(card("size")).toContainText("3");
-	await button("Apply").click();
 	await expect(card("size")).toContainText("1", { timeout: 40000 });
 	await page.screenshot({ path: test.info().outputPath("enso-code.png") });
 	const confirmed = await editor.innerText();
@@ -230,12 +253,12 @@ async function editLiveProject(page: Page) {
 			"count.studio_nonexistent_method",
 		),
 	);
-	await button("Apply").click();
+
 	await expect(page.getByRole("alert")).toContainText(
 		"previous source was restored",
 		{ timeout: 45000 },
 	);
-	await button("Discard").click();
+	await editor.press("Escape");
 	await expect(editor).toContainText(".at count");
 	// The card remains a valid integer, but the unchanged result goes out of bounds.
 	await button("Change expression for count").click();
@@ -258,7 +281,7 @@ async function editLiveProject(page: Page) {
 	await expect(card("size")).toContainText("1", { timeout: 120000 });
 	expect(
 		warnings.filter((message) => message.includes("files and the network")),
-	).toHaveLength(2);
+	).toHaveLength(3);
 	await expect(button("Trace count self to rides")).toBeVisible();
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.emulateMedia({ colorScheme: "dark" });
@@ -384,7 +407,18 @@ async function restrictedProject(page: Page) {
 	await expect(page.getByLabel("Inspector", { exact: true })).toContainText(
 		"4 rows",
 	);
-	await button("Add step from trips").click({ timeout: 5000 });
+	const edge = button("Add step from trips");
+	await edge.scrollIntoViewIfNeeded();
+	const rect = await edge.boundingBox();
+	if (!rect) throw Error("Missing output");
+	const x = rect.x + rect.width / 2,
+		y = rect.y + rect.height / 2;
+	await page.mouse.move(x, y);
+	await page.mouse.down();
+	await page.mouse.move(x + 90, y + 38, { steps: 6 });
+	await expect(page.locator(".connection-drag")).toBeVisible();
+	await page.screenshot({ path: test.info().outputPath("enso-drag.png") });
+	await page.mouse.up();
 	const dialog = page.getByRole("dialog");
 	await dialog.getByRole("searchbox").fill("take", { timeout: 7000 });
 	const take = button("take · from trips");

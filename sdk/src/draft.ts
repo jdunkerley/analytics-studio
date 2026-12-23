@@ -21,8 +21,11 @@ export interface ObservableEditor
 	apply?(): void | Promise<void>;
 }
 
+export class SourceConflict extends Error {}
 /** A draft keeps its base revision while the confirmed project can advance. */
 export class DraftSession implements ObservableEditor {
+	private submitted?: string;
+	private conflicted = false;
 	private listeners = new Set<() => void>();
 	private state: SessionState;
 	private confirmed: SessionState;
@@ -63,8 +66,29 @@ export class DraftSession implements ObservableEditor {
 		this.confirmed = this.applied(snapshot, revision);
 		if (this.state.status === "applied") this.publish(this.confirmed);
 	}
+	discard() {
+		if (this.conflicted) {
+			this.change(this.confirmed.source);
+			return;
+		}
+		if (this.state.status === "pending") {
+			if (this.submitted !== undefined) this.change(this.submitted);
+		} else this.publish(this.confirmed);
+	}
 	change(source: string) {
-		if (this.state.status === "pending") return;
+		if (this.conflicted) {
+			this.publish({
+				...this.state,
+				source,
+				status: "invalid",
+				diagnostic: "Workflow changed. Reopen the project.",
+			});
+			return;
+		}
+		if (this.state.status === "pending") {
+			this.publish({ ...this.state, source });
+			return;
+		}
 		this.publish(
 			source === this.confirmed.source
 				? this.confirmed
@@ -74,16 +98,29 @@ export class DraftSession implements ObservableEditor {
 	async apply() {
 		const { source, revision, status } = this.state;
 		if (
+			this.conflicted ||
 			status === "applied" ||
 			status === "pending" ||
 			revision !== this.confirmed.revision
 		)
 			return;
+		this.submitted = source;
 		this.publish({ ...this.state, status: "pending", diagnostic: undefined });
 		try {
 			const confirmed = await this.writer.applySource(source, revision);
+			if (confirmed.revision < this.confirmed.revision)
+				throw new SourceConflict("Workflow changed. Reopen the project.");
 			this.sync(confirmed.snapshot, confirmed.revision);
 		} catch (error) {
+			this.conflicted = error instanceof SourceConflict;
+			if (!this.conflicted && this.state.source !== source) {
+				this.publish(
+					this.state.source === this.confirmed.source
+						? this.confirmed
+						: { ...this.state, status: "draft" },
+				);
+				return;
+			}
 			this.publish({
 				...this.state,
 				status: "invalid",
@@ -92,6 +129,11 @@ export class DraftSession implements ObservableEditor {
 			});
 			return;
 		}
-		this.publish(this.confirmed);
+		const latest = this.state.source;
+		this.publish(
+			latest === source || latest === this.confirmed.source
+				? this.confirmed
+				: { ...this.confirmed, source: latest, status: "draft" },
+		);
 	}
 }

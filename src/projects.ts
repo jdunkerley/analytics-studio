@@ -10,6 +10,7 @@ import type {
 	WorkflowClient,
 	WorkflowSnapshot,
 } from "@analytics-studio/sdk";
+import { SourceConflict } from "@analytics-studio/sdk";
 import { validateAppend } from "./enso-append";
 import { ensoRequestLimit } from "./enso-transport";
 export interface Project
@@ -195,7 +196,7 @@ function localProject(onLost?: () => void): Project {
 	function authorize() {
 		if (!trusted)
 			trusted = window.confirm(
-				"Run your Enso code on this machine? Code can access files and the network with your account's permissions. If an edit fails, Studio may run the previous code again. Undo cannot reverse external effects. Only run code you trust.",
+				"Run your Enso code on this machine? Code edits run automatically after a pause. Code can access files and the network with your account's permissions. If an edit fails, Studio may run the previous code again. Undo cannot reverse external effects. Only run code you trust.",
 			);
 		return trusted;
 	}
@@ -219,14 +220,22 @@ function localProject(onLost?: () => void): Project {
 				listeners.delete(notify);
 			};
 		},
+		consent: {
+			get authorized() {
+				return trusted;
+			},
+			authorize,
+		},
 		async applySource(source, baseRevision) {
 			if (!graph.capabilities.editSource || baseRevision !== graph.revision)
-				throw Error("Workflow changed. Reopen Code.");
+				throw new SourceConflict("Workflow changed. Reopen the project.");
 			const data = await commit({
 				graphId: graph.graphId,
 				baseRevision,
 				commands: [{ kind: "setSource", source }],
 			});
+			if (data.status === "conflict")
+				throw new SourceConflict("Workflow changed. Reopen the project.");
 			if (data.status !== "committed" && data.status !== "unchanged")
 				throw Error(data.message ?? "Workflow changed. Reopen Code.");
 			return { snapshot, revision: graph.revision };

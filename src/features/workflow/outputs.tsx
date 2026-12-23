@@ -163,17 +163,20 @@ export function Outputs({
 			}
 		: session && "read" in session
 			? session.read()
-			: undefined;
+			: remote && { status: "applied", revision: remote.graph.revision };
 	const canConnect = !!session && ("editor" in session || session.canConnect);
+	const currentRevision = useRef(state?.revision);
+	useLayoutEffect(() => {
+		currentRevision.current = state?.revision;
+	}, [state?.revision]);
 	function revisionNow() {
-		return (
-			session &&
-			("editor" in session ? session.editor.readGraph() : session.read())
-				.revision
-		);
+		return session
+			? ("editor" in session ? session.editor.readGraph() : session.read())
+					.revision
+			: currentRevision.current;
 	}
 	const card = useContext(CardForm);
-	const enabled = canConnect && state?.status === "applied" && !card.open;
+	const enabled = !!picker && state?.status === "applied" && !card.open;
 	const cancel = useCallback(() => {
 		const g = gesture.current;
 		gesture.current = null;
@@ -237,12 +240,20 @@ export function Outputs({
 			onPointerDown={(e) => {
 				if (!e.isPrimary || e.button !== 0) return;
 				suppress.current = false;
-				if (!session || !enabled || !(e.target instanceof Element)) return;
+				if (!enabled || !(e.target instanceof Element)) return;
 				const button = e.target.closest<HTMLButtonElement>(
 					".output-add,.output-slot",
 				);
 				const root = button?.closest<HTMLElement>(".canvas");
-				if (!button || !root || gesture.current) return;
+				if (
+					!button ||
+					button.disabled ||
+					!button.setPointerCapture ||
+					!root ||
+					gesture.current ||
+					(button !== add.current && !canConnect)
+				)
+					return;
 				const slot = slots[Number(button.dataset.slot)];
 				const start = slot
 					? {
@@ -270,12 +281,13 @@ export function Outputs({
 					y = e.clientY;
 				if (!g.dragged) {
 					if (Math.hypot(x - g.downX, y - g.downY) < 5) return;
-					if (!session || g.revision !== revisionNow()) {
+					if (g.revision !== revisionNow()) {
 						suppress.current = true;
 						cancel();
 						return;
 					}
-					const options = choices(session, g.start);
+					const options =
+						session && canConnect ? choices(session, g.start) : [];
 					if (!options) {
 						suppress.current = true;
 						cancel();
@@ -315,7 +327,7 @@ export function Outputs({
 				const g = gesture.current;
 				if (!g || g.id !== e.pointerId) return;
 				cancel();
-				if (!g.dragged) return;
+				if (!g.dragged || g.revision !== revisionNow()) return;
 				const hit = nearest(g.root, g.options, e.clientX, e.clientY);
 				if (hit) {
 					open([hit.choice]);
@@ -407,7 +419,9 @@ export function Outputs({
 							}}
 						>
 							{line.target?.description ??
-								`Connect ${step.name} · Drop on an input or empty canvas`}
+								(canConnect
+									? `Connect ${step.name} · Drop on an input or empty canvas`
+									: `Drop on empty canvas to add a step from ${step.name}`)}
 						</div>
 					</div>,
 					document.body,
