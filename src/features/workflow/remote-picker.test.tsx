@@ -325,7 +325,7 @@ it("allows a writable provider to validate a non-numeric choice through SDK prev
 					category: "Ordering",
 					aliases: [],
 					arguments: [{ label: "Order", choices: ["Ascending", "Descending"] }],
-					defaults: ["Ascending"],
+					defaults: [""],
 				},
 			],
 		}),
@@ -366,6 +366,7 @@ it("allows a writable provider to validate a non-numeric choice through SDK prev
 	fireEvent.click(
 		await screen.findByRole("button", { name: "Sort · from table" }),
 	);
+	expect((screen.getByRole("combobox") as HTMLSelectElement).value).toBe("");
 	fireEvent.change(screen.getByRole("combobox"), {
 		target: { value: "Descending" },
 	});

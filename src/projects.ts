@@ -48,9 +48,11 @@ function localProject(): Project {
 					? "The local project is busy or closing. Retry after it closes."
 					: response.status === 403
 						? "Open Studio on http://127.0.0.1 using the port printed by Vite."
-						: method === "discover" ? "Could not load components. Check the engine and try again." : method === "open"
-							? "Could not open the local project. Check the engine and try again."
-							: "Connection lost. Reopen the local project.",
+						: method === "discover"
+							? "Could not load components. Check the engine and try again."
+							: method === "open"
+								? "Could not open the local project. Check the engine and try again."
+								: "Connection lost. Reopen the local project.",
 			);
 		return response.json();
 	}

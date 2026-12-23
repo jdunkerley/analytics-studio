@@ -454,6 +454,9 @@ export function AddStep({
 												value={a.choices.includes(value) ? value : ""}
 												onChange={(e) => update(e.target.value)}
 											>
+												{remote && !a.literal && (
+													<option value="">Choose a value</option>
+												)}
 												{a.choices.map((v) => (
 													<option key={v}>{v}</option>
 												))}
