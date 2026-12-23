@@ -474,7 +474,10 @@ it.each(["first pending", "second pending", "newer retry", "older success"])(
 								},
 					),
 				);
-				await old;
+				expect(await old).toMatchObject({
+					kind: "components",
+					components: [{ key: "fresh" }],
+				});
 			}
 			expect(
 				await project.previewGraphEdit({

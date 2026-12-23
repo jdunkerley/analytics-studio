@@ -1,5 +1,4 @@
 import type {
-	ComponentDescriptor,
 	DiscoveryResult,
 	GraphDiscovery,
 	GraphEditor,
@@ -164,8 +163,7 @@ function localProject(onLost?: () => void): Project {
 	}
 	window.addEventListener("pagehide", close);
 	let sequence = 0;
-	const applied = new Map<string, number>();
-	const menus = new Map<string, readonly ComponentDescriptor[]>();
+	const menus = new Map<string, { request: number; result: DiscoveryResult }>();
 	function outputKey({ nodeId, portId }: { nodeId: string; portId: string }) {
 		return JSON.stringify([nodeId, portId]);
 	}
@@ -184,7 +182,6 @@ function localProject(onLost?: () => void): Project {
 		canRedo: boolean;
 	}) {
 		menus.clear();
-		applied.clear();
 		({ graph, snapshot, canUndo, canRedo, historyPosition = 0 } = data);
 		state = {
 			snapshot,
@@ -322,9 +319,13 @@ function localProject(onLost?: () => void): Project {
 				};
 			if (!command.name.trim())
 				return { status: "rejected", message: "Enter a step name." };
-			const method = menus
-				.get(command.producer ? outputKey(command.producer) : "source")
-				?.find((d) => d.key === command.operationId);
+			const menu = menus.get(
+				command.producer ? outputKey(command.producer) : "source",
+			)?.result;
+			const method =
+				menu?.kind === "components"
+					? menu.components.find((d) => d.key === command.operationId)
+					: undefined;
 			if (!method || method.unavailable)
 				return {
 					status: "rejected",
@@ -369,14 +370,13 @@ function localProject(onLost?: () => void): Project {
 				const result: DiscoveryResult = await send("discover", query);
 				if (
 					key &&
-					request > (applied.get(key) ?? 0) &&
-					!(result.kind === "unavailable" && result.retryable) &&
 					query.graphId === graph?.graphId &&
 					query.revision === graph.revision
 				) {
-					applied.set(key, request);
-					if (result.kind === "components") menus.set(key, result.components);
-					else menus.delete(key);
+					const latest = menus.get(key);
+					if (latest && latest.request > request) return latest.result;
+					if (!(result.kind === "unavailable" && result.retryable))
+						menus.set(key, { request, result });
 				}
 				return result;
 			},
