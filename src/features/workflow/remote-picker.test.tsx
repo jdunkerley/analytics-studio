@@ -106,6 +106,9 @@ it("resolves remote operations in the shared picker and explains unsupported arg
 		/>,
 	);
 	expect(discover).toHaveBeenCalledTimes(2);
+	fireEvent.click(option);
+	expect(screen.queryByText("Ascending, Descending")).toBeNull();
+	expect(screen.getByText(/Refreshing components/)).toBeDefined();
 	await act(async () =>
 		answer({
 			...initial,
@@ -130,6 +133,58 @@ it("resolves remote operations in the shared picker and explains unsupported arg
 	expect(screen.getByText("Column editor unavailable.")).toBeDefined();
 	expect(screen.queryByLabelText("Step name")).toBeNull();
 	expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+	const refresh = async (result: DiscoveryResult) => {
+		picker.rerender(
+			<AddStep
+				trigger={createRef()}
+				producer="a"
+				session={{ ...session, graph: { ...session.graph } }}
+				disabled={false}
+			/>,
+		);
+		await act(async () => answer(result));
+		expect.soft(document.activeElement === search).toBe(true);
+		expect(search.value).toBe("cho");
+	};
+	await refresh({
+		...initial,
+		components: initial.components.map(({ unavailable: _, ...d }) => d),
+	});
+	expect.soft(screen.queryByText("This project is read-only.")).toBeNull();
+	await refresh(initial);
+	fireEvent.click(screen.getByRole("button", { name: "choose · from table" }));
+	await refresh({ kind: "unavailable", message: "Offline" });
+	expect.soft(screen.queryByText("Offline") !== null).toBe(true);
+	await refresh(initial);
+	screen.getByRole("button", { name: "choose · from table" }).focus();
+	await refresh({ kind: "components", components: [] });
+	if (!dialog) throw Error();
+	dialog.open = false;
+	fireEvent(dialog, new Event("close"));
+	fireEvent.click(screen.getByRole("button", { name: "Add step from table" }));
+	expect(screen.getByText("Loading components…")).toBeDefined();
+	await act(async () => answer(initial));
+	const again = screen.getByRole("searchbox");
+	expect(document.activeElement).toBe(again);
+	fireEvent.change(again, { target: { value: "cho" } });
+	for (const result of [
+		{ kind: "components" as const, components: [] },
+		{ kind: "unavailable" as const, message: "Offline" },
+		initial,
+	]) {
+		picker.rerender(
+			<AddStep
+				trigger={createRef()}
+				producer="a"
+				session={{ ...session, graph: { ...session.graph } }}
+				disabled={false}
+			/>,
+		);
+		await act(async () => answer(result));
+		expect(screen.getByRole("searchbox")).toBe(again);
+		expect(document.activeElement).toBe(again);
+		expect((again as HTMLInputElement).value).toBe("cho");
+	}
 });
 it("drops a late response on project change and shows typed overloads before selection", async () => {
 	let finish: (result: DiscoveryResult) => void = () => {
