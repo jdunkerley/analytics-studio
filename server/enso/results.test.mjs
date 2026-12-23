@@ -1,0 +1,310 @@
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { test } from "node:test";
+import { projectGraph, withTooling } from "./graph.mjs";
+import { decodePreview, openResults } from "./results.mjs";
+
+const engine = process.env.ENSO_IDE_ROOT && process.env.ENSO_BIN;
+const upstream = {
+	skip:
+		!process.env.ENSO_IDE_ROOT &&
+		"Set ENSO_IDE_ROOT to use upstream visualization tooling",
+};
+async function createView(t) {
+	const { Doc, Visualizations, DistributedProject } = await withTooling(
+		async (app) => ({
+			...(await import(`${app}ydoc-shared/node_modules/yjs/dist/yjs.mjs`)),
+			...(await import(`${app}ydoc-shared/dist/visualizations.js`)),
+			...(await import(`${app}ydoc-shared/dist/yjsModel.js`)),
+		}),
+	);
+	const indexDoc = new Doc(),
+		doc = new Doc();
+	new DistributedProject(indexDoc).adoptVisualizationsDoc(doc);
+	const provider = Object.assign(new EventEmitter(), {
+		synced: true,
+		destroy() {},
+	});
+	const view = await openResults({
+		indexDoc,
+		contextId: crypto.randomUUID(),
+		attach: () => provider,
+		on: () => () => {},
+	});
+	t.after(() => {
+		view.close();
+		indexDoc.destroy();
+	});
+	const nodes = [0, 1].map(() => ({
+		id: crypto.randomUUID(),
+		outputs: [{ id: "result", type: "Integer" }],
+	}));
+	return { view, nodes, provider, vis: new Visualizations(doc) };
+}
+test(
+	"a lost visualization connection rejects reads and releases slots",
+	upstream,
+	async (t) => {
+		const { view, nodes, provider, vis } = await createView(t);
+		const pending = view.read({ nodes });
+		provider.emit("connection-close");
+		try {
+			await assert.rejects(
+				Promise.race([
+					pending,
+					Promise.resolve().then(() => {
+						throw Error("Still pending");
+					}),
+				]),
+				/session closed/,
+			);
+			assert.equal(vis.slots.size, 0);
+			await assert.rejects(view.read({ nodes }), /session closed/);
+		} finally {
+			view.close();
+		}
+	},
+);
+test(
+	"Enso visualization slots correlate out-of-order replies",
+	upstream,
+	async (t) => {
+		const { view, nodes, vis } = await createView(t);
+		const pending = view.read({ nodes });
+		assert.equal(vis.slots.size, 2);
+		for (const slot of [...vis.entries()].reverse()) {
+			vis.recordResponse(
+				slot.requestId,
+				new TextEncoder().encode(
+					slot.nodeExternalId === nodes[0].id ? "42" : "12",
+				),
+			);
+		}
+		const batch = await pending;
+		assert.deepEqual(
+			batch.map((r) => r.preview.value),
+			[42, 12],
+		);
+		assert.equal(vis.slots.size, 0);
+	},
+);
+test(
+	"a failed slot rejects the whole read without waiting for other slots",
+	upstream,
+	async (t) => {
+		const { view, nodes, vis } = await createView(t);
+		const pending = view.read({ nodes });
+		vis.recordFailure([...vis.entries()][1].requestId, {
+			message: "Expression failed",
+		});
+		await assert.rejects(
+			Promise.race([
+				pending,
+				Promise.resolve().then(() => {
+					throw Error("Still pending");
+				}),
+			]),
+			/Expression failed/,
+		);
+		assert.equal(vis.slots.size, 0);
+	},
+);
+test(
+	"a table visualization reporting only a message cannot become a scalar result",
+	upstream,
+	async (t) => {
+		const { view, nodes, vis } = await createView(t);
+		nodes[0].outputs[0].type = "Standard.Table.Table.Table";
+		const pending = view.read({ nodes: [nodes[0]] });
+		vis.recordResponse(
+			[...vis.entries()][0].requestId,
+			new TextEncoder().encode(JSON.stringify("not available")),
+		);
+		await assert.rejects(pending, /Unsupported Enso preview/);
+		assert.equal(vis.slots.size, 0);
+	},
+);
+test("installed Enso table renderer maps the complete column-major payload", () => {
+	const preview = decodePreview({
+		type: "EnsoTableOrColumn",
+		header: ["Trips", "Station"],
+		all_rows_count: 2,
+		data: [
+			[384, 212],
+			["North", "East"],
+		],
+	});
+	assert.deepEqual(preview.rows[0].cells, [384, "North"]);
+});
+test("Studio reads real Enso Table and row_count values for their expression IDs", {
+	skip: !engine && "Set ENSO_BIN and ENSO_IDE_ROOT to run real visualizations",
+	timeout: 180000,
+}, async () => {
+	const { createFixture } = await import("./fixture.mjs");
+	const { openSession } = await import("./session.mjs");
+	const fixture = await createFixture(engine);
+	try {
+		const session = await openSession({ engine, project: fixture.project });
+		try {
+			await session.executionComplete;
+			const graph = await projectGraph(session.file.content, {
+				graphId: crypto.randomUUID(),
+				revision: 0,
+				types: session.types,
+			});
+			const view = await openResults(session);
+			try {
+				const results = await view.read(graph);
+				const byName = (name) =>
+					results.find(
+						(r) =>
+							r.output.nodeId === graph.nodes.find((n) => n.name === name).id,
+					)?.preview;
+				assert.equal(byName("count")?.value, 4);
+				assert.equal(byName("trips")?.rowCount, 4);
+				assert.deepEqual(byName("trips").rows[0].cells, [384, "North"]);
+			} finally {
+				view.close();
+			}
+		} finally {
+			await session.close();
+		}
+	} finally {
+		await fixture.close();
+	}
+});
+
+test("table visualization data becomes an SDK table with profiled rows", () => {
+	const result = decodePreview({
+		kind: "grid",
+		columns: [{ name: "Trips" }, { name: "Stop" }],
+		row_count: 2,
+		data: [
+			[3, 7],
+			["A", "B"],
+		],
+	});
+	assert.equal(result.kind, "table");
+	assert.deepEqual(
+		result.columns.map((c) => c.label),
+		["Trips", "Stop"],
+	);
+	assert.deepEqual(
+		result.rows.map((r) => r.cells),
+		[
+			[3, "A"],
+			[7, "B"],
+		],
+	);
+	assert.equal(result.profiles[0].mean, 5);
+	assert.deepEqual(decodePreview(2), { kind: "scalar", value: 2 });
+});
+
+test("partial, failed and non-primitive visualizations never become misleading profiles", () => {
+	const grid = {
+		kind: "grid",
+		columns: [{ name: "a" }],
+		row_count: 1,
+		data: [[0]],
+	};
+	for (const invalid of [
+		{ ...grid, data: null },
+		{ ...grid, data: [[{}]] },
+		{ ...grid, row_count: 2 },
+		{ ...grid, kind: "error" },
+		{ ...grid, columns: [] },
+		{ ...grid, columns: [{}] },
+		null,
+		Infinity,
+	]) {
+		assert.throws(() => decodePreview(invalid), /Unsupported Enso preview/);
+	}
+});
+test(
+	"cancelling preview reads preserves the abort reason and releases slots",
+	upstream,
+	async (t) => {
+		const { view, nodes, vis } = await createView(t);
+		const controller = new AbortController();
+		const pending = view.read({ nodes }, controller.signal);
+		controller.abort();
+		view.close();
+		await assert.rejects(pending, (e) => e === controller.signal.reason);
+		assert.equal(vis.slots.size, 0);
+	},
+);
+test(
+	"abort interrupts a pending read before awaited teardown reports provider failure",
+	upstream,
+	async (t) => {
+		const { view, nodes, provider } = await createView(t);
+		const controller = new AbortController();
+		provider.destroy = () => {
+			throw Error("provider teardown failed");
+		};
+		const read = view.read({ nodes }, controller.signal);
+		controller.abort();
+		try {
+			await assert.rejects(
+				Promise.race([
+					read,
+					new Promise((_, reject) =>
+						setTimeout(() => reject(Error("still pending")), 200),
+					),
+				]),
+				(error) => error === controller.signal.reason,
+			);
+			assert.throws(() => view.close(), /provider teardown failed/);
+		} finally {
+			provider.destroy = () => {};
+			view.close();
+		}
+	},
+);
+
+test(
+	"a disconnected visualization retries failed destruction until it succeeds",
+	upstream,
+	async (t) => {
+		const { view, nodes, provider } = await createView(t);
+		let attempts = 0;
+		provider.destroy = () => {
+			if (++attempts === 1) throw Error("busy");
+		};
+		const pending = view.read({ nodes });
+		provider.emit("connection-close");
+		await assert.rejects(pending, /session closed/);
+		await assert.rejects(view.read({ nodes }), /session closed/);
+		assert.throws(() => view.close(), /busy/);
+		view.close();
+		view.close();
+		assert.equal(attempts, 2);
+	},
+);
+test(
+	"a transient connection failure before the first sync cannot publish partial slots",
+	upstream,
+	async (t) => {
+		const { view, nodes, provider, vis } = await createView(t);
+		provider.synced = false;
+		const controller = new AbortController();
+		const pending = view.read({ nodes }, controller.signal);
+		pending.catch(() => {});
+		try {
+			assert.equal(vis.slots.size, 0);
+			provider.emit("connection-close");
+			provider.synced = true;
+			provider.emit("sync", true);
+			await new Promise((resolve) => setImmediate(resolve));
+			assert.equal(vis.slots.size, 2);
+			controller.abort();
+			await assert.rejects(
+				pending,
+				(error) => error === controller.signal.reason,
+			);
+			assert.equal(vis.slots.size, 0);
+		} finally {
+			controller.abort();
+		}
+	},
+);

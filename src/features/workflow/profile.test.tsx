@@ -162,3 +162,11 @@ it.each([
 		expect(evaluate).not.toHaveBeenCalled();
 	},
 );
+it("inspects results without edit history", async () => {
+	render(<Workflow snapshot={await adapter([1, 2, 3, 4]).readWorkflow()} />);
+	await userEvent.click(screen.getByRole("button", { name: "Inspector" }));
+	expect(
+		screen.getByRole("complementary", { name: "Inspector" }).textContent,
+	).toContain("4 rows");
+	expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+});

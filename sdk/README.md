@@ -81,9 +81,19 @@ zeroes. Code comments and line endings survive the edits.
 
 Implement `GraphDiscovery.discover` on the backend. Use `discoverGraph` with
 the current applied graph, its local planner and a pure descriptor provider.
+Read-only adapters can pass `undefined` for the planner. The SDK checks the
+graph, revision and ports before listing components and returns `unavailable`
+for connection previews without a planner.
 Supply source, append or insert context to list compatible components.
 Each descriptor key identifies the operation in that context. Pass the
 producer or target alongside the key when constructing an edit.
+
+Use `qualifiedName` to distinguish similar labels and `documentation` for
+plain text help. A component with an `unavailable` explanation is visible
+but cannot be submitted. An argument's `type` and `defaultExpression` are
+display metadata. Never execute them in the client. Leave optional arguments
+blank to use backend defaults. The adapter validates the key and arguments
+again on commit.
 
 A targets query returns every input with its command and preview in one
 response. Show unavailable reasons and submit only ready commands using

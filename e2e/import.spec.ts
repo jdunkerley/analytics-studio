@@ -65,6 +65,8 @@ test("CSV matches paste, stays local and reopens with or without data", async ({
 	if (process.env.CAPTURE_WORKFLOW)
 		await p.screenshot({ path: ".playwright/csv15.png" });
 	await button(p, "Use table").click();
+	// The previous graph remains visible until the new database worker opens.
+	await expect(p.getByRole("dialog")).toBeHidden({ timeout: 15000 });
 	await expect(total(p)).toHaveText("6");
 	await button(p, "Profile for stations").click();
 	await expect(
@@ -99,6 +101,7 @@ test("CSV matches paste, stays local and reopens with or without data", async ({
 					await fresh.screenshot({ path: ".playwright/reconnect15.png" });
 				await button(fresh, "Use table").click();
 			} else await button(fresh, "Open workflow").click();
+			await expect(fresh.getByRole("dialog")).toBeHidden({ timeout: 15000 });
 			await expect(total(fresh)).toHaveText("6");
 			await expect(
 				fresh.getByRole("article", { name: "stations" }),

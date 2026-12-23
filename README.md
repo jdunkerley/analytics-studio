@@ -229,6 +229,73 @@ pnpm dev
 
 Open the local URL printed by Vite.
 
+### Try a local Enso project
+
+The optional adapter needs a trusted Enso engine and a compiled Enso IDE
+checkout. It was tested with engine 2026.1.1-dev and the embedded Ydoc
+protocol. Set `ENSO_BIN` to the engine executable and `ENSO_IDE_ROOT` to
+the checkout containing the built `app/ydoc-shared`, `app/ydoc-channel`
+and `app/ydoc-server` packages and installed GUI dependencies. Then run
+`pnpm dev --host 127.0.0.1` and use the printed IPv4 loopback URL.
+
+Choose **File → Enso tables**. Studio creates a disposable local project,
+opens its main module and shows the evaluated table and its row count in
+the same canvas as Bike trips. Select a card and open **Inspector** to
+inspect the result. Click **+** on an output to browse methods for its type.
+Search for **take** on the trips table and select it to inspect its arguments
+and defaults. Switching away closes the session and removes the
+temporary project. This example supports one
+tab at a time and does not open arbitrary files.
+
+On the edge of **trips**, choose **+**, search for **take** and enter
+`2` as the range. Leave the range blank to use Enso's default. Add
+**row_count** to the resulting table to see its size. Use **Edit → Undo**
+and **Edit → Redo** to replay these edits. Enso saves to the disposable
+project only. Switching away clears undo history. Returning through File
+in the same page opens a new session with the last confirmed edits.
+The local server keeps up to eight recently edited examples in memory.
+Reloading the page, restarting Studio or eviction starts a fresh example.
+
+Each time you open the picker, Studio reads Enso's latest suggestions for
+the receiver and its parent types within the fixture's imports. Reopen
+the picker to see methods added, changed or removed during the session.
+Only the two table operations above accept edits, with integer arguments
+or omitted defaults. Other methods are available for inspection.
+
+Studio sends same-origin JSON POST requests to `/api/studio/open`,
+`/read`, `/status`, `/discover`, `/commit`, `/undo`, `/redo` and `/close` under the same prefix. A per-tab token identifies the
+owner. Another owner receives HTTP 409 until teardown finishes. Idle
+sessions expire after 15 minutes. A status check every five seconds does
+not extend this timeout. After connection loss, previews are stale and
+edits are disabled. Copy any open draft before switching away and back
+through File. Reopening restores the last server-confirmed source.
+
+Use Vite’s q command to stop Studio.
+The development and preview close hooks await cleanup. Ctrl+C and abrupt
+termination can bypass those hooks. Failed cleanup is retried before another
+project opens. Studio allows six seconds for normal engine shutdown and
+six more for forced termination. Project creation has a 30-second deadline
+and skips the grace period on cancellation. If termination fails, Studio
+keeps the directory. While Studio is running, a failed project close
+(including idle expiry) schedules one automatic retry after ten seconds.
+A new open or shutdown also retries pending cleanup. A replacement project
+cannot start until cleanup succeeds. After switching away or leaving the
+page, check the server console for failures. The closed view cannot show
+a cleanup notification.
+A persistent failure can interrupt a Vite restart. Check the
+server console for the temporary directory and remove it only after its
+engine has exited.
+
+The example only accepts complete primitive tables so that partial rows cannot distort profiles. The shared
+Inspector now works even when a project has no undo history.
+
+Run `pnpm test:server` and `pnpm exec playwright test e2e/enso.spec.ts`
+with both variables set to exercise the real engine. Without them the
+normal build omits the menu entry and the engine tests report skips.
+Only enable this on a trusted local machine. The adapter requires a
+same-origin client on loopback, but the engine's own local ports are
+accessible to other processes on this machine.
+
 ## Project structure
 
 | Location                     | Responsibility                                                                                                                            |
@@ -255,7 +322,7 @@ route changes so a clean checkout can type-check immediately.
 
 ## Verify changes
 
-Before opening a pull request, follow the [Council review guide](.agents/skills/council/SKILL.md).
+Start [Council review](.agents/skills/council/SKILL.md) and open the pull request while review runs.
 It includes a review brief you can use with or without a skill runner.
 
 ```sh

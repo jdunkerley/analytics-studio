@@ -5,8 +5,11 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { type Provider, providers } from "@/projects";
 import { ChartNoAxesCombined, Monitor, Moon, Sun } from "@/ui/icons";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/ui/select";
+
+export const ActiveProvider = createContext<Provider | undefined>(undefined);
 export const ProjectSlot = createContext<HTMLDivElement | null>(null);
 export const StatusSlot = createContext<HTMLDivElement | null>(null);
 export const StructuredExample = createContext(false);
@@ -14,10 +17,13 @@ export const EditableExample = createContext(false);
 
 export const FileSlot = createContext<HTMLDivElement | null>(null);
 export const EditSlot = createContext<HTMLDivElement | null>(null);
-const examples = {
+const examples: Record<string, string> = {
 	original: "Bike trips",
 	filter: "Filtered bike trips",
 	structured: "Structured graph",
+	...Object.fromEntries(
+		Object.entries(providers).map(([key, p]) => [key, p.label]),
+	),
 };
 function Menu({ name, children }: { name: string; children: ReactNode }) {
 	const root = useRef<HTMLDetailsElement>(null);
@@ -138,6 +144,7 @@ export function Shell({ children }: { children: ReactNode }) {
 	const [file, setFile] = useState<HTMLDivElement | null>(null);
 	const [edit, setEdit] = useState<HTMLDivElement | null>(null);
 	const editable = example === "filter";
+	const provider = providers[example];
 	return (
 		<div className="studio flex h-dvh flex-col">
 			<header className="studio-heading">
@@ -183,6 +190,7 @@ export function Shell({ children }: { children: ReactNode }) {
 				{example === "original" && (
 					<span className="text-muted">Read-only</span>
 				)}
+				{provider && <span className="text-muted">Temporary project</span>}
 				<ThemeControl />
 			</header>
 			<main className="flex min-h-0 flex-1 flex-col">
@@ -192,7 +200,9 @@ export function Shell({ children }: { children: ReactNode }) {
 							<ProjectSlot.Provider value={menu}>
 								<StatusSlot.Provider value={editable ? slot : null}>
 									<StructuredExample.Provider value={example === "structured"}>
-										{children}
+										<ActiveProvider.Provider value={provider}>
+											{children}
+										</ActiveProvider.Provider>
 									</StructuredExample.Provider>
 								</StatusSlot.Provider>
 							</ProjectSlot.Provider>

@@ -11,7 +11,13 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
-import { ProjectSlot, StructuredExample } from "@/features/shell/shell";
+import {
+	ActiveProvider,
+	ProjectSlot,
+	StructuredExample,
+} from "@/features/shell/shell";
+import type { Provider } from "@/projects";
+import { AsyncComponents, Disconnected, type RemotePicker } from "./add-step";
 import { ProjectBar } from "./project-bar";
 import { StructuredProject } from "./structured-project";
 import { Workflow } from "./workflow";
@@ -19,6 +25,93 @@ import { Workflow } from "./workflow";
 export function Live({ session }: { session: WorkflowSession }) {
 	const state = useSyncExternalStore(session.subscribe, session.read);
 	return <Workflow snapshot={state.snapshot} editing={{ session, state }} />;
+}
+
+function ProjectView({ provider }: { provider: Provider }) {
+	const [snapshot, setSnapshot] = useState<WorkflowSnapshot>();
+	const [lost, setLost] = useState(false);
+	const [picker, setPicker] = useState<RemotePicker>();
+	const [error, setError] = useState<string>();
+	const [attempt, retry] = useState(1);
+	useEffect(() => {
+		if (!attempt) return;
+		let disposed = false;
+		let project: ReturnType<Provider["connect"]> | undefined;
+		setError(undefined);
+		queueMicrotask(async () => {
+			if (disposed) return;
+			try {
+				setLost(false);
+				project = provider.connect(() => {
+					if (!disposed) setLost(true);
+				});
+				const current = project;
+				await current.readWorkflow();
+				function refresh() {
+					if (disposed) return;
+					setPicker({
+						graph: current.readGraph(),
+						discovery: current.discovery,
+						writer: current,
+						history: {
+							canUndo: current.canUndo,
+							canRedo: current.canRedo,
+							undo: async () => {
+								await current.history("undo");
+								refresh();
+							},
+							redo: async () => {
+								await current.history("redo");
+								refresh();
+							},
+						},
+						changed: refresh,
+					});
+					setSnapshot(current.snapshot());
+				}
+				refresh();
+			} catch (error) {
+				if (!disposed)
+					setError(
+						error instanceof Error ? error.message : "Could not open project.",
+					);
+			}
+		});
+		return () => {
+			disposed = true;
+			project?.close();
+		};
+	}, [provider, attempt]);
+	if (error)
+		return (
+			<p role="alert" className="p-5">
+				{error}{" "}
+				<button
+					type="button"
+					className="disclosure"
+					onClick={() => retry((n) => n + 1)}
+				>
+					Retry
+				</button>
+			</p>
+		);
+	return snapshot ? (
+		<Disconnected.Provider value={lost}>
+			{lost && (
+				<p role="alert" className="px-5 py-2">
+					Connection lost. Results are stale. Switch projects in File and reopen{" "}
+					{provider.label} to reconnect.
+				</p>
+			)}
+			<AsyncComponents.Provider value={picker}>
+				<Workflow snapshot={snapshot} />
+			</AsyncComponents.Provider>
+		</Disconnected.Provider>
+	) : (
+		<p role="status" className="p-5 text-muted">
+			Opening {provider.label}…
+		</p>
+	);
 }
 
 export function Workspace({
@@ -31,6 +124,7 @@ export function Workspace({
 	client: WorkflowClient;
 }) {
 	const menu = useContext(ProjectSlot);
+	const provider = useContext(ActiveProvider);
 	const structured = useContext(StructuredExample);
 	const [opened, setOpened] = useState(structured);
 	useEffect(() => {
@@ -98,9 +192,12 @@ export function Workspace({
 	return (
 		<>
 			{(structured || opened) && <StructuredProject active={structured} />}
+			{provider && <ProjectView key={provider.label} provider={provider} />}
 			<div
 				className={
-					editable || structured ? "hidden" : "flex min-h-0 flex-1 flex-col"
+					editable || structured || provider
+						? "hidden"
+						: "flex min-h-0 flex-1 flex-col"
 				}
 			>
 				<Workflow snapshot={original} />

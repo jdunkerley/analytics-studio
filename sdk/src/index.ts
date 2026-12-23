@@ -61,6 +61,13 @@ export interface StepEdit {
 }
 /** Optional display metadata shared by append and insertion choices. */
 export interface ComponentInfo {
+	/** Display identity for equally named components. Use key for commands. */
+	readonly qualifiedName?: string;
+	readonly receiverType?: string;
+	/** Plain text. Never interpret adapter documentation as HTML. */
+	readonly documentation?: string;
+	/** Explain why a discoverable operation cannot currently be configured. */
+	readonly unavailable?: string;
 	/** Stable favourites key shared across producers and insertion choices. */
 	readonly key: string;
 	/** Display name of the group in the component browser. */
@@ -116,11 +123,7 @@ export interface Operation {
 	readonly producer?: string;
 	/** Adapter defaults used to append a declaration in Code. */
 	readonly defaults?: readonly string[];
-	readonly arguments: readonly {
-		readonly label: string;
-		readonly choices: readonly string[];
-		readonly literal?: boolean;
-	}[];
+	readonly arguments: import("./discovery").ComponentDescriptor["arguments"];
 	validate(name: string, values: readonly string[]): string | undefined;
 	/** Append one declaration, validating names and arguments in the adapter. */
 	append(name: string, values: readonly string[]): string;
