@@ -912,30 +912,39 @@ export async function waitForSuggestions(
 		updates,
 	);
 	let heldSince, heldVersion;
-
-	while (true) {
-		startup.throwIfAborted();
-		while (processed < updates.length) index.merge(updates[processed++], true);
-		if (index.pendingVersion !== heldVersion) {
-			heldVersion = index.pendingVersion;
-			heldSince = heldVersion === undefined ? undefined : Date.now();
+	try {
+		while (true) {
+			startup.throwIfAborted();
+			while (processed < updates.length)
+				index.merge(updates[processed++], true);
+			if (index.pendingVersion !== heldVersion) {
+				heldVersion = index.pendingVersion;
+				heldSince = heldVersion === undefined ? undefined : Date.now();
+			}
+			if (
+				index.invalid ||
+				(retries && heldSince !== undefined && Date.now() - heldSince >= 1000)
+			) {
+				if (!retries) throw Error("Incomplete initial suggestion stream.");
+				({ index, processed, retries } = await startupSuggestions(
+					request,
+					updates,
+					0,
+				));
+				heldVersion = undefined;
+				heldSince = undefined;
+				continue;
+			}
+			if (index.pendingVersion === undefined && ready(index.entries)) break;
+			await pause(100, undefined, { signal: startup });
 		}
-		if (
-			index.invalid ||
-			(retries && heldSince !== undefined && Date.now() - heldSince >= 1000)
-		) {
-			if (!retries) throw Error("Incomplete initial suggestion stream.");
-			({ index, processed, retries } = await startupSuggestions(
-				request,
-				updates,
-				0,
-			));
-			heldVersion = undefined;
-			heldSince = undefined;
-			continue;
-		}
-		if (index.pendingVersion === undefined && ready(index.entries)) break;
-		await pause(100, undefined, { signal: startup });
+	} catch (error) {
+		if (startup.aborted && startup.reason?.name === "TimeoutError")
+			throw Object.assign(
+				Error("Suggestion readiness deadline exceeded.", { cause: error }),
+				{ code: "suggestion readiness timeout" },
+			);
+		throw error;
 	}
 	return handoff(index);
 }

@@ -1233,3 +1233,24 @@ for (const mode of ["editable", "scalar", "restricted"])
 			assert.ok(db.snapshot);
 		},
 	);
+
+test("a valid incomplete index labels its readiness deadline without logging source", async () => {
+	const controller = new AbortController();
+	const { failureStage } = await import("./transport.mjs");
+	await assert.rejects(
+		session.waitForSuggestions(
+			async () => ({ currentVersion: 1, entries: [] }),
+			[],
+			controller.signal,
+			() => false,
+			async () => {
+				controller.abort(new DOMException("private", "TimeoutError"));
+				controller.signal.throwIfAborted();
+			},
+		),
+		(e) => {
+			assert.equal(e.code ?? failureStage(e), "suggestion readiness timeout");
+			return true;
+		},
+	);
+});
