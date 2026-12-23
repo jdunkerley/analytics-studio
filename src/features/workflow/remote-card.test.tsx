@@ -145,6 +145,7 @@ it("guards a disconnected write until it settles, then permits discarding the dr
 		expect(guard.current?.()).toBe(false);
 		expect(guard.current?.()).toBe(true);
 		confirm.mockClear().mockReturnValueOnce(false);
+		if (!input.form) throw Error("Missing form");
 		fireEvent.submit(input.form);
 		ui.rerender(view(true));
 		expect(guard.current?.()).toBe(false);
