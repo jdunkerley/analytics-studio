@@ -876,6 +876,12 @@ test("positional and receiver wires accept sibling types but respect method over
 	assert.equal(swap(), "rejected");
 	pair.inputs[0].compatibleSources = ["Right"];
 	assert.equal(swap(), "ready");
+	assert.equal(move("self", "Right"), "ready");
+	// A retained source must still have the receiver's type.
+	const retained = nodes[1].outputs[0].type;
+	nodes[1].outputs[0].type = "Demo.Other";
+	assert.equal(move("self", "Right"), "rejected");
+	nodes[1].outputs[0].type = retained;
 	db.snapshot = snapshot;
 	nodes[0].outputs[0].type = pair.inputs[0].type = "Demo.Left";
 	delete nodes[1].receiverTypes;
