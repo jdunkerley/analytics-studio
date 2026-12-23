@@ -370,13 +370,17 @@ export function liveSuggestions(
 	editable = false,
 ) {
 	let rebuildingUntil = 0;
+	let importRetryAt = 0;
 
 	let required = needsTable();
 	function checkImports() {
-		if (index.pendingVersion !== undefined || required === needsTable()) return;
+		if (failed || queued || required === needsTable()) return;
 		required = needsTable();
 		retried = false;
 		rebuildingUntil = ready() ? 0 : Date.now() + 30000;
+		// Unrelated library traffic must not postpone an import retry.
+		importRetryAt = rebuildingUntil ? Date.now() + 1000 : 0;
+		armRecovery();
 	}
 
 	function ready() {
@@ -390,11 +394,20 @@ export function liveSuggestions(
 	let retried = false;
 	function armRecovery() {
 		clearTimeout(timer);
-		if (failed || index.pendingVersion === undefined || retried) return;
-		timer = setTimeout(() => {
-			retried = true;
-			void refresh(index.pendingVersion);
-		}, 1000);
+		if (
+			failed ||
+			retried ||
+			(!importRetryAt && index.pendingVersion === undefined)
+		)
+			return;
+		timer = setTimeout(
+			() => {
+				if (failed) return;
+				retried = true;
+				void refresh(index.pendingVersion ?? index.currentVersion);
+			},
+			importRetryAt ? Math.max(0, importRetryAt - Date.now()) : 1000,
+		);
 		timer.unref?.();
 	}
 	let queued,
@@ -430,8 +443,11 @@ export function liveSuggestions(
 				retried = true;
 				return refresh(minimum);
 			}
+			if (ready()) {
+				rebuildingUntil = 0;
+				importRetryAt = 0;
+			}
 			armRecovery();
-			if (ready()) rebuildingUntil = 0;
 
 			return;
 		}
@@ -453,6 +469,7 @@ export function liveSuggestions(
 	}
 	async function refresh(minimum) {
 		clearTimeout(timer);
+		importRetryAt = 0;
 
 		try {
 			for (let attempt = 0; attempt < 2; attempt++) {

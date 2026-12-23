@@ -1362,3 +1362,40 @@ test("an import rebuild has its own recovery after a successful retry", async ()
 	assert.equal(loads, 3);
 	assert.equal(db.snapshot?.currentVersion, 3);
 });
+
+test("an incomplete import transition reloads once even without notifications", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+	let required = false,
+		loads = 0;
+	const entries = (updates) =>
+		updates.map(({ id, suggestion }) => ({ id, suggestion }));
+	const db = session.liveSuggestions(
+		session.initialSuggestions(
+			{ currentVersion: 1, entries: entries(coreMethods()) },
+			[],
+		),
+		async () => {
+			loads++;
+			return {
+				currentVersion: 2,
+				entries: entries([
+					...coreMethods(),
+					...concurrentBatches(false)[2].updates,
+				]),
+			};
+		},
+		() => required,
+		true,
+	);
+	assert.ok(db.snapshot);
+	required = true;
+	assert.equal(db.snapshot, undefined);
+	assert.ok(db.refreshing);
+	t.mock.timers.tick(1000);
+	await Promise.resolve();
+	assert.equal(loads, 1);
+	assert.equal(db.snapshot?.currentVersion, 2);
+	t.mock.timers.tick(30000);
+	assert.equal(loads, 1);
+	db.stop();
+});
