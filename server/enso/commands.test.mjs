@@ -785,6 +785,26 @@ test("positional and receiver wires accept sibling types but respect method over
 				},
 			],
 		}).status;
+	// The same projected type must not override an ambiguous method on the original receiver.
+	nodes[1].outputs[0].type = "Demo.Left";
+	db.snapshot.entries.push({
+		suggestion: { ...suggestion, name: "combine", arguments: [] },
+	});
+	assert.equal(move("self", "Right"), "rejected");
+	const ambiguous = adapter.discover(db, g, {
+		graphId: g.graphId,
+		revision: g.revision,
+		context: {
+			kind: "targets",
+			producer: { nodeId: "Right", portId: "result" },
+		},
+	});
+	assert.equal(
+		ambiguous.choices.find((c) => c.target.portId === "self").preview.status,
+		"rejected",
+	);
+	db.snapshot.entries.pop();
+	nodes[1].outputs[0].type = "Demo.Right";
 	const cached = pair.inputs[1].compatibleSources;
 	pair.inputs[1].compatibleSources = [];
 	assert.equal(move("#1", "Right"), "ready");

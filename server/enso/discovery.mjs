@@ -320,22 +320,37 @@ export function callChoices(session, graph, node) {
 export function wireSources(snapshot, graph) {
 	const parents = typeParents(snapshot);
 	const cache = new Map();
-	function resolves(node, descriptor) {
+	function receiverKeys(node) {
 		if (!cache.has(node.id)) {
 			const keys = new Map();
 			for (const d of receiverMethods(snapshot, graph, node, parents))
 				keys.set(d.name, keys.has(d.name) ? undefined : d.key);
 			cache.set(node.id, keys);
 		}
-		return cache.get(node.id).get(descriptor.name) === descriptor.key;
+		return cache.get(node.id);
 	}
 	return (node, descriptor) => {
-		if (!descriptor) return;
+		if (!descriptor) {
+			const input = node.inputs.find((p) => p.id === "self");
+			const receiver = graph.nodes.find(
+				(n) => n.id === input?.binding?.source?.nodeId,
+			);
+			if (receiver && node.call.callee.startsWith(receiver.name + ".")) {
+				const keys = receiverKeys(receiver);
+				const name = node.call.callee.slice(receiver.name.length + 1);
+				// Missing metadata permits a type fallback. Competing methods do not.
+				if (keys.has(name) && keys.get(name) === undefined)
+					input.compatibleSources = [];
+			}
+			return;
+		}
 		const earlier = graph.nodes.slice(0, graph.nodes.indexOf(node));
 		for (const input of node.inputs) {
 			if (input.id === "self" && descriptor.receiverType) {
 				input.compatibleSources = earlier
-					.filter((n) => resolves(n, descriptor))
+					.filter(
+						(n) => receiverKeys(n).get(descriptor.name) === descriptor.key,
+					)
 					.map((n) => n.id);
 			}
 		}
