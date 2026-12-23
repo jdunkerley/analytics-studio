@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { editAction, openExample } from "./menus";
+import { chooseTheme, editAction, openExample } from "./menus";
 
 test("wide output rows and skipped connections stay clear of adjacent cards", async ({
 	page,
@@ -361,20 +361,20 @@ test("theme follows the system unless overridden", async ({ page }) => {
 	await page.goto("/");
 	const theme = page.getByRole("combobox", { name: "Theme" });
 	const body = page.locator("body");
-	await expect(theme).toHaveValue("system");
+	await expect(theme).toHaveAccessibleDescription("System");
 	const dark = await body.evaluate(
 		(el) => getComputedStyle(el).backgroundColor,
 	);
 	await page.emulateMedia({ colorScheme: "light" });
 	await expect(body).not.toHaveCSS("background-color", dark);
-	await theme.selectOption("dark");
+	await chooseTheme(page, "Dark");
 	await page.reload();
-	await expect(theme).toHaveValue("dark");
+	await expect(theme).toHaveAccessibleDescription("Dark");
 	await expect(body).toHaveCSS("background-color", dark);
-	await theme.selectOption("light");
+	await chooseTheme(page, "Light");
 	await page.emulateMedia({ colorScheme: "dark" });
 	await expect(body).not.toHaveCSS("background-color", dark);
-	await theme.selectOption("system");
+	await chooseTheme(page, "System");
 	await expect(body).toHaveCSS("background-color", dark);
 	expect(
 		await page.evaluate(() => localStorage.getItem("studio.theme")),
@@ -402,8 +402,8 @@ test("uses the system or stored theme before the application bundle loads", asyn
 test("Code shares card and input colors in both themes", async ({ page }) => {
 	await page.goto("/");
 	await page.getByRole("button", { name: "Code", exact: true }).click();
-	for (const theme of ["light", "dark"]) {
-		await page.getByLabel("Theme", { exact: true }).selectOption(theme);
+	for (const theme of ["Light", "Dark"]) {
+		await chooseTheme(page, theme);
 		const expected = await page
 			.locator('[data-node="stations"] .text-accent')
 			.first()
@@ -420,8 +420,8 @@ test("Code shares card and input colors in both themes", async ({ page }) => {
 			.locator(".stream-graph:visible " + selector)
 			.first()
 			.evaluate((el) => getComputedStyle(el).color);
-	for (const theme of ["light", "dark"]) {
-		await page.getByLabel("Theme", { exact: true }).selectOption(theme);
+	for (const theme of ["Light", "Dark"]) {
+		await chooseTheme(page, theme);
 		await expect(code.locator(".identifier").first()).toHaveCSS(
 			"color",
 			await color('[data-node="stations"] .text-accent'),

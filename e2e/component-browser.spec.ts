@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openExample } from "./menus";
+import { chooseTheme, openExample } from "./menus";
 
 test("browse compatible components and share favourites with wire insertion", async ({
 	page,
@@ -17,7 +17,7 @@ test("browse compatible components and share favourites with wire insertion", as
 	const add = button("Add step from stations");
 	const panel = page.getByRole("dialog");
 	const search = page.getByRole("searchbox");
-	await page.getByLabel("Theme", { exact: true }).selectOption("light");
+	await chooseTheme(page, "Light");
 	await add.click();
 	await expect(search).toBeFocused();
 	await expect(panel).toBeInViewport({ ratio: 1 });
@@ -69,7 +69,7 @@ test("browse compatible components and share favourites with wire insertion", as
 	await add.click();
 	await page.mouse.click(704, 16);
 	await expect(panel).toBeHidden();
-	await page.getByLabel("Theme", { exact: true }).selectOption("dark");
+	await chooseTheme(page, "Dark");
 	await page.setViewportSize({ width: 390, height: 690 });
 	const wire = button("Insert filter between stations and total");
 	await wire.click();
