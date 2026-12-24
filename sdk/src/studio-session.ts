@@ -1,6 +1,11 @@
-import type { DiscoveryRequest, DiscoveryResult } from "./discovery";
-import type { EditPreview, EditResult, GraphEdit } from "./edits";
-import type { GraphSnapshot } from "./graph";
+import type { CallChoice, CallDraft } from "./calls";
+import type {
+	DiscoveryRequest,
+	DiscoveryResult,
+	TargetChoice,
+} from "./discovery";
+import type { ArgumentFile, EditPreview, EditResult, GraphEdit } from "./edits";
+import type { GraphSnapshot, PortRef } from "./graph";
 import type { WorkflowSnapshot } from "./index";
 import type { GraphResults } from "./results";
 
@@ -116,7 +121,50 @@ export interface SessionCore {
 	close(): void;
 }
 
+/** Cards with arguments, and the values that are not confirmed yet. */
+export interface CallState {
+	/** Every card with arguments. Confirmed cards come first and waiting calls last. */
+	readonly cards: readonly CallDraft[];
+	/** The cards whose values are not confirmed: incomplete, queued, running or refused. */
+	readonly drafts: readonly CallDraft[];
+	/** Calls that undo or a discard took away. Redo returns the last one. */
+	readonly removed: readonly CallDraft[];
+	/** The card whose edit is running. */
+	readonly pending?: string;
+	/** Nodes that calls created here, with the live choices each was created from. */
+	readonly created: ReadonlyMap<string, CallDraft["liveChoices"]>;
+}
+
+/** Edit the arguments of a card, whether or not it is complete enough to run. An
+ * action does nothing while `canEdit` is false or another call is running. */
+export interface CallActions {
+	/** Add a call. It runs at once if nothing is missing. Resolves with the card to
+	 * focus: the node that was created, or the call that still waits. */
+	start(choice: CallChoice): Promise<string>;
+	/** Set one argument, and run the call if it is complete. Pass a file for an argument
+	 * that takes one. `live` marks a value taken from choices that the backend looked up.
+	 * Resolves like `start`. Rejects a value that the argument does not offer. */
+	change(
+		id: string,
+		argument: number,
+		value: string | ArgumentFile["file"],
+		options?: { readonly live?: boolean },
+	): Promise<string>;
+	/** Rename a waiting call. */
+	rename(id: string, name: string): Promise<string>;
+	/** Escape on a refused value. Returns the restored value, if any. */
+	cancelArgument(id: string, argument: number): string | undefined;
+	discard(id: string): void;
+	/** Argument slots that accept this output, including those on waiting calls. */
+	targets(producer: PortRef): readonly TargetChoice[];
+	/** Keep complete calls queued while the user builds something that a run would
+	 * interrupt. Queued calls run when this is false again. */
+	hold(held: boolean): void;
+}
+
 /** The only rule for whether a new graph edit can be submitted. */
-export function canEdit(state: SessionState): boolean {
+export function canEdit(
+	state: Pick<SessionState, "connection" | "pending" | "draft">,
+): boolean {
 	return state.connection === "open" && !state.pending && !state.draft;
 }

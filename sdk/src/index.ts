@@ -4,6 +4,7 @@ export * from "./discovery";
 export { DraftSession, type ObservableEditor, SourceConflict } from "./draft";
 export * from "./edits";
 export * from "./graph";
+export { type CallBackend, IncompleteCalls } from "./incomplete-calls";
 export { readOnlySession } from "./read-only-session";
 export {
 	type GraphExecution,

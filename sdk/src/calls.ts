@@ -22,11 +22,19 @@ export type CallDraft = {
 	error?: string;
 };
 
-interface CallState {
+interface CallStore {
 	readonly graph?: GraphSnapshot;
 	readonly drafts: readonly CallDraft[];
 	readonly removed: readonly CallDraft[];
 	readonly pending?: string;
+	readonly created: ReadonlyMap<string, CallDraft["liveChoices"]>;
+}
+/** What a write tells the store while it runs. */
+interface CallProgress {
+	/** Show the submitted values, because the backend has to wait. */
+	show(): void;
+	/** Name the node that replaces the call once the write ends. */
+	created(nodeId: string): void;
 }
 function sameRevision(a?: GraphSnapshot, b?: GraphSnapshot) {
 	return a?.graphId === b?.graphId && a?.revision === b?.revision;
@@ -38,16 +46,18 @@ function upsert(cards: readonly CallDraft[], card: CallDraft) {
 }
 /** Incomplete calls sit alongside the confirmed graph and never enter execution history. */
 export class CallSession {
-	private state: CallState;
+	private state: CallStore;
 	private listeners = new Set<() => void>();
 	// Graph revisions advance on Undo too. Anchor drafts to the confirmed
 	// history cursor so refreshing a draft never changes its undo order.
 	private positions = new Map<string, number>();
 	private position: number;
 	private redoRequested = false;
+	// Counts changes of revision, position or project, but not of metadata alone.
+	private moves = 0;
 	constructor(graph?: GraphSnapshot, position = 0) {
 		this.position = position;
-		this.state = { graph, drafts: [], removed: [] };
+		this.state = { graph, drafts: [], removed: [], created: new Map() };
 	}
 	read = () => this.state;
 	subscribe = (listener: () => void) => {
@@ -56,7 +66,7 @@ export class CallSession {
 			this.listeners.delete(listener);
 		};
 	};
-	private publish(patch: Partial<CallState>) {
+	private publish(patch: Partial<CallStore>) {
 		const snapshot = { ...this.state, ...patch };
 		if (patch.drafts || patch.removed) {
 			const positions = new Map<string, number>();
@@ -66,18 +76,14 @@ export class CallSession {
 		}
 		this.state = snapshot;
 		notifySubscribers(this.listeners);
-		return snapshot;
 	}
 	sync(graph?: GraphSnapshot, position = this.position) {
 		const prev = this.state.graph;
 		if (this.position === position && sameRevision(prev, graph)) {
-			if (
-				prev?.nodes !== graph?.nodes ||
-				prev?.capabilities !== graph?.capabilities
-			)
-				this.publish({ graph });
+			if (prev !== graph) this.publish({ graph });
 			return;
 		}
+		this.moves++;
 		const branched = position > this.position && !this.redoRequested;
 		this.position = position;
 		this.redoRequested = false;
@@ -176,19 +182,21 @@ export class CallSession {
 			removed: [],
 		});
 	}
+	/** Keep, queue or submit a card. Resolves with the ID to find it by afterwards. */
 	async update(
 		card: CallDraft,
-		write: () => Promise<void>,
+		write: (progress: CallProgress) => Promise<void>,
 		showPending = true,
 		awaitingMetadata = false,
-	) {
+	): Promise<string> {
 		const { graph, drafts, pending } = this.state;
-		if (pending !== undefined || card.stale) return;
+		if (pending !== undefined || card.stale) return card.id;
 		if (
 			card.graphId !== graph?.graphId ||
 			(graph && card.existing && card.revision !== graph.revision)
 		) {
-			return this.markStale(card);
+			this.markStale(card);
+			return card.id;
 		}
 		const incomplete = missingArguments(card.op, card.values).length > 0;
 		const waiting =
@@ -206,18 +214,28 @@ export class CallSession {
 						: { ...card, submitAfterRefresh: !incomplete },
 				),
 			});
-			return;
+			return card.id;
 		}
-		const submitted = this.publish({
+		const { moves } = this;
+		this.publish({
 			pending: card.id,
 			removed: [],
 			drafts: showPending ? upsert(drafts, card) : drafts,
 		});
-		// Only sync can publish while pending. Even a temporary disconnect
-		// replaces this snapshot, while an equivalent graph leaves it intact.
-		if (submitted !== this.state) return this.markStale(card);
+		// A subscriber can move the graph on. Even a temporary disconnect counts, while
+		// an equivalent graph does not.
+		if (moves !== this.moves) {
+			this.markStale(card);
+			return card.id;
+		}
+		let created: string | undefined;
 		try {
-			await write();
+			await write({
+				show: () => this.publish({ drafts: upsert(this.state.drafts, card) }),
+				created(nodeId) {
+					created = nodeId;
+				},
+			});
 		} catch (e) {
 			this.publish({
 				pending: undefined,
@@ -226,11 +244,15 @@ export class CallSession {
 					error: e instanceof Error ? e.message : "Unable to save.",
 				}),
 			});
-			return;
+			return card.id;
 		}
 		this.publish({
 			pending: undefined,
 			drafts: this.state.drafts.filter((c) => c.id !== card.id),
+			...(created !== undefined && {
+				created: new Map(this.state.created).set(created, card.liveChoices),
+			}),
 		});
+		return created ?? card.id;
 	}
 }
