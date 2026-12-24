@@ -541,7 +541,9 @@ operation through an optional `GraphNode.label`. There is no `document`,
 **Enso.** `src/enso-session.ts` wraps the existing transport in
 `src/projects.ts`. Enso translation stays in the app.
 
-- `connection` replaces the `onLost` callback and `Disconnected` context.
+- `connection` replaces the `onLost` callback and `Disconnected` context. It also
+  becomes `lost` when the server refuses a card edit or history step as a conflict that
+  this page could not see. See [slice 6](#6-cards-history-and-deletion).
 - The adapter publishes `pending` after consent and size checks pass, so a
   declined prompt never shows progress.
 - `results` are built from each step's embedded result, using the graph's
@@ -587,7 +589,8 @@ is how Structured cards keep their current look on the shared card.
 | Evaluation fails on Bike       | The previous document returns at the next revision, with a log entry.                                                                                                                         |
 | Discovery not ready            | `unavailable` with `retryable` keeps today's retry timing.                                                                                                                                    |
 | Discovery gets no answer       | `discover` rejects and the menu offers a retry. The session stays open unless the backend publishes `lost`.                                                                                   |
-| Reply to an edit lost          | `unknown` with the reopen message. The card keeps its value. The project may have changed, which reopening shows.                                                                             |
+| Reply to an edit lost          | `unknown`: the reopen message and "Your change may have been saved." The card keeps its value. Reopening shows what happened.                                                                 |
+| Conflict only the server sees  | The edit or history step is `rejected` with the reopen message, because nothing was saved. The state becomes `lost`.                                                                          |
 | Connection lost                | State becomes `lost`. Results are marked stale, edits are blocked, and drafts and incomplete calls stay readable. The reopen message is unchanged.                                            |
 | Project cannot open            | The host shows the provider's message and **Retry**. Enso also shows its last saved Code.                                                                                                     |
 | Invalid Code                   | The draft becomes `invalid` with a diagnostic. Escape restores confirmed text.                                                                                                                |
@@ -624,7 +627,8 @@ Row 11 in detail:
 - If the user has not yet agreed to run code, a blur asks for consent in the
   same way as an argument edit. Declining sends nothing and keeps the text.
 
-Slice 6 implements it. Until then Enso fields need Enter, as today.
+Slice 6 delivered it. An empty field is refused by the browser, which explains it and
+returns the focus once. After that the user can leave it like any refused value.
 
 ## Reused components
 
@@ -955,35 +959,34 @@ Depends on 3. Adds the CI build and the suite before the canvas changes.
 
 Skips and known differences are lists at the top of `e2e/session.spec.ts`. The
 suite checks today's behaviour of each listed difference and that the approved
-one does not hold yet, so the slice that changes it has to remove the entry.
+one does not hold yet, so the slice that changes it has to remove the entry. The table
+lists what is left after slice 6.
 
 | Interaction | Project          | Difference today                              | Row | Slice |
 | ----------- | ---------------- | --------------------------------------------- | --- | ----- |
 | 1, 2        | Bike             | A **+** button has the focus after adding     | 1   | 7     |
-| 4, 10       | Enso             | Results look current during an edit and undo  | 6   | 6     |
 | 7           | Enso             | Inputs are not highlighted during a drag      | 5   | 7     |
 | 7           | Enso             | Search takes the focus when components arrive | –   | 7     |
-| 9           | Enso             | A name needs Enter                            | 11  | 6     |
 | 12          | Bike             | **Remove** with a dialog, not **Bypass**      | 2   | 8     |
 | 12          | Bike, Structured | The wire's button has its old name            | 3   | 8     |
 | 12          | Structured       | The card menu is a dialog                     | 4   | 8     |
 | 13          | Bike             | Live status is in the header                  | 7   | 9     |
 | 13          | Bike, Enso       | The Inspector does not label stale results    | 8   | 9     |
 | 14          | Structured       | There is no Inspector                         | 9   | 10    |
-| 15          | Bike             | Bike does not leave while a name is refused   | –   | 10    |
+| 15          | Bike             | A refused name is left without a question     | –   | 10    |
 | 15          | Structured       | A refused name is left without a question     | –   | 10    |
 
 What today's UI showed that the list of interactions did not say:
 
 - Bike undoes by restoring an earlier result without running anything, so row 6
   has nothing to mark there. The suite checks undo only on Enso.
-- No interaction covers row 10, or the expression half of row 11. Slices 9 and 6
-  add those checks when they change the behaviour.
+- No interaction covers row 10. Slice 9 adds that check when it changes the behaviour.
+  Slice 6 added the expression half of row 11 to interaction 9.
 - Interaction 15 leaves a rejected value on a card, because that asks before
   switching on every project. Other unsaved work does not. Structured switches at
-  once from a refused name and loses the text. On Bike, choosing another project
-  does nothing while a refused name is open. A broken Code draft on Bike does not
-  ask either, but it survives, because Bike stays loaded behind the other project,
+  once from a refused name and loses the text. Bike also switches at once, since slice 6,
+  but keeps the field with its text for the user's return. A broken Code draft on Bike
+  does not ask either, but it survives, because Bike stays loaded behind the other project,
   and `e2e/filter.spec.ts` expects that. Slice 10 must decide what "one guard" in
   [Failure handling](#failure-handling) changes for that draft.
 - On Enso the picker opens before its components arrive, and then moves the focus
@@ -1077,7 +1080,9 @@ Decisions made in this slice:
   later revision, the call is refreshed and keeps its values. It runs only if it was
   already queued. Enso behaved this way before. Bike and Structured kept such a call
   stale until it was discarded, for no reason that a user could see. Nothing reaches
-  this there today except a refused new card whose function then disappears.
+  this there today except a refused new card whose function then disappears. The same
+  holds for a waiting call whose producer is removed and then restored, as by a delete
+  and its undo.
 - **A consent prompt can open a moment earlier.** A queued call now runs as soon as its
   refresh lands, and not after the canvas has drawn it. The prompt can therefore
   appear before the refreshed card. It is the same for every project that asks for
@@ -1100,12 +1105,10 @@ Decisions made in this slice:
 - **Waiting calls refresh only while `canEdit` is true**, because Bike answers
   discovery with `conflict` until then.
 
-The canvas does not receive a session until slice 6. Until then `useCalls` gives the
-same SDK class its props through `canvas-backend.ts`, which slice 6 deletes. History
-on the canvas and live choices on cards still use the old props. The rules for both
-already exist on `StudioSession` and in the Enso adapter, and only tests use them
-there. The SDK exports `IncompleteCalls` and `CallBackend` only for that file, so
-slice 6 can withdraw both.
+The canvas did not receive a session until slice 6. In this slice `useCalls` gave the
+same SDK class its props through `canvas-backend.ts`, and history and live choices still
+used the old props. The SDK exported `IncompleteCalls` and `CallBackend` for that file
+and for its own tests. Slice 6 deleted the file and withdrew both exports.
 
 Real engine, 24 December 2026, 2026.1.1-dev on Windows, on the final code of this
 slice after its first review. The Playwright runs had the editing switch that the
@@ -1125,18 +1128,6 @@ live choices.
 Depends on 4 and 5. `WorkflowCanvas`, `StepView` and `StepEdit` read the
 session. Lost connections come from state.
 
-`canvas-backend.ts` also holds two focus rules, which move to the canvas:
-
-- A card created on Bike does not take the focus, until slice 7 brings row 1.
-- The focus follows the node that a commit created, or a call that waits for an
-  input. The file does not use the ID that `calls.start` resolves with. That ID also
-  names a new card whose edit was refused, and today such a card does not take the
-  focus. Whoever adopts the promise has to exclude it.
-
-Decide here what a conflict that only the server can see should do to a card
-edit or undo. Today the session stays open and `canEdit` stays true, although
-every later edit would conflict too.
-
 - [ ] Rename, expression, undo, redo and delete use one path.
 - [ ] `canvas-backend.ts` is gone. Cards ask the session for live choices.
 - [ ] `step-edit.tsx` has no property tests.
@@ -1144,11 +1135,63 @@ every later edit would conflict too.
       checks expressions for row 11.
 - [ ] A host that opens a session closes it in effect cleanup.
 
+Structured applies every edit at once and has no results, so row 6 has nothing to show
+there. It holds because no state in which an edit runs is ever published.
+
+Decisions made in this slice:
+
+- **A conflict that only the server can see ends the session.** The Enso adapter first
+  checks an edit against the revision it shows. If the server still answers `conflict`,
+  the project has moved on and this page cannot fetch the newer version, so every later
+  edit would conflict too. The adapter publishes `connection: "lost"`, and the edit or
+  history step is `rejected` with the reopen message, because nothing was saved. The user
+  sees the existing banner and stale results, and entered text stays. The client already
+  treats a server that calls the project busy in the same way. Rejected: leaving the
+  session open, which invites the user to start again in vain. Also rejected: a new state
+  for it, because the only remedy is the same as for a lost connection, and fetching the
+  newer project, which the server does not offer. A conflict reported for **Code** keeps
+  its own rule from slice 3. A backend that can supply the newer document publishes it and
+  answers `conflict`, and nothing in the shared UI changes.
+- **An unknown outcome says so.** `editProblem` in the SDK gives the message for every
+  result that was not confirmed. For `unknown` it adds "Your change may have been saved."
+  to the backend's reopen message. Cards, names, expressions, wires, deletion and history
+  all use it. The value stays in its field. Pressing Enter there keeps the message instead
+  of claiming that editing is unavailable. Rejected: a separate control or colour for this
+  state, because reopening is the only thing the user can do.
+- **A refusal does not call the user back.** The focus returns to a refused name or
+  expression only if nothing else has it. A local project can refuse a value before the
+  control that the user chose has the focus, so the check waits for that. Before this slice
+  Bike and Structured took the focus back, and Bike sent the value again on every blur.
+  That closed the menu which the user had just opened (#95).
+- **Names stay buttons while they cannot be edited.** They are disabled during an edit or a
+  Code draft, as on Enso. Bike replaced them with plain text, which looked the same.
+- **The focus follows a new card in the commit that draws it.** The canvas compares the
+  graph before and after a call that creates something. Waiting for the promise of
+  `calls.start` is too late, because the user's next key can arrive first. That promise only
+  moves the focus to a call that waits for input, and never to one that was refused.
+- **Incomplete calls on Structured end when another project is opened**, after the question
+  that asks about them. The session closes with them. Undo history belongs to the graph and
+  stays.
+
+What the hosts still pass beside the session, and which slice removes it:
+
+- `legacy` on `WorkflowCanvas`, the `AsyncComponents` context and `callAdapter`, for
+  pickers and wires (7). The canvas sets `Disconnected` from the session for them.
+- The rule that a card created on Bike does not take the focus, in
+  `workflow-canvas.tsx` (7).
+- `changeStep`, for Bike's insert and remove menus and the `Reconnect` form (8).
+- `editing`, `sourceEditor` and `status` on `Workflow`, for Code and results (9). On Enso
+  the editor keeps its own draft until then, so `state.draft` stays empty in the app.
+- `connectEnso`, which gives the host the client beside its session (9).
+
 ### 7. Pickers and wires
 
 Depends on 6. `AddStep` and `Outputs` use asynchronous discovery only.
 Adds `ComponentDescriptor.producer`, which `calls.start` then takes instead of a
 `CallChoice`.
+
+The rule in `workflow-canvas.tsx` that keeps the focus on **Add source** after adding a
+card on Bike goes away here, because row 1 replaces it.
 
 Decide here what discovery answers while `canEdit` is false. Bike returns
 `conflict`, because its engine hides the graph. Enso asks the server.
@@ -1213,11 +1256,10 @@ Depends on 8 and 9. Every File entry is a provider that opens a session.
       still closes. Read-only Edit never shows another project's Undo.
 - [ ] Leaving a refused name asks on every project, and cancelling keeps the text.
 
-On Bike the refused name is a focus trap (#95). Each blur submits the name again,
-the rejection puts the focus back in the field, and the shell closes its menu on
-that `focusin` before the click lands. Every File and Edit entry is then
-unreachable by mouse, not only another project. Escape releases it. The cause was
-read from the code and has not been confirmed in a debugger.
+Slice 6 ended the focus trap on Bike (#95). Until then each blur submitted a refused name
+again, and the refusal closed the File menu before a click on it could land. Now every
+entry can be reached, so Bike switches at once without asking. Its field is still open
+with the text when the user returns. Whether to ask is decided here.
 
 ### 11. One project bar
 

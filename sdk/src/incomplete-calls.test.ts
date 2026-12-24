@@ -691,3 +691,15 @@ it("drops an explanation when the workflow moves on, instead of marking it stale
 	expect(calls.read().cards).toMatchObject([{ id: "other", revision: 1 }]);
 	expect(calls.read().cards[0]).not.toHaveProperty("error");
 });
+it("recovers a waiting call whose producer was removed once it is back", async () => {
+	const { calls, edits, advance, graph, only } = open();
+	await calls.start(choose({ ...take, defaults: ["", "Trips"] }));
+	const { nodes } = graph();
+	const without = nodes.filter((n) => n.id !== "trips");
+	advance(1, { graph: { ...graph(), revision: 1, nodes: without } });
+	await vi.waitFor(() => expect(only().stale).toBe(true));
+	advance(0, { graph: { ...graph(), revision: 2, nodes } });
+	await vi.waitFor(() => expect(only().stale).toBe(false));
+	expect(only()).toMatchObject({ values: ["", "Trips"], error: undefined });
+	expect(edits).toEqual([]);
+});

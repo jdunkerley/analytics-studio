@@ -520,8 +520,11 @@ const interactions: readonly Interaction[] = [
 			await expect(desk.button("Rename again")).toBeEnabled();
 			await desk.button("Rename again").click();
 			await name.fill(taken);
-			await name.press("Enter");
+			// The refusal must not take the focus back, because that closes the menu.
+			await desk.page.getByLabel("File", { exact: true }).click();
 			await expect(desk.card("again").getByRole("alert")).toBeVisible();
+			await expect(desk.button("Bike trips")).toBeVisible();
+			await desk.page.keyboard.press("Escape");
 			await expect(name).toHaveValue(taken);
 			await name.press("Escape");
 			await expect(desk.button("Rename again")).toBeEnabled();

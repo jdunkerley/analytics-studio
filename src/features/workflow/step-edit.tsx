@@ -35,6 +35,7 @@ export function StepEdit({
 	// The submission that this field waits for. A discarded one can answer much later.
 	const awaited = useRef<object>(undefined);
 	const cancelling = useRef(false);
+	const leaving = useRef(false);
 	const refused = useRef<string>(undefined);
 	const input = useRef<HTMLInputElement>(null);
 	const trigger = useRef<HTMLButtonElement>(null);
@@ -55,8 +56,14 @@ export function StepEdit({
 	}, [open]);
 	// The field loses the focus while it is disabled. Return it unless the user has moved on.
 	useLayoutEffect(() => {
-		if (error && !pending && document.activeElement === document.body)
-			input.current?.focus();
+		if (!error || pending) return;
+		const refocus = () => {
+			if (document.activeElement === document.body) input.current?.focus();
+		};
+		if (!leaving.current) return refocus();
+		// A local project can refuse before the control that the user chose has the focus.
+		const frame = requestAnimationFrame(refocus);
+		return () => cancelAnimationFrame(frame);
 	}, [error, pending]);
 	function refuse(entry: string, reason: string) {
 		awaited.current = undefined;
@@ -129,6 +136,9 @@ export function StepEdit({
 				event.preventDefault();
 				if (input.current) void submit(input.current.value);
 			}}
+			onFocus={() => {
+				leaving.current = false;
+			}}
 		>
 			<input
 				ref={input}
@@ -143,8 +153,10 @@ export function StepEdit({
 						session.read().connection === "open" &&
 						field.value !== refused.current &&
 						!field.form?.contains(relatedTarget)
-					)
+					) {
+						leaving.current = true;
 						field.form?.requestSubmit();
+					}
 				}}
 				aria-label={
 					field === "name"
