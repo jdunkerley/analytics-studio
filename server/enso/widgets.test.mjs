@@ -764,3 +764,22 @@ test("columns repeated by a reply stop expanding at a limit for each argument", 
 		["'Units'"],
 	);
 });
+
+test("a control cards never show says nothing when it has too many choices", async () => {
+	const { decodeCallWidgets } = await import("./widgets.mjs");
+	const names = Array.from({ length: 50001 }, (_, i) => "c" + i);
+	const labels = ["Column_Names", "Column_Name"];
+	const [hidden, shown] = await decodeCallWidgets(
+		{
+			columns: { "": { names } },
+			arguments: labels.map((label) => [
+				label,
+				{ widget: { constructor: label, regex: true } },
+			]),
+		},
+		{ arguments: labels.map((label) => ({ label, editor: "other" })) },
+	);
+	assert.equal(hidden.editor, null);
+	assert.equal(hidden.message, undefined);
+	assert.match(shown.message, /too many choices/i);
+});
