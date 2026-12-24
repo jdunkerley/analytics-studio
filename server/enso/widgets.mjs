@@ -89,9 +89,8 @@ function columnEditor(raw, depth, context) {
 	const names = (value = quote) =>
 		(columns?.names ?? []).map((name) => choice(name, value(name)));
 	const list = (item, itemDefault) => ({ kind: "list", itemDefault, item });
-	const plain = columns
-		? { kind: "single", choices: names() }
-		: { kind: "text" };
+	const plain = () =>
+		columns ? { kind: "single", choices: names() } : { kind: "text" };
 	switch (raw.constructor) {
 		case "Column_Name": {
 			const extra = validChoices(
@@ -101,7 +100,7 @@ function columnEditor(raw, depth, context) {
 				columns?.names.length,
 			);
 			if (!columns)
-				return extra.length ? { kind: "single", choices: extra } : plain;
+				return extra.length ? { kind: "single", choices: extra } : plain();
 			if (raw.expression && columns.first !== undefined)
 				extra.push(
 					choice(
@@ -125,16 +124,19 @@ function columnEditor(raw, depth, context) {
 			if (raw.by_type) flags.push(choice("<By Type>", "(..By_Type ..Integer)"));
 			return columns || flags.length
 				? { kind: "multiple", choices: [...flags, ...names()] }
-				: plain;
+				: plain();
 		}
 		case "Column_Vector":
-			return list(plain, plain.choices?.[0]?.value ?? "''");
+			return list(
+				plain(),
+				columns?.names.length ? quote(columns.names[0]) : "''",
+			);
 		case "Order_By": {
-			if (!columns) return list(plain, "''");
+			if (!columns) return list(plain(), "''");
 			const item = raw.name_only
 				? names(reference)
 				: [
-						choice("Name", "..Name", [{ name: "name", editor: plain }]),
+						choice("Name", "..Name", [{ name: "name", editor: plain() }]),
 						choice("Index", "..Index", [
 							{ name: "index", editor: { kind: "number" } },
 						]),
