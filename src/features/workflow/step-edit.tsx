@@ -8,6 +8,7 @@ import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { CardForm } from "./card-form";
 import { useStudio } from "./studio";
 import { reference, tokens, tone } from "./syntax";
+import { windowLeft } from "./window-focus";
 
 type Field =
 	| { readonly field: "name"; readonly step: Pick<Step, "id" | "name"> }
@@ -155,6 +156,7 @@ export function StepEdit({
 				}}
 				onBlur={({ currentTarget: field, relatedTarget }) => {
 					if (
+						!windowLeft() &&
 						!cancelling.current &&
 						!field.disabled &&
 						session.read().connection === "open" &&

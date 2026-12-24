@@ -136,3 +136,17 @@ it("disables them until a confirmed call has its answer, although its graph is s
 	fireEvent.click(discard());
 	expect(waiting()).toBe(false);
 });
+it("keeps the open name of a waiting call through a window switch", async () => {
+	const { session } = await show();
+	const name = screen.getByLabelText<HTMLInputElement>("Name for take");
+	const named = () => session.read().calls.drafts[0]?.name;
+	act(() => name.focus());
+	fireEvent.change(name, { target: { value: "first" } });
+	const focused = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+	fireEvent.blur(name);
+	focused.mockRestore();
+	expect(named()).toBe("take");
+	expect(name.value).toBe("first");
+	await act(async () => name.blur());
+	expect(named()).toBe("first");
+});

@@ -23,6 +23,7 @@ import {
 	useState,
 } from "react";
 import { Calls } from "./calls";
+import { windowLeft } from "./window-focus";
 
 // Preserve the exact option value even when HTML collapses whitespace in a label.
 function choiceLabel(v: string) {
@@ -416,7 +417,7 @@ export function ArgumentWidget({
 							}
 						}}
 						onBlur={(e) => {
-							if (disabled) return;
+							if (disabled || windowLeft()) return;
 							if (!dirty.current) {
 								// Keep a rejected draft until it is changed or cancelled.
 								if (selected && !error) {
@@ -1238,7 +1239,8 @@ export function CardArguments({ id }: { id: string }) {
 						}
 					}}
 					onBlur={(e) => {
-						if (e.target.value !== c.name) actions.rename(c, e.target.value);
+						if (!windowLeft() && e.target.value !== c.name)
+							actions.rename(c, e.target.value);
 					}}
 				/>
 			)}
