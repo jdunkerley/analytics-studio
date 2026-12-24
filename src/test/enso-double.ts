@@ -70,7 +70,9 @@ const range =
 	integerType;
 const textType = base + "Text.Text";
 /** A few suggestions in the form that the engine sends, taken from Standard.Table and
- * Standard.Base 2026.1.1-dev. Evaluation only knows some of them. */
+ * Standard.Base 2026.1.1-dev. Evaluation only knows some of them. The signatures are
+ * copied by hand and leave out options that the real methods have. They can drift from
+ * the libraries without a test failing. */
 const method = (
 	name: string,
 	returnType: string,

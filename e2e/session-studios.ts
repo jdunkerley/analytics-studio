@@ -474,7 +474,7 @@ export const enso: Studio = {
 			desk.expect(desk.card("rest").getByRole("row")).toHaveCount(5 - +value),
 	},
 	call: {
-		component: { choice: "zip", search: "zip", card: "zip" },
+		component: { choice: "zip", search: "zip", card: "zip", input: "self" },
 		input: "right",
 		result: "Right Station",
 	},

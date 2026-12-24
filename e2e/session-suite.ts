@@ -21,6 +21,11 @@ export interface Skip {
 	readonly reason: string;
 }
 type Check = (expect: typeof Expect) => Promise<unknown>;
+/**
+ * Check one thing that a project may do differently. `today` has to wait out anything
+ * it sent, such as an edit or a query, before it passes. Otherwise a slow reply can
+ * still change what it saw, and a difference that has gone would look as if it held.
+ */
 export type Behaves = (
 	id: string,
 	checks: { approved: Check; today: Check },
@@ -51,8 +56,8 @@ export function judge(
 			() => undefined,
 			(error: unknown) => ({ error }),
 		);
-		// `today` has to wait for whatever was sent, because a slow reply can still change
-		// what it saw. This only covers rendering and small delays after that.
+		// `today` has waited for whatever it sent. This only covers rendering and small
+		// delays after that.
 		const gone = await approved(expect.configure({ timeout: 1000 })).then(
 			() => true,
 			() => false,

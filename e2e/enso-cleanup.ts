@@ -32,7 +32,7 @@ export const test = base.extend<{ closesProject: undefined }>({
 			} catch (error) {
 				if (info.status === info.expectedStatus) throw error;
 				console.warn(
-					"Project cleanup also failed after the live editing failure.",
+					"Project cleanup also failed after the live editing failure. The server still holds the project, so it will refuse later tests.",
 				);
 			}
 		},
