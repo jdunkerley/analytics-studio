@@ -12,18 +12,22 @@ import {
 	type WorkflowSnapshot,
 } from "@analytics-studio/sdk";
 // Routing, request limits, ownership, planning, discovery and argument literals are
-// the server's own code. Evaluation is simulated, because it needs an Enso engine.
-// The rest of openProject is copied by hand from server/enso/project.mjs and can
-// drift: the busy flag, history stacks, reply shapes, history conflicts, status
-// refresh and argument controls. So is the shape of a call from server/enso/graph.mjs,
-// which needs the Enso parser.
-// It does not simulate a rollback that fails (HTTP 503) or stored files. A query for
-// live argument choices is answered with none. Its logs are always empty, as the
-// server's are, so log assertions prove nothing here.
+// the server's own code, and so is the module that Enso tables opens with.
+// Evaluation is simulated, because it needs an Enso engine. The rest of openProject
+// is copied by hand from server/enso/project.mjs and can drift: the busy flag, history
+// stacks, reply shapes, history conflicts, status refresh and the loop that attaches
+// arguments and compatible sources to cards. The shape of a call is copied from
+// server/enso/graph.mjs, which needs the Enso parser.
+// It does not simulate a rollback that fails (HTTP 503), stored files or suggestions
+// that change. Its control version is therefore constant, and a query for live argument
+// choices is answered with none. Its logs are always empty, as the server's are, so
+// log assertions prove nothing here.
 // @ts-expect-error The server is plain JavaScript.
 import { discover, plan } from "../../server/enso/commands.mjs";
 // @ts-expect-error The server is plain JavaScript.
 import { callChoices, wireSources } from "../../server/enso/discovery.mjs";
+// @ts-expect-error The server is plain JavaScript.
+import { tripsSource as fixtureSource } from "../../server/enso/fixture.mjs";
 // @ts-expect-error The server is plain JavaScript.
 import { literalCode } from "../../server/enso/literals.mjs";
 // @ts-expect-error The server is plain JavaScript.
@@ -50,15 +54,8 @@ interface Binding {
 	readonly from: number;
 }
 const opened = "trips = table\nrides = table\ncount = trips.row_count";
-/** The module that server/enso/fixture.mjs writes for Enso tables. */
-export const tripsSource = `from Standard.Base import all
-from Standard.Table import all
-
-main =
-    trips = Table.new [["Trips", [384, 212, 161, 98]], ["Station", ["North", "East", "West", "South"]]]
-    count = trips.row_count
-    count + 0
-`;
+/** The module that the server writes for Enso tables. */
+export const tripsSource: string = fixtureSource;
 const reverted = () =>
 	Object.assign(Error("Evaluation failed."), { code: "ENSO_EDIT_REVERTED" });
 
@@ -71,45 +68,89 @@ const range =
 	base +
 	"Range.Range | " +
 	integerType;
-/** A few suggestions in the form that the engine sends, with some options left out. */
+const textType = base + "Text.Text";
+/** A few suggestions in the form that the engine sends, taken from Standard.Table and
+ * Standard.Base 2026.1.1-dev. Evaluation only knows some of them. */
 const method = (
 	name: string,
 	returnType: string,
-	args: readonly object[] = [],
-	isStatic = false,
+	args: readonly object[],
+	header: readonly string[],
+	more: object = {},
 ) => ({
 	type: "method",
 	module: "Standard.Table.Table",
 	selfType: tableType,
-	isStatic,
+	isStatic: false,
 	name,
 	returnType,
+	documentation: ["---", ...header, "---", ""].join("\n"),
 	arguments: [
 		{ name: "self", reprType: tableType, hasDefault: false },
 		...args,
 	],
+	...more,
 });
-const first = {
+const required = (name: string) => ({
+	hasDefault: true,
+	defaultValue: `Missing_Argument.throw "${name}"`,
+});
+const rows = {
 	name: "range",
 	reprType: range,
 	hasDefault: true,
-	defaultValue: "(..First 1)",
+	defaultValue: "..First",
+};
+const problems = {
+	name: "on_problems",
+	reprType: "Standard.Base.Errors.Problem_Behavior.Problem_Behavior",
+	hasDefault: true,
+	defaultValue: "..Report_Warning",
 };
 const suggestions = {
 	currentVersion: 1,
+	// The picker opens on Suggested as soon as one component has a rank.
+	groups: ["Selections", "Metadata", "Calculations", "Values", "Input"].map(
+		(name) => ({ library: "Standard.Base", name }),
+	),
 	entries: [
-		method("take", tableType, [first]),
-		method("drop", tableType, [first]),
-		method("row_count", integerType),
-		method("zip", tableType, [
-			{ name: "right", reprType: tableType, hasDefault: false },
-			{
-				name: "right_prefix",
-				reprType: base + "Text.Text",
-				hasDefault: true,
-				defaultValue: "'Right '",
-			},
-		]),
+		method("take", tableType, [rows], ["group: Standard.Base.Selections"]),
+		method("drop", tableType, [rows], ["group: Standard.Base.Selections"]),
+		method(
+			"row_count",
+			integerType,
+			[],
+			["aliases: [count]", "group: Standard.Base.Metadata"],
+		),
+		method(
+			"zip",
+			tableType,
+			[
+				{ name: "right", reprType: tableType, ...required("right") },
+				{
+					name: "keep_unmatched",
+					reprType:
+						base +
+						"Boolean.Boolean | Standard.Base.Errors.Problem_Behavior.Report_Unmatched",
+					hasDefault: true,
+					defaultValue: "Report_Unmatched",
+				},
+				{
+					name: "right_prefix",
+					reprType: textType,
+					hasDefault: true,
+					defaultValue: "'Right '",
+				},
+				problems,
+			],
+			["aliases: [join by row position]", "group: Standard.Base.Calculations"],
+		),
+		method(
+			"set",
+			tableType,
+			[{ name: "value", reprType: textType, ...required("value") }, problems],
+			["group: Standard.Base.Values", "suggested: 3"],
+		),
 		method(
 			"new",
 			tableType,
@@ -120,7 +161,20 @@ const suggestions = {
 					hasDefault: false,
 				},
 			],
-			true,
+			["icon: table_edit"],
+			{ isStatic: true },
+		),
+		method(
+			"read",
+			"Any",
+			[{ name: "path", reprType: textType, ...required("path") }],
+			["group: Standard.Base.Input", "suggested: 1"],
+			{
+				module: "Standard.Base.Data",
+				selfType: "Standard.Base.Data",
+				isStatic: true,
+				reexport: "Standard.Base",
+			},
 		),
 	].map((suggestion, id) => ({ id, suggestion })),
 };
@@ -208,7 +262,8 @@ function columnsOf({ columns, rows }: TablePreview) {
 		rows.map((row) => row.cells[i] ?? null),
 	]);
 }
-/** Run the handful of calls that the suggestions offer. Anything else fails as it would in Enso. */
+/** Run a handful of calls. Everything else is refused in the way that the server
+ * refuses what Enso cannot evaluate, even where Enso could. */
 function evaluateStep(
 	{ expression }: Binding,
 	earlier: readonly Binding[],
@@ -470,6 +525,7 @@ function openProject(
 	const reply = () => ({
 		graph: state.graph,
 		snapshot: state.snapshot,
+		controlVersion: "1",
 		historyPosition: past.length,
 		canUndo: past.length > 0,
 		canRedo: future.length > 0,
@@ -480,6 +536,7 @@ function openProject(
 	}
 	return {
 		disconnected: false,
+		controlVersion: "1",
 		read: reply,
 		status({ revision }: { revision?: number }) {
 			if (!refreshed || busy || revision !== state.graph.revision) return;

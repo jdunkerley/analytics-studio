@@ -170,13 +170,16 @@ it("offers methods with required and optional arguments from their output type",
 		]),
 	).toEqual([
 		["right", false],
+		["keep_unmatched", true],
 		["right_prefix", true],
+		["on_problems", true],
 	]);
 	expect(found.components.map((c: ComponentDescriptor) => c.label)).toEqual([
 		"take",
 		"drop",
 		"row_count",
 		"zip",
+		"set",
 	]);
 	expect((await choose("count", "take")).found.components).toEqual([]);
 	expect((await choose(undefined, "Table.new")).component).toBeDefined();
@@ -190,7 +193,7 @@ it("evaluates added steps and keeps the layout of the module", async () => {
 		affected: [(await step("first")).id],
 	});
 	expect((await step("first")).result).toMatchObject({ rowCount: 2 });
-	await add("both", "trips", "zip", ["first", '"Other "']);
+	await add("both", "trips", "zip", ["first", "", '"Other "']);
 	expect((await step("both")).result).toMatchObject({
 		rowCount: 4,
 		columns: [
