@@ -73,6 +73,94 @@ function compactSignature(args, result) {
 		.join(", ");
 	return (inputs || "No arguments") + (result ? " → " + short(result) : "");
 }
+// A library can reexport a type or a module without repeating the export on
+// every static method. Match the exact owner, never its siblings or extensions.
+function sourceOwners(snapshot, modules, bindings = []) {
+	// Enso can report static methods on both a module and its same-named type.
+	const typeModules = new Map();
+	for (const { suggestion: s } of snapshot.entries) {
+		if (
+			s.type === "type" &&
+			typeof s.module === "string" &&
+			!s.fromCatalogue &&
+			s.module.endsWith("." + s.name)
+		)
+			typeModules.set(s.module + "." + s.name, s.module);
+	}
+	const names = new Map();
+	const ambiguous = new Set();
+	function reserve(id, name = id.split(".").at(-1)) {
+		id = typeModules.get(id) ?? id;
+		if (names.has(name) && names.get(name) !== id) ambiguous.add(name);
+		names.set(name, id);
+	}
+	const stars = bindings.filter((b) => b.from);
+
+	// Only wildcard imports introduce their exports unqualified.
+	const roots = new Set(
+		modules
+			.filter((m) =>
+				bindings.length
+					? stars.some((b) => b.from === m && !b.hidden.length)
+					: m.split(".").length === 2,
+			)
+			.flatMap((m) => [m, m + ".Main"]),
+	);
+	const owners = new Map();
+	const named = new Map();
+	for (const { suggestion: s } of snapshot.entries) {
+		if (
+			typeof s.module !== "string" ||
+			(s.type !== "module" && s.type !== "type") ||
+			s.fromCatalogue ||
+			s.isInternal ||
+			s.isPrivate
+		)
+			continue;
+
+		const owner = s.type === "module" ? s.module : s.module + "." + s.name;
+		const exports = [s.reexport, ...(s.reexports ?? [])];
+		const visible = exports.some((m) => roots.has(m));
+		for (const path of exports) {
+			if (typeof path !== "string" || !path) continue;
+			const key =
+				path.replace(/^([^.]+\.[^.]+)\.Main$/, "$1") +
+				"." +
+				owner.split(".").at(-1);
+			if (!named.has(key)) named.set(key, new Set());
+			named.get(key).add(owner);
+		}
+		// Documentation can hide a name in the picker without removing it from Enso scope.
+		if (
+			visible ||
+			stars.some(
+				(b) =>
+					!b.hidden.includes(owner.split(".").at(-1)) &&
+					((s.module === b.from && s.type === "type") ||
+						exports.includes(b.from) ||
+						exports.includes(b.from + ".Main")),
+			)
+		)
+			reserve(owner);
+		if (visible && !metadata(s).private) owners.set(owner, s.module);
+	}
+	for (const { suggestion: s } of snapshot.entries) {
+		if (
+			s.type === "method" &&
+			s.isStatic &&
+			s.selfType &&
+			!s.fromCatalogue &&
+			modules.includes(s.module)
+		)
+			reserve(s.selfType);
+	}
+	for (const b of bindings) {
+		if (!b.name) continue;
+		for (const owner of named.get(b.path) ?? [b.path]) reserve(owner, b.name);
+	}
+	return { byId: owners, ambiguous, roots };
+}
+
 /** The scope comes from the active project and expression, never from the browser. */
 function* candidates(
 	snapshot,
@@ -82,8 +170,11 @@ function* candidates(
 		sources = false,
 		includePrivate = false,
 		external = false,
+		owners,
 	},
 ) {
+	const inScope = (m) =>
+		modules.includes(m) && (!owners || owners.roots.has(m));
 	for (const { suggestion: s } of snapshot.entries) {
 		if (
 			typeof s.module !== "string" ||
@@ -94,8 +185,11 @@ function* candidates(
 			external ===
 				!!(
 					modules.includes(s.module) ||
-					s.reexports?.some((m) => modules.includes(m)) ||
-					(s.reexport && modules.includes(s.reexport))
+					(s.isStatic &&
+						s.selfType &&
+						owners?.byId.get(s.selfType) === s.module) ||
+					s.reexports?.some(inScope) ||
+					(s.reexport && inScope(s.reexport))
 				)
 		)
 			continue;
@@ -123,6 +217,9 @@ function* candidates(
 			summary: {
 				...(info.private || s.isPrivate || s.isInternal
 					? { private: true }
+					: {}),
+				...(owners?.ambiguous.has(receiver.split(".").at(-1))
+					? { unavailable: "Ambiguous source name. Qualify it in Code." }
 					: {}),
 				receiverType: sources ? undefined : receiver,
 				qualifiedName: s.module + "." + s.name,
@@ -390,10 +487,14 @@ export function discoverMethods(session, graph, request) {
 		};
 	}
 	if (source) {
+		const modules = graph.imports ?? [];
+		const owners = graph.capabilities.editSource
+			? sourceOwners(snapshot, modules, graph.importBindings)
+			: undefined;
 		if (request.search)
 			return extensions(
 				snapshot,
-				{ sources: true, receivers: [], modules: graph.imports ?? [] },
+				{ sources: true, receivers: [], modules, owners },
 				request.search,
 				session.suggestionVersion,
 			);
@@ -401,7 +502,8 @@ export function discoverMethods(session, graph, request) {
 			sources: true,
 			includePrivate: graph.capabilities.editSource,
 			receivers: [],
-			modules: graph.imports ?? [],
+			modules,
+			owners,
 		});
 		if (graph.capabilities.editSource)
 			return editableChoices(
@@ -515,20 +617,32 @@ export function wireSources(snapshot, graph) {
 		}
 		return cache.get(node.id);
 	}
-	const competingSources = (callee) =>
-		methods(snapshot, {
-			sources: true,
-			includePrivate: true,
-			receivers: [],
-			modules: graph.imports ?? [],
-		}).filter((d) => d.label === callee).length > 1;
+	let owners, labels;
+	// The picker refuses these sources, so their arguments cannot be trusted.
+	function ambiguousSource(callee) {
+		if (!owners) {
+			const modules = graph.imports ?? [];
+			owners = sourceOwners(snapshot, modules, graph.importBindings);
+			labels = new Map();
+			for (const { label } of methods(snapshot, {
+				sources: true,
+				includePrivate: true,
+				receivers: [],
+				modules,
+				owners,
+			}))
+				labels.set(label, (labels.get(label) ?? 0) + 1);
+		}
+		return owners.ambiguous.has(callee.split(".")[0]) || labels.get(callee) > 1;
+	}
 	return (node, descriptor) => {
+		const input = node.inputs.find((p) => p.id === "self");
+		const reject = () => {
+			for (const input of node.inputs) input.compatibleSources = [];
+		};
+		if (!input && node.inputs.length && ambiguousSource(node.call.callee))
+			return reject();
 		if (!descriptor) {
-			const input = node.inputs.find((p) => p.id === "self");
-			const reject = () => {
-				for (const input of node.inputs) input.compatibleSources = [];
-			};
-			if (!input && competingSources(node.call.callee)) reject();
 			const receiver = graph.nodes.find(
 				(n) => n.id === input?.binding?.source?.nodeId,
 			);

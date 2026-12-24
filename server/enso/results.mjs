@@ -163,6 +163,7 @@ export async function openResults(session) {
 				const port = node.outputs[0];
 				const preview = decodePreview(
 					JSON.parse(new TextDecoder().decode(vis.getSlot(ids[i]).response)),
+					port.type,
 				);
 				if (isTable(port.type) !== (preview.kind === "table"))
 					throw Error("Unsupported Enso preview.");
@@ -188,7 +189,14 @@ export async function openResults(session) {
 	};
 }
 const scalar = (value) => Number.isFinite(value) || typeof value === "string";
-export function decodePreview(value) {
+export function decodePreview(value, type) {
+	if (
+		type === "Standard.Base.System.File.File" &&
+		value?.type === "File" &&
+		value.constructor === "new" &&
+		typeof value.path === "string"
+	)
+		return { kind: "scalar", value: value.path };
 	if (scalar(value)) return { kind: "scalar", value };
 	if (value?.type === "EnsoTableOrColumn" && Array.isArray(value.header)) {
 		return decodePreview({

@@ -128,8 +128,10 @@ function ComponentHelp({
 	container,
 	disabled,
 	ambiguous,
+	onOpen,
 }: {
 	item: Entry;
+	onOpen: () => void;
 	container: RefObject<HTMLDivElement | null>;
 	disabled: boolean;
 	ambiguous: boolean;
@@ -138,7 +140,7 @@ function ComponentHelp({
 		?.trim()
 		.split(/\r?\n\s*\r?\n/)[0];
 	return (
-		<Popover.Root>
+		<Popover.Root onOpenChange={(open) => open && onOpen()}>
 			<Popover.Trigger
 				className="component-help"
 				disabled={disabled}
@@ -193,6 +195,7 @@ export function ComponentBrowser({
 	paging,
 	onSearch,
 	searchStatus,
+	failed = false,
 	entries,
 	disabled = false,
 	onMatch,
@@ -204,6 +207,8 @@ export function ComponentBrowser({
 	paging?: boolean;
 	onSearch?: (text: string, keys?: readonly string[]) => void;
 	searchStatus?: string;
+	/** The caller already explains why there are no results. */
+	failed?: boolean;
 	disabled?: boolean;
 	onMatch?: (matched: boolean) => void;
 }) {
@@ -217,6 +222,8 @@ export function ComponentBrowser({
 
 	const [active, highlight] = useState<string>();
 	const touch = useRef<string | undefined>(undefined);
+	// Help identifies a component without choosing it for a later search.
+	const helped = useRef<string | undefined>(undefined);
 	const key = (item: Entry) => item.component?.key ?? item.id;
 	const category = (item: Entry) => item.component?.category ?? "Other";
 	const group = (item: Entry) =>
@@ -506,7 +513,8 @@ export function ComponentBrowser({
 									touch.current =
 										e.pointerType === "touch" &&
 										ambiguous.has(name) &&
-										active !== item.id
+										active !== item.id &&
+										helped.current !== item.id
 											? item.id
 											: undefined;
 								}}
@@ -556,6 +564,9 @@ export function ComponentBrowser({
 										container={list}
 										disabled={disabled}
 										ambiguous={ambiguous.has(name)}
+										onOpen={() => {
+											helped.current = item.id;
+										}}
 									/>
 								)}
 								<button
@@ -591,7 +602,7 @@ export function ComponentBrowser({
 					)}
 					{paging && <p role="status">Loading more…</p>}
 					{searchStatus && <p role="status">{searchStatus}</p>}
-					{!matches.length && !more && !searchStatus && (
+					{!matches.length && !more && !searchStatus && !failed && (
 						<p role="status">
 							{term
 								? "No matching operations"

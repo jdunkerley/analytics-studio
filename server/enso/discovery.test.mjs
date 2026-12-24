@@ -333,6 +333,42 @@ test("compact signatures abbreviate project types without rewriting default expr
 	);
 });
 
+test("sources follow a wildcard import of a deeper module and skip broken owners", () => {
+	const from = "Standard.Base.Errors.Common";
+	const session = {
+		snapshot: snapshot(
+			{ type: "type", name: "Broken" },
+			{ type: "module" },
+			{ type: "module", module: "Broken.Export", reexport: 42 },
+			{
+				...method,
+				module: "Standard.Base.Internal.Foo",
+				selfType: "Standard.Base.Internal.Foo.Foo",
+				isStatic: true,
+				name: "make",
+				arguments: [],
+				reexport: from,
+			},
+		),
+	};
+	const names = (importBindings, imports) =>
+		discoverMethods(
+			session,
+			{
+				graphId: "g",
+				revision: 1,
+				imports,
+				importBindings,
+				capabilities: { createSource: true, editSource: true },
+				nodes: [],
+			},
+			{ graphId: "g", revision: 1, context: { kind: "source" } },
+		).components.map((d) => d.name);
+	assert.deepEqual(names([{ from, hidden: [] }], [from]), ["make"]);
+	// Importing the module itself does not bring its exports into scope.
+	assert.deepEqual(names([{ name: "Common", path: from }], [from]), []);
+});
+
 test("search skips suggestions without a module", () => {
 	const session = {
 		snapshot: snapshot(
@@ -618,4 +654,185 @@ test("losing the index invalidates search pages during reload and after removing
 		updates: [{ type: "Remove", id: 0 }],
 	});
 	assert.equal(discoverMethods(session, graph, query).kind, "conflict");
+});
+
+test("source discovery follows imported public modules and types to their own static methods", () => {
+	const read = {
+		type: "method",
+		isStatic: true,
+		module: "Standard.Base.Data",
+		selfType: "Standard.Base.Data",
+		name: "read",
+		arguments: [],
+	};
+	const file = {
+		...read,
+		module: "Standard.Base.System.File",
+		selfType: "Standard.Base.System.File.File",
+		name: "new",
+	};
+	const db = snapshot(
+		{ type: "module", module: read.module, reexports: ["Standard.Base.Main"] },
+		{
+			type: "type",
+			module: file.module,
+			name: "File",
+			reexport: "Standard.Base.Main",
+		},
+		read,
+		file,
+		{ ...file, selfType: file.module + ".Hidden" },
+		{ ...file, module: "Other.Tools", name: "extension" },
+		{ ...file, name: "secret", isPrivate: true },
+		{
+			type: "module",
+			module: "Other.Tools",
+			isInternal: true,
+			reexport: "Standard.Base.Main",
+		},
+		{ ...read, module: "Other.Tools", selfType: "Other.Tools" },
+	);
+	const graph = {
+		imports: ["Standard.Base"],
+		nodes: [],
+		capabilities: { createSource: true, editSource: true },
+	};
+	const pick = (search) =>
+		discoverMethods({ snapshot: db }, graph, {
+			context: { kind: "source" },
+			search,
+		}).components;
+	assert.deepEqual(
+		pick().map((d) => d.label),
+		["Data.read", "File.new"],
+	);
+	assert.ok(pick().every((d) => !d.unavailable));
+	assert.deepEqual(
+		pick({ text: "File.new" }).filter((d) => d.label === "File.new"),
+		[],
+	);
+	graph.importBindings = [
+		{ from: "Standard.Base", hidden: [] },
+		{ name: "File", path: "Standard.Base.File" },
+	];
+	assert.equal(
+		pick().find((c) => c.label === "File.new").unavailable,
+		undefined,
+	);
+	graph.capabilities.editSource = false;
+	assert.deepEqual(pick(), []);
+	graph.capabilities.editSource = true;
+	db.entries.push({
+		id: 100,
+		suggestion: {
+			type: "module",
+			module: "Other.Library.Data",
+			reexport: "Standard.Base.Main",
+			documentation: "---\nprivate: true\n---\n",
+		},
+	});
+	assert.match(
+		pick().find((d) => d.label === "Data.read").unavailable,
+		/ambiguous/i,
+	);
+	db.entries.at(-1).suggestion.documentation = "";
+	assert.match(
+		pick().find((d) => d.label === "Data.read").unavailable,
+		/ambiguous/i,
+	);
+	assert.equal(
+		pick().find((d) => d.label === "File.new").unavailable,
+		undefined,
+	);
+	graph.imports = [];
+	assert.deepEqual(pick(), []);
+});
+
+test("different static calls still conflict on a shared owner name", () => {
+	const db = snapshot(
+		{
+			type: "type",
+			module: "Extra.Tools",
+			name: "Table",
+			reexport: "Standard.Base.Main",
+		},
+		...["Standard.Table.Table", "Extra.Tools"].map((module, i) => ({
+			type: "method",
+			isStatic: true,
+			module,
+			selfType: module + ".Table",
+			name: i ? "open" : "new",
+			arguments: [],
+		})),
+	);
+	const graph = {
+		imports: ["Standard.Base", "Standard.Table.Table"],
+		nodes: [],
+		capabilities: { createSource: true, editSource: true },
+	};
+	const choices = discoverMethods({ snapshot: db }, graph, {
+		context: { kind: "source" },
+	}).components;
+	assert.equal(choices.length, 2);
+	for (const c of choices) assert.match(c.unavailable, /ambiguous/i);
+});
+
+test("a module and its same-named type share the imported Table owner", () => {
+	const module = "Standard.Table.Table";
+	const db = snapshot(
+		{ type: "type", module, name: "Table", reexport: "Standard.Table.Main" },
+		...[module, module + ".Table"].map((selfType, i) => ({
+			type: "method",
+			isStatic: true,
+			module,
+			selfType,
+			name: i ? "new" : "helper",
+			arguments: [],
+		})),
+	);
+	const graph = {
+		imports: ["Standard.Table", module],
+		nodes: [],
+		capabilities: { createSource: true, editSource: true },
+	};
+	const choices = discoverMethods({ snapshot: db }, graph, {
+		context: { kind: "source" },
+	}).components;
+	assert.equal(
+		choices.find((c) => c.label === "Table.new").unavailable,
+		undefined,
+	);
+});
+
+test("a direct Table import does not bring reexported owners into scope", () => {
+	const module = "Standard.Table.Table";
+	const db = snapshot(
+		{
+			type: "type",
+			name: "Foo",
+			module: "Other.Library.Foo",
+			reexport: module,
+		},
+		...[module, "Other.Library.Foo"].map((m) => ({
+			type: "method",
+			module: m,
+			selfType: m + "." + m.split(".").at(-1),
+			name: "new",
+			arguments: [],
+			isStatic: true,
+		})),
+	);
+	const graph = {
+		imports: [module],
+		importBindings: [{ name: "Table", path: module }],
+		nodes: [],
+		capabilities: { editSource: true, createSource: true },
+	};
+	const result = discoverMethods({ snapshot: db }, graph, {
+		context: { kind: "source" },
+	});
+	assert.deepEqual(
+		result.components.map((c) => c.label),
+		["Table.new"],
+	);
 });

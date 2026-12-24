@@ -193,24 +193,37 @@ export async function projectGraph(
 	const result = [...main.body.statements()].at(-1);
 	const imports = ["local.Studio.Main"];
 	const importStatements = [];
+	const importBindings = [];
 	for (const statement of root.statements()) {
 		if (!(statement instanceof ast.Import)) continue;
 		importStatements.push(statement.code());
 		const from = statement.from?.code().replace(/\s/g, "");
 		if (statement.all) {
-			if (!from || statement.hiding) continue;
+			const hidden = statement.hiding
+				?.code()
+				.split(",")
+				.map((n) => n.trim());
+			importBindings.push({ from, hidden: hidden ?? [] });
+			if (!from || hidden) continue;
 			imports.push(from);
 			if (from === "Standard.Table") imports.push("Standard.Table.Table");
-		} else if (!statement.as) {
-			for (const path of statement.import_
+		} else {
+			for (const name of statement.import_
 				?.code()
 				.replace(/\s/g, "")
-				.split(",") ?? [])
-				imports.push(from ? from + "." + path : path);
+				.split(",") ?? []) {
+				const path = from ? from + "." + name : name;
+				importBindings.push({
+					name: statement.as?.code() ?? name.split(".").at(-1),
+					path,
+				});
+				if (!statement.as) imports.push(path);
+			}
 		}
 	}
 	return {
 		imports,
+		importBindings,
 		importSource: importStatements.join("\n"),
 		resultId:
 			result instanceof ast.ExpressionStatement

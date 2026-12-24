@@ -37,6 +37,8 @@ descriptions for distinguishing overloads.
 Clicking, tapping or pressing Enter or Space on Help opens a small anchored
 popover showing the selected name and the first paragraph of its plain-text
 description. Constrain it to the viewport and allow long text to scroll.
+For a name shared by several listed entries, also show the qualified name, receiver
+and signature. Opening Help counts as inspecting that entry.
 Show “No description available” if the entry lacks documentation. Hide
 Help when nothing is selected. Escape dismisses help first and returns focus
 to the button. Outside click, selection change, closing the picker or

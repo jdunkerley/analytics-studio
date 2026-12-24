@@ -468,3 +468,19 @@ for (const phase of ["sync", "pending", "partial"])
 		t.mock.timers.tick(30000);
 		await assert.rejects(read, { code: "visualization timeout: " + phase });
 	});
+
+test("file preview displays only a validated file path for File outputs", () => {
+	const file = { type: "File", constructor: "new", path: "C:/Data/orders.csv" };
+	const type = "Standard.Base.System.File.File";
+	assert.deepEqual(decodePreview(file, type), {
+		kind: "scalar",
+		value: file.path,
+	});
+	for (const other of [undefined, "Standard.Base.Data.Text.Text"])
+		assert.throws(() => decodePreview(file, other), /Unsupported/);
+	for (const invalid of [
+		{ ...file, path: 42 },
+		{ ...file, constructor: "other" },
+	])
+		assert.throws(() => decodePreview(invalid, type), /Unsupported/);
+});

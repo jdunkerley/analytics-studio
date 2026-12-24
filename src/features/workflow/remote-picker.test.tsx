@@ -1271,7 +1271,7 @@ it("pages additional suggestions and ignores answers to a previous search", asyn
 	expect(screen.queryByText("Extra")).toBeNull();
 });
 
-function searchPicker(menu = ["near"]) {
+function searchPicker(menu = ["near"], paged = true) {
 	const entry = (name: string) => ({
 		name,
 		key: name,
@@ -1290,7 +1290,7 @@ function searchPicker(menu = ["near"]) {
 			if (state.fail) throw Error("Could not load components. Try again.");
 			return {
 				kind: "components",
-				version: state.version,
+				version: paged ? state.version : undefined,
 				next: search && !search.offset ? 1 : undefined,
 				components: search
 					? [entry(search.offset ? "find_more" : "find")]
@@ -1326,6 +1326,7 @@ function searchPicker(menu = ["near"]) {
 		discover.mock.calls.filter(([request]) => request.search).length;
 	const initial = () => discover.mock.calls.length - searches();
 	return {
+		view: (revision: number) => rerender(view(revision)),
 		state,
 		searches,
 		async refresh(revision = 1) {
@@ -1367,6 +1368,19 @@ it("keeps search pages and open details while controls refresh at one suggestion
 	expect(searches()).toBe(3);
 });
 
+it("still says when a search finds nothing after an unrelated warning", async () => {
+	const { refresh, view } = searchPicker(["near"], false);
+	await screen.findByRole("button", { name: "near" });
+	view(1);
+	fireEvent.click(screen.getByRole("button", { name: "near" }));
+	expect(screen.getByRole("alert").textContent).toContain("Refreshing");
+	fireEvent.change(screen.getByRole("searchbox"), {
+		target: { value: "zzzz" },
+	});
+	expect(screen.getByText("No matching operations")).toBeTruthy();
+	await refresh();
+});
+
 it("shows each search result once after a refresh fails and then recovers", async () => {
 	const { state, refresh } = searchPicker();
 	fireEvent.change(await screen.findByRole("searchbox"), {
@@ -1399,6 +1413,8 @@ it("keeps the typed search when a refresh fails with no initial components", asy
 	state.fail = true;
 	await refresh();
 	expect(screen.getByRole("searchbox")).toBe(field);
+	expect(screen.getByRole("alert").textContent).toContain("Could not load");
+	expect(screen.queryByText("No matching operations")).toBeNull();
 	state.fail = false;
 	await refresh();
 	expect(screen.getByRole("searchbox")).toBe(field);

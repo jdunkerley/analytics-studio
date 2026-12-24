@@ -211,6 +211,27 @@ it("needs a second tap even on the overload highlighted by default", async () =>
 	});
 	expect(entries[2]?.select).toHaveBeenCalledOnce();
 });
+it("uses the top search result on Enter after opening help on another row", async () => {
+	const { entries, user, search } = browserCases(["cross_join", "join"]);
+	await user.click(screen.getByRole("button", { name: "Help for cross_join" }));
+	await screen.findByText("No description available.");
+	await user.keyboard("{Escape}");
+	await user.type(search, "join{Enter}");
+	expect(entries[1]?.select).toHaveBeenCalledOnce();
+	expect(entries[0]?.select).not.toHaveBeenCalled();
+});
+it("counts opening help as inspecting a same-name component", async () => {
+	const { entries, user } = browserCases(["join", "join"]);
+	const touch = (target: Element) => user.pointer({ keys: "[TouchA]", target });
+	await touch(screen.getByRole("button", { name: "Help for join" }));
+	await screen.findByText("No description available.");
+	await user.keyboard("{Escape}");
+	expect(entries[0]?.select).not.toHaveBeenCalled();
+	const [row] = screen.getAllByRole("button", { name: "join" });
+	if (!row) throw Error("Missing overload");
+	await touch(row);
+	expect(entries[0]?.select).toHaveBeenCalledOnce();
+});
 it("tells apart same-name components in help by their full name and receiver", async () => {
 	const entry = (module: string, label: string) => ({
 		id: module + label,

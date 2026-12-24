@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { discoverMethods } from "./discovery.mjs";
 import { editSource, projectGraph, trackSource } from "./graph.mjs";
 
 const real = {
@@ -703,5 +704,75 @@ test(
 			(await projectGraph(after, identity)).nodes[2].call.args[0].text,
 			replacement,
 		);
+	},
+);
+
+test(
+	"explicit imports and aliases reserve short source names",
+	real,
+	async () => {
+		const module = "Standard.Base.Data";
+		const snapshot = {
+			entries: [
+				{ type: "module", module, reexport: "Standard.Base.Main" },
+				{
+					type: "module",
+					module: "Other.Library.Data",
+					reexport: "Other.Library",
+				},
+				{
+					type: "method",
+					module,
+					selfType: module,
+					name: "read",
+					isStatic: true,
+					arguments: [],
+				},
+			].map((suggestion, id) => ({ id, suggestion })),
+		};
+		// Naming the library does not bring back what its wildcard hides.
+		for (const [imports, offered] of [
+			["from Standard.Base import all", true],
+			[
+				"import Standard.Base\nfrom Standard.Base import all hiding Data",
+				false,
+			],
+			["import Standard.Base", false],
+		]) {
+			const g = await projectGraph(
+				await trackSource(imports + "\n" + code),
+				identity,
+			);
+			g.capabilities = { editSource: true, createSource: true };
+			const { components } = discoverMethods({ snapshot }, g, {
+				...identity,
+				context: { kind: "source" },
+			});
+			assert.equal(components.length === 1, offered, imports);
+		}
+		for (const [extra, collision] of [
+			["import Other.Tools as Data", true],
+			["from Other.Library import Table, Data", true],
+			["import Other.Data", true],
+			["import Other.Data as OtherData", false],
+			["import Standard.Base.Data", false],
+			["from Other.Library import all", true],
+			["from Other.Library import all hiding Data", false],
+			["from Other.Library import all hiding Table, Data", false],
+			["from Other.Library import all hiding Table", true],
+		]) {
+			const g = await projectGraph(
+				await trackSource(
+					"from Standard.Base import all\n" + extra + "\n" + code,
+				),
+				identity,
+			);
+			g.capabilities = { editSource: true, createSource: true };
+			const [d] = discoverMethods({ snapshot }, g, {
+				...identity,
+				context: { kind: "source" },
+			}).components;
+			assert.equal(!!d.unavailable, collision, extra);
+		}
 	},
 );
