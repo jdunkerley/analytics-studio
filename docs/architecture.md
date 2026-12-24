@@ -117,10 +117,14 @@ interface should depend on nothing else to talk to an engine.
 
 Three rules hold across the SDK.
 
-1. **Revisions guard every write.** An edit names the graph ID and the
-   revision it was planned against. A stale edit returns `conflict`.
-2. **Preview before commit.** A preview validates a whole batch without
-   running it. A commit plans again and publishes one undo entry.
+1. **Revisions guard graph edits.** A `GraphEdit` names the graph ID and
+   the revision it was planned against. A stale edit returns `conflict`.
+   `WorkflowSession.edit(source)`, `undo()` and `redo()` take no base
+   revision. The session orders those itself.
+2. **Preview before commit.** A preview checks a whole batch without
+   running it. A commit plans again and publishes one undo entry. A ready
+   preview is not a promise. The Enso client only repeats some of the
+   server's checks, so a commit can still be rejected.
 3. **Late replies are ignored.** Results and discovery responses only
    decorate the revision that requested them.
 

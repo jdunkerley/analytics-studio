@@ -28,17 +28,17 @@ page as a description, not a stable contract.
 
 ## Endpoints
 
-| Endpoint    | Request body                          | Success body                                                                                                                       |
-| ----------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `/open`     | `{}`                                  | [Project state](#project-state)                                                                                                    |
-| `/read`     | `{}`                                  | Project state. The client does not call this today.                                                                                |
-| `/status`   | `{ revision? }`                       | Empty, or `{ graph }` when argument metadata changed for that revision.                                                            |
-| `/source`   | `{}`                                  | `{ source }`, or `{}` before any edit is saved. The last saved source for the project key. Never starts, runs or closes a session. |
-| `/discover` | `{ graphId, revision, context }`      | A `DiscoveryResult` from the SDK.                                                                                                  |
-| `/commit`   | `{ graphId, baseRevision, commands }` | An [edit result](#edit-results). See [commands](#commands) for what is accepted.                                                   |
-| `/undo`     | `{ graphId, baseRevision }`           | An edit result.                                                                                                                    |
-| `/redo`     | `{ graphId, baseRevision }`           | An edit result.                                                                                                                    |
-| `/close`    | `{}`                                  | Empty. Closes the session and removes the temporary project.                                                                       |
+| Endpoint    | Request body                          | Success body                                                                                                                          |
+| ----------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `/open`     | `{}`                                  | [Project state](#project-state). If the project key has saved source, opening runs that source again, including its external effects. |
+| `/read`     | `{}`                                  | Project state. The client does not call this today.                                                                                   |
+| `/status`   | `{ revision? }`                       | Empty, or `{ graph }` when argument metadata changed for that revision.                                                               |
+| `/source`   | `{}`                                  | `{ source }`, or `{}` before any edit is saved. The last saved source for the project key. Never starts, runs or closes a session.    |
+| `/discover` | `{ graphId, revision, context }`      | A `DiscoveryResult` from the SDK.                                                                                                     |
+| `/commit`   | `{ graphId, baseRevision, commands }` | An [edit result](#edit-results). See [commands](#commands) for what is accepted.                                                      |
+| `/undo`     | `{ graphId, baseRevision }`           | An edit result.                                                                                                                       |
+| `/redo`     | `{ graphId, baseRevision }`           | An edit result.                                                                                                                       |
+| `/close`    | `{}`                                  | Empty. Closes the session and removes the temporary project.                                                                          |
 
 Unknown keys in a request body return 400. Both header values must be
 36 characters of lowercase hexadecimal digits and hyphens.
@@ -112,8 +112,11 @@ JSON object.
 ## Session rules
 
 - `/open` claims the session for its token. Any other token receives 409
-  until the owner closes and cleanup finishes. A token cannot be used
-  again after it sends `/close`, except for `/source`.
+  until the owner closes and cleanup finishes. After `/close`, a token can
+  only repeat `/close` or call `/source`.
+- `/source` skips the owner check. Any request that sends the project key
+  can read the saved source, even while another token owns the session.
+  Treat the project key as private.
 - A session expires after 15 idle minutes. `/status` does not extend it.
 - One edit runs at a time. A second `/commit` during a run is rejected.
   `/undo` and `/redo` return `conflict` instead.
@@ -139,8 +142,10 @@ These block a second engine or a richer interface today.
 3. **Undeclared fields.** Graph nodes on the wire carry fields that the
    SDK types do not declare, and `setSource` is not a `GraphCommand`.
 4. **Preview runs in the client.** `previewGraphEdit` in the Enso client
-   repeats server planning rules, including Enso integer syntax. A new
-   engine would need its own browser code.
+   repeats some server planning rules, including Enso integer syntax. It
+   does not repeat all of them. A rename preview is `ready` for any
+   non-empty name, and the commit can still reject it. A new engine would
+   need its own browser code.
 5. **No per-node state.** There is no pending, running, failed or warning
    state for a node. One failing node rejects the whole edit.
 6. **No progress, cancel or push.** Long evaluations hold the request

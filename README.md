@@ -69,7 +69,7 @@ A first tour of **Filtered bike trips**:
 1. Change `minimum = 200` to `minimum = 160` in **Code**. The filtered
    total changes from 596 to 757.
 2. Choose the **+** below a table to browse compatible components. Search
-   by name or alias, such as `where` or `total`.
+   by name or alias, such as `total`.
 3. Drag an output **+** onto a highlighted input to connect it, then
    confirm the change.
 4. Select a card and press **Delete**. **Edit → Undo** restores it with
