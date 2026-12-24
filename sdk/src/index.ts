@@ -10,6 +10,7 @@ export {
 	type GraphResults,
 	type OutputResult,
 	resultFor,
+	snapshotResults,
 	stepResults,
 } from "./results";
 export { sourceSession } from "./source-session";
@@ -17,6 +18,7 @@ export { stepGraph } from "./step-graph";
 export { StructuredGraph } from "./structured";
 export { structuredSession } from "./structured-session";
 export * from "./studio-session";
+export { notifySubscribers } from "./subscribers";
 
 import type { TablePreview } from "./table";
 

@@ -142,3 +142,15 @@ export function projectResults(
 		outputs: Object.freeze(outputs),
 	});
 }
+
+/** Results embedded in a snapshot, or nothing if any of them is malformed. */
+export function snapshotResults(
+	graph: GraphSnapshot,
+	snapshot: WorkflowSnapshot,
+): GraphResults | undefined {
+	try {
+		return projectResults(graph, stepResults(snapshot));
+	} catch {
+		// Cards explain that a result is unavailable. The document stays readable.
+	}
+}

@@ -1,0 +1,459 @@
+import {
+	canEdit,
+	type GraphCommand,
+	type SessionCore,
+} from "@analytics-studio/sdk";
+import {
+	editingContract,
+	readingContract,
+} from "@analytics-studio/sdk/session-contract";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { ensoDouble } from "./test/enso-double";
+
+const original = "trips = table\nrides = table\ncount = trips.row_count";
+const changed = original + "\nextra = 1";
+const later = original + "\nextra = 22";
+
+/** Open the real client and adapter against the double. */
+async function open(options?: Parameters<typeof ensoDouble>[0]) {
+	vi.resetModules();
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	const server = ensoDouble(options);
+	vi.stubGlobal("fetch", server.fetch);
+	const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+	onTestFinished(async () => {
+		await server.stop();
+		confirm.mockRestore();
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	});
+	const { providers } = await import("./projects");
+	const { openEnsoSession } = await import("./enso-session");
+	if (!providers.enso) throw Error("Missing local provider");
+	const session = await openEnsoSession(providers.enso);
+	onTestFinished(() => session.close());
+	return { session, server, confirm };
+}
+async function openCode() {
+	const opened = await open();
+	const { source: code } = opened.session;
+	if (!code) throw Error("Expected editable Code");
+	return { ...opened, code };
+}
+function request(session: SessionCore, ...commands: GraphCommand[]) {
+	const { graphId, revision } = session.read().graph;
+	return { graphId, baseRevision: revision, commands };
+}
+const rename = (name: string): GraphCommand => ({
+	kind: "rename",
+	nodeId: "node-1",
+	name,
+});
+/** Every state announced from now on, reduced to what a user could notice. */
+function watch(session: SessionCore) {
+	const seen: unknown[] = [];
+	session.subscribe(() => {
+		const { pending, draft, document } = session.read();
+		seen.push([pending?.kind, draft?.status, document?.source]);
+	});
+	return seen;
+}
+
+readingContract("Enso", async () => (await open()).session);
+readingContract(
+	"Enso preview",
+	async () => (await open({ editable: false })).session,
+);
+editingContract("Enso", async () => {
+	const { session, server } = await open();
+	let count = 0;
+	return {
+		session,
+		edit: () => request(session, rename("orders" + ++count)),
+		refused: () =>
+			request(session, { kind: "setValue", nodeId: "node-1", value: 1 }),
+		hold: server.hold,
+		code: () => [changed, later],
+		released: () => server.sent("close").length,
+	};
+});
+
+it("describes what trusted editing and the restricted preview allow", async () => {
+	const { session } = await open();
+	expect(session.read().capabilities).toEqual({
+		code: "draft",
+		execution: true,
+		history: true,
+		createSource: true,
+		append: true,
+		configure: true,
+		rename: true,
+		setExpression: true,
+		connect: true,
+	});
+	expect(session.read().authorized).toBe(false);
+	const preview = (await open({ editable: false })).session;
+	expect(preview.read().capabilities).toEqual({
+		code: "read",
+		execution: true,
+		history: true,
+		append: true,
+		configure: true,
+	});
+	expect(preview.source).toBeUndefined();
+	expect(preview.consent).toBeUndefined();
+	expect(preview.read()).not.toHaveProperty("authorized");
+});
+it("shows each step's result on its graph output", async () => {
+	const { results, graph, document } = (await open()).session.read();
+	expect(results?.outputs.map((o) => o.output.nodeId)).toEqual(
+		graph.nodes.map((n) => n.id),
+	);
+	expect(document?.source).toBe(original);
+});
+it("sends nothing and never waits when consent is declined", async () => {
+	const { session, server, confirm, code } = await openCode();
+	confirm.mockReturnValue(false);
+	const seen = watch(session);
+	const before = session.read();
+	expect(await session.commit(request(session, rename("orders")))).toEqual({
+		status: "rejected",
+		message: "Execution cancelled.",
+	});
+	expect(session.read()).toBe(before);
+	expect(seen).toEqual([]);
+	code.change(changed);
+	expect(await code.submit()).toEqual({
+		status: "rejected",
+		message: "Execution cancelled.",
+	});
+	expect(seen.map((s) => (s as unknown[])[1])).toEqual(["editing", "invalid"]);
+	expect(session.read().authorized).toBe(false);
+	expect(server.sent("commit")).toEqual([]);
+});
+it("sends nothing and never waits when an edit is too large", async () => {
+	const { session, server, confirm, code } = await openCode();
+	const seen = watch(session);
+	const result = await session.commit(
+		request(session, {
+			kind: "setExpression",
+			nodeId: "node-1",
+			expression: "x".repeat(65536),
+		}),
+	);
+	expect(result).toMatchObject({
+		status: "rejected",
+		message: expect.stringMatching(/too large/),
+	});
+	expect(seen).toEqual([]);
+	code.change("x".repeat(65536));
+	expect((await code.submit()).status).toBe("rejected");
+	expect(seen.map((s) => (s as unknown[])[1])).toEqual(["editing", "invalid"]);
+	expect(confirm).not.toHaveBeenCalled();
+	expect(server.sent("commit")).toEqual([]);
+});
+it("announces consent once, whether asked for directly or by an edit", async () => {
+	const { session, confirm } = await open();
+	let notified = 0;
+	session.subscribe(() => {
+		notified++;
+	});
+	confirm.mockReturnValueOnce(false);
+	expect(session.consent?.authorize()).toBe(false);
+	expect(notified).toBe(0);
+	expect(session.consent?.authorize()).toBe(true);
+	expect(session.read().authorized).toBe(true);
+	expect(session.consent?.authorize()).toBe(true);
+	expect(notified).toBe(1);
+	expect(confirm).toHaveBeenCalledTimes(2);
+
+	const second = (await open()).session;
+	const write = second.commit(request(second, rename("orders")));
+	expect(second.read()).toMatchObject({
+		authorized: true,
+		pending: { kind: "edit", nodeId: "node-1" },
+	});
+	await write;
+});
+it("sends exactly the requests that the client sends without the adapter", async () => {
+	const producer = { nodeId: "node-1", portId: "result" };
+	const sent = ({ server }: Awaited<ReturnType<typeof open>>, id: string) =>
+		JSON.parse(JSON.stringify(server.requests).replaceAll(id, "graph"));
+
+	const adapted = await openCode();
+	const { session, code } = adapted;
+	const { graphId } = session.read().graph;
+	const context = { kind: "append", producer } as const;
+	await session.discover({ graphId, revision: 0, context });
+	await session.commit(request(session, rename("orders")));
+	await session.undo();
+	await session.redo();
+	code.change("only = 1");
+	await code.submit();
+	session.close();
+
+	const direct = await open();
+	direct.session.close();
+	direct.server.requests.length = 0;
+	const { providers } = await import("./projects");
+	const project = providers.enso?.connect();
+	if (!project) throw Error("Missing local provider");
+	await project.readWorkflow();
+	const graph = project.readGraph();
+	await project.discovery.discover({
+		graphId: graph.graphId,
+		revision: 0,
+		context,
+	});
+	await project.commitGraphEdit({
+		graphId: graph.graphId,
+		baseRevision: 0,
+		commands: [rename("orders")],
+	});
+	await project.history("undo");
+	await project.history("redo");
+	await project.applySource("only = 1", 3);
+	project.close();
+
+	const expected = sent(direct, graph.graphId);
+	expect(expected.map((r: { method: string }) => r.method)).toEqual([
+		"open",
+		"discover",
+		"commit",
+		"undo",
+		"redo",
+		"commit",
+		"close",
+	]);
+	expect(sent(adapted, graphId)).toEqual(expected);
+});
+it("reports a conflict that only the server can see and keeps typed Code", async () => {
+	const { session, code, server } = await openCode();
+	const conflict = { status: "conflict", revision: 0 };
+	server.conflict();
+	expect(await session.commit(request(session, rename("orders")))).toEqual(
+		conflict,
+	);
+	expect(session.read().pending).toBeUndefined();
+	await session.commit(request(session, rename("orders")));
+	server.conflict();
+	expect(await session.undo()).toEqual({ status: "conflict", revision: 1 });
+	code.change(changed);
+	server.conflict();
+	expect(await code.submit()).toEqual({ status: "conflict", revision: 1 });
+	expect(session.read().draft).toMatchObject({
+		source: changed,
+		status: "conflict",
+	});
+	const { length } = server.sent("commit");
+	expect((await code.submit()).status).toBe("conflict");
+	expect(server.sent("commit")).toHaveLength(length);
+});
+it("keeps a write pending while refreshed controls arrive", async () => {
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	const { session, server } = await open();
+	const { graph } = session.read();
+	server.refresh();
+	// The status reply and the edit cross on the way.
+	await vi.advanceTimersByTimeAsync(4999);
+	vi.advanceTimersByTime(1);
+	const { release } = server.hold();
+	const write = session.commit(request(session, rename("orders")));
+	await vi.waitFor(() => expect(session.read().graph).not.toBe(graph));
+	expect(session.read().pending?.kind).toBe("edit");
+	expect(session.read().graph.revision).toBe(0);
+	release();
+	expect((await write).status).toBe("committed");
+});
+it("shows undo and redo as pending while the engine runs them", async () => {
+	const { session, server } = await open();
+	await session.commit(request(session, rename("orders")));
+	const { release } = server.hold();
+	const undo = session.undo();
+	expect(session.read().pending).toEqual({ kind: "history" });
+	expect(await session.redo()).toEqual({ status: "conflict", revision: 1 });
+	release();
+	expect(await undo).toMatchObject({ status: "committed", revision: 2 });
+	expect(session.read().pending).toBeUndefined();
+});
+it("explains a history step that failed and keeps the document", async () => {
+	const { session, server } = await open();
+	await session.commit(request(session, rename("orders")));
+	const before = session.read();
+	const { fail } = server.hold();
+	const undo = session.undo();
+	fail();
+	expect(await undo).toEqual({
+		status: "rejected",
+		message: expect.stringMatching(/previous source was restored/),
+	});
+	expect(session.read().graph).toBe(before.graph);
+	expect(session.read().history).toEqual(before.history);
+	expect(canEdit(session.read())).toBe(true);
+});
+it("does not offer a restored revision, because Enso stays at the same one", async () => {
+	const { session, server } = await open();
+	const { fail } = server.hold();
+	const write = session.commit(request(session, rename("orders")));
+	fail();
+	const result = await write;
+	expect(result.status).toBe("rejected");
+	expect(result).not.toHaveProperty("restored");
+	expect(session.read().graph.revision).toBe(0);
+});
+it("shows a lost connection, keeps the document and refuses further edits", async () => {
+	const { session, server } = await open();
+	const { graph } = session.read();
+	server.disconnect();
+	const message =
+		"Connection lost. Switch projects and reopen Enso tables from File.";
+	const edit = request(session, rename("orders"));
+	expect(await session.commit(edit)).toEqual({ status: "rejected", message });
+	expect(session.read()).toMatchObject({ connection: "lost" });
+	expect(session.read().pending).toBeUndefined();
+	expect(session.read().graph).toBe(graph);
+	const { length } = server.requests;
+	expect(await session.commit(edit)).toEqual({ status: "rejected", message });
+	expect(await session.preview(edit)).toEqual({ status: "rejected", message });
+	expect(await session.undo()).toEqual({ status: "rejected", message });
+	expect(
+		await session.discover({
+			graphId: graph.graphId,
+			revision: 0,
+			context: { kind: "source" },
+		}),
+	).toEqual({ kind: "unavailable", message });
+	expect(server.requests).toHaveLength(length);
+});
+it("announces a lost connection before discovery fails", async () => {
+	const { session, server } = await open();
+	const { graphId, revision } = session.read().graph;
+	server.disconnect();
+	await expect(
+		session.discover({ graphId, revision, context: { kind: "source" } }),
+	).rejects.toThrow(/Connection lost/);
+	expect(session.read().connection).toBe("lost");
+});
+it("answers insert discovery itself, because the server would end the session", async () => {
+	const { session, server } = await open();
+	const { graphId, revision } = session.read().graph;
+	const result = await session.discover({
+		graphId,
+		revision,
+		context: { kind: "insert", target: { nodeId: "node-3", portId: "self" } },
+	});
+	expect(result.kind).toBe("unavailable");
+	expect(session.read().connection).toBe("open");
+	expect(server.sent("discover")).toEqual([]);
+});
+it("follows refreshed controls at the same revision", async () => {
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	const { session, server } = await open();
+	const before = session.read();
+	server.refresh();
+	await vi.advanceTimersByTimeAsync(5000);
+	await vi.waitFor(() => expect(session.read()).not.toBe(before));
+	const after = session.read();
+	expect(after.graph).not.toBe(before.graph);
+	expect(after.graph.revision).toBe(before.graph.revision);
+	expect(after.results?.revision).toBe(after.graph.revision);
+	expect(server.sent("status")).toEqual([
+		{ method: "status", body: { revision: 0 } },
+	]);
+});
+it("submits Code as one announced step with its draft", async () => {
+	const { session, code, server } = await openCode();
+	expect(code.submitDelay).toBe(400);
+	code.change(changed);
+	const seen = watch(session);
+	const { release } = server.hold();
+	const submitted = code.submit();
+	release();
+	expect(await submitted).toMatchObject({ status: "committed", revision: 1 });
+	expect(seen).toEqual([
+		[undefined, "pending", original],
+		[undefined, undefined, changed],
+	]);
+	expect(await code.submit()).toEqual({ status: "unchanged" });
+});
+it("keeps failed Code with its reason until it is corrected or discarded", async () => {
+	const { session, code } = await openCode();
+	code.change("bad");
+	const result = await code.submit();
+	if (result.status !== "rejected") throw Error(result.status);
+	expect(session.read().draft).toEqual({
+		source: "bad",
+		baseRevision: 0,
+		status: "invalid",
+		diagnostic: result.message,
+	});
+	expect(session.read().document?.source).toBe(original);
+	code.discard();
+	expect(session.read().draft).toBeUndefined();
+	expect(canEdit(session.read())).toBe(true);
+});
+it("marks typed Code as conflicting when a card edit lands underneath it", async () => {
+	const { session, code, server } = await openCode();
+	const { release } = server.hold();
+	const write = session.commit(request(session, rename("orders")));
+	code.change(changed);
+	expect((await code.submit()).status).toBe("conflict");
+	release();
+	expect((await write).status).toBe("committed");
+	expect(session.read().draft).toMatchObject({
+		source: changed,
+		status: "conflict",
+	});
+	expect((await code.submit()).status).toBe("conflict");
+	code.discard();
+	expect(session.read().draft).toBeUndefined();
+	expect(server.sent("commit")).toHaveLength(1);
+});
+it("keeps the text of Code whose connection was lost", async () => {
+	const { session, code, server } = await openCode();
+	code.change(changed);
+	server.disconnect();
+	expect((await code.submit()).status).toBe("rejected");
+	expect(session.read().connection).toBe("lost");
+	expect(session.read().draft).toMatchObject({
+		source: changed,
+		status: "invalid",
+	});
+	code.change(later);
+	expect(session.read().draft?.source).toBe(later);
+	expect((await code.submit()).status).toBe("rejected");
+	expect(server.sent("commit")).toHaveLength(1);
+});
+it("keeps typed Code but ends the run when closed", async () => {
+	const { session, code, server } = await openCode();
+	server.hold();
+	code.change(changed);
+	const submitted = code.submit();
+	session.close();
+	const closed = session.read();
+	expect(closed.draft).toMatchObject({ source: changed, status: "editing" });
+	expect(await submitted).toEqual({ status: "conflict", revision: 0 });
+	expect(session.read()).toBe(closed);
+	code.change(later);
+	expect(session.read()).toBe(closed);
+});
+it("releases a project that could not open", async () => {
+	vi.resetModules();
+	const project = {
+		readWorkflow: vi.fn(async () => {
+			throw Error("Could not open the local project.");
+		}),
+		close: vi.fn(),
+	};
+	const { openEnsoSession } = await import("./enso-session");
+	await expect(
+		openEnsoSession({ label: "Enso", connect: () => project as never }),
+	).rejects.toThrow("Could not open");
+	expect(project.close).toHaveBeenCalledOnce();
+});

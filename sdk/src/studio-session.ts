@@ -75,6 +75,8 @@ export interface SessionState {
 		readonly nodeId?: string;
 	};
 	readonly connection: "open" | "lost" | "closed";
+	/** Whether the user has agreed to run code. Present only when the session has consent. */
+	readonly authorized?: boolean;
 	readonly history: {
 		readonly position: number;
 		readonly canUndo: boolean;
@@ -95,7 +97,10 @@ export interface SessionCore {
 	redo(): Promise<EditResult>;
 	readonly source?: SourceDrafts;
 	/** Present when committing runs code the user wrote. */
-	readonly consent?: { readonly authorized: boolean; authorize(): boolean };
+	readonly consent?: {
+		/** Ask the user unless they have already agreed. The answer appears in the state. */
+		authorize(): boolean;
+	};
 	close(): void;
 }
 

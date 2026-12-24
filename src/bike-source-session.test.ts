@@ -47,6 +47,7 @@ editingContract("Bike", () => {
 			sample.replace("minimum = 200", "minimum = 160"),
 			sample.replace("minimum = 200", "minimum = 300"),
 		],
+		abandonsCode: true,
 		released: () => close.mock.calls.length,
 	};
 });

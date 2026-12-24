@@ -1,0 +1,308 @@
+import {
+	canEdit,
+	DraftSession,
+	type EditResult,
+	type GraphSnapshot,
+	notifySubscribers,
+	type SessionCapabilities,
+	type SessionCore,
+	type SessionState,
+	SourceConflict,
+	type SourceDraft,
+	type SourceDrafts,
+	type SourceResult,
+	snapshotResults,
+} from "@analytics-studio/sdk";
+import type { Project, Provider } from "./projects";
+
+const lost = {
+	message: "Connection lost. Switch projects and reopen Enso tables from File.",
+};
+
+// Translate the server's flags. Enso has no insert, bypass, move or delete.
+function capabilities({
+	capabilities: can,
+}: GraphSnapshot): SessionCapabilities {
+	return Object.freeze({
+		code: can.editSource ? "draft" : "read",
+		execution: can.execution,
+		history: can.history,
+		append: true,
+		configure: true,
+		...(can.createSource && { createSource: true }),
+		...(can.rename && { rename: true }),
+		...(can.setExpression && { setExpression: true }),
+		...(can.connect && { connect: true }),
+	});
+}
+
+/** Open an Enso project and present it as a session. The connection keeps its own transport. */
+export async function openEnsoSession(
+	provider: Provider,
+): Promise<SessionCore> {
+	let disconnect = () => {};
+	const project = provider.connect(() => disconnect());
+	try {
+		await project.readWorkflow();
+	} catch (error) {
+		project.close();
+		throw error;
+	}
+	return present(project, (listener) => {
+		disconnect = listener;
+	});
+}
+
+function present(
+	project: Project,
+	onLost: (listener: () => void) => void,
+): SessionCore {
+	function confirm() {
+		const graph = project.readGraph();
+		const document = project.snapshot();
+		return {
+			graph,
+			document,
+			capabilities: capabilities(graph),
+			results: snapshotResults(graph, document),
+			logs: document.logs,
+			history: Object.freeze({
+				position: project.historyPosition ?? 0,
+				canUndo: project.canUndo,
+				canRedo: project.canRedo,
+			}),
+		};
+	}
+	let confirmed = confirm();
+	let connection: SessionState["connection"] = "open";
+	let pending: SessionState["pending"];
+	const closed = () => connection === "closed";
+	const editable = confirmed.capabilities.code === "draft";
+
+	// Code that the server is running. It cannot be cancelled, only outlived.
+	let running = false;
+	let outcome: SourceResult | undefined;
+	const drafts = new DraftSession(
+		{
+			async applySource(source, baseRevision) {
+				const { revision: before } = confirmed.graph;
+				try {
+					const result = await project.applySource(source, baseRevision, () => {
+						running = true;
+						publish();
+					});
+					const { revision } = result;
+					outcome =
+						revision === before
+							? { status: "unchanged" }
+							: {
+									status: "committed",
+									revision,
+									description: "Edit Code",
+									affected: [],
+								};
+					return result;
+				} catch (error) {
+					outcome = failure(error);
+					throw error;
+				} finally {
+					running = false;
+				}
+			},
+		},
+		confirmed.document,
+		confirmed.graph.revision,
+	);
+	function draft(): SourceDraft | undefined {
+		const { status, source, revision, diagnostic } = drafts.read();
+		if (status === "applied") return;
+		return {
+			source,
+			baseRevision: revision,
+			status:
+				revision !== confirmed.graph.revision ||
+				(status === "invalid" && outcome?.status === "conflict")
+					? "conflict"
+					: status === "invalid"
+						? "invalid"
+						: running && connection === "open"
+							? "pending"
+							: "editing",
+			...(diagnostic !== undefined && { diagnostic }),
+		};
+	}
+	const snapshot = (): SessionState =>
+		Object.freeze({
+			...confirmed,
+			draft: draft(),
+			pending: connection === "open" ? pending : undefined,
+			connection,
+			...(editable && { authorized: project.consent?.authorized === true }),
+		});
+	let state = snapshot();
+	const listeners = new Set<() => void>();
+	function publish() {
+		state = snapshot();
+		notifySubscribers(listeners);
+	}
+
+	let syncing = false;
+	const leaveProject = project.subscribe(() => {
+		const { revision } = project.readGraph();
+		const landed = revision !== confirmed.graph.revision;
+		confirmed = confirm();
+		if (landed) pending = undefined;
+		syncing = true;
+		drafts.sync(confirmed.document, revision);
+		syncing = false;
+		// The draft settles next, so that Code and its document change together.
+		if (!landed || !running) publish();
+	});
+	const leaveDrafts = drafts.subscribe(() => {
+		// The draft waits before consent and size checks. Show that only once it is sent.
+		if (syncing || (drafts.read().status === "pending" && !running)) return;
+		publish();
+	});
+	onLost(() => {
+		if (closed()) return;
+		connection = "lost";
+		publish();
+	});
+
+	const conflict = () => ({
+		status: "conflict" as const,
+		revision: state.graph.revision,
+	});
+	const failure = (error: unknown) =>
+		error instanceof SourceConflict
+			? conflict()
+			: {
+					status: "rejected" as const,
+					message:
+						error instanceof Error
+							? error.message
+							: "Could not apply the edit.",
+				};
+	function refuse() {
+		if (connection === "lost") return { status: "rejected" as const, ...lost };
+		if (!canEdit(state)) return conflict();
+	}
+	function begin(next: NonNullable<SessionState["pending"]>) {
+		pending = next;
+		publish();
+	}
+	async function settle(write: Promise<EditResult>) {
+		const mine = pending;
+		const result = await write.catch(failure);
+		if (closed()) return conflict();
+		// A confirmed write has already been announced without its pending state.
+		if (mine && pending === mine) {
+			pending = undefined;
+			publish();
+		}
+		return result;
+	}
+	async function restore(action: "undo" | "redo"): Promise<EditResult> {
+		const refused = refuse();
+		if (refused) return refused;
+		if (!(action === "undo" ? project.canUndo : project.canRedo))
+			return { status: "unchanged" };
+		begin({ kind: "history" });
+		return settle(
+			project.history(action).then(() => ({
+				status: "committed",
+				revision: project.readGraph().revision,
+				description: action,
+				affected: [],
+			})),
+		);
+	}
+	const source: SourceDrafts = {
+		submitDelay: 400,
+		change(text) {
+			if (!closed()) drafts.change(text);
+		},
+		async submit() {
+			if (connection === "lost") return { status: "rejected", ...lost };
+			if (closed() || state.pending) return conflict();
+			const { draft } = state;
+			if (!draft) return { status: "unchanged" };
+			if (draft.status === "conflict" || draft.status === "pending")
+				return conflict();
+			await drafts.apply();
+			if (closed() || !outcome) return conflict();
+			// Newer text replaced the Code that failed, so its reason no longer applies.
+			return outcome.status === "rejected" &&
+				connection === "open" &&
+				drafts.read().source !== draft.source
+				? { status: "superseded" }
+				: outcome;
+		},
+		discard() {
+			if (!closed() && state.draft) drafts.discard();
+		},
+	};
+	return {
+		...(editable && {
+			source,
+			consent: {
+				authorize() {
+					if (closed()) return false;
+					const before = state.authorized;
+					const granted = project.consent?.authorize() === true;
+					if (granted !== before) publish();
+					return granted;
+				},
+			},
+		}),
+		read: () => state,
+		subscribe(listener) {
+			if (closed()) return () => {};
+			listeners.add(listener);
+			return () => {
+				listeners.delete(listener);
+			};
+		},
+		async discover(request) {
+			if (closed()) return { kind: "conflict" };
+			if (connection === "lost") return { kind: "unavailable", ...lost };
+			// The server treats an unknown query as an error that ends the session.
+			if (request.context.kind === "insert")
+				return {
+					kind: "unavailable",
+					message: "Enso projects cannot insert a step on a connection.",
+				};
+			return project.discovery.discover(request);
+		},
+		async preview(edit) {
+			return refuse() ?? project.previewGraphEdit(edit);
+		},
+		async commit(edit) {
+			const refused = refuse();
+			if (refused) return refused;
+			const plan = project.previewGraphEdit(edit);
+			if (plan.status === "conflict") return conflict();
+			const nodeId = plan.status === "ready" ? plan.affected[0] : undefined;
+			const result = await settle(
+				project.commitGraphEdit(edit, () =>
+					begin({ kind: "edit", ...(nodeId !== undefined && { nodeId }) }),
+				),
+			);
+			if (result.status !== "committed") return result;
+			// The reply also carries the whole project, which the state already holds.
+			const { status, revision, description, affected } = result;
+			return { status, revision, description, affected };
+		},
+		undo: () => restore("undo"),
+		redo: () => restore("redo"),
+		close() {
+			if (closed()) return;
+			connection = "closed";
+			leaveProject();
+			leaveDrafts();
+			listeners.clear();
+			state = snapshot();
+			project.close();
+		},
+	};
+}

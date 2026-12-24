@@ -1,7 +1,9 @@
 import type {
 	DiscoveryResult,
+	EditResult,
 	EvaluationState,
 	GraphDiscovery,
+	GraphEdit,
 	GraphEditor,
 	GraphSnapshot,
 	ObservableEditor,
@@ -23,6 +25,13 @@ export interface Project
 	readonly canUndo: boolean;
 	readonly canRedo: boolean;
 	history(action: "undo" | "redo"): Promise<void>;
+	/** Both writes call sending once consent and size checks have passed. */
+	commitGraphEdit(edit: GraphEdit, sending?: () => void): Promise<EditResult>;
+	applySource(
+		source: string,
+		baseRevision: number,
+		sending?: () => void,
+	): ReturnType<SourceDraftEditor["applySource"]>;
 	discovery: GraphDiscovery;
 	readGraph(): GraphSnapshot;
 	close(): void;
@@ -222,7 +231,7 @@ function localProject(onLost?: () => void): Project {
 			);
 		return trusted;
 	}
-	async function commit(edit: unknown) {
+	async function commit(edit: unknown, sending?: () => void) {
 		// Check the size first so an edit that cannot run never asks for permission.
 		if (
 			new TextEncoder().encode(JSON.stringify(edit)).length > ensoRequestLimit
@@ -230,6 +239,7 @@ function localProject(onLost?: () => void): Project {
 			return oversized;
 		if (graph.capabilities.editSource && !authorize())
 			return { status: "rejected", message: "Execution cancelled." };
+		sending?.();
 		const data = await send("commit", edit);
 		if (data.status === "committed") update(data);
 		return data;
@@ -248,14 +258,17 @@ function localProject(onLost?: () => void): Project {
 			},
 			authorize,
 		},
-		async applySource(source, baseRevision) {
+		async applySource(source, baseRevision, sending) {
 			if (!graph.capabilities.editSource || baseRevision !== graph.revision)
 				throw new SourceConflict("Workflow changed. Reopen the project.");
-			const data = await commit({
-				graphId: graph.graphId,
-				baseRevision,
-				commands: [{ kind: "setSource", source }],
-			});
+			const data = await commit(
+				{
+					graphId: graph.graphId,
+					baseRevision,
+					commands: [{ kind: "setSource", source }],
+				},
+				sending,
+			);
 			if (data.status === "conflict")
 				throw new SourceConflict("Workflow changed. Reopen the project.");
 			if (data.status !== "committed" && data.status !== "unchanged")
@@ -299,7 +312,7 @@ function localProject(onLost?: () => void): Project {
 			});
 			if (data.status === "rejected") throw Error(data.message);
 			if (data.status !== "committed")
-				throw Error("Workflow changed. Try again.");
+				throw new SourceConflict("Workflow changed. Try again.");
 			update(data);
 		},
 		snapshot: () => snapshot,

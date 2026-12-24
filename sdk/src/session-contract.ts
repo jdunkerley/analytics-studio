@@ -73,9 +73,11 @@ export interface EditingFixture {
 	/** Pause the next write until it is released or its evaluation fails. Omit if
 	 * the backend applies every edit at once. */
 	hold?(): { release(): void; fail(): void };
-	/** Two valid Code texts that differ from the opened one. Omit without Code, or if
-	 * the backend cannot abandon Code that is already running. */
+	/** Two valid Code texts that differ from the opened one. Omit without editable Code. */
 	code?(): readonly [string, string];
+	/** Newer text or a discard abandons Code that is already running. Omit if such a
+	 * run still changes the project when it succeeds. */
+	readonly abandonsCode?: boolean;
 	/** How often the session released its backend. Omit if it holds nothing. */
 	released?(): number;
 }
@@ -382,9 +384,9 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 	});
 	for (const reply of ["release", "fail"] as const) {
 		it(`${name}: ignores superseded Code whose reply arrives late (${reply})`, async (test) => {
-			const { session, hold, code } = await open();
+			const { session, hold, code, abandonsCode } = await open();
 			const { source } = session;
-			if (!source || !hold || !code)
+			if (!source || !hold || !code || !abandonsCode)
 				return test.skip("This backend cannot abandon running Code.");
 			const [first, second] = code();
 			const held = hold();
@@ -406,9 +408,9 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 			expect(session.read().history.position).toBe(before.history.position + 1);
 		});
 		it(`${name}: ignores discarded Code whose reply arrives late (${reply})`, async (test) => {
-			const { session, hold, code } = await open();
+			const { session, hold, code, abandonsCode } = await open();
 			const { source } = session;
-			if (!source || !hold || !code)
+			if (!source || !hold || !code || !abandonsCode)
 				return test.skip("This backend cannot abandon running Code.");
 			const [first] = code();
 			const held = hold();
@@ -422,4 +424,105 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 			expect(canEdit(session.read())).toBe(true);
 		});
 	}
+	it(`${name}: blocks graph edits and history while Code is a draft`, async (test) => {
+		const { session, edit, code } = await open();
+		const { source } = session;
+		if (!source || !code) return test.skip("This backend has no Code.");
+		await session.commit(edit());
+		const before = session.read();
+		const change = edit();
+		const [first] = code();
+		source.change(first);
+		const drafted = session.read();
+		expect(drafted.draft).toEqual({
+			source: first,
+			baseRevision: before.graph.revision,
+			status: "editing",
+		});
+		expect(canEdit(drafted)).toBe(false);
+		expect(drafted.graph).toBe(before.graph);
+		const conflict = { status: "conflict", revision: before.graph.revision };
+		expect(await session.preview(change)).toEqual(conflict);
+		expect(await session.commit(change)).toEqual(conflict);
+		expect(await session.undo()).toEqual(conflict);
+		expect(await session.redo()).toEqual(conflict);
+		expect(session.read()).toBe(drafted);
+		source.discard();
+		expect(session.read().draft).toBeUndefined();
+		expect((await session.commit(change)).status).toBe("committed");
+	});
+	it(`${name}: keeps newer text without a trace of the Code that failed before it`, async (test) => {
+		const { session, hold, code } = await open();
+		const { source } = session;
+		if (!source || !hold || !code)
+			return test.skip("This backend has no Code that runs.");
+		const [first, second] = code();
+		const before = session.read();
+		const { fail } = hold();
+		source.change(first);
+		const superseded = source.submit();
+		source.change(second);
+		fail();
+		expect(await superseded).toEqual({ status: "superseded" });
+		const after = session.read();
+		expect(after.draft).toEqual({
+			source: second,
+			baseRevision: before.graph.revision,
+			status: "editing",
+		});
+		expect(after.logs).toEqual(before.logs);
+		expect(after.document).toBe(before.document);
+		expect((await source.submit()).status).toBe("committed");
+		expect(session.read().document?.source).toBe(second);
+	});
+	it(`${name}: publishes Code it could not abandon and keeps newer text as a draft`, async (test) => {
+		const { session, hold, code, abandonsCode } = await open();
+		const { source } = session;
+		if (!source || !hold || !code || abandonsCode)
+			return test.skip("This backend abandons running Code.");
+		const [first, second] = code();
+		const { position } = session.read().history;
+		const { release } = hold();
+		source.change(first);
+		const landed = source.submit();
+		source.change(second);
+		release();
+		const result = await landed;
+		const after = session.read();
+		expect(result).toMatchObject({
+			status: "committed",
+			revision: after.graph.revision,
+		});
+		expect(after.document?.source).toBe(first);
+		expect(after.history.position).toBe(position + 1);
+		expect(after.draft).toEqual({
+			source: second,
+			baseRevision: after.graph.revision,
+			status: "editing",
+		});
+		expect((await source.submit()).status).toBe("committed");
+		expect(session.read().document?.source).toBe(second);
+	});
+	it(`${name}: cannot discard Code that is already running`, async (test) => {
+		const { session, hold, code, abandonsCode } = await open();
+		const { source } = session;
+		if (!source || !hold || !code || abandonsCode)
+			return test.skip("This backend abandons running Code.");
+		const [first, second] = code();
+		const { release } = hold();
+		source.change(first);
+		const landed = source.submit();
+		source.change(second);
+		source.discard();
+		// Only the text typed since goes away. The run itself still has to end.
+		expect(session.read().draft).toMatchObject({
+			source: first,
+			status: "pending",
+		});
+		expect(canEdit(session.read())).toBe(false);
+		release();
+		expect((await landed).status).toBe("committed");
+		expect(session.read().draft).toBeUndefined();
+		expect(session.read().document?.source).toBe(first);
+	});
 }
