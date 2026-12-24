@@ -2,8 +2,10 @@ import { expect, it, onTestFinished } from "vitest";
 import {
 	canEdit,
 	type GraphEdit,
+	type GraphSnapshot,
 	type SessionCore,
 	type SessionState,
+	type StepDiagnostic,
 } from "./index";
 
 /** Backends that connect first can return a promise. */
@@ -84,7 +86,8 @@ export interface EditingFixture {
 	 * the backend applies every edit at once. */
 	hold?(): { release(): void; fail(): void };
 	/** What a write does when its evaluation fails. `rejects` keeps the document as it was.
-	 * `commits` keeps the edit, with diagnostics and no result for the failed steps. */
+	 * `commits` keeps the edit, with diagnostics and no result for the failed steps.
+	 * The suite can only check this declaration when the fixture supplies `hold`. */
 	readonly failedEvaluation: "rejects" | "commits";
 	/** Two valid Code texts that differ from the opened one. Omit without editable Code. */
 	code?(): readonly [string, string];
@@ -119,6 +122,31 @@ function follow(session: SessionCore) {
 		expect(last?.history).not.toEqual(before.history);
 	};
 }
+/** Steps that a write changed or that failed, and every step that uses one of them. */
+function affected(
+	before: GraphSnapshot,
+	after: GraphSnapshot,
+	diagnostics: readonly StepDiagnostic[],
+) {
+	const touched = new Set(diagnostics.map((d) => d.nodeId));
+	const previous = new Map(before.nodes.map((n) => [n.id, JSON.stringify(n)]));
+	for (const node of after.nodes) {
+		if (previous.get(node.id) !== JSON.stringify(node)) touched.add(node.id);
+		previous.delete(node.id);
+	}
+	for (const removed of previous.keys()) touched.add(removed);
+	// Iterating a set also visits what is added on the way.
+	for (const id of touched)
+		for (const node of after.nodes)
+			if (
+				node.inputs.some(
+					({ binding }) =>
+						binding.kind === "connection" && binding.source.nodeId === id,
+				)
+			)
+				touched.add(node.id);
+	return touched;
+}
 /** Check that one write landed although its evaluation failed, and says why. */
 function expectFailure(session: SessionCore, before: SessionState) {
 	const { graph, history, results, diagnostics = [] } = session.read();
@@ -129,12 +157,16 @@ function expectFailure(session: SessionCore, before: SessionState) {
 		canRedo: false,
 	});
 	expect(diagnostics).not.toHaveLength(0);
-	expect(results).toBeDefined();
 	for (const { nodeId, message } of diagnostics) {
 		expect(message.trim()).not.toBe("");
 		expect(graph.nodes.map((n) => n.id)).toContain(nodeId);
 		expect(results?.outputs.map((o) => o.output.nodeId)).not.toContain(nodeId);
 	}
+	// Every other step still shows what it did. With none to keep, results may be absent.
+	const touched = affected(before.graph, graph, diagnostics);
+	const kept = (state: SessionState) =>
+		state.results?.outputs.filter((o) => !touched.has(o.output.nodeId)) ?? [];
+	expect(kept(session.read())).toEqual(kept(before));
 }
 /** Follow one write whose evaluation fails on a backend that commits it anyway. */
 function followFailure(session: SessionCore) {
@@ -388,6 +420,7 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		expect(after.graph.nodes).toEqual(before.graph.nodes);
 		expect(after.history).toEqual(before.history);
 		expect(after.results?.outputs).toEqual(before.results?.outputs);
+		expect(after.diagnostics).toEqual(before.diagnostics);
 		// A revision that moved must be reported, so that a form can retry.
 		expect(result.restored ?? before.graph.revision).toBe(after.graph.revision);
 		// The same edit can be sent again against the revision that is readable now.

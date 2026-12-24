@@ -42,7 +42,8 @@ tests. The functions that open a session may be asynchronous. A fixture must
 open with empty history, and the suite closes its session. Set
 `failedEvaluation` to `rejects` if a failed evaluation leaves the document as
 it was. Set it to `commits` if the edit is kept, with a `diagnostics` entry and
-no result for each failed step. Supply `batch`
+no result for each failed step. The suite can only check that choice when the
+fixture supplies `hold`. Supply `batch`
 only if the backend accepts several commands in one edit, `hold` if its
 writes wait, `code` if it has editable Code, `abandonsCode` if newer text or a discard
 abandons Code that is already running, and

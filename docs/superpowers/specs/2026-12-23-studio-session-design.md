@@ -412,7 +412,9 @@ The contract suite checks each rule against every adapter.
 4. **Atomicity.** A **rejected** commit leaves the document and history as they
    were. It may advance the revision, and then reports `restored`. A backend
    may instead commit an edit whose evaluation failed. The new document then
-   has diagnostics and no result for the failed steps.
+   has diagnostics and no result for the failed steps. Steps that the failure
+   does not affect keep their results at the new revision, so `results` is
+   absent under rule 7 only when there are none to keep.
 5. **One publication.** Graph, document, results, diagnostics and history
    change together in one notification.
 6. **History.** One committed edit is one undo step, however many commands
@@ -604,7 +606,8 @@ contract rule. A fixture can also pause a write and count releases, which
 enables the rules for waiting writes, late replies and closing. Rules
 whose hook is missing are reported as skipped. Each fixture declares whether
 a failed evaluation `rejects` or `commits` (rule 4), which selects the matching
-tests. Every current backend declares `rejects`. The `commits` form is proven
+tests. The suite can only check that declaration when the fixture can pause a
+write. Every current backend declares `rejects`. The `commits` form is proven
 by a small in-memory backend in the suite's own tests
 (`sdk/src/session-contract.test.ts`). The suite runs against all
 adapters: Bike with its real parser and planner but no DuckDB
