@@ -79,7 +79,7 @@ export function sourceSession(engine: WorkflowSession): SessionCore {
 		state = project();
 		notifySubscribers(listeners);
 	}
-	const leave = engine.subscribe(() => {
+	engine.subscribe(() => {
 		const next = engine.read();
 		// An earlier engine subscriber can act again, which announces the newest state first.
 		if (next === seen) return;
@@ -194,8 +194,9 @@ export function sourceSession(engine: WorkflowSession): SessionCore {
 		close() {
 			if (closed()) return;
 			connection = "closed";
-			leave();
+
 			listeners.clear();
+			// Closing the engine also stops it announcing anything here.
 			engine.close();
 			state = project();
 		},

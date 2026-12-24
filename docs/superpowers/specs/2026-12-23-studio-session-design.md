@@ -544,9 +544,13 @@ Left open for owner review, as the widgets spec requires:
 that opens a session. `editingContract` takes one that opens a fixture: the
 session, edits that should succeed or be refused, and an optional
 multi-command batch. Either may be asynchronous. Together they check every
-contract rule. It runs against all adapters: Bike with its
-non-DuckDB evaluator now in `bike-controls.test.ts`, moved to a shared test
-helper, and Enso through the real transport code with a stubbed `fetch`.
+contract rule. A fixture can also pause a write and count releases, which
+enables the rules for waiting writes, late replies and closing. Rules
+whose hook is missing are reported as skipped. The suite runs against all
+adapters: Bike with its real parser and planner but no DuckDB
+(`src/test/bike-fixture.ts`), and Enso through the real transport code with
+a stubbed `fetch`. `bike-controls.test.ts` keeps its own older setup until
+#70 lands, because those branches rewrite that file. Slice 6 merges the two.
 
 **Interaction suite (Playwright).** `e2e/session.spec.ts` runs one list of
 interactions against each project, opened through the normal File menu.
@@ -611,15 +615,20 @@ backend release from slice 2, the first backend that waits or holds a resource.
 
 ### 2. Bike adapter
 
-Depends on 1. `sourceSession`, `restored`, code drafts, completions.
+Depends on 1. `sourceSession`, `restored`, `capabilities` on the engine's
+adapter, Code drafts.
 
 - [ ] The suite passes for Bike, including late replies and failed edits.
 - [ ] A failed edit reports the restored revision. A discard or later edit
       during evaluation gives `conflict` instead.
 - [ ] Ambiguous renames return `confirm` and commit only when confirmed.
 
-Decide here whether Bike and read-only sessions can share one helper that
-projects steps to a graph.
+Bike and read-only sessions share `stepGraph`, which projects steps to a
+graph. Bike supplies only its literals, argument cards and history.
+
+`SourceDrafts.complete` moves to slice 9. Its logic lives in `SourceEditor`,
+so it should move into the adapter when the editor starts using it rather
+than exist twice.
 
 ### 3. Enso adapter and test double
 
@@ -665,6 +674,7 @@ session. Lost connections come from state.
 ### 7. Pickers and wires
 
 Depends on 6. `AddStep` and `Outputs` use asynchronous discovery only.
+Adds `ComponentDescriptor.producer`.
 
 - [ ] `add-step.tsx` and `outputs.tsx` have no property tests.
 - [ ] One query serves a whole drag, and an early drop still completes.
@@ -681,7 +691,8 @@ Depends on 7. Shared menu from `actions`, `sources` and `insertable`.
 
 ### 9. Code, results and Inspector
 
-Depends on 6. `Workflow` and `SourceEditor` read the session.
+Depends on 6. `Workflow` and `SourceEditor` read the session. Adds
+`SourceDrafts.complete`.
 
 - [ ] `SourceEditor` has one path for drafts, Escape and completions.
 - [ ] Cards and Inspector use the same results lookup on every project.
@@ -720,6 +731,10 @@ Depends on 11.
 - [ ] A test fails if session property tests return to `src/features`.
 - [ ] The known-difference list is empty. Only capability skips remain.
 - [ ] SDK and main READMEs describe the interface and how to add a backend.
+
+Slices 1 to 3 add SDK and adapter code only. From slice 4 the work changes
+the shared UI, so it waits for the Enso component picker and graph-only
+workflow changes tracked in #70 to land first.
 
 Slices 2 and 3 can proceed in parallel after 1. Slice 9 can proceed
 alongside 7 and 8 once 6 has landed. The rest are sequential.
