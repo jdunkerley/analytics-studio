@@ -37,7 +37,7 @@ const operationId = ({ op }: CallDraft) => op.component?.key ?? op.id;
 
 const choice = (
 	component: ComponentDescriptor,
-	producer = component.producer,
+	producer: PortRef | undefined,
 ): CallChoice => ({
 	...component,
 	id: component.key,
@@ -374,7 +374,7 @@ export class IncompleteCalls implements CallActions {
 	}
 
 	async start(component: ComponentDescriptor) {
-		const op = choice(component);
+		const op = choice(component, component.producer);
 		const { graph, drafts } = this.store.read();
 		const { name, values } = startCall(
 			op,
