@@ -74,6 +74,8 @@ export class IncompleteCalls implements CallActions {
 	/** Refused values that may be sent once more unchanged, and the graph to send them to. */
 	private readonly retry = new WeakMap<CallDraft["values"], GraphSnapshot>();
 	private connected = false;
+	private closed = false;
+	private leave = () => {};
 	private following = false;
 	private holders = 0;
 	/** What the outstanding refreshes were started for. Any change replaces them all. */
@@ -96,6 +98,7 @@ export class IncompleteCalls implements CallActions {
 	read = () => this.state;
 	/** Hears about every change to the backend as well, once the calls have followed it. */
 	subscribe = (listener: () => void) => {
+		if (this.closed) return () => {};
 		this.listeners.add(listener);
 		return () => {
 			this.listeners.delete(listener);
@@ -105,12 +108,29 @@ export class IncompleteCalls implements CallActions {
 	connect() {
 		const leave = this.backend.subscribe(() => this.follow());
 		this.connected = true;
-		this.follow();
-		return () => {
+		this.leave = () => {
 			leave();
 			this.connected = false;
 			this.stopRefreshing();
 		};
+		this.follow();
+		return this.leave;
+	}
+	/** Stop for good and tell nobody. A call that is still running is no longer shown,
+	 * because only the promise of its action can say how it ended. */
+	close() {
+		if (this.closed) return;
+		this.leave();
+		this.closed = true;
+		this.listeners.clear();
+		const { pending, drafts } = this.stored;
+		if (pending === undefined) return;
+		this.stored = {
+			...this.stored,
+			pending: undefined,
+			drafts: drafts.filter((c) => c.id !== pending),
+		};
+		this.state = this.project();
 	}
 
 	private project(): CallState {
@@ -133,6 +153,7 @@ export class IncompleteCalls implements CallActions {
 		this.changed();
 	}
 	private changed() {
+		if (this.closed) return;
 		const next = this.store.read();
 		if (next !== this.stored) {
 			if (next.graph && next.graph !== this.stored.graph)

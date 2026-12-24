@@ -1,5 +1,6 @@
 import { expect, it, onTestFinished, vi } from "vitest";
 import { evaluateBikeTrips } from "./example";
+import type { IncompleteCalls } from "./incomplete-calls";
 import {
 	type CallChoice,
 	type ComponentDescriptor,
@@ -56,8 +57,20 @@ readingContract("Studio over read-only", () =>
 	createStudioSession(readOnlySession("trips", evaluateBikeTrips(200))),
 );
 readingContract("Studio over Structured", () => open().session);
-editingContract("Studio over Structured", () => {
-	const { session } = open();
+editingContract("Studio over Structured", async () => {
+	const graph = StructuredGraph.create("structured");
+	await graph.commitGraphEdit({
+		graphId: "structured",
+		baseRevision: 0,
+		commands: [
+			{ kind: "create", operationId: "number", name: "limit", values: ["1"] },
+		],
+	});
+	// Opened from its file, so there is nothing to undo.
+	const session = createStudioSession(
+		structuredSession(StructuredGraph.open(graph.save())),
+	);
+	const [card] = session.read().graph.nodes;
 	let count = 0;
 	const request = (...commands: GraphCommand[]) => {
 		const { graphId, revision } = session.read().graph;
@@ -76,6 +89,10 @@ editingContract("Studio over Structured", () => {
 		refused: () =>
 			request({ kind: "rename", nodeId: "missing", name: "other" }),
 		batch: () => request(create(), create()),
+		cards: {
+			session,
+			change: () => session.calls.change(card?.id ?? "", 0, "2"),
+		},
 	};
 });
 
@@ -310,6 +327,20 @@ it("offers the backend's live choices", async () => {
 	});
 	expect(session.argumentForm?.({ kind: "text" }, "")).toBe(form);
 	expect(open().session).not.toHaveProperty("controls");
+});
+it("tells nobody about its calls after closing", async () => {
+	const { session } = open();
+	// The actions are the object that announces the calls, although their type hides it.
+	const calls = session.calls as IncompleteCalls;
+	let heard = 0;
+	calls.subscribe(() => heard++);
+	await session.calls.start(choice);
+	expect(heard).toBeGreaterThan(0);
+	session.close();
+	heard = 0;
+	calls.subscribe(() => heard++);
+	session.calls.discard(session.read().calls.drafts[0]?.id ?? "");
+	expect(heard).toBe(0);
 });
 it("changes nothing after closing, whatever the calls were waiting for", async () => {
 	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

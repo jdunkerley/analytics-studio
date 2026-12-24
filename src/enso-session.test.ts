@@ -69,9 +69,10 @@ readingContract(
 	"Enso preview",
 	async () => (await open({ editable: false })).session,
 );
-async function editing(wrap: (core: SessionCore) => SessionCore) {
-	const { session: core, server } = await open();
-	const session = wrap(core);
+function editing(
+	session: SessionCore,
+	{ server }: Awaited<ReturnType<typeof open>>,
+) {
 	let count = 0;
 	return {
 		session,
@@ -85,8 +86,22 @@ async function editing(wrap: (core: SessionCore) => SessionCore) {
 		released: () => server.sent("close").length,
 	};
 }
-editingContract("Enso", () => editing((core) => core));
-editingContract("Studio over Enso", () => editing(createStudioSession));
+editingContract("Enso", async () => {
+	const opened = await open();
+	return editing(opened.session, opened);
+});
+editingContract("Studio over Enso", async () => {
+	const opened = await open({ source: original + "\nrest = trips.drop 2" });
+	const session = createStudioSession(opened.session);
+	const card = session.read().graph.nodes.find((n) => n.name === "rest");
+	return {
+		...editing(session, opened),
+		cards: {
+			session,
+			change: () => session.calls.change(card?.id ?? "", 0, "1"),
+		},
+	};
+});
 
 it("describes what trusted editing and the restricted preview allow", async () => {
 	const { session } = await open();

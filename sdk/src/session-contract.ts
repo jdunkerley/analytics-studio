@@ -7,6 +7,7 @@ import {
 	type SessionCore,
 	type SessionState,
 	type StepDiagnostic,
+	type StudioSession,
 } from "./index";
 
 /** Backends that connect first can return a promise. */
@@ -125,6 +126,12 @@ export interface EditingFixture {
 	 * backend may still save it. Omit if that cannot happen. A backend that supplies this
 	 * cannot say what became of a write that `close` interrupts either. */
 	lose?(): void;
+	/** The session itself if it adds incomplete calls, and a new value for an argument of
+	 * a confirmed card. Omit for a backend's own session. */
+	readonly cards?: {
+		readonly session: StudioSession;
+		change(): Promise<string>;
+	};
 	/** How often the session released its backend. Omit if it holds nothing. */
 	released?(): number;
 }
@@ -576,13 +583,14 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 			expect(closed.graph).toBe(graph);
 			expect(notified).toBe(0);
 		});
-	for (const write of ["commit", "undo", "Code"] as const)
+	for (const write of ["commit", "undo", "redo", "Code"] as const)
 		it(`${name}: reports a write as saved when a subscriber closes on hearing of it (${write})`, async (test) => {
 			const { session, edit, code } = await open();
 			const { source } = session;
 			if (write === "Code" && (!source || !code))
 				return test.skip("This backend has no Code.");
 			await session.commit(edit());
+			if (write === "redo") await session.undo();
 			const { graph } = session.read();
 			const change = edit();
 			if (write === "Code") source?.change(code?.()[0] ?? "");
@@ -592,9 +600,9 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 			const result =
 				write === "commit"
 					? await session.commit(change)
-					: write === "undo"
-						? await session.undo()
-						: await source?.submit();
+					: write === "Code"
+						? await source?.submit()
+						: await session[write]();
 			expect(session.read().connection).toBe("closed");
 			// Nothing else can tell the caller that the project did change.
 			expect(result).toMatchObject({
@@ -602,6 +610,21 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 				revision: session.read().graph.revision,
 			});
 		});
+	it(`${name}: shows no call as running when a subscriber closes on hearing that it was saved`, async (test) => {
+		const { cards } = await open();
+		if (!cards) return test.skip("This session has no incomplete calls.");
+		const { session, change } = cards;
+		const { graph } = session.read();
+		session.subscribe(() => {
+			if (session.read().graph.revision > graph.revision) session.close();
+		});
+		await change();
+		const closed = session.read();
+		expect(closed.connection).toBe("closed");
+		expect(closed.graph.revision).toBe(graph.revision + 1);
+		expect(closed.calls.pending).toBeUndefined();
+		expect(closed.calls.drafts).toEqual([]);
+	});
 	it(`${name}: releases its backend once`, async (test) => {
 		const { session, released } = await open();
 		if (!released) return test.skip("This backend holds nothing.");

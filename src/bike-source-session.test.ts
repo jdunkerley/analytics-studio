@@ -29,9 +29,10 @@ const rename = (name: string): GraphCommand => ({
 });
 
 readingContract("Bike", () => open().session);
-function editing(wrap: (core: SessionCore) => SessionCore) {
-	const { session: core, close, hold } = open();
-	const session = wrap(core);
+function editing(
+	session: SessionCore,
+	{ close, hold }: ReturnType<typeof open>,
+) {
 	let count = 0;
 	return {
 		session,
@@ -55,8 +56,18 @@ function editing(wrap: (core: SessionCore) => SessionCore) {
 		released: () => close.mock.calls.length,
 	};
 }
-editingContract("Bike", () => editing((core) => core));
-editingContract("Studio over Bike", () => editing(createStudioSession));
+editingContract("Bike", () => {
+	const opened = open();
+	return editing(opened.session, opened);
+});
+editingContract("Studio over Bike", () => {
+	const opened = open();
+	const session = createStudioSession(opened.session);
+	return {
+		...editing(session, opened),
+		cards: { session, change: () => session.calls.change("minimum", 0, "230") },
+	};
+});
 
 it("shows the applied document with its results and capabilities", () => {
 	const { session, engine } = open();

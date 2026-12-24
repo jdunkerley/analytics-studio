@@ -39,7 +39,7 @@ export function createStudioSession(core: SessionCore): StudioSession {
 	const leave = calls.subscribe(() => {
 		if (update()) notifySubscribers(listeners);
 	});
-	const disconnect = calls.connect();
+	calls.connect();
 	const closed = () => state.connection === "closed";
 
 	async function step(
@@ -91,7 +91,7 @@ export function createStudioSession(core: SessionCore): StudioSession {
 		close() {
 			if (closed()) return;
 			leave();
-			disconnect();
+			calls.close();
 			listeners.clear();
 			core.close();
 			update();
