@@ -377,7 +377,8 @@ the current position. If there is none, it undoes the latest confirmed edit.
 So a wire edit made after a call was started is undone first, and the call
 becomes eligible after that. `redo()` mirrors this. A removed call returns once
 the confirmed edits before it have been redone, and a new confirmed edit
-forgets the removed calls. `history.canUndo` accounts for both.
+forgets the removed calls. While a redo runs, a step forward is only taken for that redo
+once it reports `committed` at that revision. `history.canUndo` accounts for both.
 
 ### Code drafts
 
@@ -629,6 +630,12 @@ Row 11 in detail:
 
 Slice 6 delivered it. An empty field is refused by the browser, which explains it and
 returns the focus once. After that the user can leave it like any refused value.
+
+Slice 6 also changed what the user sees in ways that this table does not list. Its
+[decisions](#6-cards-history-and-deletion) describe them: a conflict that only Enso's
+server can see asks the user to reopen the project, an unknown outcome says that the change
+may have been saved, a refused name or expression no longer calls the user back, and names
+and expressions dim in more states. The last one is open until the owner decides.
 
 ## Reused components
 
@@ -1145,8 +1152,9 @@ Decisions made in this slice:
   the project has moved on and this page cannot fetch the newer version, so every later
   edit would conflict too. The adapter publishes `connection: "lost"`, and the edit or
   history step is `rejected` with the reopen message, because nothing was saved. The user
-  sees the existing banner and stale results, and entered text stays. The client already
-  treats a server that calls the project busy in the same way. Rejected: leaving the
+  sees the existing banner and stale results, and entered text stays. A server that
+  is only busy is still at the revision shown here and says so in its reply, so that is an
+  ordinary refusal and the session stays open. Rejected: leaving the
   session open, which invites the user to start again in vain. Also rejected: a new state
   for it, because the only remedy is the same as for a lost connection, and fetching the
   newer project, which the server does not offer. A conflict reported for **Code** keeps
@@ -1166,7 +1174,8 @@ Decisions made in this slice:
 - **Names stay buttons while they cannot be edited.** They are disabled, and so dimmed,
   whenever the canvas accepts no edits, as on Enso. Bike showed the names and expressions
   of other cards as plain text at full strength during an edit, and those of every card
-  while Code runs, waits or is broken. On Structured they now also dim while a file loads.
+  while Code runs, waits or is broken. On Structured they now also dim while a file loads
+  or a dialog applies an edit. The owner has not decided yet whether they should dim.
 - **A card's controls are never live when they would do nothing.** The canvas disables them
   whenever `canEdit` is false, and also while a call waits for its answer after its graph is
   already shown. Until slice 9 a Code draft on Enso reaches the canvas through `status`
@@ -1187,11 +1196,18 @@ Decisions made in this slice:
 What the hosts still pass beside the session, and which slice removes it:
 
 - `legacy` on `WorkflowCanvas`, the `AsyncComponents` context and `callAdapter`, for
-  pickers and wires (7). The canvas sets `Disconnected` from the session for them.
+  pickers and wires (7). Wires on Bike and Structured still go to the engine or graph, which
+  the session follows. The canvas sets `Disconnected` from the session for them.
+- `locked` inside Structured's `legacy`, which also gates undo, redo, delete and the card
+  controls while a dialog applies an edit (8) or a file loads (11).
 - The rule that a card created on Bike does not take the focus, in
   `workflow-canvas.tsx` (7).
-- `changeStep`, for Bike's insert and remove menus and the `Reconnect` form (8).
-- `editing`, `sourceEditor` and `status` on `Workflow`, for Code and results (9). On Enso
+- `changeStep`, for Bike's insert and remove menus and the `Reconnect` form (8). Its branch
+  for an engine without `graphControls` is dead, because no such engine can be opened. The
+  same branch in `pickerOptions` goes in 7. Structured's dialogs already use the session.
+- `editing` and `sourceEditor` on `Workflow`, and `status` on the canvas, for Code and results
+  (9). `pendingStepId` on the canvas, which keeps Bike's menus on the card that is being
+  edited (8). On Enso
   the editor keeps its own draft until then, so `state.draft` stays empty in the app.
 - `connectEnso`, which gives the host the client beside its session (9).
 
@@ -1283,6 +1299,10 @@ Slice 6 ended the focus trap on Bike (#95). Until then each blur submitted a ref
 again, and the refusal closed the File menu before a click on it could land. Now every
 entry can be reached, so Bike switches at once without asking. Its field is still open
 with the text when the user returns. Whether to ask is decided here.
+
+The focus check in `step-edit.tsx` relies on the menu heading taking the focus when it is
+clicked. Safari may not do that, and then a refusal could still close the menu there. This
+has not been tested.
 
 ### 11. One project bar
 
