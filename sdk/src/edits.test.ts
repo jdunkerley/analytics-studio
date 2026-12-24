@@ -265,3 +265,24 @@ it("keeps name reuse behind the existing Code confirmation", async () => {
 	expect(session.read().source).toBe("original");
 	expect(session.canUndo).toBe(false);
 });
+
+const attachment = {
+	index: 0,
+	file: {
+		name: "test.csv",
+		size: 1,
+		arrayBuffer: async () => new ArrayBuffer(1),
+	},
+};
+it("rejects attachments before JSON serialization", () => {
+	expect(() =>
+		serializeGraphEdit({ ...setup().request("next"), attachment }),
+	).toThrow(/attachment/i);
+});
+it("rejects an attachment before local planning and execution", async () => {
+	const { session, request, run } = setup();
+	const edit = { ...request("next"), attachment };
+	expect(session.previewGraphEdit(edit).status).toBe("rejected");
+	expect((await session.commitGraphEdit(edit)).status).toBe("rejected");
+	expect(run).not.toHaveBeenCalled();
+});

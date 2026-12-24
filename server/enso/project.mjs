@@ -14,6 +14,7 @@ import {
 	loadTooling,
 	projectGraph,
 } from "./graph.mjs";
+import { attachFile } from "./project-data.mjs";
 import { openResults } from "./results.mjs";
 import { failStartup, openSession } from "./session.mjs";
 import { projectRoutes } from "./transport.mjs";
@@ -83,9 +84,15 @@ export function controlRefresh(session, projectControls) {
 		},
 	};
 }
-async function openProject(signal, saved, save, editable) {
+async function openProject(signal, saved, save, editable, blank) {
 	const engine = process.env.ENSO_BIN;
-	const fixture = await createFixture(engine, signal, saved);
+	const fixture = await createFixture(
+		engine,
+		signal,
+		saved,
+		undefined,
+		blank && editable,
+	);
 	let session, view;
 	const close = () => closeProject(view, session, fixture);
 	try {
@@ -118,6 +125,10 @@ async function openProject(signal, saved, save, editable) {
 							choices?.find((d) => supported(d) && d.name === "take"),
 						);
 				projectSources?.(node, descriptor);
+				descriptor?.arguments.forEach((arg, i) => {
+					if (arg.file)
+						arg.file.name = fixture.files.label(descriptor.defaults[i]);
+				});
 				if (descriptor?.arguments.length && !descriptor.unavailable)
 					node.parameters = descriptor;
 			}
@@ -188,9 +199,20 @@ async function openProject(signal, saved, save, editable) {
 				async () => {
 					candidate = await project(state.graph.revision + 1, content);
 				},
-				save,
+				(content) => save({ content, files: fixture.files.snapshot(content) }),
 			);
 			state = candidate;
+		}
+		async function restoreHistory() {
+			if (!fixture.files.needsRestore) return;
+			try {
+				await fixture.files.prune([session.file.content, ...past, ...future]);
+			} catch {
+				return {
+					status: "rejected",
+					message: "Cannot restore CSV history. Free space and try again.",
+				};
+			}
 		}
 		function history() {
 			return {
@@ -227,6 +249,8 @@ async function openProject(signal, saved, save, editable) {
 				try {
 					await live.cancel();
 					const previous = session.file.content;
+					const failure = await restoreHistory();
+					if (failure) return failure;
 					await apply(await executionSource(from.at(-1)));
 					from.pop();
 					to.push(previous);
@@ -263,7 +287,7 @@ async function openProject(signal, saved, save, editable) {
 				}
 				return result;
 			},
-			async commit(edit) {
+			async commit(edit, upload) {
 				if (busy)
 					return { status: "rejected", message: "An edit is in progress." };
 				const check = plan(session, state.graph, edit);
@@ -271,7 +295,25 @@ async function openProject(signal, saved, save, editable) {
 				busy = true;
 				try {
 					await live.cancel();
-					const command = edit.commands[0];
+					const failure = await restoreHistory();
+					if (failure) return failure;
+					let command = edit.commands[0];
+					if (upload) {
+						if (!editable)
+							return {
+								status: "rejected",
+								message: "File selection unavailable.",
+							};
+						const attached = await attachFile({
+							command,
+							upload,
+							descriptor: check.descriptor,
+							files: fixture.files,
+							history: [...past, session.file.content],
+						});
+						if (attached.failure) return attached.failure;
+						command = attached.command;
+					}
 					const previous = session.file.content;
 					const { name } = command;
 					const prepared = await prepareEdit(
@@ -295,6 +337,11 @@ async function openProject(signal, saved, save, editable) {
 						...state,
 					};
 				} finally {
+					await fixture.files
+						.prune([session.file.content, ...past, ...future])
+						.catch(() =>
+							console.warn("Could not remove an unused project file."),
+						);
 					busy = false;
 				}
 			},
@@ -313,28 +360,37 @@ export function temporaryProjects(open) {
 	const saved = new Map();
 	// The routes run one session at a time.
 	let latest;
-	const start = (signal, key) => {
+	const start = (signal, key, blank) => {
 		latest = signal;
-		return open(signal, saved.get(key), (content) => {
-			// A closing session can still save, but never over a newer session.
-			if (latest !== signal) return;
-			saved.delete(key);
-			saved.set(key, content);
-			if (saved.size > 8) saved.delete(saved.keys().next().value);
-		});
+		return open(
+			signal,
+			saved.get(key),
+			(content) => {
+				// A closing session can still save, but never over a newer session.
+				if (latest !== signal) return;
+				saved.delete(key);
+				saved.set(key, content);
+				if (saved.size > 8) saved.delete(saved.keys().next().value);
+			},
+			blank,
+		);
 	};
 	return Object.assign(start, { saved: (key) => saved.get(key) });
 }
 export function routes(editable = false) {
-	const projects = temporaryProjects((signal, saved, save) =>
-		openProject(signal, saved, save, editable),
+	const projects = temporaryProjects((signal, saved, save, blank) =>
+		openProject(signal, saved, save, editable, blank),
 	);
-	return projectRoutes(projects, async (key) => {
-		const content = projects.saved(key);
-		if (content === undefined) return;
-		const { file } = await loadTooling();
-		return file.splitFileContents(content).code;
-	});
+	return projectRoutes(
+		projects,
+		async (key) => {
+			const saved = projects.saved(key);
+			if (saved === undefined) return;
+			const { file } = await loadTooling();
+			return file.splitFileContents(saved.content).code;
+		},
+		editable,
+	);
 }
 
 export async function closeProject(view, session, fixture) {

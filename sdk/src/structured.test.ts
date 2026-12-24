@@ -625,3 +625,20 @@ it("shows every subscriber each revision once and in order when one of them edit
 	expect(read()).toEqual(expected[2]);
 	expect(graph.readGraph().nodes.map((n) => n.name)).toEqual(["orders"]);
 });
+it("rejects unsupported attachments without applying the command", async () => {
+	const session = StructuredGraph.create("demo");
+	const edit = {
+		...request(session, create("table", "orders")),
+		attachment: {
+			index: 0,
+			file: {
+				name: "test.csv",
+				size: 1,
+				arrayBuffer: async () => new ArrayBuffer(1),
+			},
+		},
+	};
+	expect(session.previewGraphEdit(edit).status).toBe("rejected");
+	expect((await session.commitGraphEdit(edit)).status).toBe("rejected");
+	expect(session.readGraph().nodes).toHaveLength(0);
+});

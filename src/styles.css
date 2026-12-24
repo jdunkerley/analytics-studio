@@ -1131,3 +1131,24 @@ button.output-slot:is(:hover, :focus-visible) .output-dot {
 [data-missing="true"] {
 	color: var(--color-danger, #c34730);
 }
+
+.csv-picker {
+	display: inline-flex;
+	align-items: center;
+	padding: 0.3rem 0.65rem;
+	border-radius: 0.45rem;
+	border: 1px solid var(--border);
+	color: var(--blue);
+	background: var(--surface);
+	cursor: pointer;
+	font-weight: 600;
+}
+.csv-picker:focus-within,
+.csv-picker:hover {
+	outline: 2px solid currentColor;
+	outline-offset: 1px;
+}
+.csv-picker:has(:disabled) {
+	opacity: 0.55;
+	cursor: default;
+}

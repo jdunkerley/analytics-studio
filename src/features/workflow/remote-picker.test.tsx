@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { createRef } from "react";
 import { expect, it, vi } from "vitest";
+import { conditions } from "@/enso-conditions";
 import {
 	AddStep,
 	AsyncComponents,
@@ -442,7 +443,7 @@ it("starts fresh discovery when reopened before the queued close event", async (
 	reopen();
 	await screen.findByText("Third request");
 });
-function canvas(initial: RemotePicker) {
+function canvas(initial: RemotePicker, wire = false) {
 	const view = (session: RemotePicker, locked = false) => (
 		<AsyncComponents.Provider value={session}>
 			<WorkflowCanvas
@@ -451,6 +452,10 @@ function canvas(initial: RemotePicker) {
 				nodes={session.graph.nodes.map((n) => ({
 					...n,
 					kind: "table",
+					bindings:
+						wire && n.id === "a"
+							? [{ stepId: "b", argument: "self", offset: 0, kind: "scalar" }]
+							: undefined,
 					source: {
 						id: n.id,
 						name: n.name,
@@ -787,6 +792,7 @@ it.each([
 	"metadata pending",
 	"drag metadata",
 	"wire pending",
+	"condition staged",
 	"during mixed",
 	"during reuse",
 	"during typed reuse",
@@ -796,7 +802,8 @@ it.each([
 	"during widget focus",
 ])("handles delayed feed rediscovery: %s", async (scenario) => {
 	const wire = scenario === "wire pending";
-	const drag = wire || scenario === "drag metadata";
+	const staged = scenario === "condition staged";
+	const drag = wire || staged || scenario === "drag metadata";
 	const metadata = drag || scenario === "metadata pending";
 	let pendingRefresh = metadata || scenario === "unavailable once";
 	const focused = scenario === "during widget focus";
@@ -923,10 +930,15 @@ it.each([
 			// The canvas uses this state to block leaving during a wire write.
 			expect(calls().pending).toBe(true);
 		}
+		if (staged) act(() => calls().setEditingCondition("other card"));
 		pendingRefresh = false;
 		await act(async () =>
 			resolve({ kind: "components", components: [component] }),
 		);
+		if (staged) {
+			expect(commitGraphEdit).not.toHaveBeenCalled();
+			await act(async () => calls().setEditingCondition(undefined));
+		}
 		if (wire) {
 			expect(commitGraphEdit).not.toHaveBeenCalled();
 			await act(async () => calls().setWirePending(false));
@@ -2404,4 +2416,607 @@ it("drops earlier live choices when a retry says there are too many", async () =
 	);
 	await screen.findByText(/Too many choices/);
 	expect(screen.queryByRole("combobox", { name: "count" })).toBeNull();
+});
+
+it("commits only a selected CSV from the shared argument editor", async () => {
+	const { session, p } = choiceSession();
+	const a = p.graph.nodes[0]?.parameters?.arguments[0];
+	if (!a) throw Error("Missing argument");
+	Object.assign(a, {
+		file: { accept: ".csv", name: "old.csv" },
+		editor: "expression",
+		widget: "expression",
+	});
+	canvas(session);
+	const input = screen.getByLabelText("Replace CSV for count");
+	expect(input.getAttribute("accept")).toBe(".csv");
+	expect(screen.getByText("old.csv")).toBeTruthy();
+	expect(screen.getByText("Replace CSV")).toBeTruthy();
+	expect(screen.getByLabelText("count").closest("details")?.open).toBe(false);
+	fireEvent.change(input, { target: { files: [] } });
+	expect(p.writer.commitGraphEdit).not.toHaveBeenCalled();
+	const file = new File(["SKU,Units\nA,12"], "orders.csv");
+	await act(async () => fireEvent.change(input, { target: { files: [file] } }));
+	expect(p.writer.commitGraphEdit).toHaveBeenCalledWith(
+		expect.objectContaining({ attachment: { index: 0, file } }),
+	);
+});
+
+it("a rejected file expression does not display the old filename", async () => {
+	const { session, p } = choiceSession();
+	const a = p.graph.nodes[0]?.parameters?.arguments[0];
+	if (!a) throw Error("Missing argument");
+	Object.assign(a, {
+		file: { accept: ".csv", name: "old.csv" },
+		editor: "expression",
+		widget: "expression",
+		literal: true,
+	});
+	p.writer.commitGraphEdit.mockRejectedValueOnce(Error("Bad expression"));
+	canvas(session);
+	fireEvent.click(screen.getByText("Expression"));
+	const input = screen.getByLabelText("count");
+	fireEvent.change(input, { target: { value: "other" } });
+	fireEvent.blur(input);
+	await screen.findByText("Bad expression");
+	expect(screen.getByLabelText("count")).toBe(input);
+	expect(screen.queryByText("old.csv")).toBeNull();
+});
+
+it("Escape cancels a rejected CSV replacement from the chooser", async () => {
+	const { session, p } = choiceSession();
+	const a = p.graph.nodes[0]?.parameters?.arguments[0];
+	if (!a) throw Error("Missing argument");
+	Object.assign(a, {
+		file: { accept: ".csv", name: "old.csv" },
+		editor: "expression",
+		widget: "expression",
+	});
+	p.writer.commitGraphEdit.mockRejectedValueOnce(Error("Bad CSV"));
+	canvas(session);
+	const input = screen.getByLabelText("Replace CSV for count");
+	fireEvent.change(input, {
+		target: { files: [new File(["bad"], "broken.csv")] },
+	});
+	await screen.findByText("Bad CSV");
+	expect(screen.getByText("broken.csv")).toBeTruthy();
+	fireEvent.keyDown(input, { key: "Escape" });
+	expect(screen.queryByText("Bad CSV")).toBeNull();
+	expect(screen.getByText("old.csv")).toBeTruthy();
+	expect(p.writer.commitGraphEdit).toHaveBeenCalledTimes(1);
+});
+
+it("the file editor stays focused when a confirmed expression replaces a copy", () => {
+	const { session, p } = choiceSession();
+	const a = p.graph.nodes[0]?.parameters?.arguments[0];
+	if (!a) throw Error("Missing argument");
+	Object.assign(a, {
+		file: { accept: ".csv", name: "old.csv" },
+		editor: "expression",
+		widget: "expression",
+		literal: true,
+	});
+	const update = canvas(session);
+	fireEvent.click(screen.getByText("Expression"));
+	const input = screen.getByLabelText("count");
+	act(() => input.focus());
+	Object.assign(a, { file: { accept: ".csv" } });
+	update({
+		...session,
+		graph: { ...session.graph, revision: session.graph.revision + 1 },
+	});
+	expect(screen.queryByText("old.csv")).toBeNull();
+	expect(document.activeElement === screen.getByLabelText("count")).toBe(true);
+});
+
+it("Escape preserves a pending sibling edit when cancelling the rejected CSV", async () => {
+	const { session, p } = choiceSession();
+	const op = p.graph.nodes[0]?.parameters;
+	const a = op?.arguments[0];
+	if (!a || !op) throw Error("Missing argument");
+	op.arguments.push({ ...a, label: "limit" });
+	op.defaults.push("5");
+	Object.assign(a, {
+		file: { accept: ".csv", name: "old.csv" },
+		editor: "expression",
+		widget: "expression",
+	});
+	p.writer.commitGraphEdit
+		.mockRejectedValueOnce(Error("Invalid limit"))
+		.mockRejectedValueOnce(Error("Bad CSV"));
+	canvas(session);
+	const limit = screen.getByLabelText("limit");
+	fireEvent.change(limit, { target: { value: "17" } });
+	fireEvent.blur(limit);
+	await screen.findByText("Invalid limit");
+	const input = screen.getByLabelText("Replace CSV for count");
+	fireEvent.change(input, {
+		target: { files: [new File(["bad"], "broken.csv")] },
+	});
+	await screen.findByText("Bad CSV");
+	fireEvent.keyDown(input, { key: "Escape" });
+	expect(screen.queryByText("Bad CSV")).toBeNull();
+	expect(screen.getByText("old.csv")).toBeTruthy();
+	expect((screen.getByLabelText("limit") as HTMLInputElement).value).toBe("17");
+	expect(
+		screen.getByText("Other argument changes have not been applied."),
+	).toBeTruthy();
+	fireEvent.keyDown(screen.getByLabelText("limit"), { key: "Escape" });
+	expect((screen.getByLabelText("limit") as HTMLInputElement).value).toBe("5");
+	expect(p.writer.commitGraphEdit).toHaveBeenCalledTimes(2);
+});
+
+function nestedCard(value = "old", optional = false) {
+	const { session, p } = choiceSession();
+	const op = p.graph.nodes[0]?.parameters;
+	if (!op?.arguments[0]) throw Error("Missing argument");
+	Object.assign(op.arguments[0], {
+		editor: "expression",
+		widget: "expression",
+	});
+	Object.assign(op.arguments[0], { optional });
+	op.defaults[0] = value;
+	op.arguments.push({
+		label: "offset",
+		literal: true,
+		widget: "integer",
+		choices: [],
+	});
+	op.defaults.push("3");
+
+	const controls = vi.fn().mockResolvedValue({
+		kind: "controls",
+		arguments: [
+			{
+				name: "count",
+				editor: {
+					kind: "single",
+					choices: [
+						{
+							label: "..Greater",
+							value: "..Greater",
+							parameters: [
+								{
+									name: "than",
+									editor: {
+										kind: "single",
+										choices: [
+											{ value: "0", label: "<Number Value>", parameters: [] },
+										],
+									},
+								},
+							],
+						},
+					],
+				},
+			},
+		],
+	});
+	let notify = () => {};
+	let version = "1";
+	const controlUpdates = {
+		read: () => version,
+		subscribe: (listener: () => void) => {
+			notify = listener;
+			return () => {};
+		},
+	};
+	const current = {
+		...session,
+		discovery: {
+			...session.discovery,
+			controlUpdates,
+			automaticControls: true,
+			controls,
+			argumentForm: conditions,
+		},
+		graph: {
+			...session.graph,
+			capabilities: { ...session.graph.capabilities, connect: true },
+		},
+	};
+	const update = canvas(current, true);
+	return {
+		current,
+		update,
+		controls,
+		p,
+		refresh: (v: string) =>
+			act(async () => {
+				version = v;
+				notify();
+			}),
+	};
+}
+it("a nested condition stages operands, cancels with Escape and writes a single complete edit", async () => {
+	const { p, refresh } = nestedCard();
+	fireEvent.click(
+		screen.getByRole("button", { name: "Load choices for table" }),
+	);
+	const selector = await screen.findByLabelText("count condition");
+	fireEvent.change(selector, { target: { value: "..Greater" } });
+	const input = screen.getByLabelText("count than");
+	fireEvent.change(input, { target: { value: "12" } });
+	fireEvent.keyDown(input, { key: "Escape" });
+	expect((selector as HTMLSelectElement).value).toBe("");
+	expect(p.writer.commitGraphEdit).not.toHaveBeenCalled();
+	fireEvent.change(selector, { target: { value: "..Greater" } });
+	fireEvent.change(screen.getByLabelText("count than"), {
+		target: { value: "0" },
+	});
+	await refresh("2");
+	expect((screen.getByLabelText("count than") as HTMLInputElement).value).toBe(
+		"0",
+	);
+	await act(async () =>
+		fireEvent.click(screen.getByRole("button", { name: "Apply count" })),
+	);
+	expect(p.writer.commitGraphEdit).toHaveBeenCalledTimes(1);
+	expect(p.writer.commitGraphEdit).toHaveBeenCalledWith(
+		expect.objectContaining({
+			commands: [expect.objectContaining({ values: ["(..Greater 0)", "3"] })],
+		}),
+	);
+	expect(
+		document.activeElement === screen.getByLabelText("count condition"),
+	).toBe(true);
+});
+it("nested condition survives reload and unrelated choices changing", async () => {
+	const { controls, refresh, p } = nestedCard();
+	fireEvent.click(screen.getByText("Load choices"));
+	const selector = await screen.findByLabelText("count condition");
+	fireEvent.change(selector, { target: { value: "..Greater" } });
+	fireEvent.change(screen.getByLabelText("count than"), {
+		target: { value: "12" },
+	});
+	const fresh = await controls();
+	fresh.arguments[0].editor.choices[0].parameters[0].editor.choices.push({
+		label: "Price",
+		value: "(..Name 'Price')",
+		parameters: [],
+	});
+	controls
+		.mockResolvedValueOnce({
+			kind: "unavailable",
+			message: "Suggestions are reloading.",
+		})
+		.mockResolvedValueOnce(fresh);
+	await refresh("loading:2");
+	expect((screen.getByLabelText("count than") as HTMLInputElement).value).toBe(
+		"12",
+	);
+	fireEvent.click(screen.getByText("Apply"));
+	expect(p.writer.commitGraphEdit).not.toHaveBeenCalled();
+	await refresh("ready:3");
+	expect((screen.getByLabelText("count than") as HTMLInputElement).value).toBe(
+		"12",
+	);
+	expect(screen.getByText("Price")).toBeTruthy();
+});
+it("nested condition protects a pending operand from sibling edits", async () => {
+	nestedCard();
+	fireEvent.click(screen.getByText("Load choices"));
+	fireEvent.change(await screen.findByLabelText("count condition"), {
+		target: { value: "..Greater" },
+	});
+	expect((screen.getByLabelText("offset") as HTMLInputElement).disabled).toBe(
+		true,
+	);
+	fireEvent.keyDown(screen.getByLabelText("count condition"), {
+		key: "Escape",
+	});
+	expect((screen.getByLabelText("offset") as HTMLInputElement).disabled).toBe(
+		false,
+	);
+});
+it("nested condition Escape cancels a rejected Apply", async () => {
+	const { p } = nestedCard();
+	p.writer.commitGraphEdit.mockRejectedValueOnce(Error("Condition rejected"));
+	fireEvent.click(screen.getByText("Load choices"));
+	fireEvent.change(await screen.findByLabelText("count condition"), {
+		target: { value: "..Greater" },
+	});
+	fireEvent.change(screen.getByRole("spinbutton", { name: /than$/ }), {
+		target: { value: "12" },
+	});
+	fireEvent.click(screen.getByText("Apply"));
+	await screen.findByText("Condition rejected");
+	fireEvent.keyDown(screen.getByLabelText("count condition"), {
+		key: "Escape",
+	});
+	expect(screen.queryByText("Condition rejected")).toBeNull();
+	expect((screen.getByLabelText("count") as HTMLInputElement).value).toBe(
+		"old",
+	);
+});
+it("nested condition keeps a typed expression while metadata arrives", async () => {
+	nestedCard("");
+	const input = screen.getByLabelText("count");
+	act(() => input.focus());
+	fireEvent.change(input, { target: { value: "typed" } });
+	fireEvent.click(screen.getByText("Load choices"));
+	await screen.findByLabelText("count condition");
+	expect(screen.getByLabelText("count") === input).toBe(true);
+	expect(input.closest("details")?.open).toBe(true);
+	expect(document.activeElement === input).toBe(true);
+	expect((input as HTMLInputElement).value).toBe("typed");
+});
+it("nested condition flags a missing saved column without overwriting it", async () => {
+	const value = "(..Greater (..Name 'Price'))";
+	const { controls, refresh, p } = nestedCard(value);
+	const initial = structuredClone(await controls());
+	initial.arguments[0].editor.choices[0].parameters[0].editor.choices.push({
+		label: "Price",
+		value: "(..Name 'Price')",
+		parameters: [],
+	});
+	controls.mockResolvedValueOnce(initial);
+	fireEvent.click(screen.getByText("Load choices"));
+	await screen.findByText("Price");
+	await refresh("ready:3");
+	expect(screen.getByText("Saved condition no longer available.")).toBeTruthy();
+	expect((screen.getByLabelText("count") as HTMLInputElement).value).toBe(
+		value,
+	);
+	expect(p.writer.commitGraphEdit).not.toHaveBeenCalled();
+});
+
+it("nested condition Escape returns an empty optional argument to the add menu", async () => {
+	nestedCard("", true);
+	await act(async () => fireEvent.click(screen.getByText("Load choices")));
+	const add = screen.getByRole("button", { name: "Add argument to table" });
+	fireEvent.click(add);
+	fireEvent.click(screen.getByRole("button", { name: "count" }));
+	const select = await screen.findByLabelText("count condition");
+	fireEvent.keyDown(select, { key: "Escape" });
+	expect(screen.queryByLabelText("count condition")).toBeNull();
+	expect(
+		document.activeElement ===
+			screen.getByRole("button", { name: "Add argument to table" }),
+	).toBe(true);
+});
+it("nested condition blocks same-key Retry until updated choices settle", async () => {
+	const { controls, p } = nestedCard();
+	const first = structuredClone(await controls());
+	first.arguments.push({ name: "offset", editor: null, message: "Try again" });
+	let finish!: (v: unknown) => void;
+	const delayed = new Promise((resolve) => {
+		finish = resolve;
+	});
+	controls.mockResolvedValueOnce(first).mockReturnValueOnce(delayed);
+	fireEvent.click(screen.getByText("Load choices"));
+	fireEvent.change(await screen.findByLabelText("count condition"), {
+		target: { value: "..Greater" },
+	});
+	fireEvent.change(screen.getByLabelText("count than"), {
+		target: { value: "7" },
+	});
+	fireEvent.click(
+		screen.getByRole("button", { name: "Retry choices for table" }),
+	);
+	fireEvent.click(screen.getByText("Apply"));
+	expect(p.writer.commitGraphEdit).not.toHaveBeenCalled();
+	await act(async () =>
+		finish({ kind: "controls", arguments: first.arguments.slice(0, 1) }),
+	);
+	expect((screen.getByText("Apply") as HTMLButtonElement).disabled).toBe(false);
+});
+it("nested condition marks missing saved columns on first load", async () => {
+	const { p } = nestedCard("(..Greater (..Name 'Old Price'))");
+	fireEvent.click(screen.getByText("Load choices"));
+	await screen.findByLabelText("count condition");
+	expect(
+		screen.queryByText("Saved condition no longer available."),
+	).toBeTruthy();
+	expect(p.writer.commitGraphEdit).not.toHaveBeenCalled();
+});
+it("nested condition Escape retains an unrelated rejected argument", async () => {
+	const { p } = nestedCard();
+	p.writer.commitGraphEdit
+		.mockRejectedValueOnce(Error("Invalid offset"))
+		.mockRejectedValueOnce(Error("Invalid comparison"));
+	fireEvent.click(screen.getByText("Load choices"));
+	await screen.findByLabelText("count condition");
+	const offset = screen.getByLabelText("offset");
+	fireEvent.change(offset, { target: { value: "7" } });
+	fireEvent.blur(offset);
+	await screen.findByText("Invalid offset");
+	fireEvent.change(screen.getByLabelText("count condition"), {
+		target: { value: "..Greater" },
+	});
+	fireEvent.change(screen.getByLabelText("count than"), {
+		target: { value: "12" },
+	});
+	fireEvent.click(screen.getByText("Apply"));
+	await screen.findByText("Invalid comparison");
+	fireEvent.keyDown(screen.getByLabelText("count condition"), {
+		key: "Escape",
+	});
+	expect(screen.queryByText("Invalid comparison")).toBeNull();
+	expect((screen.getByLabelText("count") as HTMLInputElement).value).toBe(
+		"old",
+	);
+	expect((offset as HTMLInputElement).value).toBe("7");
+});
+it("nested condition leaves expression errors visible after blur", async () => {
+	nestedCard("(..Greater 10)");
+	fireEvent.click(screen.getByText("Load choices"));
+	await screen.findByLabelText("count condition");
+	fireEvent.click(screen.getByText("Other choices and expression"));
+	const input = screen.getByLabelText("count");
+	act(() => input.focus());
+	fireEvent.change(input, { target: { value: "" } });
+	act(() => input.blur());
+	expect(
+		screen.getByText("Enter a valid value.").closest("details")?.open,
+	).toBe(true);
+});
+it("nested condition locks connected wires until cancelled", async () => {
+	nestedCard();
+	const move = screen.getByRole("button", {
+		name: "Move source connection to table self",
+	}) as HTMLButtonElement;
+	expect(move.disabled).toBe(false);
+	fireEvent.click(screen.getByText("Load choices"));
+	fireEvent.change(await screen.findByLabelText("count condition"), {
+		target: { value: "..Greater" },
+	});
+	expect(move.disabled).toBe(true);
+	fireEvent.click(move);
+	expect(screen.queryByRole("dialog")).toBeNull();
+	fireEvent.click(screen.getByLabelText("Cancel count"));
+	expect(move.disabled).toBe(false);
+});
+
+it("nested condition warns on reopen when the lookup has no keys without offering an empty picker", async () => {
+	const saved = "[(..Equals 'SKU' 'Old key')]";
+	const { controls, p } = nestedCard(saved);
+	controls.mockResolvedValueOnce({
+		kind: "controls",
+		arguments: [
+			{
+				name: "count",
+				editor: {
+					kind: "list",
+					itemDefault: "",
+					item: {
+						kind: "single",
+						choices: [
+							{
+								label: "Equals",
+								value: "..Equals",
+								parameters: ["left", "right"].map((name) => ({
+									name,
+									editor: {
+										kind: "single",
+										choices:
+											name === "left"
+												? [{ label: "SKU", value: "'SKU'", parameters: [] }]
+												: [],
+									},
+								})),
+							},
+						],
+					},
+				},
+			},
+		],
+	});
+	fireEvent.click(screen.getByText("Load choices"));
+	await screen.findByText("Saved condition no longer available.");
+	expect(screen.queryByLabelText("count condition")).toBeNull();
+	expect((screen.getByLabelText("count") as HTMLInputElement).value).toBe(
+		saved,
+	);
+	expect(p.writer.commitGraphEdit).not.toHaveBeenCalled();
+});
+
+it("nested condition can still be cancelled when its card loses its method", async () => {
+	const { current, update } = nestedCard();
+	fireEvent.click(screen.getByText("Load choices"));
+	fireEvent.change(await screen.findByLabelText("count condition"), {
+		target: { value: "..Greater" },
+	});
+	const add = () =>
+		screen.getByRole<HTMLButtonElement>("button", {
+			name: "Add step from source",
+		});
+	expect(add().disabled).toBe(true);
+	update({
+		...current,
+		graph: {
+			...current.graph,
+			nodes: current.graph.nodes.map((n) => ({ ...n, parameters: undefined })),
+		},
+	});
+	expect(screen.queryByLabelText("count condition")).toBeNull();
+	expect(add().disabled).toBe(true);
+	// The method can come back, and with it the unfinished condition.
+	update(current);
+	expect(
+		screen.getByLabelText<HTMLSelectElement>("count condition").value,
+	).toBe("..Greater");
+	update({
+		...current,
+		graph: {
+			...current.graph,
+			nodes: current.graph.nodes.map((n) => ({ ...n, parameters: undefined })),
+		},
+	});
+	fireEvent.click(screen.getByRole("button", { name: "Cancel count" }));
+	expect(add().disabled).toBe(false);
+});
+
+it("nested condition says when it would replace an expression it cannot show", async () => {
+	nestedCard("(..Greater 10 20)");
+	fireEvent.click(screen.getByText("Load choices"));
+	const selector = await screen.findByLabelText("count condition");
+	const warning = "Applying replaces the current expression.";
+	expect(screen.queryByText(warning)).toBeNull();
+	fireEvent.change(selector, { target: { value: "..Greater" } });
+	expect(screen.getByText(warning)).toBeTruthy();
+	fireEvent.click(screen.getByLabelText("Cancel count"));
+	expect(screen.queryByText(warning)).toBeNull();
+});
+
+it("nested condition lists a wide table's columns only while their control is open", async () => {
+	const { controls } = nestedCard("(..Greater (..Name 'Column 7'))");
+	const wide = await controls();
+	wide.arguments[0].editor.choices[0].parameters[0].editor.choices.push(
+		...Array.from({ length: 150 }, (_, i) => ({
+			label: "Column " + i,
+			value: "(..Name 'Column " + i + "')",
+			parameters: [],
+		})),
+	);
+	fireEvent.click(screen.getByText("Load choices"));
+	const source =
+		await screen.findByLabelText<HTMLSelectElement>("count than source");
+	expect(source.selectedOptions[0]?.textContent).toBe("Column 7");
+	expect(source.options.length).toBe(2);
+	fireEvent.focus(source);
+	expect(source.options.length).toBe(151);
+	expect(source.selectedOptions[0]?.textContent).toBe("Column 7");
+	fireEvent.blur(source);
+	expect(source.options.length).toBe(2);
+});
+
+it("nested condition keeps another card's draft until it is applied or cancelled", async () => {
+	nestedCard("");
+	fireEvent.click(screen.getByText("Load choices"));
+	await screen.findByLabelText("count condition");
+	fireEvent.click(screen.getByRole("button", { name: "Add step from source" }));
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Take · from source" }),
+	);
+	const discard = await screen.findByRole<HTMLButtonElement>("button", {
+		name: /^Discard/,
+	});
+	expect(discard.disabled).toBe(false);
+	const [saved] = screen.getAllByLabelText("count condition");
+	if (!saved) throw Error("Missing condition");
+	fireEvent.change(saved, { target: { value: "..Greater" } });
+	expect(discard.disabled).toBe(true);
+	fireEvent.click(screen.getByLabelText("Cancel count"));
+	expect(discard.disabled).toBe(false);
+});
+
+it("nested condition does not claim to replace a condition it can show when a refresh fails", async () => {
+	const { controls, refresh } = nestedCard("(..Greater 10)");
+	fireEvent.click(screen.getByText("Load choices"));
+	fireEvent.change(await screen.findByLabelText("count than"), {
+		target: { value: "12" },
+	});
+	controls.mockResolvedValue({
+		kind: "controls",
+		arguments: [{ name: "count", editor: null, message: "Engine busy" }],
+	});
+	await refresh("2");
+	expect(screen.getByText(/Engine busy/)).toBeTruthy();
+	expect(screen.getByLabelText<HTMLInputElement>("count than").value).toBe(
+		"12",
+	);
+	expect(
+		screen.queryByText("Applying replaces the current expression."),
+	).toBeNull();
 });

@@ -15,7 +15,7 @@ import type {
 	GraphEdit,
 	GraphEditor,
 } from "./edits";
-import { validateEditNumbers } from "./edits";
+import { validatePlainEdit } from "./edits";
 import { type GraphBinding, type GraphSnapshot, graphEdges } from "./graph";
 import type {
 	Connection,
@@ -66,6 +66,7 @@ function copyArgument(a: Argument): Argument {
 		outputChoicePrefix: a.outputChoicePrefix,
 		choices: Object.freeze([...a.choices]),
 		literal: a.literal,
+		file: a.file && Object.freeze({ accept: a.file.accept, name: a.file.name }),
 		editor: a.editor,
 		optional: a.optional,
 	};
@@ -382,7 +383,7 @@ export class WorkflowSession implements GraphEditor, ObservableEditor {
 				return { status: "rejected", message: "Graph editing unavailable." };
 			if (graph.graphId !== request.graphId)
 				return { status: "conflict", revision: this.state.revision };
-			validateEditNumbers(request);
+			validatePlainEdit(request);
 			if (!request.commands.length) return { status: "unchanged" };
 			const { source, description, affected } = this.adapter.planGraphEdit(
 				this.applied,

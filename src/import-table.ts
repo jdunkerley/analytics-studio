@@ -85,7 +85,7 @@ export async function readCsv(file: File) {
 	}
 }
 
-export function parseTable(text: string, format: "tsv" | "csv" = "tsv") {
+export function parseRecords(text: string, format: "tsv" | "csv" = "tsv") {
 	if (
 		text.length > inputLimit ||
 		new TextEncoder().encode(text).length > inputLimit
@@ -127,6 +127,10 @@ export function parseTable(text: string, format: "tsv" | "csv" = "tsv") {
 		throw new Error("Use unique, nonempty column names in row 1.");
 	if (!records.length)
 		throw new Error("Include at least one data row below the header.");
+	return { header, records };
+}
+export function parseTable(text: string, format: "tsv" | "csv" = "tsv") {
+	const { header, records } = parseRecords(text, format);
 	const columns = header.map((label, i) => {
 		let seen = false;
 		let numeric = true;

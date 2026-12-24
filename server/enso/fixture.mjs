@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { trackSource } from "./graph.mjs";
+import { projectData } from "./project-data.mjs";
 import { duringStartup, forceAndWait } from "./session.mjs";
 
 export function reportRetained(dir) {
@@ -12,7 +13,13 @@ export function reportRetained(dir) {
 	);
 }
 
-export async function createFixture(engine, signal, saved, remove = rm) {
+export async function createFixture(
+	engine,
+	signal,
+	saved,
+	remove = rm,
+	blank = false,
+) {
 	const dir = await mkdtemp(join(tmpdir(), "studio-project-"));
 	const project = join(dir, "Studio");
 	let child, exited;
@@ -60,17 +67,28 @@ export async function createFixture(engine, signal, saved, remove = rm) {
 		if (code !== 0) throw new Error("Enso project creation failed.");
 		await writeFile(
 			join(project, "src", "Main.enso"),
-			saved ??
-				(await trackSource(`from Standard.Base import all
+			saved?.content ??
+				saved ??
+				(await trackSource(
+					blank
+						? `from Standard.Base import all
+from Standard.Table import all
+
+main =
+    Nothing
+`
+						: `from Standard.Base import all
 from Standard.Table import all
 
 main =
     trips = Table.new [["Trips", [384, 212, 161, 98]], ["Station", ["North", "East", "West", "South"]]]
     count = trips.row_count
     count + 0
-`)),
+`,
+				)),
 		);
-		return { project, close };
+		const files = await projectData(project, saved?.files);
+		return { project, close, files };
 	} catch (error) {
 		await close();
 		throw error;

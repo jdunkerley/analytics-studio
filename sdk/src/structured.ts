@@ -11,7 +11,7 @@ import {
 	type GraphCommand,
 	type GraphEdit,
 	type GraphEditor,
-	validateEditNumbers,
+	validatePlainEdit,
 } from "./edits";
 import type { GraphSnapshot, PortRef } from "./graph";
 import {
@@ -328,7 +328,7 @@ export class StructuredGraph implements GraphEditor, GraphDiscovery {
 		if (edit.graphId !== graphId || edit.baseRevision !== revision)
 			return { status: "conflict" as const, revision };
 		try {
-			validateEditNumbers(edit);
+			validatePlainEdit(edit);
 			if (!this.canAdvance) throw Error("Revision limit reached.");
 			const candidate: Document = {
 				...this.doc,

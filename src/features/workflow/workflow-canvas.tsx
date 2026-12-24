@@ -83,6 +83,7 @@ export function WorkflowCanvas({
 	function canRemove(id: string) {
 		return (
 			!calls.blocked &&
+			(!calls.editingCondition || calls.editingCondition === id) &&
 			(editable || calls.drafts.some((c) => c.id === id && !c.existing))
 		);
 	}
@@ -125,7 +126,7 @@ export function WorkflowCanvas({
 	const nodes = calls.nodes;
 	const callStatus = calls.pending
 		? "pending"
-		: calls.drafts.length || calls.inlineEdits
+		: calls.drafts.length || calls.inlineEdits || calls.editingCondition
 			? "draft"
 			: "idle";
 	useLayoutEffect(() => {
@@ -193,7 +194,8 @@ export function WorkflowCanvas({
 				(calls.pending && !immediate) ||
 				remoteLocked ||
 				status !== "applied" ||
-				(!local && !!form)
+				(!local && !!form) ||
+				!!calls.editingCondition
 			}
 		/>
 	);
@@ -211,6 +213,7 @@ export function WorkflowCanvas({
 					!!form ||
 					remoteLocked ||
 					disconnected ||
+					!!calls.editingCondition ||
 					calls.pending ||
 					!(action === "undo"
 						? calls.drafts.length || actions.canUndo
@@ -247,7 +250,11 @@ export function WorkflowCanvas({
 	return (
 		<Calls.Provider value={calls}>
 			<CardForm.Provider
-				value={{ open: !!form || remoteLocked || calls.pending, register }}
+				value={{
+					open:
+						!!form || remoteLocked || calls.pending || !!calls.editingCondition,
+					register,
+				}}
 			>
 				{editSlot
 					? (remote?.history || (session && (local ? filtered : structured))) &&
