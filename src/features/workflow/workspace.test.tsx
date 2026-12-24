@@ -1,4 +1,10 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from "@testing-library/react";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { ActiveProvider } from "@/features/shell/shell";
 import type { Project, Provider } from "@/projects";
@@ -39,17 +45,26 @@ it("shows no recovery Code when the project has never opened", async () => {
 	await screen.findByRole("alert");
 	expect(screen.queryByRole("region", { name: "Last saved Code" })).toBeNull();
 });
-it("closes an Enso project on leaving, also while it is still opening", async () => {
+// jsdom has no layout. CodeMirror measures text ranges during animation frames.
+Object.assign(Range.prototype, {
+	getClientRects: () => [],
+	getBoundingClientRect: () => new DOMRect(),
+});
+/** Enso tables over the test double, in a workspace that can switch away from it. */
+async function openTables() {
 	vi.resetModules();
 	vi.stubEnv("STUDIO_LOCAL", "1");
 	const server = ensoDouble({ source: "trips = table" });
 	vi.stubGlobal("fetch", server.fetch);
+	const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
 	onTestFinished(async () => {
 		await server.stop();
+		confirm.mockRestore();
 		vi.unstubAllGlobals();
 		vi.unstubAllEnvs();
 	});
 	const { providers } = await import("@/projects");
+	const original = snapshot("");
 	const view = (provider?: Provider) => (
 		<ActiveProvider.Provider value={provider}>
 			<Workspace
@@ -59,17 +74,40 @@ it("closes an Enso project on leaving, also while it is still opening", async ()
 			/>
 		</ActiveProvider.Provider>
 	);
-	const original = snapshot("");
 	const { rerender } = render(view(providers.enso));
 	await screen.findByRole("article", { name: "trips" });
-	rerender(view());
+	return {
+		server,
+		leave: () => rerender(view()),
+		enter: () => rerender(view(providers.enso)),
+	};
+}
+it("closes an Enso project on leaving, also while it is still opening", async () => {
+	const { server, leave, enter } = await openTables();
+	leave();
 	await waitFor(() => expect(server.sent("close")).toHaveLength(1));
 	// Leave again as soon as the project has been asked for.
-	rerender(view(providers.enso));
+	enter();
 	await waitFor(() => expect(server.sent("open")).toHaveLength(2));
-	rerender(view());
+	leave();
 	await waitFor(() => expect(server.sent("close")).toHaveLength(2));
-	rerender(view(providers.enso));
+	enter();
 	expect(await screen.findByRole("article", { name: "trips" })).toBeTruthy();
-	await act(async () => rerender(view()));
+	await act(async () => leave());
+});
+it("asks the user to reopen a project that the server has moved on", async () => {
+	const { server, leave } = await openTables();
+	fireEvent.click(screen.getByRole("button", { name: "Rename trips" }));
+	const input = screen.getByLabelText<HTMLInputElement>("Name");
+	fireEvent.change(input, { target: { value: "rides" } });
+	server.conflict();
+	await act(async () => input.form?.requestSubmit());
+	const reasons = await screen.findAllByText(/Connection lost./);
+	expect(reasons.map((r) => r.textContent)).toEqual([
+		expect.stringContaining("Results are stale"),
+		"Connection lost. Switch projects and reopen Enso tables from File.",
+	]);
+	expect(input.value).toBe("rides");
+	expect(input.closest<HTMLElement>(".canvas")?.dataset.stale).toBe("true");
+	await act(async () => leave());
 });
