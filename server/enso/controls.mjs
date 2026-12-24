@@ -19,12 +19,8 @@ export function controlQueries(session, view, current) {
 		const signal = caller
 			? AbortSignal.any([caller, batch.signal])
 			: batch.signal;
-		const available = !!session.snapshot;
 		const deadline = AbortSignal.timeout(10000);
-		const stale = () =>
-			signal.aborted ||
-			version !== session.controlVersion ||
-			(available && !session.snapshot);
+		const stale = () => signal.aborted || version !== session.controlVersion;
 		const result = tail.then(async () => {
 			if (stale()) return conflict;
 			try {

@@ -2355,3 +2355,35 @@ it("asks a backend for live choices as a method of its discovery", async () => {
 	);
 	await screen.findByRole("combobox", { name: "count" });
 });
+
+it("drops earlier live choices when a retry says there are too many", async () => {
+	const { session, controls } = choiceSession();
+	const [count] = (await controls()).arguments;
+	const load = vi
+		.fn()
+		.mockResolvedValueOnce({
+			kind: "controls",
+			arguments: [count, { name: "other", editor: null, message: "Broken" }],
+		})
+		.mockResolvedValue({
+			kind: "controls",
+			arguments: [
+				{
+					name: "count",
+					editor: null,
+					message: "Too many choices",
+					retryable: false,
+				},
+			],
+		});
+	canvas({ ...session, discovery: { ...session.discovery, controls: load } });
+	fireEvent.click(
+		screen.getByRole("button", { name: "Load choices for table" }),
+	);
+	await screen.findByRole("combobox", { name: "count" });
+	fireEvent.click(
+		screen.getByRole("button", { name: "Retry choices for table" }),
+	);
+	await screen.findByText(/Too many choices/);
+	expect(screen.queryByRole("combobox", { name: "count" })).toBeNull();
+});

@@ -545,7 +545,13 @@ function useControls(
 						attempt,
 						queryId,
 						items: r.arguments.map((item) => {
-							if (!item.message || item.editor || old?.key !== key) return item;
+							if (
+								!item.message ||
+								item.editor ||
+								item.retryable === false ||
+								old?.key !== key
+							)
+								return item;
 							const previous = old.items?.find((a) => a.name === item.name);
 							return previous?.editor
 								? { ...item, editor: previous.editor }

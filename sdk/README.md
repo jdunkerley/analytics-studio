@@ -98,7 +98,9 @@ when authorized.
 
 Return `controls` with per-argument editors or messages, `unavailable` with
 recovery advice, or `conflict` for a stale request. Set `retryable` to false when
-the user must take another action before trying again. Retry keeps successful
+the user must take another action before trying again. An argument's own
+message can set it to false too, when asking again would give the same
+message. Retry keeps successful
 sibling choices for the same request. Honor the optional abort signal when a
 card is discarded or its inputs change. Publish a new `controlUpdates`
 snapshot string when metadata changes independently of graph edits.
