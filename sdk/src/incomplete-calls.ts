@@ -395,6 +395,7 @@ export class IncompleteCalls implements CallActions {
 		// Other edits still need submitting once this one is restored.
 		if (
 			card.error &&
+			this.editable() &&
 			values.every((v, i) => v === op.defaults?.[i]) &&
 			this.store.cancelArgument(card, index)
 		)
@@ -428,16 +429,17 @@ export class IncompleteCalls implements CallActions {
 	}
 	cancelArgument(id: string, index: number) {
 		const card = this.find(id);
-		const restored = card && this.store.cancelArgument(card, index);
-		const { graph } = this.store.read();
+		const graph = this.editable();
+		if (!card || !graph) return;
+		const restored = this.store.cancelArgument(card, index);
 		// Allow Enter to submit the remaining edits without retyping them.
-		if (restored?.draft && graph && card?.revision === graph.revision)
+		if (restored?.draft && card.revision === graph.revision)
 			this.retry.set(restored.draft.values, graph);
 		return restored?.value;
 	}
 	discard(id: string) {
 		const card = this.find(id);
-		if (card) this.store.discard(card);
+		if (card && this.editable()) this.store.discard(card);
 	}
 	targets(producer: PortRef): readonly TargetChoice[] {
 		const graph = this.editable();

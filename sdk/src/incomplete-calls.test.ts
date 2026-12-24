@@ -612,6 +612,36 @@ it("does nothing while the session does not accept edits", async () => {
 	expect(calls.read()).toBe(before);
 	expect(edits).toEqual([]);
 });
+it.each<[string, Partial<SessionState>, Partial<SessionState>]>([
+	["the connection is lost", { connection: "lost" }, { connection: "open" }],
+	[
+		"Code has a draft",
+		{ draft: { source: "", baseRevision: 0, status: "editing" } },
+		{ draft: undefined },
+	],
+	[
+		"another write runs",
+		{ pending: { kind: "history" } },
+		{ pending: undefined },
+	],
+])("keeps a refused card as it is while %s", async (_, block, unblock) => {
+	const { calls, edits, publish, refuse } = open();
+	void calls.change("first", 0, "2");
+	await refuse({ status: "rejected", message: "No." });
+	publish(block);
+	const before = calls.read();
+	// The confirmed value would restore the card if edits were accepted.
+	await calls.change("first", 0, "1");
+	expect(calls.read()).toBe(before);
+	expect(calls.cancelArgument("first", 0)).toBeUndefined();
+	expect(calls.read()).toBe(before);
+	calls.discard("first");
+	expect(calls.read()).toBe(before);
+	publish(unblock);
+	await calls.change("first", 0, "1");
+	expect(calls.read().drafts).toEqual([]);
+	expect(edits).toHaveLength(1);
+});
 it("explains a value that the argument does not offer and keeps the old one", async () => {
 	const { calls, edits, only } = open();
 	const id = await calls.start(choose({ ...zip, defaults: ["", "inner"] }));
