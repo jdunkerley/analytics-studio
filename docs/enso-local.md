@@ -153,6 +153,16 @@ Run the editing scenario with
 `pnpm exec playwright test e2e/enso.spec.ts -g "live editing"` with all
 three variables set. Unset `STUDIO_ENSO_EDIT` for the preview suite.
 
+The interactions that every project shares also run against the engine:
+
+```sh
+pnpm exec playwright test e2e/session.spec.ts -g "Enso"
+```
+
+Set all three variables here too. Each interaction starts its own engine, one at
+a time, and the 15 take about four minutes. Without the variables the same command
+uses a test double and needs no engine.
+
 Studio sends same-origin JSON POST requests to `/api/studio/open`,
 `/read`, `/source`, `/status`, `/discover`, `/commit`, `/undo`, `/redo` and `/close` under the same prefix. A per-tab token identifies the
 owner. Another owner receives HTTP 409 until teardown finishes. The

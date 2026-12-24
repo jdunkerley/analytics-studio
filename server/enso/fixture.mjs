@@ -13,6 +13,15 @@ export function reportRetained(dir) {
 	);
 }
 
+/** The module that Enso tables opens with. */
+export const tripsSource = `from Standard.Base import all
+from Standard.Table import all
+
+main =
+    trips = Table.new [["Trips", [384, 212, 161, 98]], ["Station", ["North", "East", "West", "South"]]]
+    count = trips.row_count
+    count + 0
+`;
 export async function createFixture(
 	engine,
 	signal,
@@ -77,14 +86,7 @@ from Standard.Table import all
 main =
     Nothing
 `
-						: `from Standard.Base import all
-from Standard.Table import all
-
-main =
-    trips = Table.new [["Trips", [384, 212, 161, 98]], ["Station", ["North", "East", "West", "South"]]]
-    count = trips.row_count
-    count + 0
-`,
+						: tripsSource,
 				)),
 		);
 		const files = await projectData(project, saved?.files);

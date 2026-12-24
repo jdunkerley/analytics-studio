@@ -41,7 +41,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm exec playwright install --with-deps --only-shell chromium
-      # Playwright builds the production bundle before serving it.
+      # Playwright builds the production bundle, and one with an Enso client for its
+      # test double, before serving them.
       - run: pnpm e2e
       - name: Check that generated routes are current
         run: git diff --exit-code -- src/routeTree.gen.ts

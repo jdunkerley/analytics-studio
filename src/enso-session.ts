@@ -13,7 +13,7 @@ import {
 	type SourceResult,
 	snapshotResults,
 } from "@analytics-studio/sdk";
-import type { Project, Provider } from "./projects";
+import { lostConnection, type Project, type Provider } from "./projects";
 
 // Translate the server's flags. Enso has no insert, bypass, move or delete.
 function capabilities({
@@ -63,10 +63,7 @@ function present(
 	label: string,
 	onLost: (listener: () => void) => void,
 ): SessionCore {
-	const lost = {
-		message:
-			"Connection lost. Switch projects and reopen " + label + " from File.",
-	};
+	const lost = { message: lostConnection(label) };
 	function confirm() {
 		const graph = project.readGraph();
 		const document = project.snapshot();

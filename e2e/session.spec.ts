@@ -1,0 +1,874 @@
+import { expect } from "@playwright/test";
+import { engine } from "./engine";
+import { test } from "./enso-cleanup";
+import {
+	bike,
+	Desk,
+	enso,
+	type Input,
+	type Studio,
+	serveDouble,
+	structured,
+	wire,
+} from "./session-studios";
+import {
+	type Behaves,
+	type Difference,
+	judge,
+	type Skip,
+	skipped,
+} from "./session-suite";
+
+// Every project runs the same interactions, whatever its backend. A project may only
+// differ where one of the two lists below says so. Both lists are checked, so an entry
+// has to go as soon as it is no longer true. See "Testing" in
+// docs/superpowers/specs/2026-12-23-studio-session-design.md.
+
+const skips: readonly Skip[] = [
+	{
+		studio: "Bike",
+		interaction: 3,
+		reason: "No Bike component starts with a required input missing.",
+	},
+	{
+		studio: "Structured",
+		interaction: 3,
+		reason: "No Structured component starts with a required input missing.",
+	},
+	{
+		studio: "Bike",
+		interaction: 6,
+		reason: "No Bike component has an optional argument.",
+	},
+	{
+		studio: "Enso",
+		interaction: 11,
+		reason: "The Enso server has no delete command (#81).",
+	},
+	{
+		studio: "Enso",
+		interaction: 12,
+		reason: "The Enso server has no insert or bypass command (#81).",
+	},
+	{
+		studio: "Structured",
+		interaction: 13,
+		reason: "Structured has no Code by design.",
+	},
+];
+const differences: readonly Difference[] = [
+	{
+		id: "focus the new card",
+		studio: "Bike",
+		interaction: 1,
+		today: "Add source or the output's + has the focus.",
+		row: 1,
+		slice: 7,
+	},
+	{
+		id: "focus the new card",
+		studio: "Bike",
+		interaction: 2,
+		today: "Add source or the output's + has the focus.",
+		row: 1,
+		slice: 7,
+	},
+	{
+		id: "mark results stale during edit",
+		studio: "Enso",
+		interaction: 4,
+		today: "Results look current while a card edit runs.",
+		row: 6,
+		slice: 6,
+	},
+	{
+		id: "keep the focus while components load",
+		studio: "Enso",
+		interaction: 7,
+		today: "Search takes the focus when the components arrive.",
+		slice: 7,
+	},
+	{
+		id: "highlight eligible inputs",
+		studio: "Enso",
+		interaction: 7,
+		today: "Inputs are checked only after the drop.",
+		row: 5,
+		slice: 7,
+	},
+	{
+		id: "commit a name on blur",
+		studio: "Enso",
+		interaction: 9,
+		today: "The field stays open until Enter.",
+		row: 11,
+		slice: 6,
+	},
+	{
+		id: "mark results stale during history",
+		studio: "Enso",
+		interaction: 10,
+		today: "Results look current while undo runs.",
+		row: 6,
+		slice: 6,
+	},
+	{
+		id: "name the wire's button",
+		studio: "Bike",
+		interaction: 12,
+		today: "Insert filter between stations and total.",
+		row: 3,
+		slice: 8,
+	},
+	{
+		id: "bypass from the card menu",
+		studio: "Bike",
+		interaction: 12,
+		today: "Remove, with a dialog that lists one replacement.",
+		row: 2,
+		slice: 8,
+	},
+	{
+		id: "name the wire's button",
+		studio: "Structured",
+		interaction: 12,
+		today: "Insert before filter.",
+		row: 3,
+		slice: 8,
+	},
+	{
+		id: "open the card menu as a popover",
+		studio: "Structured",
+		interaction: 12,
+		today: "The card menu is a dialog.",
+		row: 4,
+		slice: 8,
+	},
+	{
+		id: "show live status in the drawer",
+		studio: "Bike",
+		interaction: 13,
+		today: "Live status is in the header.",
+		row: 7,
+		slice: 9,
+	},
+	{
+		id: "label the Inspector's results as stale",
+		studio: "Bike",
+		interaction: 13,
+		today: "The Inspector shows results without saying that they are stale.",
+		row: 8,
+		slice: 9,
+	},
+	{
+		id: "label the Inspector's results as stale",
+		studio: "Enso",
+		interaction: 13,
+		today: "The Inspector hides results during a draft.",
+		row: 8,
+		slice: 9,
+	},
+	{
+		id: "offer an Inspector",
+		studio: "Structured",
+		interaction: 14,
+		today: "There is no Inspector.",
+		row: 9,
+		slice: 10,
+	},
+	{
+		id: "ask before leaving a refused name",
+		studio: "Bike",
+		interaction: 15,
+		today:
+			"Choosing another project does nothing while the refused name is open.",
+		slice: 10,
+	},
+	{
+		id: "ask before leaving a refused name",
+		studio: "Structured",
+		interaction: 15,
+		today: "The project switches at once and the text is lost.",
+		slice: 10,
+	},
+];
+
+interface Context {
+	readonly desk: Desk;
+	readonly studio: Studio;
+	readonly expect: typeof expect;
+	readonly behaves: Behaves;
+}
+interface Interaction {
+	readonly title: string;
+	run(context: Context): Promise<void>;
+	/** Whether a project that skips this could do it after all. */
+	possible?(context: Context): Promise<boolean>;
+}
+
+/** Row 6: results count as stale while an edit or history step runs. */
+async function goesStale(
+	{ desk, studio, behaves, expect }: Context,
+	kind: "edit" | "history",
+	edit: () => Promise<void>,
+) {
+	if (!studio.runs.includes(kind)) return edit();
+	const wentStale = await desk.watchStale();
+	await edit();
+	const seen = await wentStale();
+	await behaves(`mark results stale during ${kind}`, {
+		approved: async () => expect(seen).toBe(true),
+		today: async () => expect(seen).toBe(false),
+	});
+}
+/** Row 1: a card that was just added takes the focus. */
+function focusesCard({ desk, behaves }: Context, card: string) {
+	return behaves("focus the new card", {
+		approved: (expect) => expect(desk.card(card)).toBeFocused(),
+		// Focus stays on the output that was used, or falls back to the source button.
+		today: (expect) =>
+			expect(desk.page.locator("button:focus")).toHaveAccessibleName(
+				/^Add (source|step from .+)$/,
+			),
+	});
+}
+/** Open the menu that connects an output, by keyboard. */
+async function connectMenu({ desk, behaves }: Context, from: string) {
+	const connect = desk.button(`Connect ${from} to an input…`);
+	const release = await desk.holdDiscovery();
+	await desk.button(`Add step from ${from}`).press("Enter");
+	await desk.expect(connect).toBeFocused();
+	release();
+	await desk
+		.expect(desk.dialog.getByText("Loading components…"))
+		.toHaveCount(0);
+	// An Enter meant for this button adds a component if search takes the focus first.
+	await behaves("keep the focus while components load", {
+		approved: (check) => check(connect).toBeFocused(),
+		today: (check) => check(desk.page.getByRole("searchbox")).toBeFocused(),
+	});
+	await connect.press("Enter");
+}
+const connectTo = ({ card, input }: Input) =>
+	RegExp(`^Connect .*${card}\\.${input}`);
+
+const interactions: readonly Interaction[] = [
+	{
+		title: "add a source from the canvas, by pointer and by keyboard",
+		async run(context) {
+			const { desk, studio, expect } = context;
+			await studio.open(desk, "empty");
+			const before = await desk.graph();
+			const [first, second] = studio.sources;
+			if (!first || !second) throw Error("Expected two sources.");
+			await desk.button("Add source").click();
+			await desk.choose(first);
+			await focusesCard(context, first.card);
+			await desk.fill(first);
+
+			await desk.button("Add source").press("Enter");
+			await expect(desk.page.getByRole("searchbox")).toBeFocused();
+			await desk.page.keyboard.type(second.search);
+			await expect(desk.choice(second)).toBeVisible();
+			await desk.page.keyboard.press("ArrowDown");
+			await expect(desk.choice(second)).toBeFocused();
+			await desk.page.keyboard.press("Enter");
+			await expect(desk.dialog).toHaveCount(0);
+			await focusesCard(context, second.card);
+			await desk.fill(second);
+			await desk.shows({
+				cards: [...before.cards, first.card, second.card].sort(),
+				wires: before.wires,
+			});
+		},
+	},
+	{
+		title: "add a component from an output, by its button and by dropping it",
+		async run(context) {
+			const { desk, studio, expect } = context;
+			await studio.open(desk, "table");
+			const before = await desk.graph();
+			const [first, second] = studio.components;
+			const { table } = studio;
+			const output = desk.button(`Add step from ${table}`);
+			await output.click();
+			await desk.choose(first, table);
+			await expect(desk.card(first.card)).toBeVisible();
+			await focusesCard(context, first.card);
+
+			await desk.drag(output, { x: 90, y: 38 });
+			await desk.page.mouse.up();
+			await desk.choose(second, table);
+			const wired = studio.components.map(({ card, input }) =>
+				wire(table, { card, input: input ?? "table" }),
+			);
+			await desk.shows({
+				cards: [...before.cards, first.card, second.card].sort(),
+				wires: [...before.wires, ...wired].sort(),
+			});
+		},
+	},
+	{
+		title: "start a call with a missing input, fill it and undo it in one step",
+		async run({ desk, studio, expect }) {
+			await studio.open(desk, "table");
+			if (!studio.call) throw Error("Expected a call with a missing input.");
+			const { table } = studio;
+			const { component, input, result } = studio.call;
+			const before = await desk.graph();
+			await desk.button(`Add step from ${table}`).click();
+			await desk.choose(component, table);
+			const card = desk.card(component.card);
+			await expect(card).toContainText(`Missing ${input}`);
+			const receiver = wire(table, { card: component.card, input: "self" });
+			const filled = wire(table, { card: component.card, input });
+			await expect
+				.poll(async () => (await desk.graph()).wires)
+				.toEqual([...before.wires, receiver].sort());
+			await card
+				.getByRole("combobox", { name: input, exact: true })
+				.selectOption(table);
+			await expect(card.getByRole("table")).toContainText(result);
+			await expect(card).not.toContainText("Missing");
+			await desk.wired(filled);
+			await desk.history("Undo");
+			await desk.shows(before);
+			await desk.history("Redo");
+			await desk.wired(filled);
+		},
+		// Try everything that can be added to a workflow holding one table.
+		async possible({ desk, studio, expect }) {
+			await studio.open(desk, "table");
+			const cards = desk.canvas.locator("[data-node]");
+			const count = await cards.count();
+			for (const trigger of ["Add source", `Add step from ${studio.table}`]) {
+				await desk.button(trigger).click();
+				const choices = desk.dialog.locator(".component-choice");
+				await expect(choices.first()).toBeVisible();
+				const offered = await choices.count();
+				await desk.page.keyboard.press("Escape");
+				for (let i = 0; i < offered; i++) {
+					await desk.button(trigger).click();
+					await choices.nth(i).click();
+					await expect(cards).toHaveCount(count + 1);
+					// A waiting call says so in text. A graph input is marked instead.
+					if (
+						(await desk.canvas
+							.getByText(/^Missing /)
+							.or(desk.canvas.locator("[data-missing=true]"))
+							.count()) > 0
+					)
+						return true;
+					await desk.history("Undo");
+					await expect(cards).toHaveCount(count);
+				}
+			}
+			return false;
+		},
+	},
+	{
+		title:
+			"edit an argument with Enter and with blur, and restore it with Escape",
+		async run(context) {
+			const { desk, studio, expect } = context;
+			await studio.open(desk, "full");
+			const { start, values, shows } = studio.argument;
+			const field = desk.value(studio);
+			await expect(field).toHaveValue(start);
+			await goesStale(context, "edit", async () => {
+				await field.fill(values[0]);
+				await field.press("Enter");
+				await shows?.(desk, values[0]);
+				await expect(field).toBeEnabled();
+			});
+			await expect(field).toHaveValue(values[0]);
+			await field.fill(values[1]);
+			await field.blur();
+			await shows?.(desk, values[1]);
+			await expect(field).toBeEnabled();
+			await expect(field).toHaveValue(values[1]);
+			await field.fill(values[2]);
+			await field.press("Escape");
+			await expect(field).toHaveValue(values[1]);
+			await desk.history("Undo");
+			await expect(field).toHaveValue(values[0]);
+			await shows?.(desk, values[0]);
+			await desk.history("Undo");
+			await expect(field).toHaveValue(start);
+		},
+	},
+	{
+		title: "keep a rejected value when leaving the field, then correct it",
+		async run({ desk, studio, expect }) {
+			await studio.open(desk, "full");
+			const { card, values, rejected, shows } = studio.argument;
+			const field = desk.value(studio);
+			const alert = desk.card(card).getByRole("alert");
+			await field.fill(rejected);
+			await field.press("Enter");
+			await expect(alert).toBeVisible();
+			await expect(field).toBeFocused();
+			const reason = await alert.innerText();
+			await field.blur();
+			await expect(field).toHaveValue(rejected);
+			await expect(alert).toHaveText(reason);
+			await field.fill(values[0]);
+			await field.press("Enter");
+			await expect(alert).toHaveCount(0);
+			await expect(field).toHaveValue(values[0]);
+			await shows?.(desk, values[0]);
+		},
+	},
+	{
+		title: "add and remove an optional argument",
+		async run({ desk, studio, expect }) {
+			await studio.open(desk, "table");
+			if (!studio.optional) throw Error("Expected an optional argument.");
+			const { component, argument, role, value } = studio.optional;
+			await desk.button(`Add step from ${studio.table}`).click();
+			await desk.choose(component, studio.table);
+			const add = desk.button(`Add argument to ${component.card}`);
+			const field = desk
+				.card(component.card)
+				.getByRole(role, { name: RegExp(argument) });
+			await expect(field).toHaveCount(0);
+			await add.click();
+			await desk.button(argument).click();
+			// The argument's first control takes the focus. It can offer outputs as well.
+			await expect(
+				desk.input({ card: component.card, input: argument }).locator(":focus"),
+			).toHaveCount(1);
+			await field.fill(value);
+			await field.press("Enter");
+			await expect(add).toHaveCount(0);
+			await expect(field).toHaveValue(value);
+			await desk.button(`Remove ${argument}`).click();
+			await expect(field).toHaveCount(0);
+			await expect(add).toBeEnabled();
+			await desk.history("Undo");
+			await expect(field).toHaveValue(value);
+		},
+		async possible({ desk, studio, expect }) {
+			await studio.open(desk, "full");
+			await expect(desk.card(studio.rename.card)).toBeVisible();
+			return (await desk.button(/^Add argument to /).count()) > 0;
+		},
+	},
+	{
+		title:
+			"connect an output by dragging and by keyboard, and explain a refusal",
+		async run(context) {
+			const { desk, studio, expect, behaves } = context;
+			await studio.open(desk, "full");
+			const { from, to, refused, reason } = studio.connect;
+			const before = await desk.graph();
+			const output = desk.button(`Add step from ${from}`);
+			const input = desk.input(to);
+			const targetQueries = () =>
+				desk.sent.filter((s) => s.context === "targets").length;
+			const queried = targetQueries();
+			await desk.drag(output, input);
+			await behaves("highlight eligible inputs", {
+				approved: (check) =>
+					check(input).toHaveAttribute("data-eligible", "true"),
+				// A highlight can only follow an answer, which may be slow. Nobody has asked.
+				today: async (check) => {
+					check(targetQueries()).toBe(queried);
+					await check(input).not.toHaveAttribute("data-eligible");
+				},
+			});
+			await desk.page.mouse.up();
+			await desk.button(connectTo(to)).click();
+			await desk.wired(wire(from, to));
+			await expect(desk.dialog).toHaveCount(0);
+			await desk.history("Undo");
+			await desk.shows(before);
+
+			await connectMenu(context, from);
+			const choice = desk.button(connectTo(to));
+			await expect(choice).toBeVisible();
+			await choice.press("Enter");
+			await desk.wired(wire(from, to));
+			await desk.history("Undo");
+			await desk.shows(before);
+
+			await desk.drag(desk.button(`Add step from ${refused}`), input);
+			await desk.page.mouse.up();
+			await expect(desk.dialog).toContainText(reason);
+			await expect(desk.button(connectTo(to))).toHaveCount(0);
+			await desk.page.keyboard.press("Escape");
+			await desk.shows(before);
+		},
+	},
+	{
+		title: "swap two connected inputs and undo both together",
+		async run({ desk, studio, expect }) {
+			await studio.open(desk, "full");
+			const { first, second } = studio.swap;
+			const before = await desk.graph();
+			const from = first.from ?? "";
+			const other = second.from ?? "";
+			await desk
+				.button(`Move ${from} connection to ${first.card} ${first.input}`)
+				.press("Enter");
+			await desk
+				.button(RegExp(`^Swap inputs.*${second.card}\\.${second.input}`))
+				.press("Enter");
+			await desk.wired(wire(other, first));
+			const swapped = await desk.graph();
+			expect(swapped.cards).toEqual(before.cards);
+			expect(swapped.wires).toEqual(
+				before.wires
+					.filter((w) => w !== wire(from, first) && w !== wire(other, second))
+					.concat(wire(other, first), wire(from, second))
+					.sort(),
+			);
+			await desk.history("Undo");
+			await desk.shows(before);
+		},
+	},
+	{
+		title:
+			"rename a card with Enter and with blur, and reject a duplicate name",
+		async run({ desk, studio, expect, behaves }) {
+			await studio.open(desk, "full");
+			const { card, taken } = studio.rename;
+			const name = desk.page.getByLabel("Name", { exact: true });
+			await desk.button(`Rename ${card}`).click();
+			await name.fill("renamed");
+			await name.press("Enter");
+			await expect(desk.button("Rename renamed")).toBeEnabled();
+			await desk.button("Rename renamed").click();
+			await name.fill("again");
+			await name.blur();
+			const committed = await behaves("commit a name on blur", {
+				approved: (check) => check(desk.button("Rename again")).toBeEnabled(),
+				// A name that was sent also keeps its text, in a disabled field, until the reply.
+				today: async (check) => {
+					await check(name).toBeEnabled();
+					await check(name).toHaveValue("again");
+					await check(desk.card("renamed")).toBeVisible();
+				},
+			});
+			if (!committed) await name.press("Enter");
+			await expect(desk.button("Rename again")).toBeEnabled();
+			await desk.button("Rename again").click();
+			await name.fill(taken);
+			await name.press("Enter");
+			await expect(desk.card("again").getByRole("alert")).toBeVisible();
+			await expect(name).toHaveValue(taken);
+			await name.press("Escape");
+			await expect(desk.button("Rename again")).toBeEnabled();
+		},
+	},
+	{
+		title: "undo and redo, checking cards and wires each time",
+		async run(context) {
+			const { desk, studio, expect } = context;
+			await studio.open(desk, "table");
+			const states = [await desk.graph()];
+			for (const component of studio.components) {
+				await desk.button(`Add step from ${studio.table}`).click();
+				await desk.choose(component, studio.table);
+				await expect(desk.button(`Rename ${component.card}`)).toBeEnabled();
+				states.push(await desk.graph());
+			}
+			const [none, one, two] = states;
+			if (!none || !one || !two) throw Error("Expected three states.");
+			expect(two.cards).toHaveLength(none.cards.length + 2);
+			await goesStale(context, "history", async () => {
+				await desk.history("Undo");
+				await desk.shows(one);
+			});
+			await desk.history("Undo");
+			await desk.shows(none);
+			await desk.history("Redo");
+			await desk.shows(one);
+			await desk.history("Redo");
+			await desk.shows(two);
+		},
+	},
+	{
+		title: "delete a card, see the missing input and undo",
+		async run({ desk, studio, expect }) {
+			await studio.open(desk, "full");
+			if (!studio.remove) throw Error("Expected a card to delete.");
+			const { card, consumer } = studio.remove;
+			const before = await desk.graph();
+			for (const by of ["key", "icon"]) {
+				await desk.card(card).focus();
+				if (by === "key") await desk.page.keyboard.press("Delete");
+				else await desk.button(`Delete ${card}`).click();
+				await expect(desk.card(card)).toHaveCount(0);
+				await expect(
+					desk.card(consumer).locator("[data-missing=true]"),
+				).toContainText(/missing/i);
+				await desk.history("Undo");
+				await desk.shows(before);
+			}
+		},
+		async possible({ desk, studio }) {
+			await studio.open(desk, "table");
+			const card = desk.card(studio.table);
+			await card.focus();
+			if (await desk.button(/^Delete /).count()) return true;
+			const sent = () => desk.sent.filter((s) => s.method === "commit").length;
+			const before = sent();
+			await desk.page.keyboard.press("Delete");
+			// The key sends its edit at once, however long the engine then takes.
+			await card.evaluate(() => new Promise(requestAnimationFrame));
+			return sent() > before || (await card.count()) === 0;
+		},
+	},
+	{
+		title: "insert on a wire, and bypass",
+		async run({ desk, studio, expect, behaves }) {
+			await studio.open(desk, "stream");
+			if (!studio.insert) throw Error("Expected a wire to insert on.");
+			const { from, to, choice, card } = studio.insert;
+			const before = await desk.graph();
+			const plus = desk.canvas.locator(".wire-insert");
+			await expect(plus).toHaveCount(1);
+			await behaves("name the wire's button", {
+				approved: (check) =>
+					check(plus).toHaveAccessibleName(`Insert between ${from} and ${to}`),
+				today: (check) =>
+					check(plus).toHaveAccessibleName(
+						studio.name === "Bike"
+							? `Insert filter between ${from} and ${to}`
+							: `Insert before ${to}`,
+					),
+			});
+			await plus.click();
+			await desk.dialog
+				.locator(".component-choice")
+				.filter({ hasText: RegExp(choice, "i") })
+				.click();
+			await expect(desk.card(card)).toBeVisible();
+			await expect(desk.dialog).toHaveCount(0);
+			const inserted = await desk.graph();
+			expect(inserted.wires).toHaveLength(before.wires.length + 1);
+			expect(inserted.wires).toContain(`${from} → ${card}.table`);
+			expect(inserted.wires).toContain(`${card} → ${to}.table`);
+
+			await desk.button(`Actions for ${card}`).click();
+			await behaves("open the card menu as a popover", {
+				approved: (check) => check(desk.dialog).toHaveCount(0),
+				today: (check) => check(desk.dialog).toBeVisible(),
+			});
+			const bypass = desk.button("Bypass");
+			const direct = await behaves("bypass from the card menu", {
+				approved: (check) => check(bypass).toBeEnabled(),
+				today: async (check) => {
+					await check(bypass).toHaveCount(0);
+					await check(desk.button(`Remove ${card}`)).toBeEnabled();
+				},
+			});
+			if (direct) await bypass.click();
+			else {
+				await desk.button(`Remove ${card}`).click();
+				await desk.button("Remove step").click();
+			}
+			await desk.shows(before);
+			await desk.history("Undo");
+			await desk.shows(inserted);
+		},
+		async possible({ desk, studio }) {
+			await studio.open(desk, "table");
+			if (await desk.canvas.locator(".wire-insert").count()) return true;
+			for (const card of (await desk.graph()).cards) {
+				const menu = desk.button(`Actions for ${card}`);
+				if (await menu.count()) await menu.click();
+				for (const name of ["Bypass", `Remove ${card}`, /^Insert /])
+					if (await desk.button(name).count()) return true;
+			}
+			return false;
+		},
+	},
+	{
+		title: "break Code, see stale results and restore it with Escape",
+		async run({ desk, studio, expect, behaves }) {
+			await studio.open(desk, "full");
+			const { page } = desk;
+			await desk.showCode(true);
+			const editor = page.getByRole("textbox", { name: "Workflow source" });
+			const before = await desk.graph();
+			const source = await editor.innerText();
+			const { card, result } = studio.inspect;
+			await desk.card(card).focus();
+			await desk.button("Inspector").click();
+			const inspector = page.getByLabel("Inspector", { exact: true });
+			await expect(inspector).toContainText(result);
+
+			await desk.write("main =");
+			const drawer = page.locator(".work-drawer:visible");
+			await expect(drawer.getByRole("alert")).toBeVisible();
+			await expect(desk.canvas).toHaveAttribute("data-stale", "true");
+			expect(await desk.graph()).toEqual(before);
+			const status = page
+				.getByRole("status")
+				.filter({ hasText: "Stale results · Esc to restore" });
+			await behaves("show live status in the drawer", {
+				approved: (check) => check(drawer.locator(status)).toBeVisible(),
+				today: (check) =>
+					check(page.locator("header").locator(status)).toBeVisible(),
+			});
+			await behaves("label the Inspector's results as stale", {
+				approved: async (check) => {
+					await check(inspector).toContainText(result);
+					await check(inspector).toContainText(/stale/i);
+				},
+				today: async (check) => {
+					if (studio.name === "Bike") {
+						await check(inspector).toContainText(result);
+						await check(inspector).not.toContainText(/stale/i);
+					} else await check(inspector).toContainText("Result unavailable");
+				},
+			});
+			await editor.press("Escape");
+			await expect(drawer.getByRole("alert")).toHaveCount(0);
+			await expect(desk.canvas).toHaveAttribute("data-stale", "false");
+			expect(await editor.innerText()).toBe(source);
+			await expect(inspector).toContainText(result);
+			await desk.shows(before);
+		},
+		async possible({ desk, studio }) {
+			await studio.open(desk, "full");
+			return (await desk.button("Code").count()) > 0;
+		},
+	},
+	{
+		title: "open the Inspector on a card",
+		async run({ desk, studio, behaves }) {
+			await studio.open(desk, "full");
+			const { card, result } = studio.inspect;
+			const toggle = desk.button("Inspector");
+			const available = await behaves("offer an Inspector", {
+				approved: (check) => check(toggle).toBeVisible(),
+				today: (check) => check(toggle).toHaveCount(0),
+			});
+			if (!available) return;
+			await desk.card(card).focus();
+			await toggle.click();
+			const inspector = desk.page.getByLabel("Inspector", { exact: true });
+			await desk.expect(inspector.getByRole("heading")).toHaveText(card);
+			await desk.expect(inspector).toContainText(result);
+			await desk.card(studio.argument.card).focus();
+			await desk
+				.expect(inspector.getByRole("heading"))
+				.toHaveText(studio.argument.card);
+		},
+	},
+	{
+		title:
+			"switch project with unsaved work, first cancelling and then accepting",
+		async run({ desk, studio, expect, behaves }) {
+			await studio.open(desk, "full");
+			const project = desk.page.locator(".project-name");
+			const opened = await project.innerText();
+			const { card: renamed, taken } = studio.rename;
+			const name = desk.page.getByLabel("Name", { exact: true });
+			await desk.button(`Rename ${renamed}`).click();
+			await name.fill(taken);
+			await name.press("Enter");
+			await expect(desk.card(renamed).getByRole("alert")).toBeVisible();
+			const before = desk.asked.length;
+			desk.accept = false;
+			await desk.file("Bike trips");
+			await behaves("ask before leaving a refused name", {
+				approved: async (check) => {
+					await check.poll(() => desk.asked.length).toBe(before + 1);
+					await check(project).toHaveText(opened);
+					await check(name).toHaveValue(taken);
+				},
+				today: async (check) => {
+					if (studio.name === "Bike") {
+						await check(project).toHaveText(opened);
+						await check(name).toHaveValue(taken);
+					} else await check(project).toHaveText("Bike trips");
+					check(desk.asked).toHaveLength(before);
+				},
+			});
+			if ((await project.innerText()) === opened) await name.press("Escape");
+			else await desk.file(opened);
+			await expect(desk.button(`Rename ${renamed}`)).toBeEnabled();
+
+			const { card, rejected } = studio.argument;
+			const field = desk.value(studio);
+			// A value that the project refused stays on the card and is not saved.
+			await field.fill(rejected);
+			await field.press("Enter");
+			await expect(desk.card(card).getByRole("alert")).toBeVisible();
+			const asked = desk.asked.length;
+			desk.accept = false;
+			await desk.file("Bike trips");
+			await expect.poll(() => desk.asked.length).toBe(asked + 1);
+			expect(desk.asked.at(-1)).toContain("Discard the unsaved card edit");
+			await expect(project).toHaveText(opened);
+			await expect(field).toHaveValue(rejected);
+			desk.accept = true;
+			await desk.file("Bike trips");
+			await expect(project).toHaveText("Bike trips");
+			expect(desk.asked).toHaveLength(asked + 2);
+			await expect(desk.card("stations")).toBeVisible();
+			await expect(field).toHaveCount(0);
+		},
+	},
+];
+
+test("every listed skip and difference belongs to an interaction that checks it", () => {
+	const key = ({ studio, interaction }: Skip) => `${studio} ${interaction}`;
+	const excused = skips.map(key);
+	expect(new Set(excused).size).toBe(excused.length);
+	for (const { interaction } of [...skips, ...differences])
+		expect(interactions[interaction - 1]).toBeDefined();
+	for (const { studio, interaction } of differences)
+		expect(excused).not.toContain(`${studio} ${interaction}`);
+});
+
+// The double stands in for the server unless the browser tests run against an engine.
+for (const studio of [bike, structured, enso])
+	test.describe(
+		studio.name,
+		enso === studio && !engine ? { tag: "@enso-double" } : {},
+		() => {
+			for (const [index, interaction] of interactions.entries()) {
+				const number = index + 1;
+				const skip = skips.find(
+					(s) => s.studio === studio.name && s.interaction === number,
+				);
+				test(`${number}. ${interaction.title}`, async ({ page }) => {
+					test.setTimeout(engine ? 300000 : 60000);
+					const patient = expect.configure({
+						timeout: engine ? 45000 : 10000,
+					});
+					// Fail at the step that is stuck, long before the test runs out of time.
+					page.setDefaultTimeout(engine ? 60000 : 15000);
+					await page.setViewportSize({ width: 1400, height: 1060 });
+					const desk = new Desk(page, patient);
+					const { behaves, finish } = judge(
+						studio.name,
+						number,
+						differences,
+						patient,
+					);
+					const context = { desk, studio, expect: patient, behaves };
+					async function run() {
+						await page.goto("/");
+						if (!skip) {
+							await interaction.run(context);
+							finish();
+							return;
+						}
+						const { possible } = interaction;
+						if (!possible)
+							throw Error("A skip needs a check that it still applies.");
+						await skipped(skip, () => possible(context));
+					}
+					if (studio === enso && !engine) await serveDouble(page);
+					await run();
+					test.skip(!!skip, skip?.reason);
+				});
+			}
+		},
+	);

@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import tailwind from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
@@ -7,6 +7,8 @@ import type { PreviewServer, ViteDevServer } from "vite";
 import { defineConfig } from "vitest/config";
 
 const local = Boolean(process.env.ENSO_BIN && process.env.ENSO_IDE_ROOT);
+// Tests can list Enso tables under File and answer /api/studio themselves.
+const client = process.env.STUDIO_ENSO_CLIENT === "1";
 const editEnabled = (host: unknown) =>
 	process.env.STUDIO_ENSO_EDIT === "1" && host === "127.0.0.1";
 function localProjectPlugin(): import("vite").Plugin {
@@ -52,10 +54,28 @@ function localProjectPlugin(): import("vite").Plugin {
 	};
 }
 
+// That client has no server, so it must never end up in a build that people use.
+const clientGuard: import("vite").Plugin = {
+	name: "studio-client",
+	configResolved({ command, root, build }) {
+		if (
+			process.env.STUDIO_ENSO_CLIENT === "1" &&
+			command === "build" &&
+			!resolve(root, build.outDir).startsWith(
+				resolve(root, ".playwright") + sep,
+			)
+		)
+			throw Error(
+				"STUDIO_ENSO_CLIENT is only for tests. Build into .playwright.",
+			);
+	},
+};
+
 export default defineConfig({
-	define: { "import.meta.env.STUDIO_LOCAL": JSON.stringify(local) },
+	define: { "import.meta.env.STUDIO_LOCAL": JSON.stringify(local || client) },
 	plugins: [
 		local && localProjectPlugin(),
+		clientGuard,
 		tanstackRouter({ target: "react", autoCodeSplitting: true }),
 		react(),
 		tailwind(),

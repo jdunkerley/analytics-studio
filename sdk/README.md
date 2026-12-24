@@ -19,8 +19,10 @@ says whether they have agreed, and `consent.authorize()` asks them.
 
 - `structuredSession(graph)` presents a `StructuredGraph`. It
   follows edits made directly on the graph too. An edit publishes before
-  `commit` returns, so it never appears as pending. The session listens to
-  its graph until you close it.
+  `commit` returns, so it never appears as pending. An edit that a subscriber
+  commits during a notification applies at once. It is announced after the
+  earlier revision and before its promise resolves. The session listens to its
+  graph until you close it.
 - `sourceSession(engine)` presents a `WorkflowSession` whose adapter supplies
   `graph`, `planGraphEdit`, `components` and `capabilities`. `graph` must
   succeed for every document that `evaluate` accepts. While an edit is being
@@ -42,7 +44,8 @@ tests. The functions that open a session may be asynchronous. A fixture must
 open with empty history, and the suite closes its session. Set
 `failedEvaluation` to `rejects` if a failed evaluation leaves the document as
 it was. Set it to `commits` if the edit is kept, with a `diagnostics` entry and
-no result for each failed step. Supply `batch`
+no result for each failed step. The suite can only check that choice when the
+fixture supplies `hold`. Supply `batch`
 only if the backend accepts several commands in one edit, `hold` if its
 writes wait, `code` if it has editable Code, `abandonsCode` if newer text or a discard
 abandons Code that is already running, and
@@ -217,12 +220,14 @@ new document its own unique ID. The example supports Table and Number
 sources, Filter with an optional numeric minimum, and Join with an optional
 right input. It has no Code view or evaluator. Use discovery to obtain
 component keys, arguments and defaults. Call `subscribe(listener)` to hear
-about each committed edit, undo and redo before the call returns. A rejected
+about each committed edit, undo and redo before the action settles. A rejected
 edit announces nothing. `undo()` and `redo()` return the restored graph, or
 `undefined` when there is no step to take. Every listener hears each revision
-once. If a listener edits, the edit applies at once. It is announced, and
-becomes readable through `readGraph()`, once every listener has heard the
-earlier revision.
+once. If a listener edits, the edit applies at once and is announced when every
+listener has heard the earlier revision. Until then `readGraph()`,
+`historyPosition`, `canUndo` and `canRedo` stay at the revision being announced.
+`save()`, `discover`, previews, commits and the graph returned by `undo()` and
+`redo()` already use the latest one.
 
 Set an optional input to `unbound` to clear it. Delete resets optional inputs
 and marks required table inputs as `missing` until repaired. Native files

@@ -158,7 +158,14 @@ export function canEdit(state: SessionState): boolean {
 
 `diagnostics` is for a backend that commits an edit whose evaluation failed.
 See [rule 4](#contract-rules). No backend in this feature does, so they all
-omit it.
+omit it. [Slice 9](#9-code-results-and-inspector) shows it to the user.
+
+A diagnostic is not the same as a blocked step. `Step.blocked` means that a
+required input is missing here or upstream, so the step was never run and has
+nothing to report. A diagnostic belongs to a step that was run, or could not run
+because a step above it failed. `snapshotResults` leaves blocked steps out, so a
+backend may also mark a failed step `blocked` to withhold its result. If a step
+has both, its diagnostic is shown instead of the missing input message.
 
 The existing `SessionState` export in `session.ts` is renamed
 `EvaluationState` and becomes internal to the Bike engine.
@@ -236,9 +243,12 @@ export function createStudioSession(core: SessionCore): StudioSession;
 ```
 
 Every action returns a promise, including on local backends, so callers
-have one path. A local backend still publishes its new state before
+have one path. A local backend applies an edit and publishes its new state before
 `commit` returns the promise. It therefore never shows a pending state,
-which replaces today's `immediate` flag with something observable.
+which replaces today's `immediate` flag with something observable. The
+exception is an edit that a subscriber commits during a notification. It
+applies at once, but is announced after the earlier revision and before its
+promise resolves.
 
 `GraphEditor` keeps its synchronous preview. It remains the planner used
 inside adapters and by `discoverGraph`.
@@ -412,7 +422,9 @@ The contract suite checks each rule against every adapter.
 4. **Atomicity.** A **rejected** commit leaves the document and history as they
    were. It may advance the revision, and then reports `restored`. A backend
    may instead commit an edit whose evaluation failed. The new document then
-   has diagnostics and no result for the failed steps.
+   has diagnostics and no result for the failed steps. Steps that the failure
+   does not affect keep their results at the new revision, so a well-formed
+   result set is absent only when there are none to keep.
 5. **One publication.** Graph, document, results, diagnostics and history
    change together in one notification.
 6. **History.** One committed edit is one undo step, however many commands
@@ -470,8 +482,11 @@ keeps evaluation, supersession, history and drafts.
 edits made directly on the graph while slices 6 to 9 hold both the session
 and the old `CanvasEditor`. Commits and history publish synchronously. If a
 subscriber edits during a notification, the edit applies at once but is
-announced after the others have heard the earlier one. Every subscriber
-therefore reads each revision once, in order. Labels currently inferred in
+announced after the others have heard the earlier one, and before its promise
+resolves. Every subscriber therefore reads each revision once, in order.
+During a notification the graph and the history position, `canUndo` and
+`canRedo` stay at the revision being announced. Saving, discovery, preview,
+commit and the graph returned by undo and redo already use the latest one. Labels currently inferred in
 `structured-project.tsx` ("Join", "Filter") come from the document's
 operation through an optional `GraphNode.label`. There is no `document`,
 `results`, `source` or `consent`.
@@ -521,6 +536,7 @@ is how Structured cards keep their current look on the shared card.
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Stale menu, form or gesture    | `conflict`. "Workflow changed. Start the edit again." Entered text is kept.                                                                                                                   |
 | Rejected edit                  | The message appears on the control. The value stays for correction. An unchanged argument retries only if `restored` is set. An unchanged name or expression retries on Enter, never on blur. |
+| A committed edit failed to run | The new document stays. The card and Inspector show the step's diagnostic in place of its result, and other steps keep theirs. Undo removes both. No current backend does this.               |
 | Evaluation fails on Bike       | The previous document returns at the next revision, with a log entry.                                                                                                                         |
 | Discovery not ready            | `unavailable` with `retryable` keeps today's retry timing.                                                                                                                                    |
 | Discovery gets no answer       | `discover` rejects and the menu offers a retry. The session stays open unless the backend publishes `lost`.                                                                                   |
@@ -604,7 +620,8 @@ contract rule. A fixture can also pause a write and count releases, which
 enables the rules for waiting writes, late replies and closing. Rules
 whose hook is missing are reported as skipped. Each fixture declares whether
 a failed evaluation `rejects` or `commits` (rule 4), which selects the matching
-tests. Every current backend declares `rejects`. The `commits` form is proven
+tests. The suite can only check that declaration when the fixture can pause a
+write. Every current backend declares `rejects`. The `commits` form is proven
 by a small in-memory backend in the suite's own tests
 (`sdk/src/session-contract.test.ts`). The suite runs against all
 adapters: Bike with its real parser and planner but no DuckDB
@@ -643,7 +660,7 @@ entry. A build-time variable, `STUDIO_ENSO_CLIENT=1`, includes the entry
 without the server plugin. A second Playwright project builds with it into
 a separate directory and answers `/api/studio` with `page.route`. The test
 double lives in test code only, is never imported by the app, and reuses
-the shared wire planner and result validation. The ordinary build is
+the server's routes, discovery and wire planner. The ordinary build is
 unchanged. A test asserts that it still has no Enso entry.
 
 **Real Enso.** A double can drift from the server, so slices that touch Enso
@@ -652,7 +669,7 @@ comes before the interaction suite and follows its own
 [merge gate](#3-enso-adapter-and-test-double). From slice 4 the interaction
 suite also runs against the real engine when `ENSO_BIN`, `ENSO_IDE_ROOT` and
 `STUDIO_ENSO_EDIT` are set. Slices 5 to 12 need that run and the existing
-live scenarios.
+live scenarios. [Local Enso projects](../../enso-local.md) gives the command.
 
 Existing browser tests stay. A test changes only where the table of visible
 differences says so, and the PR names it.
@@ -673,7 +690,8 @@ and `CallActions` in 5, `StepDiagnostic` in 2, new discovery contexts and `inser
 backend release from slice 2, the first backend that waits or holds a resource.
 
 - [ ] The suite passes for Structured, and its read rules for read-only.
-- [ ] A Structured commit publishes once, before `commit` returns.
+- [ ] A Structured commit publishes once, before `commit` returns. One made by a
+      subscriber during a notification publishes before its promise resolves.
 - [ ] No file under `src/` changes behaviour.
 
 ### 2. Bike adapter
@@ -703,6 +721,9 @@ Known limits, unchanged for now:
   typing something else in between, answers `superseded` to the newest call.
   The first call then commits that text, and its `confirmRenames` decides
   whether reused names need confirming.
+- `confirmRenames` approves whatever mapping the submitted text has, not the one
+  that the user was shown. Accepted for now. Slice 9 fixes it by making the
+  confirming call name the mapping.
 - A revision is announced once per backend change. If a subscriber of a
   Bike session itself commits during a notification, subscribers after it hear
   the newest state twice. `notifySubscribers` already behaved this way.
@@ -762,19 +783,24 @@ in between. The message for a lost connection names the project that was opened,
 because there is now a blank Enso project beside Enso tables.
 
 The test double (`src/test/enso-double.ts`) uses the server's own code for
-routing, request limits, ownership, `plan` and `discover`. Everything else is
-its own:
+routing, request limits, ownership, `plan`, discovery and argument literals, and
+the module that Enso tables opens with. Everything else is its own:
 
-- Evaluation is simulated on a source with one binding per line. It can apply
-  `rename`, `setExpression`, a receiver `setInput` and `setSource`.
-- The busy flag, history stacks, reply shapes, history conflicts and status
-  refresh are a hand copy of `openProject` in `server/enso/project.mjs`. They
-  can drift from it without a test failing.
+- Evaluation is simulated on a source with one binding per line, alone or in a
+  main block. Since slice 4 it can apply every command that the server accepts,
+  and evaluates `Table.new`, `take`, `drop`, `row_count` and `zip`. A swap must
+  stay within one card.
+- The busy flag, history stacks, reply shapes, history conflicts, status refresh
+  and the loop that attaches arguments and compatible sources to cards are a hand
+  copy of `openProject` in `server/enso/project.mjs`. They can drift from it
+  without a test failing. Its control version never changes.
 - It rejects an edit that carries a file, after the server's own code has read
-  the upload. It opens the blank project with the same sample, and has no live
-  argument choices.
-- It has no suggestions, and does not simulate a rollback that fails and ends
-  the session (HTTP 503).
+  the upload. It opens the blank project with the same sample, and answers a
+  query for live argument choices with none.
+- It offers those five methods and two more to browse, with hand copies of their
+  real signatures and groups. Like the engine it ranks some, so the picker opens
+  on **Suggested**.
+- It does not simulate a rollback that fails and ends the session (HTTP 503).
 - It answers Code that is identical to the current text with `unchanged`.
   Reading the server suggests that it never does, because it gives submitted
   Code new expression identities and so always sees a different module. No run
@@ -786,6 +812,10 @@ Known limit: for a few microtasks between a Code run landing and its draft
 settling, a `change()` made in a promise continuation announces the newer text
 as `conflict` at the old revision, and then corrects it to `editing`. Typing
 arrives as its own task, so it cannot fall into that gap.
+
+Accepted limit: an acknowledgement that is lost on the way is reported as
+`rejected` and the connection as `lost`, although the server may have saved the
+edit. Reopening the project shows what was saved. Slice 5 must tell the two apart.
 
 Losing the connection is announced once during a card edit or history step.
 During a Code run it is announced twice: first `lost` with the draft
@@ -825,48 +855,107 @@ _The existing UI_, which proves the client and server but not the adapter:
 
 - [x] `e2e/enso.spec.ts` with `STUDIO_ENSO_EDIT` unset, for the restricted
       preview.
-- [ ] The same file with `STUDIO_ENSO_EDIT=1`, for the two live editing
-      scenarios. **Owner.** This opens the endpoint that runs any Enso code.
+- [x] The same file with `STUDIO_ENSO_EDIT=1`, for the live editing scenarios.
+      This opens the endpoint that runs any Enso code. The owner authorised it
+      for that run.
 
-_By hand._ **Owner.** Each needs timing or a fault that the test does not
-create. The recipes extend `src/enso-engine.test.ts` and have not been tried:
+_By hand._ Each needs timing or a fault that the test does not create. The
+recipes extend `src/enso-engine.test.ts`. Edits in them must use literals or
+method calls. The server refuses an operator expression such as
+`trips.row_count + 7` before it reaches the engine, so it tests nothing here.
 
-- [ ] A rollback that fails, which ends the session as a lost connection.
+- [x] A rollback that fails, which ends the session as a lost connection.
       Start an edit that Enso cannot evaluate, without awaiting it. End the
       `enso` process that the test started once the server has sent the
       reversing edit. The edit is `rejected` and `connection` becomes `lost`.
       Ending the engine earlier, during the evaluation, skips the rollback.
-- [ ] Status checks during a run longer than five seconds. Suspend that
+- [x] Status checks during a run longer than five seconds. Suspend that
       process for about eight seconds during an edit, then resume it. The
       session stays `pending` and `open`, and the edit commits.
-- [ ] A second write while one runs. Start one edit and call `commit` again.
+- [x] A second write while one runs. Start one edit and call `commit` again.
       The second returns `conflict` and sends nothing. Separately, keep the
       headers of a request in the `fetch` stub and send a second `/commit` with
       them. The server answers "An edit is in progress."
-- [ ] Closing during a run, then reopening. Start an edit, close the session
+- [x] Closing during a run, then reopening. Start an edit, close the session
       and call `openEnsoSession` again without reloading the modules. It
       opens the last source that the server saved.
 
-Evidence, with cloud and database credentials removed from the environment
-and `STUDIO_ENSO_EDIT` unset. No engine process or temporary project was left
-behind by any run. These runs predate the merge of the #70 work from `main`,
-which changed the client and the server. Repeat all three commands on the merged
-branch before this slice merges.
+Evidence from 24 December 2026, on 24ae47c after merging `main`, with engine
+2026.1.1-dev on Windows:
 
-| Command                                        | Time | Result                                               |
-| ---------------------------------------------- | ---- | ---------------------------------------------------- |
-| `pnpm exec vitest run src/enso-engine.test.ts` | 31 s | 1 passed                                             |
-| `pnpm test:server`                             | 59 s | 206 passed, none skipped                             |
-| `pnpm exec playwright test e2e/enso.spec.ts`   | 36 s | 1 passed, 2 skipped (they need `STUDIO_ENSO_EDIT=1`) |
+| Check                                                     | Result                   |
+| --------------------------------------------------------- | ------------------------ |
+| `pnpm exec vitest run src/enso-engine.test.ts`            | 1 passed                 |
+| `pnpm test:server`                                        | 318 passed, none skipped |
+| `e2e/enso.spec.ts` with `STUDIO_ENSO_EDIT` unset          | 1 passed                 |
+| `e2e/enso.spec.ts` with `STUDIO_ENSO_EDIT=1`              | 6 passed                 |
+| The four cases by hand, as eight variants run three times | 24 of 24 matched         |
 
 ### 4. Interaction suite on today's UI
 
 Depends on 3. Adds the CI build and the suite before the canvas changes.
 
+Skips and known differences are lists at the top of `e2e/session.spec.ts`. The
+suite checks today's behaviour of each listed difference and that the approved
+one does not hold yet, so the slice that changes it has to remove the entry.
+
+| Interaction | Project          | Difference today                              | Row | Slice |
+| ----------- | ---------------- | --------------------------------------------- | --- | ----- |
+| 1, 2        | Bike             | A **+** button has the focus after adding     | 1   | 7     |
+| 4, 10       | Enso             | Results look current during an edit and undo  | 6   | 6     |
+| 7           | Enso             | Inputs are not highlighted during a drag      | 5   | 7     |
+| 7           | Enso             | Search takes the focus when components arrive | –   | 7     |
+| 9           | Enso             | A name needs Enter                            | 11  | 6     |
+| 12          | Bike             | **Remove** with a dialog, not **Bypass**      | 2   | 8     |
+| 12          | Bike, Structured | The wire's button has its old name            | 3   | 8     |
+| 12          | Structured       | The card menu is a dialog                     | 4   | 8     |
+| 13          | Bike             | Live status is in the header                  | 7   | 9     |
+| 13          | Bike, Enso       | The Inspector does not label stale results    | 8   | 9     |
+| 14          | Structured       | There is no Inspector                         | 9   | 10    |
+| 15          | Bike, Structured | A refused name is left without a question     | –   | 10    |
+
+What today's UI showed that the list of interactions did not say:
+
+- Bike undoes by restoring an earlier result without running anything, so row 6
+  has nothing to mark there. The suite checks undo only on Enso.
+- No interaction covers row 10, or the expression half of row 11. Slices 9 and 6
+  add those checks when they change the behaviour.
+- Interaction 15 leaves a rejected value on a card, because that asks before
+  switching on every project. Other unsaved work does not. Structured switches at
+  once from a refused name and loses the text. On Bike, choosing another project
+  does nothing while a refused name is open. A broken Code draft on Bike does not
+  ask either, but it survives, because Bike stays loaded behind the other project,
+  and `e2e/filter.spec.ts` expects that. Slice 10 must decide what "one guard" in
+  [Failure handling](#failure-handling) changes for that draft.
+- On Enso the picker opens before its components arrive, and then moves the focus
+  to search. An Enter meant for **Connect to an input…** can add a component
+  instead. Slice 7 must keep the focus where the user put it.
+- The double offers no live argument choices and stores no files, so the card
+  controls for those stay covered by `e2e/enso.spec.ts` alone.
+
+All of it runs in the existing CI job. Measured locally with the two workers that
+CI uses, `pnpm e2e` went from 72 and 70 seconds to 101 and 105, for 47 more tests
+and a second build. The whole job took under three minutes in CI before this, so
+it stays well within its 15-minute limit.
+
 - [ ] All three projects run in CI through the File menu.
 - [ ] Each failing interaction is recorded as a known difference that maps
       to a row in the table above or to a later slice.
 - [ ] The ordinary build has no Enso entry.
+
+Real engine, 24 December 2026, 2026.1.1-dev on Windows, with the editing switch
+that the owner authorised:
+
+| Command                                                   | Result                             |
+| --------------------------------------------------------- | ---------------------------------- |
+| `pnpm exec playwright test e2e/session.spec.ts -g "Enso"` | 13 passed, 2 listed skips, 3.5 min |
+| `pnpm exec playwright test e2e/enso.spec.ts`              | 6 passed, 4.2 min                  |
+
+The first run of the suite failed twelve interactions. The double had shown every
+component at once, while the engine's picker opens on **Suggested**, so the suite
+has to search as a user does. The test that waited for one then timed out before
+it closed its project, and the server refused every later one. Projects are now
+closed in a fixture that also runs after a timeout.
 
 ### 5. Incomplete calls in the session
 
@@ -875,11 +964,30 @@ Depends on 2 and 3. `createStudioSession`, `CallActions`, thin `useCalls`.
 - [ ] Refresh, retry, resume and undo order are tested without React.
 - [ ] `local` and `immediate` are gone from `calls.ts`.
 - [ ] Existing card and argument tests pass with their assertions unchanged.
+- [ ] A chosen file, its placeholder and live choices reach the session through
+      `CallActions`.
+- [ ] A lost acknowledgement is not reported as a rejection.
 
 `main` has gained live argument choices since this spec was written: `controls`,
 `automaticControls`, `controlUpdates` and `argumentForm` on `GraphDiscovery`.
 `SessionCore` does not carry them yet. Decide here how it should, because cards
 use them through the client today and must keep them.
+
+`main` also gained parts of incomplete calls that this slice must cover:
+
+- `CallDraft.attachment` holds a file chosen for an argument, and the argument's
+  value is a placeholder (`selectedFile`) until the server stores a copy.
+  `CallActions.change(id, argument, value: string)` cannot carry a file, so it
+  needs another parameter or its own action.
+- `CallDraft.liveChoices` records which values came from a live list, so that a
+  new card can say when a saved choice is no longer offered. It has to survive
+  until the committed card replaces the draft.
+
+Make the contract distinguish a confirmed rejection from an outcome that is
+unknown until the project is reopened. Today a write on Enso whose
+acknowledgement is lost is reported as `rejected`, although the server may have
+saved it. An edit interrupted by `close` returns `conflict` even when the server
+saved it. Nobody can act on that result, so it may stay, but the rule must say so.
 
 Decide here whether undo and redo should report `affected` nodes, which are
 empty until then, and whether sessions need a hook for subscriber errors.
@@ -895,7 +1003,8 @@ every later edit would conflict too.
 
 - [ ] Rename, expression, undo, redo and delete use one path.
 - [ ] `step-edit.tsx` has no property tests.
-- [ ] Rows 6 and 11 of the table hold on all three.
+- [ ] Rows 6 and 11 of the table hold on all three. The interaction suite also
+      checks expressions for row 11.
 - [ ] A host that opens a session closes it in effect cleanup.
 
 ### 7. Pickers and wires
@@ -910,6 +1019,8 @@ Decide here what discovery answers while `canEdit` is false. Bike returns
 - [ ] One query serves a whole drag, and an early drop still completes.
 - [ ] Bike's canvas picker still lists "Filter · from stations".
 - [ ] Rows 1 and 5 hold on all three.
+- [ ] Components that arrive late do not move the focus from **Connect to an
+      input…**, where an Enter would add a component and run it.
 
 ### 8. Card and input menus
 
@@ -946,7 +1057,11 @@ whatever `state.draft` holds, with its diagnostic.
 - [ ] `SourceEditor` has one path for drafts, Escape and completions.
 - [ ] Cards and Inspector use the same results lookup on every project.
 - [ ] Mixed line endings, local undo and cursor tests pass unchanged.
-- [ ] Rows 7, 8 and 10 hold.
+- [ ] `diagnostics` appear on the card and in the Inspector, proven with an
+      in-memory backend that commits failed evaluations.
+- [ ] The call that confirms reused names carries the mapping it approves, and a
+      different mapping asks again.
+- [ ] Rows 7, 8 and 10 hold. The interaction suite also checks row 10.
 
 ### 10. One host
 
@@ -958,6 +1073,7 @@ Depends on 8 and 9. Every File entry is a provider that opens a session.
       Structured keeps its own file controls until slice 11.
 - [ ] Bike and Structured keep their undo history when switching. Enso
       still closes. Read-only Edit never shows another project's Undo.
+- [ ] Leaving a refused name asks on every project, and cancelling keeps the text.
 
 ### 11. One project bar
 
@@ -1016,7 +1132,8 @@ On merged `main`, from the normal Studio entry point:
   gesture. The server answers from memory. If a real-engine run shows
   delay, inputs remain usable while the query is outstanding.
 - **CI time.** A second production build and suite are added to a job with
-  a 15-minute limit. Slice 4 records the measured time.
+  a 15-minute limit. [Slice 4](#4-interaction-suite-on-todays-ui) records the
+  measured time.
 
 ## Room for later work
 

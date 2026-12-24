@@ -1,3 +1,4 @@
+import { expect, it } from "vitest";
 import {
 	canEdit,
 	type EditResult,
@@ -11,7 +12,11 @@ import {
 	type WorkflowSnapshot,
 } from "./index";
 import { immutableGraph } from "./session";
-import { editingContract, readingContract } from "./session-contract";
+import {
+	editingContract,
+	expectFailure,
+	readingContract,
+} from "./session-contract";
 import { notifySubscribers } from "./subscribers";
 
 /** The confirmed text, and the steps whose evaluation failed. */
@@ -256,3 +261,26 @@ function lenient() {
 
 readingContract("Lenient", () => lenient().session);
 editingContract("Lenient", lenient);
+
+it("notices a backend that drops the results a failure does not affect", async () => {
+	const { session, edit, hold } = lenient();
+	const before = session.read();
+	const { fail } = hold();
+	const write = session.commit(edit());
+	fail();
+	await write;
+	const after = session.read();
+	const { graph, results } = after;
+	if (!results) throw Error("Expected results.");
+	const check = (state: SessionState) =>
+		expectFailure({ ...session, read: () => state }, before);
+	expect(() => check(after)).not.toThrow();
+	const dropped = { ...results, outputs: [] };
+	expect(() => check({ ...after, results: dropped })).toThrow();
+	expect(() => check({ ...after, results: undefined })).toThrow();
+	// Refreshed controls do not excuse it. They change a card but not its work.
+	const nodes = graph.nodes.map((node) => ({ ...node, label: "Refreshed" }));
+	expect(() =>
+		check({ ...after, graph: { ...graph, nodes }, results: dropped }),
+	).toThrow();
+});

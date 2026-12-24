@@ -1,123 +1,487 @@
 import { Buffer } from "node:buffer";
-import type {
-	GraphEdit,
-	GraphNode,
-	GraphSnapshot,
-	WorkflowSnapshot,
+import { EventEmitter } from "node:events";
+import {
+	type ComponentDescriptor,
+	type GraphEdit,
+	type GraphNode,
+	type GraphSnapshot,
+	type Preview,
+	type Step,
+	type TablePreview,
+	tablePreview,
+	type WorkflowSnapshot,
 } from "@analytics-studio/sdk";
-// Routing, request limits, ownership and planning are the server's own code.
-// Evaluation is simulated, because it needs an Enso engine. The rest of
-// openProject is copied by hand from server/enso/project.mjs and can drift: the
-// busy flag, history stacks, reply shapes, history conflicts and status refresh.
-// It does not simulate a rollback that fails (HTTP 503), stored files or live
-// argument choices, and its logs are always
-// empty, as the server's are, so log assertions prove nothing here.
+// Routing, request limits, ownership, planning, discovery and argument literals are
+// the server's own code, and so is the module that Enso tables opens with.
+// Evaluation is simulated, because it needs an Enso engine. The rest of openProject
+// is copied by hand from server/enso/project.mjs and can drift: the busy flag, history
+// stacks, reply shapes, history conflicts, status refresh and the loop that attaches
+// arguments and compatible sources to cards. The shape of a call is copied from
+// server/enso/graph.mjs, which needs the Enso parser.
+// It does not simulate a rollback that fails (HTTP 503), stored files or suggestions
+// that change. Its control version is therefore constant, and a query for live argument
+// choices is answered with none. Its logs are always empty, as the server's are, so
+// log assertions prove nothing here.
 // @ts-expect-error The server is plain JavaScript.
 import { discover, plan } from "../../server/enso/commands.mjs";
+// @ts-expect-error The server is plain JavaScript.
+import { callChoices, wireSources } from "../../server/enso/discovery.mjs";
+// @ts-expect-error The server is plain JavaScript.
+import { tripsSource as fixtureSource } from "../../server/enso/fixture.mjs";
+// @ts-expect-error The server is plain JavaScript.
+import { literalCode } from "../../server/enso/literals.mjs";
 // @ts-expect-error The server is plain JavaScript.
 import { projectRoutes } from "../../server/enso/transport.mjs";
 
 type Command =
 	| GraphEdit["commands"][number]
 	| { readonly kind: "setSource"; readonly source: string };
+/** What the server's planner returns for the command it accepted. */
+interface Plan {
+	readonly callee?: string;
+	readonly descriptor?: ComponentDescriptor;
+	readonly replacements?: readonly {
+		readonly target: { readonly nodeId: string; readonly portId: string };
+		readonly before: string;
+		readonly after: string;
+	}[];
+}
 interface Binding {
 	readonly id: string;
 	readonly name: string;
 	readonly expression: string;
+	/** Where the expression starts in the source. */
+	readonly from: number;
 }
 const opened = "trips = table\nrides = table\ncount = trips.row_count";
+/** The module that the server writes for Enso tables. */
+export const tripsSource: string = fixtureSource;
 const reverted = () =>
 	Object.assign(Error("Evaluation failed."), { code: "ENSO_EDIT_REVERTED" });
 
-/** One binding per line, such as `count = trips.row_count`. IDs follow names. */
-function parse(source: string, known: readonly Binding[], next: () => string) {
+const base = "Standard.Base.Data.";
+const tableType = "Standard.Table.Table.Table";
+const integerType = base + "Numbers.Integer";
+const range =
+	base +
+	"Index_Sub_Range.Index_Sub_Range | " +
+	base +
+	"Range.Range | " +
+	integerType;
+const textType = base + "Text.Text";
+/** A few suggestions in the form that the engine sends, taken from Standard.Table and
+ * Standard.Base 2026.1.1-dev. Evaluation only knows some of them. */
+const method = (
+	name: string,
+	returnType: string,
+	args: readonly object[],
+	header: readonly string[],
+	more: object = {},
+) => ({
+	type: "method",
+	module: "Standard.Table.Table",
+	selfType: tableType,
+	isStatic: false,
+	name,
+	returnType,
+	documentation: ["---", ...header, "---", ""].join("\n"),
+	arguments: [
+		{ name: "self", reprType: tableType, hasDefault: false },
+		...args,
+	],
+	...more,
+});
+const required = (name: string) => ({
+	hasDefault: true,
+	defaultValue: `Missing_Argument.throw "${name}"`,
+});
+const rows = {
+	name: "range",
+	reprType: range,
+	hasDefault: true,
+	defaultValue: "..First",
+};
+const problems = {
+	name: "on_problems",
+	reprType: "Standard.Base.Errors.Problem_Behavior.Problem_Behavior",
+	hasDefault: true,
+	defaultValue: "..Report_Warning",
+};
+const suggestions = {
+	currentVersion: 1,
+	// The picker opens on Suggested as soon as one component has a rank.
+	groups: ["Selections", "Metadata", "Calculations", "Values", "Input"].map(
+		(name) => ({ library: "Standard.Base", name }),
+	),
+	entries: [
+		method("take", tableType, [rows], ["group: Standard.Base.Selections"]),
+		method("drop", tableType, [rows], ["group: Standard.Base.Selections"]),
+		method(
+			"row_count",
+			integerType,
+			[],
+			["aliases: [count]", "group: Standard.Base.Metadata"],
+		),
+		method(
+			"zip",
+			tableType,
+			[
+				{ name: "right", reprType: tableType, ...required("right") },
+				{
+					name: "keep_unmatched",
+					reprType:
+						base +
+						"Boolean.Boolean | Standard.Base.Errors.Problem_Behavior.Report_Unmatched",
+					hasDefault: true,
+					defaultValue: "Report_Unmatched",
+				},
+				{
+					name: "right_prefix",
+					reprType: textType,
+					hasDefault: true,
+					defaultValue: "'Right '",
+				},
+				problems,
+			],
+			["aliases: [join by row position]", "group: Standard.Base.Calculations"],
+		),
+		method(
+			"set",
+			tableType,
+			[{ name: "value", reprType: textType, ...required("value") }, problems],
+			["group: Standard.Base.Values", "suggested: 3"],
+		),
+		method(
+			"new",
+			tableType,
+			[
+				{
+					name: "columns",
+					reprType: base + "Vector.Vector",
+					hasDefault: false,
+				},
+			],
+			["icon: table_edit"],
+			{ isStatic: true },
+		),
+		method(
+			"read",
+			"Any",
+			[{ name: "path", reprType: textType, ...required("path") }],
+			["group: Standard.Base.Input", "suggested: 1"],
+			{
+				module: "Standard.Base.Data",
+				selfType: "Standard.Base.Data",
+				isStatic: true,
+				reexport: "Standard.Base",
+			},
+		),
+	].map((suggestion, id) => ({ id, suggestion })),
+};
+
+/** One binding per line, such as `count = trips.row_count`, alone or in a main block
+ * that ends with a result. IDs follow names. */
+function parse(
+	source: string,
+	known: readonly Pick<Binding, "id" | "name">[],
+	next: () => string,
+) {
 	const bindings: Binding[] = [];
-	for (const line of source.split("\n")) {
-		if (!line.trim() || line.startsWith("#")) continue;
-		const [, name, expression] = /^(\w+) = (.+)$/.exec(line) ?? [];
+	const lines = source.split("\n");
+	const module = lines.some((l) => /^(main =|from |import )/.test(l));
+	const result = module
+		? lines.map((l) => /^ +\S/.test(l)).lastIndexOf(true)
+		: -1;
+	if (module && (!lines.includes("main =") || result < 0))
+		throw Error("Expected a single main block.");
+	let start = 0;
+	for (const [index, line] of lines.entries()) {
+		const at = start;
+		start += line.length + 1;
+		if (!line.trim() || line.trim().startsWith("#") || index === result)
+			continue;
+		if (module && /^(main =$|from |import )/.test(line)) continue;
+		const [, before = "", name, expression] =
+			/^( *(\w+) = )(.+)$/.exec(line) ?? [];
 		if (!name || !expression || bindings.some((b) => b.name === name))
 			throw reverted();
 		const id = known.find((b) => b.name === name)?.id ?? next();
-		bindings.push({ id, name, expression });
+		bindings.push({ id, name, expression, from: at + before.length });
 	}
 	return bindings;
 }
-const receiver = (bindings: readonly Binding[], b: Binding) =>
-	bindings.find((other) => b.expression.startsWith(other.name + "."));
+/** Split a call at the spaces that are not inside brackets or text. */
+function words(expression: string) {
+	const found = [""];
+	let depth = 0;
+	for (const [token] of expression.matchAll(/"(?:\\.|[^"\\])*"|./g)) {
+		if (token === "[" || token === "(") depth++;
+		if (token === "]" || token === ")") depth--;
+		if (token === " " && !depth) found.push("");
+		else found[found.length - 1] += token;
+	}
+	return found;
+}
+function analyse(expression: string, earlier: readonly Binding[]) {
+	const [callee = "", ...rest] = words(expression);
+	const [, receiver, name] = /^(\w+)\.(\w+)$/.exec(callee) ?? [];
+	let offset = callee.length;
+	const args = rest.map((word) => {
+		const [, label, code = word] = /^([a-z]\w*)=(.+)$/.exec(word) ?? [];
+		offset += 1 + word.length;
+		return {
+			name: label,
+			code,
+			offset: offset - code.length,
+			...(code.startsWith('"') && { text: JSON.parse(code) as string }),
+		};
+	});
+	return {
+		callee,
+		method: name,
+		receiver: earlier.find((b) => b.name === receiver),
+		args,
+	};
+}
+const scalar = (value: string | number): Preview => ({ kind: "scalar", value });
+function table(
+	columns: readonly [string, readonly (string | number | null)[]][],
+) {
+	const length = Math.max(0, ...columns.map(([, cells]) => cells.length));
+	return tablePreview(
+		columns.map(([label], i) => ({ id: "c" + i, label })),
+		Array.from({ length }, (_, row) => ({
+			id: "r" + row,
+			cells: columns.map(([, cells]) => cells[row] ?? null),
+		})),
+	);
+}
+function columnsOf({ columns, rows }: TablePreview) {
+	return columns.map(({ label }, i): [string, (string | number | null)[]] => [
+		label,
+		rows.map((row) => row.cells[i] ?? null),
+	]);
+}
+/** Run a handful of calls. Everything else is refused in the way that the server
+ * refuses what Enso cannot evaluate, even where Enso could. */
+function evaluateStep(
+	{ expression }: Binding,
+	earlier: readonly Binding[],
+	values: ReadonlyMap<string, Preview>,
+): Preview {
+	if (expression === "table") return table([["Trips", [384, 212]]]);
+	if (/^-?\d+$/.test(expression)) return scalar(Number(expression));
+	const { callee, method, receiver, args } = analyse(expression, earlier);
+	const argument = (name: string, position: number) =>
+		(
+			args.find((a) => a.name === name) ??
+			(args[position]?.name === undefined ? args[position] : undefined)
+		)?.code;
+	if (callee === "Table.new")
+		try {
+			return table(JSON.parse(argument("columns", 0) ?? ""));
+		} catch {
+			throw reverted();
+		}
+	const self = receiver && values.get(receiver.id);
+	if (self?.kind !== "table") throw reverted();
+	const count = argument("range", 0) ?? "1";
+	switch (method) {
+		case "row_count":
+			return scalar(self.rowCount);
+		case "take":
+		case "drop":
+			if (!/^\d+$/.test(count)) throw reverted();
+			return table(
+				columnsOf(self).map(([label, cells]) => [
+					label,
+					method === "take" ? cells.slice(0, +count) : cells.slice(+count),
+				]),
+			);
+		case "zip": {
+			const from = earlier.find((b) => b.name === argument("right", 0));
+			const right = from && values.get(from.id);
+			if (right?.kind !== "table") throw reverted();
+			const prefix = JSON.parse(argument("right_prefix", 1) ?? '"Right "');
+			const left = columnsOf(self);
+			return table([
+				...left,
+				...columnsOf(right).map(
+					([label, cells]): [string, (string | number | null)[]] => [
+						left.some(([l]) => l === label) ? prefix + label : label,
+						cells,
+					],
+				),
+			]);
+		}
+	}
+	throw reverted();
+}
 
-function rewrite(bindings: readonly Binding[], command: Command) {
+/** Replace one name wherever it is used as a reference. */
+const rename = (text: string, from: string, to: string) =>
+	text.replace(RegExp('"[^"]*"|\\b' + from + "\\b", "g"), (found) =>
+		found === from ? to : found,
+	);
+function callText(
+	{ callee = "", descriptor }: Plan,
+	values: readonly string[],
+) {
+	const parts = [callee];
+	let named = false;
+	for (const [i, argument] of (descriptor?.arguments ?? []).entries()) {
+		const value = values[i] ?? "";
+		named ||= !value || argument.editor === "feed";
+		if (!value) continue;
+		const code: string = literalCode(argument, value);
+		parts.push(named ? argument.label + "=" + code : code);
+	}
+	return parts.join(" ");
+}
+/** The source after one command that the server's planner accepted. */
+function rewrite(
+	source: string,
+	bindings: readonly Binding[],
+	command: Command,
+	check: Plan,
+) {
 	const target = (id: string) => {
 		const binding = bindings.find((b) => b.id === id);
 		if (!binding) throw Error("Unknown card.");
 		return binding;
 	};
-	const replace = (id: string, change: Partial<Binding>) =>
-		bindings.map((b) => (b.id === id ? { ...b, ...change } : b));
+	const replace = (id: string, expression: string) => {
+		const { from, expression: before } = target(id);
+		return (
+			source.slice(0, from) + expression + source.slice(from + before.length)
+		);
+	};
 	switch (command.kind) {
+		case "setSource":
+			return command.source;
 		case "rename": {
 			const { name } = target(command.nodeId);
 			if (bindings.some((b) => b.name === command.name))
 				throw Error("Name already exists.");
-			return replace(command.nodeId, { name: command.name }).map((b) =>
-				b.expression.startsWith(name + ".")
-					? { ...b, expression: command.name + b.expression.slice(name.length) }
-					: b,
-			);
+			return rename(source, name, command.name);
 		}
 		case "setExpression":
-			target(command.nodeId);
-			return replace(command.nodeId, { expression: command.expression });
-		case "setInput": {
-			if (command.binding.kind !== "connection") break;
-			const from = receiver(bindings, target(command.target.nodeId));
-			const to = target(command.binding.source.nodeId);
-			const { expression } = target(command.target.nodeId);
-			return replace(command.target.nodeId, {
-				expression: to.name + expression.slice(from?.name.length),
-			});
+			return replace(command.nodeId, command.expression);
+		case "configure":
+			return replace(command.nodeId, callText(check, command.values));
+		case "create": {
+			const last = bindings.at(-1);
+			const end = last ? last.from + last.expression.length : 0;
+			const indent = source.includes("main =") ? "    " : "";
+			const line =
+				indent + command.name + " = " + callText(check, command.values);
+			return source.slice(0, end) + "\n" + line + source.slice(end);
+		}
+		case "setInput":
+		case "swapInputs": {
+			// Both replacements of a swap can be in one expression.
+			const changed = new Map<string, string[]>();
+			for (const { target: port, after } of check.replacements ?? []) {
+				const { nodeId, portId } = port;
+				const text = changed.get(nodeId) ?? words(target(nodeId).expression);
+				const index =
+					portId === "self"
+						? 0
+						: portId.startsWith("#")
+							? Number(portId.slice(1))
+							: text.findIndex((w) => w.startsWith(portId + "="));
+				text[index] =
+					portId === "self"
+						? after + (text[0]?.slice(text[0].indexOf(".")) ?? "")
+						: portId.startsWith("#")
+							? after
+							: portId + "=" + after;
+				changed.set(nodeId, text);
+			}
+			const [[id, text] = []] = changed;
+			if (!id || !text || changed.size !== 1)
+				throw Error("The test double can only rewire one card.");
+			return replace(id, text.join(" "));
 		}
 	}
 	throw Error("The test double cannot evaluate " + command.kind + ".");
 }
 
-function openProject(editable: boolean, evaluate: () => Promise<void>) {
+function openProject(
+	editable: boolean,
+	initial: string,
+	evaluate: () => Promise<void>,
+) {
 	let count = 0;
 	const next = () => "node-" + ++count;
 	const graphId = crypto.randomUUID();
-	const session = { snapshot: { entries: [] } };
+	const session = { snapshot: suggestions };
 	function project(
 		source: string,
 		bindings: readonly Binding[],
 		revision: number,
 	) {
-		const nodes: GraphNode[] = bindings.map((b) => {
-			const from = receiver(bindings, b);
-			return {
+		const values = new Map<string, Preview>();
+		const nodes: (GraphNode & { call?: object })[] = [];
+		const steps: Step[] = [];
+		for (const [index, b] of bindings.entries()) {
+			const earlier = bindings.slice(0, index);
+			const { callee, method, receiver, args } = analyse(b.expression, earlier);
+			const result = evaluateStep(b, earlier, values);
+			values.set(b.id, result);
+			const input = (id: string, from: Binding, offset?: number) => ({
+				id,
+				type: nodes.find((n) => n.id === from.id)?.outputs[0]?.type ?? "Any",
+				role:
+					offset === undefined ? ("primary" as const) : ("secondary" as const),
+				required: true,
+				...(offset !== undefined && { offset }),
+				binding: {
+					kind: "connection" as const,
+					source: { nodeId: from.id, portId: "result" },
+				},
+			});
+			const inputs = receiver ? [input("self", receiver)] : [];
+			for (const [i, a] of args.entries()) {
+				const feed = earlier.find((e) => e.name === a.code);
+				if (feed) inputs.push(input(a.name ?? "#" + (i + 1), feed, a.offset));
+			}
+			nodes.push({
 				id: b.id,
 				name: b.name,
 				expression: b.expression,
-				inputs: from
-					? [
-							{
-								id: "self",
-								type: "Table",
-								role: "primary",
-								required: true,
-								binding: {
-									kind: "connection",
-									source: { nodeId: from.id, portId: "result" },
-								},
-							},
-						]
-					: [],
+				...(method && { call: { callee, args } }),
+				inputs,
 				outputs: [
 					{
 						id: "result",
-						type: b.expression === "table" ? "Table" : "Integer",
+						type: result.kind === "table" ? tableType : integerType,
 					},
 				],
-			};
-		});
+			});
+			steps.push({
+				id: b.id,
+				name: b.name,
+				expression: b.expression,
+				range: { from: b.from, to: b.from + b.expression.length },
+				...(receiver && {
+					member: {
+						argument: "self",
+						call: b.expression.slice(receiver.name.length + 1),
+					},
+				}),
+				result,
+				bindings: inputs.map(({ id: argument, offset = 0, binding }) => ({
+					argument,
+					offset,
+					stepId: binding.source.nodeId,
+					kind:
+						values.get(binding.source.nodeId)?.kind === "table"
+							? "table"
+							: "scalar",
+				})),
+			});
+		}
 		const graph: GraphSnapshot = {
 			graphId,
 			revision,
@@ -134,25 +498,26 @@ function openProject(editable: boolean, evaluate: () => Promise<void>) {
 					connect: true,
 				}),
 			},
-		};
-		const snapshot: WorkflowSnapshot = {
-			source,
-			logs: [],
-			steps: nodes.map(({ id, name, expression = "", inputs }) => ({
-				id,
-				name,
-				expression,
-				result: { kind: "scalar", value: expression.length },
-				bindings: inputs.flatMap(({ id: argument, binding }) =>
-					binding.kind === "connection"
-						? [{ argument, kind: "table", stepId: binding.source.nodeId }]
-						: [],
-				),
+			imports: ["Standard.Base", "Standard.Table", "Standard.Table.Table"],
+			importBindings: ["Standard.Base", "Standard.Table"].map((from) => ({
+				from,
+				hidden: [],
 			})),
-		};
+		} as GraphSnapshot;
+		if (editable) {
+			const connect = wireSources(suggestions, graph);
+			for (const node of nodes) {
+				if (!node.call) continue;
+				const descriptor = callChoices(session, graph, node)?.[0];
+				connect(node, descriptor);
+				if (descriptor?.arguments.length && !descriptor.unavailable)
+					Object.assign(node, { parameters: descriptor });
+			}
+		}
+		const snapshot: WorkflowSnapshot = { source, logs: [], steps };
 		return { bindings, graph, snapshot };
 	}
-	let state = project(opened, parse(opened, [], next), 0);
+	let state = project(initial, parse(initial, [], next), 0);
 	const past: (typeof state)[] = [];
 	const future: (typeof state)[] = [];
 	let busy = false;
@@ -160,6 +525,7 @@ function openProject(editable: boolean, evaluate: () => Promise<void>) {
 	const reply = () => ({
 		graph: state.graph,
 		snapshot: state.snapshot,
+		controlVersion: "1",
 		historyPosition: past.length,
 		canUndo: past.length > 0,
 		canRedo: future.length > 0,
@@ -170,6 +536,7 @@ function openProject(editable: boolean, evaluate: () => Promise<void>) {
 	}
 	return {
 		disconnected: false,
+		controlVersion: "1",
 		read: reply,
 		status({ revision }: { revision?: number }) {
 			if (!refreshed || busy || revision !== state.graph.revision) return;
@@ -180,7 +547,16 @@ function openProject(editable: boolean, evaluate: () => Promise<void>) {
 		refresh() {
 			refreshed = true;
 		},
-		discover: (query: unknown) => discover(session, state.graph, query),
+		discover(query: { controls?: unknown; search?: unknown }) {
+			if (query.controls)
+				return busy || !editable
+					? { kind: "unavailable", message: "Controls unavailable." }
+					: { kind: "controls", arguments: [] };
+			const result = discover(session, state.graph, query);
+			if (result.kind === "components" && !query.search)
+				result.version = suggestions.currentVersion;
+			return result;
+		},
 		async commit(edit: GraphEdit, upload?: unknown) {
 			if (busy)
 				return { status: "rejected", message: "An edit is in progress." };
@@ -194,31 +570,35 @@ function openProject(editable: boolean, evaluate: () => Promise<void>) {
 			const command = edit.commands[0] as Command;
 			busy = true;
 			try {
+				const { bindings: before } = state;
 				let source: string;
 				let bindings: readonly Binding[];
-				if (command.kind === "setSource") {
-					({ source } = command);
+				try {
+					source = rewrite(state.snapshot.source, before, command, check);
 					if (source === state.snapshot.source) return { status: "unchanged" };
-					bindings = parse(source, state.bindings, next);
-				} else {
-					try {
-						bindings = rewrite(state.bindings, command);
-					} catch (error) {
-						return { status: "rejected", message: (error as Error).message };
-					}
-					source = bindings
-						.map((b) => b.name + " = " + b.expression)
-						.join("\n");
+					const known =
+						command.kind === "rename"
+							? before.map((b) =>
+									b.id === command.nodeId ? { ...b, name: command.name } : b,
+								)
+							: before;
+					bindings = parse(source, known, next);
+				} catch (error) {
+					if ((error as { code?: string }).code) throw error;
+					return { status: "rejected", message: (error as Error).message };
 				}
 				const previous = state;
 				await apply(source, bindings);
 				past.push(previous);
 				future.length = 0;
+				const added =
+					command.kind === "create" &&
+					state.graph.nodes.find((n) => n.name === command.name);
 				return {
 					status: "committed",
 					revision: state.graph.revision,
 					description: check.description,
-					affected: check.affected,
+					affected: added ? [added.id] : check.affected,
 					...reply(),
 				};
 			} finally {
@@ -285,28 +665,34 @@ export function requestInProcess(
 		},
 	);
 	return new Promise<Response>((resolve, reject) => {
-		signal?.addEventListener("abort", () => reject(signal.reason));
 		let status = 500;
-		const response = {
+		// The server also listens for a client that leaves before its answer.
+		const response = Object.assign(new EventEmitter(), {
+			destroyed: false,
 			writeHead(code: number) {
 				status = code;
 			},
 			end(text: string) {
 				resolve(new Response(text, { status }));
 			},
-		};
+		});
+		signal?.addEventListener("abort", () => {
+			response.destroyed = true;
+			response.emit("close");
+			reject(signal.reason);
+		});
 		routes(request, response).catch(reject);
 	});
 }
 
 /** A stand-in for the local server. Pass `fetch` to the client under test. */
-export function ensoDouble({ editable = true } = {}) {
+export function ensoDouble({ editable = true, source = opened } = {}) {
 	const requests: { method: string; body: unknown }[] = [];
 	let stale = false;
 	let gate: Promise<void> | undefined;
 	let project: ReturnType<typeof openProject> | undefined;
 	async function start() {
-		project = openProject(editable, async () => {
+		project = openProject(editable, source, async () => {
 			const wait = gate;
 			gate = undefined;
 			await wait;

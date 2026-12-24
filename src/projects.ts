@@ -48,6 +48,10 @@ export interface Provider {
 	lastConfirmed?(): WorkflowSnapshot | undefined;
 }
 
+/** Tell the user how to reconnect the project they had open. */
+export function lostConnection(label: string) {
+	return `Connection lost. Switch projects and reopen ${label} from File.`;
+}
 // Project identity survives File switches, while each connection has its own owner.
 let closing: Promise<void> = Promise.resolve();
 let retryClose: (() => Promise<void>) | undefined;
@@ -174,11 +178,7 @@ function localProject(onLost?: () => void, project = tables): Project {
 				clearTimeout(timer);
 				onLost?.();
 			}
-			throw Error(
-				"Connection lost. Switch projects and reopen " +
-					project.label +
-					" from File.",
-			);
+			throw Error(lostConnection(project.label));
 		}
 	}
 	let controlVersion = "";
