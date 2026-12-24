@@ -162,10 +162,12 @@ test("newer column names honour ordering, special characters and their own choic
 	assert.ok(pick({}, broken).message);
 	assert.ok(pick({ "": { names: [] } }, broken).message);
 	// The table's columns are still worth offering.
-	assert.deepEqual(values(pick({ "": { names: ["a"] } }, broken).editor), [
-		"'a'",
-		"(expr '[a]')",
-	]);
+	for (const extra of [broken, {}, "broken"])
+		assert.deepEqual(values(pick({ "": { names: ["a"] } }, extra).editor), [
+			"'a'",
+			"(expr '[a]')",
+		]);
+	assert.ok(pick({}, {}).message);
 });
 
 test("an empty group is a valid list with nothing to choose", () => {

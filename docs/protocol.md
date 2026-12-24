@@ -35,7 +35,7 @@ page as a description, not a stable contract.
 | `/read`     | `{}`                                      | Project state. The client does not call this today.                                                                                   |
 | `/status`   | `{ revision? }`                           | `{ controlVersion?, graph? }`. `graph` appears when argument metadata changed for that revision.                                      |
 | `/source`   | `{}`                                      | `{ source }`, or `{}` before any edit is saved. The last saved source for the project key. Never starts, runs or closes a session.    |
-| `/discover` | `{ graphId, revision, context, search? }` | A `DiscoveryResult` from the SDK.                                                                                                     |
+| `/discover` | `{ graphId, revision, context, search? }` | A `DiscoveryResult` from the SDK, or a `ControlResult` for [live choices](#live-argument-choices).                                                                                                     |
 | `/commit`   | `{ graphId, baseRevision, commands }`     | An [edit result](#edit-results). See [commands](#commands) for what is accepted.                                                      |
 | `/undo`     | `{ graphId, baseRevision }`               | An edit result.                                                                                                                       |
 | `/redo`     | `{ graphId, baseRevision }`               | An edit result.                                                                                                                       |
@@ -53,12 +53,12 @@ previous result with every later page.
 
 `/discover` also accepts `controls` with an `append` context, and then no
 `search`. It holds the component `key`, the `feeds` already connected as
-`{ name, nodeId }` and an optional `draftName`. The answer is a
+`{ name, nodeId }` and, for a card not yet added, an optional `draftName`. The answer is a
 `ControlResult` from [discovery.ts](../sdk/src/discovery.ts). The engine
 evaluates code to answer, so the client asks for consent first. Closing the
 request cancels it. An edit cancels every running one.
 
-`controlVersion` in `/open`, `/status` and edit replies changes whenever
+`controlVersion` in `/open`, `/status` and committed edits changes whenever
 earlier choices may be out of date.
 
 ### File uploads
@@ -70,8 +70,8 @@ argument in the command's `values` and a display name. The value at that
 position must be the SDK's `selectedFile` placeholder. The server never uses
 the name as a path.
 
-The line is limited to 64 KiB and the file to 5 MiB. Larger bodies return
-413. Only the current owner can upload. Anyone else gets 409 before the
+The line is limited to 64 KiB and the file to 5 MiB. Going over either
+limit returns 413. A body without the newline returns 400. Only the current owner can upload. Anyone else gets 409 before the
 body is read.
 
 ### Project state
@@ -134,7 +134,7 @@ JSON object.
 | 403  | Not loopback, wrong origin, wrong method or content type, bad token.                                                                                                            |
 | 404  | Unknown endpoint.                                                                                                                                                               |
 | 409  | Another owner holds the session, the session is closing, no session is open (including after idle expiry), the token has already sent `/close`, or the engine has disconnected. |
-| 413  | Body larger than 64 KiB.                                                                                                                                                        |
+| 413  | Body over its size limit. See [file uploads](#file-uploads) for the larger one.                                                                                                 |
 | 503  | The engine failed or the server is stopping. The session is closed, except when `/source` fails.                                                                                |
 
 ## Session rules
