@@ -1,6 +1,6 @@
 import type {
+	EvaluationState,
 	Preview,
-	SessionState,
 	SourceDraftEditor,
 	Step,
 	WorkflowSession,
@@ -114,7 +114,7 @@ export function Workflow({
 	sourceRevision,
 }: {
 	snapshot: WorkflowSnapshot;
-	editing?: { session: WorkflowSession; state: SessionState };
+	editing?: { session: WorkflowSession; state: EvaluationState };
 	sourceEditor?: SourceDraftEditor;
 	sourceRevision?: number;
 }) {

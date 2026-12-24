@@ -1,4 +1,9 @@
-import type { GraphSnapshot, PortRef, Preview } from "./index";
+import type {
+	GraphSnapshot,
+	PortRef,
+	Preview,
+	WorkflowSnapshot,
+} from "./index";
 
 export interface OutputResult {
 	readonly output: PortRef;
@@ -98,6 +103,16 @@ function copy(preview: Preview): Preview {
 			),
 		),
 	});
+}
+
+/** Results embedded in steps that each expose a single output called result. */
+export function stepResults(snapshot: WorkflowSnapshot): OutputResult[] {
+	return snapshot.steps
+		.filter((step) => !step.blocked)
+		.map((step) => ({
+			output: { nodeId: step.id, portId: "result" },
+			preview: step.result,
+		}));
 }
 
 export function projectResults(

@@ -8,7 +8,8 @@
 	},
 	"exports": {
 		".": "./src/index.ts",
-		"./example": "./src/example.ts"
+		"./example": "./src/example.ts",
+		"./session-contract": "./src/session-contract.ts"
 	},
 	"scripts": {
 		"test": "vitest run",

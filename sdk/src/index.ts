@@ -4,14 +4,18 @@ export * from "./discovery";
 export { DraftSession, type ObservableEditor, SourceConflict } from "./draft";
 export * from "./edits";
 export * from "./graph";
+export { readOnlySession } from "./read-only-session";
 export {
 	type GraphExecution,
 	type GraphResults,
 	type OutputResult,
 	resultFor,
+	stepResults,
 } from "./results";
 export * from "./search";
 export { StructuredGraph } from "./structured";
+export { structuredSession } from "./structured-session";
+export * from "./studio-session";
 
 import type { TablePreview } from "./table";
 
@@ -24,11 +28,11 @@ export {
 	tablePreview,
 } from "./table";
 
-import type { SessionState, WorkflowSession } from "./session";
+import type { EvaluationState, WorkflowSession } from "./session";
 
 export {
 	type EvaluationAdapter,
-	type SessionState,
+	type EvaluationState,
 	WorkflowSession,
 } from "./session";
 
@@ -41,7 +45,7 @@ export interface SourceDraftEditor {
 	applySource(
 		source: string,
 		baseRevision: number,
-	): Promise<Pick<SessionState, "revision" | "snapshot">>;
+	): Promise<Pick<EvaluationState, "revision" | "snapshot">>;
 }
 
 export interface ConnectionTarget {

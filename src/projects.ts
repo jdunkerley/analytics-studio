@@ -2,11 +2,11 @@ import type {
 	ComponentSearch,
 	DiscoveryRequest,
 	DiscoveryResult,
+	EvaluationState,
 	GraphDiscovery,
 	GraphEditor,
 	GraphSnapshot,
 	ObservableEditor,
-	SessionState,
 	SourceDraftEditor,
 	WorkflowClient,
 	WorkflowSnapshot,
@@ -240,7 +240,7 @@ function localProject(onLost?: () => void, project = tables): Project {
 	let canUndo = false,
 		canRedo = false;
 	const listeners = new Set<() => void>();
-	let state: SessionState;
+	let state: EvaluationState;
 	function update(data: {
 		graph: GraphSnapshot;
 		snapshot: WorkflowSnapshot;

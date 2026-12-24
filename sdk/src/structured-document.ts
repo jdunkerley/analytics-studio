@@ -211,6 +211,7 @@ export function project(
 		const node: GraphNode = {
 			id: item.id,
 			name: item.name,
+			label: spec.label,
 			inputs: spec.inputs.map((port, i) =>
 				binding(item, port, item.values[i], items),
 			),

@@ -1,5 +1,5 @@
 import type {
-	SessionState,
+	EvaluationState,
 	Step,
 	WorkflowSession,
 } from "@analytics-studio/sdk";
@@ -78,7 +78,7 @@ function coordinates(source: string, range: Step["range"]) {
 	return { anchor: offset(range.from), head: offset(range.to) };
 }
 
-type DocumentState = Pick<SessionState, "snapshot" | "source"> & {
+type DocumentState = Pick<EvaluationState, "snapshot" | "source"> & {
 	status?: string;
 };
 

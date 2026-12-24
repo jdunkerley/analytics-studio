@@ -1,0 +1,260 @@
+import { expect, it } from "vitest";
+import type { GraphEdit, SessionCore, SessionState } from "./index";
+
+/** Backends that connect first can return a promise. */
+type Open<T> = () => T | Promise<T>;
+
+/** Rules for every session, including read-only projects. Each call opens a new one. */
+export function readingContract(name: string, open: Open<SessionCore>) {
+	it(`${name}: returns the same state until something changes`, async () => {
+		const session = await open();
+		expect(session.read()).toBe(session.read());
+		expect(session.read().connection).toBe("open");
+	});
+	it(`${name}: only shows results for the current graph and revision`, async () => {
+		const { graph, results } = (await open()).read();
+		if (!results) return;
+		expect(results.graphId).toBe(graph.graphId);
+		expect(results.revision).toBe(graph.revision);
+	});
+	it(`${name}: agrees with its graph on execution and history`, async () => {
+		const { capabilities, graph } = (await open()).read();
+		expect(capabilities.execution).toBe(graph.capabilities.execution);
+		expect(capabilities.history).toBe(graph.capabilities.history);
+	});
+	it(`${name}: refuses discovery against another graph or revision`, async () => {
+		const session = await open();
+		const { graphId, revision } = session.read().graph;
+		const context = { kind: "source" } as const;
+		for (const stale of [
+			{ graphId, revision: revision + 1, context },
+			{ graphId: graphId + "-other", revision, context },
+		])
+			expect(await session.discover(stale)).toEqual({ kind: "conflict" });
+	});
+	it(`${name}: closes once, stays readable and refuses discovery`, async () => {
+		const session = await open();
+		const { graph } = session.read();
+		session.close();
+		session.close();
+		expect(session.read().connection).toBe("closed");
+		expect(session.read().graph).toBe(graph);
+		expect(session.read()).toBe(session.read());
+		expect(
+			await session.discover({
+				graphId: graph.graphId,
+				revision: graph.revision,
+				context: { kind: "source" },
+			}),
+		).toEqual({ kind: "conflict" });
+	});
+}
+
+export interface EditingFixture {
+	readonly session: SessionCore;
+	/** A new edit that succeeds against the current revision. */
+	edit(): GraphEdit;
+	/** A well-formed edit against the current revision that the backend refuses. */
+	refused(): GraphEdit;
+	/** A new edit with several commands. Omit if the backend takes one at a time. */
+	batch?(): GraphEdit;
+}
+
+/** Record what subscribers see during one action. Sessions isolate subscriber
+ * errors, so a failed assertion inside the listener would be lost. */
+function follow(session: SessionCore) {
+	const before = session.read();
+	const states: SessionState[] = [];
+	const stop = session.subscribe(() => {
+		states.push(session.read());
+	});
+	return () => {
+		stop();
+		for (const { graph, results } of states)
+			if (results) expect(results.revision).toBe(graph.revision);
+		// A pending write may be announced first. The change then arrives whole, once and last.
+		const waiting = states.slice(0, -1);
+		for (const state of waiting) {
+			expect(state.graph).toBe(before.graph);
+			expect(state.history).toEqual(before.history);
+		}
+		const last = states.at(-1);
+		expect(last).toBe(session.read());
+		expect(last?.graph).not.toBe(before.graph);
+		expect(last?.history).not.toEqual(before.history);
+	};
+}
+async function undoAndRedo(
+	session: SessionCore,
+	edit: GraphEdit,
+	first: SessionState["graph"]["nodes"],
+) {
+	const { position } = session.read().history;
+	expect((await session.commit(edit)).status).toBe("committed");
+	const after = session.read().graph.nodes;
+	for (const action of ["undo", "redo"] as const) {
+		const undone = action === "undo";
+		const { revision } = session.read().graph;
+		const checkAnnounced = follow(session);
+		const result = await session[action]();
+		checkAnnounced();
+		const state = session.read();
+		expect(state.history).toEqual({
+			position: undone ? position : position + 1,
+			canUndo: !undone,
+			canRedo: undone,
+		});
+		expect(state.graph.revision).toBeGreaterThan(revision);
+		expect(state.graph.nodes).toEqual(undone ? first : after);
+		expect(result).toMatchObject({
+			status: "committed",
+			revision: state.graph.revision,
+		});
+	}
+}
+
+/** Rules for every session that accepts graph edits. Each call opens a new one. */
+export function editingContract(name: string, open: Open<EditingFixture>) {
+	it(`${name}: publishes one new revision for a committed edit`, async () => {
+		const { session, edit } = await open();
+		const before = session.read().graph;
+		const { position } = session.read().history;
+		const checkAnnounced = follow(session);
+		const result = await session.commit(edit());
+		checkAnnounced();
+		const { graph, history } = session.read();
+		expect(result).toMatchObject({
+			status: "committed",
+			revision: graph.revision,
+		});
+		expect(graph.revision).toBeGreaterThan(before.revision);
+		expect(history.position).toBe(position + 1);
+	});
+	it(`${name}: previews without changing or announcing anything`, async () => {
+		const { session, edit, refused } = await open();
+		const before = session.read();
+		let notified = 0;
+		session.subscribe(() => {
+			notified++;
+		});
+		expect((await session.preview(edit())).status).toBe("ready");
+		expect((await session.preview(refused())).status).toBe("rejected");
+		expect(session.read()).toBe(before);
+		expect(notified).toBe(0);
+	});
+	it(`${name}: undoes and redoes an edit as one step under new revisions`, async () => {
+		const { session, edit } = await open();
+		const first = session.read().graph.nodes;
+		expect(await session.undo()).toEqual({ status: "unchanged" });
+		expect(await session.redo()).toEqual({ status: "unchanged" });
+		await undoAndRedo(session, edit(), first);
+	});
+	it(`${name}: undoes and redoes a batch as one step`, async (test) => {
+		const { session, batch } = await open();
+		if (!batch) return test.skip("This backend takes one command at a time.");
+		const edit = batch();
+		expect(edit.commands.length).toBeGreaterThan(1);
+		await undoAndRedo(session, edit, session.read().graph.nodes);
+	});
+	it(`${name}: conflicts and stays silent after closing`, async () => {
+		const { session, edit } = await open();
+		await session.commit(edit());
+		const next = edit();
+		let notified = 0;
+		session.subscribe(() => {
+			notified++;
+		});
+		session.close();
+		const { graph } = session.read();
+		const conflict = { status: "conflict", revision: graph.revision };
+		expect(await session.preview(next)).toEqual(conflict);
+		expect(await session.commit(next)).toEqual(conflict);
+		expect(await session.undo()).toEqual(conflict);
+		expect(await session.redo()).toEqual(conflict);
+		expect(session.read().graph).toBe(graph);
+		expect(notified).toBe(0);
+	});
+	it(`${name}: isolates a failing subscriber and honours unsubscribing`, async () => {
+		const { session, edit } = await open();
+		let notified = 0;
+		const failing = session.subscribe(() => {
+			throw Error("Subscriber failed.");
+		});
+		const leave = session.subscribe(() => {
+			notified++;
+		});
+		expect((await session.commit(edit())).status).toBe("committed");
+		expect(notified).toBeGreaterThan(0);
+		const count = notified;
+		failing();
+		leave();
+		expect((await session.commit(edit())).status).toBe("committed");
+		expect(notified).toBe(count);
+	});
+	it(`${name}: refuses another graph or revision without changing anything`, async () => {
+		const { session, edit } = await open();
+		const before = session.read();
+		const valid = edit();
+		for (const stale of [
+			{ ...valid, graphId: valid.graphId + "-other" },
+			{ ...valid, baseRevision: valid.baseRevision + 1 },
+		]) {
+			expect((await session.preview(stale)).status).toBe("conflict");
+			expect((await session.commit(stale)).status).toBe("conflict");
+		}
+		expect(session.read()).toBe(before);
+	});
+	it(`${name}: applies only one of two edits made from the same revision`, async () => {
+		const { session, edit } = await open();
+		const { position } = session.read().history;
+		// Local backends apply at once, so build both edits first.
+		const edits = [edit(), edit()];
+		const results = await Promise.all(edits.map((e) => session.commit(e)));
+		expect(results.map((r) => r.status).sort()).toEqual([
+			"committed",
+			"conflict",
+		]);
+		expect(session.read().history.position).toBe(position + 1);
+	});
+	it(`${name}: refuses an edit resubmitted after it was applied`, async () => {
+		const { session, edit } = await open();
+		const applied = edit();
+		expect((await session.commit(applied)).status).toBe("committed");
+		const before = session.read();
+		expect((await session.preview(applied)).status).toBe("conflict");
+		expect((await session.commit(applied)).status).toBe("conflict");
+		expect(session.read()).toBe(before);
+	});
+	it(`${name}: resolves a refused edit with a reason and keeps the document`, async () => {
+		const { session, edit, refused } = await open();
+		const first = session.read().graph.nodes;
+		await session.commit(edit());
+		const { graph, history } = session.read();
+		const result = await session.commit(refused());
+		if (result.status !== "rejected") throw Error(result.status);
+		expect(result.message.trim()).not.toBe("");
+		expect(session.read().graph.nodes).toEqual(graph.nodes);
+		expect(session.read().history).toEqual(history);
+		// A refused edit must not leave a hidden step in front of the real one.
+		expect((await session.undo()).status).toBe("committed");
+		expect(session.read().graph.nodes).toEqual(first);
+		expect(await session.undo()).toEqual({ status: "unchanged" });
+	});
+	it(`${name}: reports the undo's own revision when a subscriber edits during it`, async () => {
+		const { session, edit } = await open();
+		await session.commit(edit());
+		const { revision } = session.read().graph;
+		let nested: Promise<unknown> | undefined;
+		session.subscribe(() => {
+			if (!nested && !session.read().pending && !session.read().history.canUndo)
+				nested = session.commit(edit());
+		});
+		const result = await session.undo();
+		await nested;
+		expect(nested).toBeDefined();
+		expect(result).toMatchObject({
+			status: "committed",
+			revision: revision + 1,
+		});
+	});
+}

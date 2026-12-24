@@ -1,11 +1,12 @@
 import {
 	graphEdges,
+	stepResults,
 	WorkflowSession,
 	type WorkflowSnapshot,
 } from "@analytics-studio/sdk";
 import { evaluateBikeTrips } from "@analytics-studio/sdk/example";
 import { expect, it } from "vitest";
-import { bikeGraph, bikeResults } from "./bike-graph";
+import { bikeGraph } from "./bike-graph";
 import { bindings } from "./bike-project";
 import { parseBikeSource, patchBikeSource } from "./bike-source";
 
@@ -32,7 +33,7 @@ function snapshot(source: string): WorkflowSnapshot {
 }
 it("projects stable Bike identities across rename and undo without exposing draft revisions", async () => {
 	const session = new WorkflowSession(snapshot(example.source), {
-		results: bikeResults,
+		results: stepResults,
 		graph: (doc) => bikeGraph("test", doc),
 		patch: patchBikeSource,
 		evaluate: async (source) => snapshot(source),
