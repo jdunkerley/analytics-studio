@@ -850,39 +850,41 @@ _The existing UI_, which proves the client and server but not the adapter:
 
 - [x] `e2e/enso.spec.ts` with `STUDIO_ENSO_EDIT` unset, for the restricted
       preview.
-- [ ] The same file with `STUDIO_ENSO_EDIT=1`, for the two live editing
-      scenarios. **Owner.** This opens the endpoint that runs any Enso code.
+- [x] The same file with `STUDIO_ENSO_EDIT=1`, for the live editing scenarios.
+      This opens the endpoint that runs any Enso code. The owner authorised it
+      for that run.
 
-_By hand._ **Owner.** Each needs timing or a fault that the test does not
-create. The recipes extend `src/enso-engine.test.ts` and have not been tried:
+_By hand._ Each needs timing or a fault that the test does not create. The
+recipes extend `src/enso-engine.test.ts`. Edits in them must use literals or
+method calls. The server refuses an operator expression such as
+`trips.row_count + 7` before it reaches the engine, so it tests nothing here.
 
-- [ ] A rollback that fails, which ends the session as a lost connection.
+- [x] A rollback that fails, which ends the session as a lost connection.
       Start an edit that Enso cannot evaluate, without awaiting it. End the
       `enso` process that the test started once the server has sent the
       reversing edit. The edit is `rejected` and `connection` becomes `lost`.
       Ending the engine earlier, during the evaluation, skips the rollback.
-- [ ] Status checks during a run longer than five seconds. Suspend that
+- [x] Status checks during a run longer than five seconds. Suspend that
       process for about eight seconds during an edit, then resume it. The
       session stays `pending` and `open`, and the edit commits.
-- [ ] A second write while one runs. Start one edit and call `commit` again.
+- [x] A second write while one runs. Start one edit and call `commit` again.
       The second returns `conflict` and sends nothing. Separately, keep the
       headers of a request in the `fetch` stub and send a second `/commit` with
       them. The server answers "An edit is in progress."
-- [ ] Closing during a run, then reopening. Start an edit, close the session
+- [x] Closing during a run, then reopening. Start an edit, close the session
       and call `openEnsoSession` again without reloading the modules. It
       opens the last source that the server saved.
 
-Evidence, with cloud and database credentials removed from the environment
-and `STUDIO_ENSO_EDIT` unset. No engine process or temporary project was left
-behind by any run. These runs predate the merge of the #70 work from `main`,
-which changed the client and the server. Repeat all three commands on the merged
-branch before this slice merges.
+Evidence from 24 December 2026, on 24ae47c after merging `main`, with engine
+2026.1.1-dev on Windows:
 
-| Command                                        | Time | Result                                               |
-| ---------------------------------------------- | ---- | ---------------------------------------------------- |
-| `pnpm exec vitest run src/enso-engine.test.ts` | 31 s | 1 passed                                             |
-| `pnpm test:server`                             | 59 s | 206 passed, none skipped                             |
-| `pnpm exec playwright test e2e/enso.spec.ts`   | 36 s | 1 passed, 2 skipped (they need `STUDIO_ENSO_EDIT=1`) |
+| Check                                                     | Result                   |
+| --------------------------------------------------------- | ------------------------ |
+| `pnpm exec vitest run src/enso-engine.test.ts`            | 1 passed                 |
+| `pnpm test:server`                                        | 318 passed, none skipped |
+| `e2e/enso.spec.ts` with `STUDIO_ENSO_EDIT` unset          | 1 passed                 |
+| `e2e/enso.spec.ts` with `STUDIO_ENSO_EDIT=1`              | 6 passed                 |
+| The four cases by hand, as eight variants run three times | 24 of 24 matched         |
 
 ### 4. Interaction suite on today's UI
 
