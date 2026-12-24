@@ -27,7 +27,9 @@ export async function openResults(session) {
 	const project = new DistributedProject(session.indexDoc);
 	const doc = project.visualizationsDoc;
 	if (!doc) throw Error("Enso visualizations are unavailable.");
-	const provider = session.attach(doc, doc.guid);
+	// Enso can stop sending updates on a connection that still answers syncs.
+	// Ask for missed previews regularly. An up-to-date reply is a few bytes.
+	const provider = session.attach(doc, doc.guid, { resyncInterval: 1000 });
 	const vis = new Visualizations(doc);
 	let closed = false,
 		destroyed = false;

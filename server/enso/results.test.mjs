@@ -41,6 +41,92 @@ async function createView(t) {
 	}));
 	return { view, nodes, provider, vis: new Visualizations(doc) };
 }
+test("previews arrive when the server answers syncs but stops sending updates", {
+	...upstream,
+	timeout: 10000,
+}, async (t) => {
+	const { Doc, Visualizations, DistributedProject, ...lib } = await withTooling(
+		async (app) => ({
+			...(await import(`${app}ydoc-shared/node_modules/yjs/dist/yjs.mjs`)),
+			...(await import(`${app}ydoc-shared/dist/visualizations.js`)),
+			...(await import(`${app}ydoc-shared/dist/yjsModel.js`)),
+			...(await import(
+				`${app}gui/node_modules/y-websocket/src/y-websocket.js`
+			)),
+			sync: await import(`${app}gui/node_modules/y-protocols/sync.js`),
+			encoding: await import(`${app}gui/node_modules/lib0/encoding.js`),
+			decoding: await import(`${app}gui/node_modules/lib0/decoding.js`),
+		}),
+	);
+	const { WebsocketProvider, sync, encoding, decoding } = lib;
+	const server = new Doc();
+	// Enso can apply client updates and answer syncs without broadcasting.
+	class SilentSocket {
+		OPEN = 1;
+		readyState = 0;
+		constructor() {
+			queueMicrotask(() => {
+				this.readyState = 1;
+				this.onopen();
+			});
+		}
+		send(data) {
+			const decoder = decoding.createDecoder(new Uint8Array(data));
+			if (decoding.readVarUint(decoder) !== 0) return;
+			const encoder = encoding.createEncoder();
+			encoding.writeVarUint(encoder, 0);
+			sync.readSyncMessage(decoder, encoder, server, null);
+			if (encoding.length(encoder) > 1)
+				queueMicrotask(() =>
+					this.onmessage({ data: encoding.toUint8Array(encoder) }),
+				);
+		}
+		close() {
+			this.readyState = 3;
+		}
+	}
+	const indexDoc = new Doc(),
+		doc = new Doc();
+	new DistributedProject(indexDoc).adoptVisualizationsDoc(doc);
+	const view = await openResults({
+		indexDoc,
+		contextId: crypto.randomUUID(),
+		attach: (target, room, options) =>
+			new WebsocketProvider("ws://enso.test", room, target, {
+				disableBc: true,
+				WebSocketPolyfill: SilentSocket,
+				...options,
+			}),
+		on: () => () => {},
+	});
+	t.after(() => {
+		view.close();
+		indexDoc.destroy();
+	});
+	const answers = new Visualizations(server);
+	answers.slots.observeDeep(() => {
+		for (const slot of answers.entries())
+			if (slot.status === "pending")
+				queueMicrotask(() =>
+					answers.recordResponse(
+						slot.requestId,
+						new TextEncoder().encode("42"),
+					),
+				);
+	});
+	const nodes = [
+		{
+			id: crypto.randomUUID(),
+			outputs: [{ id: "result", type: "Integer" }],
+		},
+	];
+	// Later reads use the same connection, so it must keep recovering.
+	for (let i = 0; i < 2; i++) {
+		const late = AbortSignal.timeout(4000);
+		const [result] = await view.read({ nodes }, late);
+		assert.deepEqual(result.preview, decodePreview(42));
+	}
+});
 test(
 	"a lost visualization connection rejects reads and releases slots",
 	upstream,
