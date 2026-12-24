@@ -67,6 +67,8 @@ export class CallSession {
 	/** Steps forward since then, by revision, with the calls that each takes from Redo if
 	 * it turns out to be a new edit. */
 	private readonly unexplained = new Map<number, readonly CallDraft[]>();
+	/** Told once every step forward is explained. */
+	private readonly waiting = new Set<() => void>();
 	// Counts changes of revision, position or project, but not of metadata alone.
 	private moves = 0;
 	constructor(graph?: GraphSnapshot, position = 0) {
@@ -188,13 +190,24 @@ export class CallSession {
 	endRedo = (request: object, landed?: number) => {
 		this.redoRequests.delete(request);
 		if (landed !== undefined) this.unexplained.delete(landed);
-		if (this.redoRequests.size || !this.unexplained.size) return;
-		const replaced = new Set([...this.unexplained.values()].flat());
-		this.unexplained.clear();
-		this.publish({
-			removed: this.state.removed.filter((c) => !replaced.has(c)),
-		});
+		if (!this.redoRequests.size && this.unexplained.size) {
+			const replaced = new Set([...this.unexplained.values()].flat());
+			this.unexplained.clear();
+			this.publish({
+				removed: this.state.removed.filter((c) => !replaced.has(c)),
+			});
+		}
+		if (this.unexplained.size) return;
+		for (const resume of this.waiting) resume();
+		this.waiting.clear();
 	};
+	/** Wait until it is known which edits the last steps forward were, if it is not. */
+	explained(): Promise<void> | undefined {
+		if (!this.unexplained.size) return;
+		return new Promise((resolve) => {
+			this.waiting.add(resolve);
+		});
+	}
 	/** A later draft becomes eligible after its preceding confirmed Redo. When this returns
 	 * false, that Redo is `request` until `endRedo` says how it ended. */
 	restore = (request: object) => {

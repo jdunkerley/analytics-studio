@@ -290,15 +290,16 @@ it("drops an undone call when a new edit lands before a redo is refused", async 
 	await session.undo();
 	const redo = session.redo();
 	await add();
-	// Nothing may bring back a call that the edit may have replaced.
+	// This waits to know what the edit replaced, and may not bring any of that back.
 	const again = session.redo();
 	expect(session.read().calls.drafts.map((c) => c.id)).toEqual([kept]);
 	// Taken away after the edit landed, so the edit did not replace it.
 	session.calls.discard(kept);
 	for (const answer of answers) answer();
 	expect((await redo).status).toBe("rejected");
-	expect((await again).status).toBe("rejected");
-	expect(session.read().calls.removed.map((c) => c.id)).toEqual([kept]);
+	expect((await again).status).toBe("committed");
+	expect(session.read().calls.drafts.map((c) => c.id)).toEqual([kept]);
+	expect(session.read().calls.removed).toEqual([]);
 	expect(session.read().graph.nodes).toHaveLength(1);
 });
 it("keeps an undone call when two redos before it overlap and both land", async () => {
@@ -344,6 +345,85 @@ it("keeps an undone call when the first of two redos lands alone", async () => {
 	answers[0]?.();
 	expect((await first).status).toBe("committed");
 	expect(session.read().calls.removed).toHaveLength(1);
+});
+/** An edit, then a waiting call, then another edit, all undone. */
+async function undoneAroundCall(
+	patch?: (core: SessionCore) => Partial<SessionCore>,
+) {
+	const { session, add } = open(patch);
+	await add();
+	await session.calls.start(choice);
+	await add();
+	for (let i = 0; i < 3; i++) await session.undo();
+	/** Confirmed edits and waiting calls that are back. */
+	const back = () => {
+		const { graph, calls } = session.read();
+		return [graph.nodes.length, calls.drafts.length];
+	};
+	expect(back()).toEqual([0, 0]);
+	return { session, back };
+}
+it("redoes a call between two edits in order when two redos overlap", async () => {
+	const { session, back } = await undoneAroundCall();
+	const redos = [session.redo(), session.redo()];
+	for (const redo of redos) expect((await redo).status).toBe("committed");
+	expect(back()).toEqual([1, 1]);
+	expect((await session.redo()).status).toBe("committed");
+	expect(back()).toEqual([2, 1]);
+});
+it("keeps that order when a redo has landed and its answer comes later", async () => {
+	let answer = () => {};
+	const { session, back } = await undoneAroundCall((core) => ({
+		async redo() {
+			const result = await core.redo();
+			await new Promise<void>((done) => {
+				answer = done;
+			});
+			return result;
+		},
+	}));
+	const redos = [session.redo()];
+	await vi.waitFor(() => expect(back()).toEqual([1, 0]));
+	redos.push(session.redo());
+	answer();
+	for (const redo of redos) expect((await redo).status).toBe("committed");
+	expect(back()).toEqual([1, 1]);
+	const last = session.redo();
+	await vi.waitFor(() => expect(back()).toEqual([2, 1]));
+	answer();
+	expect((await last).status).toBe("committed");
+});
+it("keeps that order when the backend refuses a redo while another is on its way", async () => {
+	let arrive = () => {};
+	let running = false;
+	const { session, back } = await undoneAroundCall((core) => ({
+		async redo() {
+			if (running) return { status: "conflict", revision: 0 };
+			running = true;
+			await new Promise<void>((done) => {
+				arrive = done;
+			});
+			running = false;
+			return core.redo();
+		},
+	}));
+	const first = session.redo();
+	expect((await session.redo()).status).toBe("conflict");
+	arrive();
+	expect((await first).status).toBe("committed");
+	expect((await session.redo()).status).toBe("committed");
+	expect(back()).toEqual([1, 1]);
+});
+it("restores a call for a subscriber that redoes on hearing of the edit before it", async () => {
+	const { session, back } = await undoneAroundCall();
+	let again: ReturnType<typeof session.redo> | undefined;
+	const leave = session.subscribe(() => {
+		again ??= session.redo();
+	});
+	await session.redo();
+	leave();
+	expect((await again)?.status).toBe("committed");
+	expect(back()).toEqual([1, 1]);
 });
 it("forgets a redo that failed without an answer", async () => {
 	let fail = true;

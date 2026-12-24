@@ -46,6 +46,10 @@ export function createStudioSession(core: SessionCore): StudioSession {
 		action: "undo" | "redo",
 		confirm: () => Promise<EditResult>,
 	): Promise<EditResult> {
+		// While a step forward is not known to be a redo, neither is what comes next.
+		if (action === "redo")
+			for (let wait = calls.explained(); wait; wait = calls.explained())
+				await wait;
 		const { revision } = state.graph;
 		// Marks the confirmed redo that this step asks for, if a removed call waits for it.
 		const request = {};

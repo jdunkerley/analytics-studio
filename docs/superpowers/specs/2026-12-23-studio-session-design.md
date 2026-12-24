@@ -378,7 +378,9 @@ So a wire edit made after a call was started is undone first, and the call
 becomes eligible after that. `redo()` mirrors this. A removed call returns once
 the confirmed edits before it have been redone, and a new confirmed edit
 forgets the removed calls. While a redo runs, a step forward is only taken for that redo
-once it reports `committed` at that revision. `history.canUndo` accounts for both.
+once it reports `committed` at that revision. A second `redo()` waits for that answer, so
+that a call comes back before the edits that followed it. `history.canUndo` accounts for
+both.
 
 ### Code drafts
 

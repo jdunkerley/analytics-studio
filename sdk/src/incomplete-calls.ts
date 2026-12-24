@@ -466,6 +466,10 @@ export class IncompleteCalls implements CallActions {
 	redo(request: object) {
 		return this.store.restore(request);
 	}
+	/** Wait for a redo that has landed to say so. Returns nothing if there is none. */
+	explained() {
+		return this.store.explained();
+	}
 	/** Say where that step landed, or nothing if it did not happen. */
 	endRedo(request: object, landed?: number) {
 		this.store.endRedo(request, landed);
