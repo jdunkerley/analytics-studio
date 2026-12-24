@@ -131,8 +131,10 @@ function columnEditor(raw, depth, context) {
 }
 /** Skip broken choices, but report an argument left with nothing to offer. */
 function validChoices(values, depth, context, others = 0) {
-	const broken = [];
-	const offered = choices(values, depth, { ...context, broken });
+	const broken = Array.isArray(values) ? [] : [Error("Invalid choices.")];
+	const offered = broken.length
+		? []
+		: choices(values, depth, { ...context, broken });
 	if (broken.length && !offered.length && !others) throw broken[0];
 	return offered;
 }
