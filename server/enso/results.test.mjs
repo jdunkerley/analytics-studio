@@ -178,6 +178,27 @@ test(
 		assert.equal((await read).length, 2);
 	},
 );
+test("an unanswered control query reattaches once", upstream, async (t) => {
+	const { methodPointer } = await import("./discovery.mjs");
+	const { view, nodes, vis } = await createView(t);
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const controls = view.widgets(nodes[0].id, {
+		name: "filter",
+		arguments: [],
+		[methodPointer]: { module: "M", definedOnType: "M.T" },
+	});
+	while (!vis.slots.size) await new Promise((resolve) => setImmediate(resolve));
+	const [first] = vis.slots.keys();
+	t.mock.timers.tick(5000);
+	const [second, ...others] = vis.slots.keys();
+	assert.notEqual(second, first);
+	assert.equal(others.length, 0);
+	t.mock.timers.tick(5000);
+	assert.deepEqual([...vis.slots.keys()], [second]);
+	vis.recordResponse(second, new TextEncoder().encode("[]"));
+	assert.deepEqual(await controls, []);
+	assert.equal(vis.slots.size, 0);
+});
 test(
 	"asking for argument controls first keeps previews able to reconnect",
 	upstream,
@@ -211,6 +232,28 @@ test(
 		assert.equal((await read).length, 2);
 		provider.emit("connection-close");
 		assert.equal(view.closed, true);
+	},
+);
+test(
+	"an oversized control reply is refused before it is parsed",
+	upstream,
+	async (t) => {
+		const { methodPointer } = await import("./discovery.mjs");
+		const { view, nodes, vis } = await createView(t);
+		const parse = t.mock.method(JSON, "parse");
+		const controls = view.widgets(nodes[0].id, {
+			name: "filter",
+			arguments: [],
+			[methodPointer]: { module: "M", definedOnType: "M.T" },
+		});
+		while (!vis.slots.size)
+			await new Promise((resolve) => setImmediate(resolve));
+		const before = parse.mock.callCount();
+		vis.recordResponse([...vis.slots.keys()][0], new Uint8Array(8_000_001));
+		await assert.rejects(controls, { tooLarge: true });
+		assert.equal(parse.mock.callCount(), before);
+		assert.equal(vis.slots.size, 0);
+		assert.equal(view.closed, false);
 	},
 );
 test(

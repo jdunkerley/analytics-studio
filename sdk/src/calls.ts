@@ -8,6 +8,8 @@ export type CallDraft = {
 	op: CallChoice;
 	name: string;
 	values: readonly string[];
+	/** Live choices selected on the draft, keyed by parameter label. */
+	liveChoices?: ReadonlyMap<string, string>;
 	// Resolve each visible feed label against the revision that supplied its choices.
 	choiceGraph?: GraphSnapshot;
 	ports?: readonly (PortRef | undefined)[];

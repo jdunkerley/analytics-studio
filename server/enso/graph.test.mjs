@@ -776,3 +776,136 @@ test(
 		}
 	},
 );
+
+test(
+	"expression choices retain labels after source editing and rediscovery",
+	real,
+	async () => {
+		const { decodeCallWidgets } = await import("./widgets.mjs");
+		const type = "Standard.Table.Table.Table";
+		const db = {
+			snapshot: {
+				entries: [
+					{
+						id: 1,
+						suggestion: {
+							type: "method",
+							module: "Standard.Table.Table",
+							selfType: type,
+							name: "filter",
+							arguments: [
+								{ name: "self", reprType: type },
+								{ name: "condition", reprType: "Condition" },
+							],
+						},
+					},
+				],
+			},
+		};
+		const before = await trackSource(code);
+		async function discover(source) {
+			const graph = await projectGraph(source, identity);
+			graph.capabilities = { editSource: true };
+			graph.nodes[0].outputs[0].type = type;
+			const producer = { nodeId: graph.nodes[0].id, portId: "result" };
+			return discoverMethods(db, graph, {
+				...identity,
+				context: {
+					kind: "append",
+					producer,
+					configureNodeId: graph.nodes.find((n) => n.name === "filtered")?.id,
+				},
+			}).components[0];
+		}
+		const descriptor = await discover(before);
+		const raw = [
+			[
+				"condition",
+				{
+					constructor: "Single_Choice",
+					display: { constructor: "Always" },
+					values: [
+						{ value: "..Greater 10", label: "Over ten", parameters: [] },
+					],
+				},
+			],
+		];
+		const [field] = await decodeCallWidgets(raw, descriptor);
+		const after = await editSource(
+			before,
+			{
+				kind: "create",
+				name: "filtered",
+				values: [field.editor.choices[0].value],
+			},
+			{ callee: "trips.filter", descriptor },
+		);
+		const confirmed = await discover(after);
+		assert.equal(confirmed.defaults[0], "(..Greater 10)");
+		const [refreshed] = await decodeCallWidgets(raw, confirmed);
+		assert.equal(
+			refreshed.editor.choices.find((o) => o.value === confirmed.defaults[0])
+				?.label,
+			"Over ten",
+		);
+	},
+);
+
+test(
+	"expression choices follow recursive writer validation",
+	real,
+	async () => {
+		const { decodeCallWidgets } = await import("./widgets.mjs");
+		const before = await trackSource(code);
+		const graph = await projectGraph(before, identity);
+		const bindings = new Set(graph.nodes.map((n) => n.name));
+		bindings.add("filtered");
+		const descriptor = {
+			arguments: [{ label: "condition", editor: "expression" }],
+		};
+		const values = [
+			"..Greater filtered",
+			"..Greater first",
+			"x -> x",
+			'"broken',
+			"trips +",
+			"trips.",
+			"(",
+			"..Greater 10",
+			"..Equal",
+		].map((value) => ({ value, label: value, parameters: [] }));
+		const [field] = await decodeCallWidgets(
+			[
+				[
+					"condition",
+					{
+						constructor: "Single_Choice",
+						display: { constructor: "Always" },
+						values,
+					},
+				],
+			],
+			descriptor,
+			bindings,
+		);
+		const choices = field.editor.choices;
+		assert.deepEqual(
+			choices.map((o) => o.label),
+			["..Greater 10", "..Equal"],
+		);
+		for (const option of values) {
+			const choice = choices.find((o) => o.label === option.label);
+			const write = editSource(
+				before,
+				{
+					kind: "create",
+					name: "filtered",
+					values: [choice?.value ?? option.value],
+				},
+				{ callee: "trips.filter", descriptor },
+			);
+			if (choice) await write;
+			else await assert.rejects(write);
+		}
+	},
+);

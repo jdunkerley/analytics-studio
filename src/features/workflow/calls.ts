@@ -16,6 +16,7 @@ import {
 	useEffect,
 	useEffectEvent,
 	useLayoutEffect,
+	useMemo,
 	useRef,
 	useState,
 	useSyncExternalStore,
@@ -28,6 +29,8 @@ import {
 	submit,
 } from "./graph-edit";
 import type { CanvasNode } from "./workflow-canvas";
+
+const idleUpdates = { read: () => "", subscribe: () => () => {} };
 export function useCalls(
 	confirmed: readonly CanvasNode[],
 	adapter: CallAdapter,
@@ -35,8 +38,20 @@ export function useCalls(
 	focus: (id: string) => void,
 ) {
 	const { graph, writer, changed, local, discovery, immediate } = adapter;
+	const updates = discovery?.controlUpdates ?? idleUpdates;
+	const watch = useMemo(
+		() => ({
+			subscribe: updates.subscribe.bind(updates),
+			read: updates.read.bind(updates),
+		}),
+		[updates],
+	);
+	const controlVersion = useSyncExternalStore(watch.subscribe, watch.read);
 	const position = adapter.historyPosition ?? 0;
 	const [store] = useState(() => new CallSession(graph, position));
+	const [created, setCreated] = useState<
+		ReadonlyMap<string, Call["liveChoices"]>
+	>(() => new Map());
 	const {
 		pending: pendingId,
 		drafts,
@@ -218,6 +233,9 @@ export function useCalls(
 									retry.set(c.values, g),
 								)
 							: await submit(writer, edit);
+					const createdId = !c.existing && result?.affected[0];
+					if (createdId)
+						setCreated((old) => new Map(old).set(createdId, c.liveChoices));
 					changed?.();
 					if (!c.existing && result?.affected[0] && !local)
 						focus(result.affected[0]);
@@ -263,7 +281,7 @@ export function useCalls(
 			choiceGraph: graph,
 		});
 	}
-	function change(c: Call, index: number, v: string) {
+	function change(c: Call, index: number, v: string, live = false) {
 		if (c.stale) return;
 		const values = bindArgument(c.op, c.values, index, v, c.choiceGraph, c.id);
 		if (c.values[index] === values[index]) {
@@ -288,8 +306,15 @@ export function useCalls(
 					? feedPort(c.choiceGraph, c.op.arguments[i], value)
 					: undefined,
 		);
+		const liveChoices = new Map(c.liveChoices);
+		const label = c.op.arguments[index]?.label;
+		if (label) {
+			if (live) liveChoices.set(label, v);
+			else liveChoices.delete(label);
+		}
 		void update({
 			...c,
+			liveChoices,
 			error: undefined,
 			ports,
 			values,
@@ -382,6 +407,9 @@ export function useCalls(
 		setWirePending,
 		inlineEdits,
 		trackInline,
+		controlVersion,
+		created,
+		controlDiscovery: writer && graph ? discovery : undefined,
 		start,
 		targets,
 		list,

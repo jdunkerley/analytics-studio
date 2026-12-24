@@ -10,6 +10,27 @@ export function failureStage(error) {
 		return "engine request timeout";
 	return "";
 }
+function validControls({ controls, context, search }) {
+	return (
+		search === undefined &&
+		context?.kind === "append" &&
+		typeof controls?.key === "string" &&
+		(controls.draftName === undefined ||
+			(context.configureNodeId === undefined &&
+				typeof controls.draftName === "string")) &&
+		Object.keys(controls).every(
+			(k) => k === "key" || k === "feeds" || k === "draftName",
+		) &&
+		Array.isArray(controls.feeds) &&
+		controls.feeds.every(
+			(f) =>
+				typeof f?.name === "string" &&
+				typeof f.nodeId === "string" &&
+				Object.keys(f).length === 2,
+		)
+	);
+}
+
 // Local, opt-in, single owner. The trusted server provisions the fixture.
 export function projectRoutes(open, readSaved = async () => undefined) {
 	let owner, opening, timer, closing, controller, pendingCleanup;
@@ -130,8 +151,15 @@ export function projectRoutes(open, readSaved = async () => undefined) {
 				(req.url === "/discover"
 					? Object.keys(data).some(
 							(key) =>
-								!["graphId", "revision", "context", "search"].includes(key),
+								![
+									"graphId",
+									"revision",
+									"context",
+									"search",
+									"controls",
+								].includes(key),
 						) ||
+						("controls" in data && !validControls(data)) ||
 						!["append", "source", "targets"].includes(data.context?.kind) ||
 						("search" in data &&
 							(typeof data.search?.text !== "string" ||
@@ -211,7 +239,27 @@ export function projectRoutes(open, readSaved = async () => undefined) {
 				await close();
 				return send(409);
 			}
-			if (req.url === "/status") return send(200, project.status?.(data));
+			if (req.url === "/status")
+				return send(200, {
+					...project.status?.(data),
+					controlVersion: project.controlVersion,
+				});
+			if (req.url === "/discover" && data.controls) {
+				if (res.destroyed) return;
+				const controller = new AbortController();
+				const cancel = () => controller.abort();
+				res.once("close", cancel);
+				try {
+					const answer = await project.discover(data, controller.signal);
+					if (active === opening && project.disconnected) await close();
+					if (res.destroyed) return;
+					if (closing || active !== opening) return send(409);
+					send(200, answer);
+				} finally {
+					res.off("close", cancel);
+				}
+				return;
+			}
 			const snapshot =
 				req.url === "/discover"
 					? await project.discover(data)

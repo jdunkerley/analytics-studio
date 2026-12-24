@@ -111,6 +111,36 @@ test("local project routes isolate owners, cap bodies and never forward client p
 		revision: 1,
 		context: { kind: "append", producer: { nodeId: "n", portId: "result" } },
 	};
+	const controls = {
+		key: "join",
+		feeds: [{ name: "right", nodeId: "lookup" }],
+	};
+	assert.equal((await send("discover", { ...query, controls })).status, 200);
+	assert.equal(
+		(
+			await send("discover", {
+				...query,
+				controls: { ...controls, draftName: "filtered" },
+			})
+		).status,
+		200,
+	);
+	for (const invalid of [
+		{ ...controls, draftName: 42 },
+		{ ...controls, expression: "bad" },
+		{ ...controls, feeds: [null] },
+		{ ...controls, feeds: [{ name: "left", nodeId: "1", code: "x" }] },
+	]) {
+		assert.equal(
+			(await send("discover", { ...query, controls: invalid })).status,
+			400,
+		);
+	}
+	assert.equal(
+		(await send("discover", { ...query, controls, search: { text: "x" } }))
+			.status,
+		400,
+	);
 	assert.equal((await send("discover", { ...query, path: "bad" })).status, 400);
 	assert.equal(
 		(
@@ -324,7 +354,7 @@ async function serve(t, routes) {
 	await once(server, "listening");
 	t.after(() => server.close());
 	const origin = "http://127.0.0.1:" + server.address().port;
-	const send = (path, token) =>
+	const send = (path, token, body = {}, signal) =>
 		fetch(origin + "/" + path, {
 			method: "POST",
 			headers: {
@@ -332,7 +362,8 @@ async function serve(t, routes) {
 				"x-studio-session": token,
 				"content-type": "application/json",
 			},
-			body: "{}",
+			body: JSON.stringify(body),
+			signal,
 		});
 	return send;
 }
@@ -714,4 +745,105 @@ test("saved Code can be read after a failed open without starting the project", 
 	assert.equal((await send("read", key, owner)).status, 200);
 	assert.equal(opens, 2);
 	await routes.close();
+});
+
+test("abandoned widget HTTP requests release their resolver without closing the owner", {
+	timeout: 4000,
+}, async (t) => {
+	const start = Promise.withResolvers(),
+		done = Promise.withResolvers();
+	const routes = projectRoutes(async () => ({
+		read: () => ({}),
+		discover: async (_, signal) => {
+			start.resolve(signal);
+			await done.promise;
+			return { kind: "conflict" };
+		},
+		close: async () => {},
+	}));
+	const send = await serve(t, routes),
+		token = randomUUID();
+	t.after(() => routes.close());
+	await send("open", token);
+	const abort = new AbortController();
+	const pending = send(
+		"discover",
+		token,
+		{
+			graphId: "g",
+			revision: 1,
+			context: { kind: "append", producer: { nodeId: "n", portId: "result" } },
+			controls: { key: "take", feeds: [] },
+		},
+		abort.signal,
+	).catch(() => {});
+	try {
+		const signal = await start.promise;
+		abort.abort();
+		assert.ok(signal);
+		if (!signal.aborted) await once(signal, "abort");
+		assert.equal((await send("status", token)).status, 200);
+	} finally {
+		done.resolve();
+		await pending;
+	}
+});
+test("status reports the current control generation", async (t) => {
+	const routes = projectRoutes(async () => ({
+		read: () => ({}),
+		controlVersion: "ready:7",
+		close: async () => {},
+	}));
+	const send = await serve(t, routes),
+		token = randomUUID();
+	t.after(() => routes.close());
+	await send("open", token);
+	assert.equal(
+		(await (await send("status", token)).json()).controlVersion,
+		"ready:7",
+	);
+});
+
+test("an engine lost during a control query releases the project", async (t) => {
+	let closed = 0;
+	const project = {
+		disconnected: false,
+		read: () => ({}),
+		async discover() {
+			project.disconnected = true;
+			return { kind: "unavailable", message: "Argument controls unavailable." };
+		},
+		close: async () => {
+			closed++;
+		},
+	};
+	const routes = projectRoutes(async () => project);
+	const server = createServer(routes);
+	server.listen(0, "127.0.0.1");
+	await once(server, "listening");
+	t.after(async () => {
+		server.close();
+		await routes.close();
+	});
+	const origin = "http://127.0.0.1:" + server.address().port;
+	const token = randomUUID();
+	const send = (path, body) =>
+		fetch(origin + path, {
+			method: "POST",
+			headers: {
+				origin,
+				"content-type": "application/json",
+				"x-studio-session": token,
+			},
+			body: JSON.stringify(body),
+		});
+	assert.equal((await send("/open", {})).status, 200);
+	const response = await send("/discover", {
+		graphId: "g",
+		revision: 0,
+		context: { kind: "append", producer: { nodeId: "n", portId: "result" } },
+		controls: { key: "join", feeds: [] },
+	});
+	assert.equal(response.status, 409);
+	assert.equal(closed, 1);
 });

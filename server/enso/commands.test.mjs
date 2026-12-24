@@ -1258,3 +1258,33 @@ test("controls refresh when a late descriptor arrives and only for an installed 
 	assert.equal(controls.status(graph, 3, false).graph, graph);
 	assert.equal(controls.status(graph, 3, false), undefined);
 });
+
+test("a negative integer from live choices passes the edit planner", async () => {
+	const { decodeCallWidgets } = await import("./widgets.mjs");
+	const current = { ...graph, capabilities: { editSource: true } };
+	const [descriptor] = discoverMethods(session, current, {
+		graphId: graph.graphId,
+		revision: graph.revision,
+		context: { kind: "append", producer },
+	}).components;
+	const [field] = await decodeCallWidgets(
+		[
+			[
+				"range",
+				{
+					constructor: "Single_Choice",
+					display: { constructor: "Always" },
+					values: [{ value: "(-1)", label: "Last", parameters: [] }],
+				},
+			],
+		],
+		descriptor,
+	);
+	const value = field.editor.choices[0].value;
+	const result = adapter.plan(session, current, {
+		...edit,
+		commands: [{ ...command, values: [value] }],
+	});
+	assert.equal(result.status, "ready");
+	assert.equal(value, "-1");
+});

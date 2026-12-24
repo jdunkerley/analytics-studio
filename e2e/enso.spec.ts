@@ -1029,6 +1029,40 @@ async function addExportedSources(page: Page) {
 	await expect(table).toHaveCount(0, { timeout: 35000 });
 	await editAction(page, "Redo");
 	await expect(table).toContainText("102", { timeout: 35000 });
+	await button("Add step from orders").click();
+	const picker = page.getByRole("dialog");
+	await picker.getByRole("searchbox").fill("filter");
+	await button("filter · from orders").click();
+	const filterCard = page.getByRole("article", { name: "filter", exact: true });
+	const column = filterCard.getByRole("combobox", {
+		name: "column",
+		exact: true,
+	});
+	await expect(column).toContainText("Units", { timeout: 15000 });
+	await button("Add argument to filter").click({ timeout: 5000 });
+	await button("filter").click({ timeout: 5000 });
+	const condition = filterCard.getByRole("textbox", {
+		name: /^filter( expression)?$/,
+	});
+	await condition.fill("..Greater 10", { timeout: 5000 });
+	await condition.press("Enter");
+	await column.selectOption({ label: "Units" }, { timeout: 5000 });
+	const filtered = filterCard.getByRole("table");
+	await expect(filtered).toContainText("101", { timeout: 35000 });
+	await expect(filtered).not.toContainText("102");
+	await expect(button("Load choices for filter")).toHaveCount(0, {
+		timeout: 12000,
+	});
+	await expect(column).toHaveValue("'Units'", { timeout: 12000 });
+	await column.focus();
+	await column.selectOption({ label: "SKU" }, { timeout: 5000 });
+	await expect(filtered).toContainText("102", { timeout: 35000 });
+	await expect(column).toHaveValue("'SKU'", { timeout: 12000 });
+	await expect(column).toBeFocused();
+	await editAction(page, "Undo");
+	await expect(filtered).not.toContainText("102", { timeout: 35000 });
+	await editAction(page, "Undo");
+	await expect(filterCard).toHaveCount(0, { timeout: 35000 });
 	await add("File.new", "csv_file");
 	await expect(
 		page.getByRole("article", { name: "csv_file", exact: true }).locator("p"),
