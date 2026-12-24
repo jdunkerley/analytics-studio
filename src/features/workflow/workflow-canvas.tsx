@@ -26,6 +26,7 @@ import { Graph, streamLayout } from "./graph";
 import { request } from "./graph-edit";
 import { StepView } from "./step-view";
 import { useStudio } from "./studio";
+import { nothingFocused } from "./window-focus";
 
 export type CanvasNode = Pick<Step, "id" | "name" | "bindings"> & {
 	source?: Step;
@@ -159,8 +160,7 @@ export function WorkflowCanvas({
 		if (calls.pending || status !== "applied") return;
 		const previous = lastAppliedCount.current;
 		lastAppliedCount.current = count;
-		if ((!count || !previous) && document.activeElement === document.body)
-			addTrigger.current?.focus();
+		if ((!count || !previous) && nothingFocused()) addTrigger.current?.focus();
 	}, [status, count, addTrigger, calls.pending]);
 	useLayoutEffect(() => {
 		onForm?.(form);
