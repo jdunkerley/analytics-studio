@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
 import { editAction } from "./menus";
 
@@ -423,6 +424,73 @@ async function restrictedProject(page: Page) {
 	await expect(page.getByLabel("Inspector", { exact: true })).toContainText(
 		"4 rows",
 	);
+	const viewport = page.viewportSize();
+	await page.setViewportSize({ width: 800, height: 844 });
+	await button("Add step from trips").click();
+	const desktop = page.getByRole("dialog");
+	const strip = desktop.locator(".catalogue-groups");
+	const previous = button("Previous categories"),
+		next = button("Next categories");
+	await expect(next).toBeEnabled();
+	await expect(previous).toBeDisabled();
+	await next.click();
+	await expect(previous).toBeEnabled();
+	await expect
+		.poll(async () => {
+			if (await next.isEnabled()) await next.press("Enter");
+			return next.isDisabled();
+		})
+		.toBe(true);
+	await expect(next).toBeFocused();
+	await expect
+		.poll(async () => {
+			if (await previous.isEnabled()) await previous.click();
+			return previous.isDisabled();
+		})
+		.toBe(true);
+	await expect(previous).toBeDisabled();
+	await button("Selections").click();
+	await expect(button("Selections")).toBeInViewport({ ratio: 1 });
+	expect(await strip.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(
+		true,
+	);
+	await expect(desktop).toBeInViewport({ ratio: 1 });
+	await button("get_row · from trips").focus();
+	await button("Help for get_row").click();
+	const help = page.locator(".component-help-popup");
+	await expect(help).toContainText("Gets a row from the table.");
+	await expect(help).toBeInViewport({ ratio: 1 });
+	await page.keyboard.press("Escape");
+	await expect(button("Help for get_row")).toBeFocused();
+	const results = desktop.locator(".component-results");
+	const chosen = desktop.locator(".component-row[data-selected=true]");
+	await button("All").click();
+	await button("row_count · from trips").focus();
+	await results.evaluate((el) => {
+		el.scrollTop = el.scrollHeight;
+	});
+	expect(await results.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+	await button("Selections").click();
+	await expect(chosen).toBeInViewport({ ratio: 1 });
+	await button("take · from trips").focus();
+	await results.evaluate((el) => {
+		el.scrollTop = 0;
+	});
+	await desktop.getByRole("searchbox").fill("Standard.Table");
+	await expect(chosen.locator(".component-choice")).toHaveText("take");
+	await expect(chosen).toBeInViewport({ ratio: 1 });
+	await results.evaluate((el) => {
+		el.scrollTop = 0;
+	});
+	await desktop.getByRole("searchbox").fill("");
+	await expect(chosen.locator(".component-choice")).toHaveText("take");
+	await expect(chosen).toBeInViewport({ ratio: 1 });
+	await desktop.getByRole("searchbox").fill("filter rows");
+	await expect(desktop.locator(".component-choice").first()).toHaveText(
+		"filter",
+	);
+	await page.keyboard.press("Escape");
+	if (viewport) await page.setViewportSize(viewport);
 	const edge = button("Add step from trips");
 	await edge.scrollIntoViewIfNeeded();
 	const rect = await edge.boundingBox();
@@ -436,9 +504,53 @@ async function restrictedProject(page: Page) {
 	await page.screenshot({ path: test.info().outputPath("enso-drag.png") });
 	await page.mouse.up();
 	const dialog = page.getByRole("dialog");
+	await expect(button("Selections")).toBeVisible({ timeout: 10000 });
+	await page.setViewportSize({ width: 844, height: 390 });
+	await expect(dialog.locator(".component-choice").first()).toBeInViewport({
+		ratio: 1,
+	});
+	await page.setViewportSize({ width: 390, height: 844 });
+	await expect
+		.poll(() =>
+			dialog.evaluate(
+				(el) =>
+					el.getBoundingClientRect().right <= innerWidth &&
+					el.scrollWidth <= el.clientWidth,
+			),
+		)
+		.toBe(true);
+	await expect(dialog.locator(".catalogue-search")).toBeInViewport({
+		ratio: 1,
+	});
+	await button("Metadata").click();
+	await button("row_count · from trips").focus();
+	await expect(button("row_count · from trips")).toHaveText("row_count");
+	await expect(button("take · from trips")).toHaveCount(0);
+	await button("Help for row_count").click();
+	await expect(help).toBeInViewport({ ratio: 1 });
+	await page.keyboard.press("Escape");
+	if (viewport) await page.setViewportSize(viewport);
+	await button("Selections").click();
+	await button("get_row · from trips").focus();
+	await expect(button("take · from trips")).toBeVisible();
+	await expect(button("Cancel")).toBeInViewport({ ratio: 1 });
+	await page.screenshot({
+		path: test.info().outputPath("enso-component-groups.png"),
+	});
+	const beforeHelp = await dialog.boundingBox();
+	await button("Help for get_row").click();
+	await expect(help).toBeVisible();
+	expect(
+		await page.locator("dialog.component-panel[open]").boundingBox(),
+	).toEqual(beforeHelp);
+	await page.screenshot({
+		path: test.info().outputPath("enso-component-help.png"),
+	});
+	await page.keyboard.press("Escape");
 	await dialog.getByRole("searchbox").fill("take", { timeout: 7000 });
 	const take = button("take · from trips");
-	await expect(take).toContainText("Standard.Table.Table.take");
+	await expect(take).toHaveText("take");
+	await expect(take).toHaveAccessibleDescription(/Standard.Table.Table.take/);
 	await page.keyboard.press("Escape");
 	await expect(button("Add step from trips")).toBeFocused();
 	await button("Add step from trips").click();
@@ -527,10 +639,10 @@ async function restrictedProject(page: Page) {
 	await expect(dialog.locator(".component-choice").first()).toBeVisible();
 	await expect(
 		dialog
-			.locator(".component-choice")
+			.locator(".component-row [hidden]")
 			.filter({ hasText: "On Standard.Base.Data.Numbers.Integer" })
 			.first(),
-	).toBeVisible();
+	).toBeAttached();
 	await expect(button("take · from count")).toHaveCount(0);
 	await page.keyboard.press("Escape");
 	await expect(dialog).not.toBeVisible();
@@ -539,7 +651,7 @@ async function restrictedProject(page: Page) {
 	await expect(button("sqrt · from count")).toHaveCount(1);
 	await expect(
 		dialog
-			.locator(".component-choice")
+			.locator(".component-row [hidden]")
 			.filter({ hasText: "On Standard.Base.Data.Numbers.Number" }),
 	).toHaveCount(1);
 	await page.keyboard.press("Escape");
@@ -810,4 +922,164 @@ async function editLiveWires(page: Page) {
 		timeout: 120000,
 	});
 	await switchTo("Bike trips");
+}
+
+test("browse public sources beyond imports without running an edit", async ({
+	page,
+}) => {
+	test.skip(!editing, "Requires the Enso development server's source picker");
+	test.setTimeout(150000);
+	await withEnsoCleanup(page, browseSources);
+});
+async function browseSources(page: Page) {
+	const button = (name: string) =>
+		page.getByRole("button", { name, exact: true });
+	await page.goto("/");
+	await page.getByLabel("File", { exact: true }).click();
+	await button("Enso tables").click();
+	await button("Add source").click({ timeout: 80000 });
+	const desktop = page.getByRole("dialog");
+	const more = button("Show more results");
+	const next = () =>
+		page
+			.waitForResponse(
+				(r) =>
+					r.url().endsWith("/discover") &&
+					r.request().postDataJSON()?.search?.text === "Standard",
+				{ timeout: 10000 },
+			)
+			.then((r) => {
+				expect(r.status()).toBe(200);
+				return r.json();
+			});
+	const first = next();
+	await desktop.getByRole("searchbox").fill("Standard");
+	const batch = await first;
+	expect(batch.kind).toBe("components");
+	expect(batch.components[0].unavailable).toMatch(/import/i);
+	expect(batch.components.length).toBe(40);
+	const second = next();
+	await more.focus();
+	await page.keyboard.press("Enter");
+	const following = await second;
+	expect(following.version).toBe(batch.version);
+	expect(following.components.length).toBeGreaterThan(0);
+	const row = desktop.locator(".component-choice:focus");
+	await expect(row).toHaveText(following.components[0].label);
+	await expect(
+		desktop.locator(".component-row[data-selected=true] [hidden]"),
+	).toContainText(following.components[0].qualifiedName);
+	await desktop.locator(".component-row:focus-within .component-star").click();
+	await desktop.getByRole("searchbox").fill("");
+	await button("Favourites").click();
+	await expect(desktop.locator(".component-choice")).toHaveText([
+		following.components[0].label,
+	]);
+	await expect(
+		desktop.locator(".component-row[data-selected=true] [hidden]"),
+	).toContainText(following.components[0].qualifiedName);
+	await page.keyboard.press("Escape");
+	await page.getByLabel("File", { exact: true }).click();
+	await button("Bike trips").click();
+	await expect(
+		page.getByRole("article", { name: "stations", exact: true }),
+	).toBeVisible();
+}
+
+test("live editing uses exported module and type sources from Add source", async ({
+	page,
+}) => {
+	test.skip(!editing);
+	test.setTimeout(200000);
+	await withEnsoCleanup(page, addExportedSources);
+});
+async function addExportedSources(page: Page) {
+	page.on("dialog", (d) => d.accept());
+	const file = test.info().outputPath("order sample.csv");
+	await writeFile(file, "SKU,Units\n101,12\n102,4\n");
+	const button = (name: string) =>
+		page.getByRole("button", { name, exact: true });
+	await page.goto("/");
+	await page.getByLabel("File", { exact: true }).click();
+	await button("Enso tables").click();
+	async function add(label: string, id: string) {
+		await button("Add source").click({ timeout: 80000 });
+		const dialog = page.getByRole("dialog");
+		await dialog.getByRole("searchbox").fill(label);
+		await dialog.getByRole("button", { name: label, exact: true }).click();
+		await expect(dialog).toHaveCount(0);
+		const path = page
+			.getByRole("article")
+			.filter({ has: page.getByLabel(/^Name for /) })
+			.getByRole("textbox", { name: "path", exact: true });
+		await expect(path).toBeVisible();
+
+		const name = page.getByLabel(/^Name for /);
+		await name.fill(id);
+		await name.blur();
+		await path.fill(JSON.stringify(file.replaceAll("\\", "/")));
+		await path.press("Enter");
+	}
+	await add("Data.read", "orders");
+	const table = page
+		.getByRole("article", { name: "orders", exact: true })
+		.getByRole("table");
+	await expect(table).toContainText("101", { timeout: 35000 });
+	await editAction(page, "Undo");
+	await expect(table).toHaveCount(0, { timeout: 35000 });
+	await editAction(page, "Redo");
+	await expect(table).toContainText("102", { timeout: 35000 });
+	await button("Add step from orders").click();
+	const picker = page.getByRole("dialog");
+	await picker.getByRole("searchbox").fill("filter");
+	await button("filter · from orders").click();
+	const filterCard = page.getByRole("article", { name: "filter", exact: true });
+	const column = filterCard.getByRole("combobox", {
+		name: "column",
+		exact: true,
+	});
+	await expect(column).toContainText("Units", { timeout: 15000 });
+	await button("Add argument to filter").click({ timeout: 5000 });
+	await button("filter").click({ timeout: 5000 });
+	const condition = filterCard.getByRole("textbox", {
+		name: /^filter( expression)?$/,
+	});
+	await condition.fill("..Greater 10", { timeout: 5000 });
+	await condition.press("Enter");
+	await column.selectOption({ label: "Units" }, { timeout: 5000 });
+	const filtered = filterCard.getByRole("table");
+	await expect(filtered).toContainText("101", { timeout: 35000 });
+	await expect(filtered).not.toContainText("102");
+	await expect(button("Load choices for filter")).toHaveCount(0, {
+		timeout: 12000,
+	});
+	await expect(column).toHaveValue("'Units'", { timeout: 12000 });
+	await column.focus();
+	await column.selectOption({ label: "SKU" }, { timeout: 5000 });
+	await expect(filtered).toContainText("102", { timeout: 35000 });
+	await expect(column).toHaveValue("'SKU'", { timeout: 12000 });
+	await expect(column).toBeFocused();
+	await editAction(page, "Undo");
+	await expect(filtered).not.toContainText("102", { timeout: 35000 });
+	await editAction(page, "Undo");
+	await expect(filterCard).toHaveCount(0, { timeout: 35000 });
+	await add("File.new", "csv_file");
+	await expect(
+		page.getByRole("article", { name: "csv_file", exact: true }).locator("p"),
+	).toContainText("order sample.csv", { timeout: 30000 });
+	await expect(button("Add step from csv_file")).toBeEnabled({
+		timeout: 30000,
+	});
+	await button("Add step from csv_file").click();
+	const dialog = page.getByRole("dialog");
+	await dialog.getByRole("searchbox").fill("read");
+	await button("read · from csv_file").click();
+	await expect(
+		page.getByRole("article", { name: "read", exact: true }).getByRole("table"),
+	).toContainText("101", { timeout: 35000 });
+	await page.getByLabel("File", { exact: true }).click();
+	await button("Bike trips").click();
+	await expect(
+		page.getByRole("article", { name: "stations", exact: true }),
+	).toBeVisible();
 }

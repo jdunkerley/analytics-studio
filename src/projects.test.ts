@@ -472,6 +472,64 @@ it("keeps a project open when an older server rejects the control revision", asy
 	}
 });
 
+it("keeps edit menus when a search returns browse-only components", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	const graph = {
+		graphId: "g",
+		revision: 1,
+		capabilities: { editSource: true, createSource: true },
+		nodes: [],
+	};
+	const entry = { key: "new", name: "new", arguments: [], defaults: [] };
+	vi.stubGlobal("fetch", async (url: string, options: RequestInit) =>
+		Response.json(
+			!url.endsWith("/discover")
+				? { graph, snapshot: { source: "", steps: [], logs: [] } }
+				: JSON.parse(String(options.body)).search
+					? {
+							kind: "components",
+							version: 1,
+							components: [
+								{ ...entry, key: "far", unavailable: "Browse only." },
+							],
+						}
+					: { kind: "components", version: 1, components: [entry] },
+		),
+	);
+	try {
+		const { providers } = await import("./projects");
+		const project = providers.enso?.connect();
+		if (!project) throw Error("Missing provider");
+		try {
+			await project.readWorkflow();
+			const query = {
+				graphId: "g",
+				revision: 1,
+				context: { kind: "source" as const },
+			};
+			await project.discovery.discover(query);
+			const found = await project.discovery.discover({
+				...query,
+				search: { text: "far", version: 1 },
+			});
+			expect(found).toMatchObject({ components: [{ key: "far" }] });
+			const preview = (operationId: string) =>
+				project.previewGraphEdit({
+					graphId: "g",
+					baseRevision: 1,
+					commands: [{ kind: "create", operationId, name: "x", values: [] }],
+				}).status;
+			expect(preview("new")).toBe("ready");
+			expect(preview("far")).toBe("rejected");
+		} finally {
+			project.close();
+		}
+	} finally {
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	}
+});
+
 it.each([
 	"first pending",
 	"second pending",
@@ -735,6 +793,357 @@ it("keeps the confirmed snapshot when saved Code matches and ignores a late save
 		expect(local.lastConfirmed?.()?.source).toBe("newer");
 		fourth.close();
 	} finally {
+		confirm.mockRestore();
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	}
+});
+
+it("pages exact saved keys across UTF-8 request limits", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	const sizes: number[] = [];
+	vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
+		if (!url.endsWith("/discover")) return Response.json({});
+		const json = String(options.body);
+		sizes.push(new TextEncoder().encode(json).length);
+		const { search } = JSON.parse(json);
+		expect(search.version).toBe(7);
+		return Response.json({
+			kind: "components",
+			version: 7,
+			components: search.keys.slice(0, 40).map((key: string) => ({ key })),
+		});
+	});
+	try {
+		const { providers } = await import("./projects");
+		const project = providers.enso?.connect();
+		if (!project) throw Error("Missing project");
+		const keys = Array.from({ length: 86 }, (_, i) => i + "é".repeat(800));
+		expect(
+			await project.discovery.discover({
+				graphId: "g",
+				revision: 1,
+				context: { kind: "source" },
+				search: { text: "", keys, offset: 1 },
+			}),
+		).toMatchObject({ kind: "unavailable" });
+		expect(sizes).toHaveLength(0);
+		const found: string[] = [];
+		let offset: number | undefined = 0;
+		do {
+			const result = await project.discovery.discover({
+				graphId: "g",
+				revision: 1,
+				context: { kind: "source" },
+				search: { text: "", version: 7, keys, offset },
+			});
+			if (result.kind !== "components") throw Error(result.kind);
+			found.push(...result.components.map((c) => c.key));
+			offset = result.next;
+		} while (offset !== undefined && sizes.length < 10);
+		expect(found).toEqual(keys);
+		expect(sizes.length).toBeGreaterThan(2);
+		expect(Math.max(...sizes)).toBeLessThanOrEqual(65536);
+		project.close();
+	} finally {
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	}
+});
+
+it.each(["headers", "body"])(
+	"retries a dropped search page at %s without losing the Enso session",
+	async (stage) => {
+		vi.stubEnv("STUDIO_LOCAL", "1");
+		const lost = vi.fn();
+		const fetch = vi
+			.fn()
+			.mockResolvedValueOnce(
+				Response.json({
+					kind: "components",
+					version: 7,
+					components: [],
+					next: 40,
+				}),
+			)
+			.mockImplementationOnce(async () => {
+				if (stage === "headers") throw new TypeError("Failed to fetch");
+				return {
+					ok: true,
+					json: async () => {
+						throw new TypeError("Body interrupted");
+					},
+				};
+			})
+			.mockResolvedValueOnce(
+				Response.json({ kind: "components", version: 7, components: [] }),
+			)
+			.mockResolvedValue(Response.json({}));
+		vi.stubGlobal("fetch", fetch);
+		try {
+			const { providers } = await import("./projects");
+			const project = providers.enso?.connect(lost);
+			if (!project) throw Error("Missing project");
+			try {
+				const page = (offset: number) =>
+					project.discovery.discover({
+						graphId: "g",
+						revision: 1,
+						context: { kind: "source" },
+						search: { text: "table", offset, version: 7 },
+					});
+				expect(await page(0)).toMatchObject({ next: 40 });
+				await expect(page(40)).rejects.toThrow(/try again/i);
+				expect(lost).not.toHaveBeenCalled();
+				expect(await page(40)).toMatchObject({ kind: "components" });
+			} finally {
+				project.close();
+			}
+		} finally {
+			vi.unstubAllGlobals();
+			vi.unstubAllEnvs();
+		}
+	},
+);
+
+it("loads live argument controls only with consent on the current editable graph", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	const confirm = vi
+		.spyOn(window, "confirm")
+		.mockReturnValueOnce(false)
+		.mockReturnValue(true);
+	const calls: unknown[] = [];
+	vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
+		if (url.endsWith("/discover")) {
+			calls.push(JSON.parse(String(options.body)));
+			return Response.json({ kind: "controls", arguments: [] });
+		}
+		return Response.json({
+			graph: { graphId: "g", revision: 1, capabilities: { editSource: true } },
+			snapshot: { source: "", steps: [], logs: [] },
+		});
+	});
+	const { providers } = await import("./projects");
+	const p = providers.enso?.connect();
+	if (!p) throw Error("Missing provider");
+	try {
+		await p.readWorkflow();
+		const q = {
+			graphId: "g",
+			revision: 1,
+			context: {
+				kind: "append" as const,
+				producer: { nodeId: "a", portId: "out" },
+			},
+			controls: { key: "filter", feeds: [] },
+		};
+		// @ts-expect-error Control requests must be rejected even from untyped callers.
+		expect(await p.discovery.discover(q)).toMatchObject({
+			kind: "unavailable",
+		});
+		expect(calls).toHaveLength(0);
+		expect(confirm).not.toHaveBeenCalled();
+		if (!p.discovery.controls) throw Error("Missing controls");
+		expect((await p.discovery.controls({ ...q, revision: 0 })).kind).toBe(
+			"conflict",
+		);
+		expect((await p.discovery.controls(q)).kind).toBe("unavailable");
+		expect(calls).toHaveLength(0);
+		expect((await p.discovery.controls(q)).kind).toBe("controls");
+		expect(calls).toEqual([q]);
+	} finally {
+		p.close();
+		confirm.mockRestore();
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	}
+});
+
+it("does not advertise live controls for restricted graphs", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	vi.stubGlobal("fetch", async () =>
+		Response.json({
+			graph: {
+				graphId: "g",
+				revision: 1,
+				capabilities: { createSource: true },
+			},
+			snapshot: { source: "", steps: [], logs: [] },
+		}),
+	);
+	const { providers } = await import("./projects");
+	const p = providers.enso?.connect();
+	if (!p) throw Error("Missing provider");
+	try {
+		await p.readWorkflow();
+		expect(p.discovery.controls).toBeUndefined();
+	} finally {
+		p.close();
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	}
+});
+
+it("reports control generations and forwards cancellation without losing the project", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	vi.useFakeTimers();
+	const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+	const lost = vi.fn();
+	const abort = new AbortController();
+	let signal: RequestInit["signal"];
+	vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
+		if (url.endsWith("/discover")) {
+			signal = options.signal;
+			abort.abort();
+			throw abort.signal.reason;
+		}
+		if (url.endsWith("/status"))
+			return Response.json({ controlVersion: "ready:2" });
+		return Response.json({
+			status: "committed",
+			controlVersion: url.endsWith("/commit") ? "ready:3" : "ready:1",
+			graph: { graphId: "g", revision: 1, capabilities: { editSource: true } },
+			snapshot: { source: "", steps: [], logs: [] },
+		});
+	});
+	const { providers } = await import("./projects");
+	const p = providers.enso?.connect(lost);
+	if (!p) throw Error("Missing provider");
+	try {
+		await p.readWorkflow();
+		const watch = p.discovery.controlUpdates;
+		expect(watch?.read()).toBe("ready:1");
+		const notify = vi.fn();
+		const stop = watch?.subscribe(notify);
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(notify).toHaveBeenCalledOnce();
+		expect(watch?.read()).toBe("ready:2");
+		// An edit's reply carries the new generation, so choices load once.
+		await p.commitGraphEdit({ graphId: "g", baseRevision: 1, commands: [] });
+		expect(watch?.read()).toBe("ready:3");
+		expect(notify).toHaveBeenCalledTimes(2);
+		stop?.();
+		await p.discovery
+			.controls?.(
+				{
+					graphId: "g",
+					revision: 1,
+					context: { kind: "append", producer: { nodeId: "a", portId: "out" } },
+					controls: { key: "filter", feeds: [] },
+				},
+				abort.signal,
+			)
+			.catch(() => {});
+		expect(signal?.aborted).toBe(true);
+		expect(lost).not.toHaveBeenCalled();
+	} finally {
+		p.close();
+		confirm.mockRestore();
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+		vi.useRealTimers();
+	}
+});
+
+it("reserves HTTP capacity for status while controls stall and cancels queued requests", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	vi.useFakeTimers();
+	const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+	const lost = vi.fn();
+	let statuses = 0;
+	const sent: string[] = [];
+	vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
+		if (url.endsWith("/discover")) {
+			sent.push(JSON.parse(String(options.body)).controls.key);
+			return new Promise((_, reject) =>
+				options.signal?.addEventListener("abort", () =>
+					reject(Error("cancelled")),
+				),
+			);
+		}
+		if (url.endsWith("/status")) statuses++;
+		return Response.json({
+			graph: { graphId: "g", revision: 1, capabilities: { editSource: true } },
+			snapshot: { source: "", steps: [], logs: [] },
+		});
+	});
+	const { providers } = await import("./projects");
+	const p = providers.enso?.connect(lost);
+	if (!p) throw Error("Missing provider");
+	try {
+		await p.readWorkflow();
+		const signals = Array.from({ length: 6 }, () => new AbortController());
+		const jobs = signals.map((a, i) =>
+			p.discovery
+				.controls?.(
+					{
+						graphId: "g",
+						revision: 1,
+						context: {
+							kind: "append",
+							producer: { nodeId: "a", portId: "out" },
+						},
+						controls: { key: String(i), feeds: [] },
+					},
+					a.signal,
+				)
+				.catch(() => {}),
+		);
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(sent.length).toBeLessThanOrEqual(2);
+		expect(statuses).toBe(1);
+		signals[2]?.abort();
+		await jobs[2];
+		signals[0]?.abort();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(sent).not.toContain("2");
+		expect(sent).toContain("3");
+		// Waiting behind stalled cards does not use up a card's own deadline.
+		await vi.advanceTimersByTimeAsync(10000);
+		expect(sent).toContain("5");
+		await vi.advanceTimersByTimeAsync(10000);
+		await Promise.all(jobs);
+		expect(lost).not.toHaveBeenCalled();
+	} finally {
+		p.close();
+		confirm.mockRestore();
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+		vi.useRealTimers();
+	}
+});
+
+it("keeps the project when an older server refuses live choices", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+	const lost = vi.fn();
+	vi.stubGlobal("fetch", async (url: string) =>
+		url.endsWith("/discover")
+			? new Response("{}", { status: 400 })
+			: Response.json({
+					graph: {
+						graphId: "g",
+						revision: 1,
+						capabilities: { editSource: true },
+					},
+					snapshot: { source: "", steps: [], logs: [] },
+				}),
+	);
+	const { providers } = await import("./projects");
+	const p = providers.enso?.connect(lost);
+	if (!p) throw Error("Missing provider");
+	try {
+		await p.readWorkflow();
+		const answer = await p.discovery.controls?.({
+			graphId: "g",
+			revision: 1,
+			context: { kind: "append", producer: { nodeId: "a", portId: "out" } },
+			controls: { key: "filter", feeds: [] },
+		});
+		expect(answer).toMatchObject({ kind: "unavailable", retryable: false });
+		expect(lost).not.toHaveBeenCalled();
+	} finally {
+		p.close();
 		confirm.mockRestore();
 		vi.unstubAllGlobals();
 		vi.unstubAllEnvs();

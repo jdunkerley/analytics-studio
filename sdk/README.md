@@ -117,6 +117,24 @@ Supply source, append or insert context to list compatible components.
 Each descriptor key identifies the operation in that context. Pass the
 producer or target alongside the key when constructing an edit.
 
+Live argument choices are optional. Implement `GraphDiscovery.controls` only
+where the backend permits execution. Resolve the component key, receiver
+and feed IDs against the confirmed graph. Ordinary discovery must never run
+a control request. Ask for consent before execution and enable
+`automaticControls` only while that consent applies. Studio offers Load
+choices on existing cards and refreshes newly created cards automatically
+when authorized.
+
+Return `controls` with per-argument editors or messages, `unavailable` with
+recovery advice, or `conflict` for a stale request. Set `retryable` to false when
+the user must take another action before trying again. An argument's own
+message can set it to false too, when asking again would give the same
+message. Retry keeps successful
+sibling choices for the same request. Honor the optional abort signal when a
+card is discarded or its inputs change. Publish a new `controlUpdates`
+snapshot string when metadata changes independently of graph edits.
+Studio discards outdated choices and refreshes authorized cards.
+
 Use `qualifiedName` to distinguish similar labels and `documentation` for
 plain text help. A component with an `unavailable` explanation is visible
 but cannot be submitted. An argument's `type` and `defaultExpression` are
@@ -227,3 +245,7 @@ Removal uses graph bypass for the connected primary source. Other
 advertised replacements go through the adapter’s patch hook after the
 revision check. An unchanged create, insert or bypass leaves the
 form open for retry.
+
+### Additional component search
+
+A components reply with `version` enables additional discovery in the same graph, revision and context. Send that version in `search` with `text`, or empty text and saved `keys` for favourites. Pass `next` as the next `offset` until omitted. The version identifies the ordered index and may change without a graph edit. On conflict, discard stale pages and reopen the picker to refresh discovery.

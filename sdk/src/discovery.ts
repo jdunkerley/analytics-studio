@@ -2,6 +2,43 @@ import type { EditPreview, GraphCommand, GraphEditor } from "./edits";
 import type { GraphSnapshot, PortRef } from "./graph";
 import type { ComponentInfo } from "./index";
 
+/** Dynamic controls resolved for individual arguments. Values are opaque adapter tokens. */
+export interface ArgumentControl {
+	readonly name: string;
+	/** Null leaves the basic editor in place. A message explains a failed resolution. */
+	readonly editor: ArgumentEditor | null;
+	readonly message?: string;
+	/** False when asking again would give the same message. */
+	readonly retryable?: boolean;
+	readonly dependencies?: readonly string[];
+	readonly searchable?: boolean;
+}
+export type ArgumentEditor = {
+	readonly label?: string;
+	readonly display?: "always" | "modified";
+} & (
+	| { readonly kind: "boolean" | "number" | "text" }
+	| {
+			readonly kind: "file";
+			/** Bare suffixes such as csv. Empty or * means no additional engine restriction. */
+			readonly extensions: readonly string[];
+	  }
+	| {
+			readonly kind: "list";
+			readonly itemDefault: string;
+			readonly item: ArgumentEditor | null;
+	  }
+	| {
+			readonly kind: "single" | "multiple";
+			readonly choices: readonly {
+				readonly label: string;
+				readonly value: string;
+				readonly groups?: readonly string[];
+				readonly parameters: readonly ArgumentControl[];
+			}[];
+	  }
+);
+
 /** Use key as the operationId together with the requested context. */
 export interface ComponentDescriptor extends ComponentInfo {
 	readonly label: string;
@@ -55,7 +92,17 @@ export type DiscoveryContext =
 			readonly producer: PortRef;
 			readonly from?: PortRef;
 	  };
+/** Search beyond the initial menu. Send its version with every page. */
+export interface ComponentSearch {
+	readonly text: string;
+	/** Resolve saved identities in the current context, with empty search text. */ readonly keys?: readonly string[];
+	readonly offset?: number;
+	readonly version?: number;
+	readonly limit?: number;
+}
 export interface DiscoveryRequest {
+	readonly controls?: never;
+	readonly search?: ComponentSearch;
 	readonly graphId: string;
 	readonly revision: number;
 	readonly context: DiscoveryContext;
@@ -75,11 +122,52 @@ export type DiscoveryResult =
 	  }
 	| {
 			readonly kind: "components";
+			/** Present when additional components are searchable. next is the next offset. */
+			readonly version?: number;
+			readonly next?: number;
 			readonly components: readonly ComponentDescriptor[];
 	  }
 	| { readonly kind: "targets"; readonly choices: readonly TargetChoice[] };
 
+export interface ControlRequest {
+	readonly graphId: string;
+	readonly revision: number;
+	readonly context: Extract<ComponentContext, { kind: "append" }>;
+	readonly controls: {
+		/** Reserve this pending binding when checking possible references. */
+		readonly draftName?: string;
+		readonly key: string;
+		readonly feeds: readonly {
+			readonly name: string;
+			readonly nodeId: string;
+		}[];
+	};
+}
+export type ControlResult =
+	| Extract<DiscoveryResult, { kind: "conflict" }>
+	| (Extract<DiscoveryResult, { kind: "unavailable" }> & {
+			readonly retryable?: boolean;
+	  })
+	| {
+			readonly kind: "controls";
+			readonly arguments: readonly ArgumentControl[];
+	  };
 export interface GraphDiscovery {
+	/** Call from a user action unless automatic resolution is already authorized. */
+	readonly automaticControls?: boolean;
+	controls?(
+		request: ControlRequest,
+		signal?: {
+			readonly aborted: boolean;
+			addEventListener(type: "abort", listener: () => void): void;
+			removeEventListener(type: "abort", listener: () => void): void;
+		},
+	): Promise<ControlResult>;
+	/** Changes invalidate settled and pending controls independently of graph edits. */
+	readonly controlUpdates?: {
+		read(): string;
+		subscribe(listener: () => void): () => void;
+	};
 	discover(
 		request: DiscoveryRequest,
 	): DiscoveryResult | Promise<DiscoveryResult>;
@@ -167,6 +255,7 @@ export class DiscoveryCursor {
 	}
 	async query(
 		context: DiscoveryContext,
+		search?: ComponentSearch,
 	): Promise<
 		| (Pick<DiscoveryRequest, "graphId" | "revision"> & DiscoveryResult)
 		| undefined
@@ -188,6 +277,7 @@ export class DiscoveryCursor {
 				graphId,
 				revision,
 				context,
+				...(search ? { search } : {}),
 			});
 			if (current()) return { ...result, graphId, revision };
 		} catch (error) {

@@ -1,0 +1,380 @@
+{
+	"filter": {
+		"arguments": [
+			[
+				"column",
+				{
+					"widget": {
+						"constructor": "Column_Name",
+						"kinds": [],
+						"from": null,
+						"expression": true,
+						"reference": false,
+						"extra": [],
+						"columns_first": false
+					},
+					"resolver": {
+						"dependencies": ["self"],
+						"searchable": false
+					}
+				}
+			],
+			[
+				"filter",
+				{
+					"widget": {
+						"constructor": "Single_Choice",
+						"values": [
+							{
+								"label": "..Equal",
+								"value": "..Equal",
+								"parameters": [
+									[
+										"to",
+										{
+											"constructor": "Column_Name",
+											"kinds": [],
+											"from": null,
+											"expression": true,
+											"reference": true,
+											"extra": [
+												{
+													"label": "<Text Value>",
+													"value": "\"\"",
+													"parameters": [],
+													"icon": ""
+												},
+												{
+													"label": "<Number Value>",
+													"value": "0",
+													"parameters": [],
+													"icon": ""
+												},
+												{
+													"label": "<True/False>",
+													"value": "True",
+													"parameters": [],
+													"icon": ""
+												},
+												{
+													"label": "<Date Value>",
+													"value": "(Date.new 2026 12 24)",
+													"parameters": [],
+													"icon": ""
+												},
+												{
+													"label": "<Time Value>",
+													"value": "(Time_Of_Day.new 3 45 24)",
+													"parameters": [],
+													"icon": ""
+												},
+												{
+													"label": "<Date Time Value>",
+													"value": "(Date_Time.new 2026 12 24 3 45 24)",
+													"parameters": [],
+													"icon": ""
+												}
+											],
+											"columns_first": false
+										}
+									]
+								],
+								"icon": ""
+							},
+							{
+								"label": "..Is_Nothing",
+								"value": "..Is_Nothing",
+								"parameters": [],
+								"icon": ""
+							}
+						]
+					},
+					"resolver": {
+						"dependencies": ["self", "column"],
+						"searchable": false
+					}
+				}
+			],
+			[
+				"on_problems",
+				{
+					"widget": null
+				}
+			]
+		],
+		"columns": {
+			"": {
+				"names": ["Trips", "Station's", "When"],
+				"kinds": ["Numeric", "Textual", "Date_Only"],
+				"type_names": ["Integer", "Char", "Date"]
+			}
+		}
+	},
+	"join": {
+		"arguments": [
+			[
+				"right",
+				{
+					"widget": null
+				}
+			],
+			[
+				"join_kind",
+				{
+					"widget": null
+				}
+			],
+			[
+				"on",
+				{
+					"widget": {
+						"constructor": "Vector_Editor",
+						"item_editor": {
+							"constructor": "Single_Choice",
+							"values": [
+								{
+									"label": "Equals",
+									"value": "..Equals",
+									"parameters": [
+										[
+											"left",
+											{
+												"constructor": "Column_Name",
+												"kinds": [],
+												"from": null,
+												"expression": false,
+												"reference": false,
+												"extra": [],
+												"columns_first": false
+											}
+										],
+										[
+											"right",
+											{
+												"constructor": "Text_Input"
+											}
+										]
+									],
+									"icon": ""
+								},
+								{
+									"label": "Equals (Ignore Case)",
+									"value": "..Equals_Ignore_Case",
+									"parameters": [
+										[
+											"left",
+											{
+												"constructor": "Column_Name",
+												"kinds": ["Textual"],
+												"from": null,
+												"expression": false,
+												"reference": false,
+												"extra": [],
+												"columns_first": false
+											}
+										],
+										[
+											"right",
+											{
+												"constructor": "Text_Input"
+											}
+										]
+									],
+									"icon": ""
+								},
+								{
+									"label": "Between",
+									"value": "..Between",
+									"parameters": [
+										[
+											"left",
+											{
+												"constructor": "Column_Name",
+												"kinds": [],
+												"from": null,
+												"expression": false,
+												"reference": false,
+												"extra": [],
+												"columns_first": false
+											}
+										],
+										[
+											"right_lower",
+											{
+												"constructor": "Text_Input"
+											}
+										],
+										[
+											"right_upper",
+											{
+												"constructor": "Text_Input"
+											}
+										]
+									],
+									"icon": ""
+								}
+							]
+						},
+						"item_default": "(..Equals 'Trips')"
+					},
+					"resolver": {
+						"dependencies": ["self", "right"],
+						"searchable": false
+					}
+				}
+			],
+			[
+				"right_prefix",
+				{
+					"widget": null
+				}
+			]
+		],
+		"columns": {
+			"": {
+				"names": ["Trips", "Station's", "When"],
+				"kinds": ["Numeric", "Textual", "Date_Only"],
+				"type_names": ["Integer", "Char", "Date"]
+			}
+		}
+	},
+	"select": {
+		"arguments": [
+			[
+				"columns",
+				{
+					"widget": {
+						"constructor": "Column_Names",
+						"kinds": [],
+						"from": null,
+						"regex": true,
+						"by_type": true
+					},
+					"resolver": {
+						"dependencies": ["self"],
+						"searchable": false
+					}
+				}
+			]
+		],
+		"columns": {
+			"": {
+				"names": ["Trips", "Station's", "When"],
+				"kinds": ["Numeric", "Textual", "Date_Only"],
+				"type_names": ["Integer", "Char", "Date"]
+			}
+		}
+	},
+	"order": {
+		"arguments": [
+			[
+				"columns",
+				{
+					"widget": {
+						"constructor": "Order_By",
+						"from": null,
+						"name_only": false
+					},
+					"resolver": {
+						"dependencies": ["self"],
+						"searchable": false
+					}
+				}
+			]
+		],
+		"columns": {
+			"": {
+				"names": ["Trips", "Station's", "When"],
+				"kinds": ["Numeric", "Textual", "Date_Only"],
+				"type_names": ["Integer", "Char", "Date"]
+			}
+		}
+	},
+	"aggregate": {
+		"arguments": [
+			[
+				"group_by",
+				{
+					"widget": {
+						"constructor": "Column_Names",
+						"kinds": [],
+						"from": null,
+						"regex": false,
+						"by_type": false
+					},
+					"resolver": {
+						"dependencies": ["self"],
+						"searchable": false
+					}
+				}
+			],
+			[
+				"columns",
+				{
+					"widget": {
+						"constructor": "Vector_Editor",
+						"item_editor": {
+							"constructor": "Single_Choice",
+							"values": [
+								{
+									"label": "..Count",
+									"value": "..Count",
+									"parameters": [],
+									"icon": ""
+								},
+								{
+									"label": "..Sum",
+									"value": "..Sum",
+									"parameters": [
+										[
+											"column",
+											{
+												"constructor": "Column_Name",
+												"kinds": ["Numeric"],
+												"from": null,
+												"expression": true,
+												"reference": false,
+												"extra": [],
+												"columns_first": false
+											}
+										]
+									],
+									"icon": ""
+								},
+								{
+									"label": "..Count_Distinct",
+									"value": "..Count_Distinct",
+									"parameters": [
+										[
+											"columns",
+											{
+												"constructor": "Column_Names",
+												"kinds": [],
+												"from": null,
+												"regex": false,
+												"by_type": false
+											}
+										]
+									],
+									"icon": ""
+								}
+							]
+						},
+						"item_default": "..Count"
+					},
+					"resolver": {
+						"dependencies": ["self"],
+						"searchable": false
+					}
+				}
+			]
+		],
+		"columns": {
+			"": {
+				"names": ["Trips", "Station's", "When"],
+				"kinds": ["Numeric", "Textual", "Date_Only"],
+				"type_names": ["Integer", "Char", "Date"]
+			}
+		}
+	}
+}

@@ -14,7 +14,7 @@ import {
 	Disconnected,
 	type RemotePicker,
 } from "./add-step";
-import { CardArguments } from "./arguments";
+import { ArgumentWidget, CardArguments } from "./arguments";
 import { Calls, useCalls } from "./calls";
 import { callAdapter } from "./graph-edit";
 import { Outputs } from "./outputs";
@@ -55,12 +55,22 @@ it("resolves remote operations in the shared picker and explains unsupported arg
 		/>,
 	);
 	const dialog = document.querySelector("dialog");
-	if (dialog)
-		dialog.showModal = () => {
-			dialog.open = true;
-		};
+	if (!dialog) throw Error("Missing dialog");
+	const trigger = screen.getByRole("button", { name: "Add step from table" });
+	vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue(
+		new DOMRect(innerWidth - 70, 100, 28, 28),
+	);
+	Object.defineProperty(dialog, "offsetWidth", {
+		get: () => (dialog.querySelector(".catalogue") ? 760 : 390),
+	});
+	dialog.showModal = () => {
+		dialog.open = true;
+	};
 	fireEvent.click(screen.getByRole("button", { name: "Add step from table" }));
 	expect(screen.getByText("Loading components…")).toBeDefined();
+	expect(
+		parseFloat(dialog.style.left) + dialog.offsetWidth,
+	).toBeLessThanOrEqual(innerWidth - 12);
 	expect(discover).toHaveBeenCalledWith({
 		graphId: "project",
 		revision: 4,
@@ -123,13 +133,41 @@ it("resolves remote operations in the shared picker and explains unsupported arg
 	);
 	expect(document.activeElement).toBe(search);
 	expect(search.value).toBe("cho");
-	expect(option.textContent).toContain("A.choose");
-	expect(option.textContent).toContain("Choose a column.");
+	expect(
+		parseFloat(dialog.style.left) + dialog.offsetWidth,
+	).toBeLessThanOrEqual(innerWidth - 12);
+	expect(
+		document.querySelector(".component-row[data-selected=true] [hidden]")
+			?.textContent,
+	).toContain("A.choose");
+	expect(screen.getByRole("button", { name: "Help for choose" })).toBeTruthy();
+	Object.defineProperty(dialog, "offsetHeight", {
+		get: () => (dialog.querySelector(".back") ? 900 : 330),
+	});
+	vi.stubGlobal("innerHeight", 390);
+	try {
+		vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue(
+			new DOMRect(400, 175, 28, 28),
+		);
+		fireEvent(window, new Event("resize"));
+		expect.soft(parseFloat(dialog.style.maxHeight)).toBeGreaterThanOrEqual(330);
+	} finally {
+		vi.unstubAllGlobals();
+	}
+	for (const y of [innerHeight - 60, innerHeight / 2 - 10]) {
+		vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue(
+			new DOMRect(20, y, 28, 28),
+		);
+		fireEvent(window, new Event("resize"));
+		expect
+			.soft(parseFloat(dialog.style.top) + parseFloat(dialog.style.maxHeight))
+			.toBeLessThanOrEqual(innerHeight - 12);
+	}
 	fireEvent.click(option);
 	expect(screen.getByText("Ascending, Descending, Natural")).toBeDefined();
 	expect(screen.queryByRole("combobox")).toBeNull();
 	expect(screen.getByRole("heading", { name: "Documentation" })).toBeTruthy();
-	expect(screen.getAllByText("Choose a column.")).toHaveLength(2);
+	expect(screen.getAllByText("Choose a column.")).toHaveLength(1);
 	expect(screen.getByText("Column editor unavailable.")).toBeDefined();
 	expect(screen.queryByLabelText("Step name")).toBeNull();
 	expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
@@ -261,15 +299,18 @@ it("drops a late response on project change and shows typed overloads before sel
 	expect(
 		screen.getAllByRole("button", { name: "choose · from table" }),
 	).toHaveLength(2);
-	expect(rows[0]?.textContent).toContain("value: Text = Zero");
+	const describe = (row?: HTMLElement) =>
+		document.getElementById(row?.getAttribute("aria-describedby") ?? "")
+			?.textContent;
+	expect(describe(rows[0])).toContain("value: Text = Zero");
 	const stars = screen.getAllByRole("button", {
 		name: "Favourite choose · from table",
 	});
 	expect(stars[0]?.getAttribute("aria-describedby")).toBe(
 		rows[0]?.getAttribute("aria-describedby"),
 	);
-	expect(rows[1]?.textContent).toContain("A.Integer");
-	expect(rows[1]?.textContent).toContain("value: Integer = Zero");
+	expect(describe(rows[1])).toContain("A.Integer");
+	expect(describe(rows[1])).toContain("value: Integer = Zero");
 });
 
 it("shows typed overloads and defaults from synchronous discovery", async () => {
@@ -311,8 +352,11 @@ it("shows typed overloads and defaults from synchronous discovery", async () => 
 	};
 	fireEvent.click(screen.getByRole("button"));
 	const rows = screen.getAllByRole("button", { name: "choose" });
-	expect(rows[0]?.textContent).toContain("value: Text = Zero");
-	expect(rows[1]?.textContent).toContain("value: Integer = Zero");
+	const describe = (row?: HTMLElement) =>
+		document.getElementById(row?.getAttribute("aria-describedby") ?? "")
+			?.textContent;
+	expect(describe(rows[0])).toContain("value: Text = Zero");
+	expect(describe(rows[1])).toContain("value: Integer = Zero");
 });
 
 it.each([409, 503])(
@@ -398,10 +442,11 @@ it("starts fresh discovery when reopened before the queued close event", async (
 	reopen();
 	await screen.findByText("Third request");
 });
-function canvas(session: RemotePicker) {
-	render(
+function canvas(initial: RemotePicker) {
+	const view = (session: RemotePicker, locked = false) => (
 		<AsyncComponents.Provider value={session}>
 			<WorkflowCanvas
+				status={locked ? "pending" : "applied"}
 				addTrigger={createRef()}
 				nodes={session.graph.nodes.map((n) => ({
 					...n,
@@ -414,8 +459,9 @@ function canvas(session: RemotePicker) {
 					},
 				}))}
 			/>
-		</AsyncComponents.Provider>,
+		</AsyncComponents.Provider>
 	);
+	const { rerender } = render(view(initial));
 	for (const d of document.querySelectorAll("dialog")) {
 		d.showModal = () => {
 			d.open = true;
@@ -425,6 +471,62 @@ function canvas(session: RemotePicker) {
 			fireEvent(d, new Event("close"));
 		};
 	}
+	return (next: RemotePicker, locked = false) => rerender(view(next, locked));
+}
+function writableProject(graphId: string) {
+	const component = {
+		key: "take",
+		name: "take",
+		label: "Take",
+		result: "Table",
+		category: "Table",
+		aliases: [],
+		arguments: [
+			{
+				label: "count",
+				literal: true,
+				choices: [],
+				widget: "integer" as const,
+			},
+		],
+		defaults: ["10"],
+	};
+	return {
+		graph: {
+			graphId,
+			revision: 1,
+			capabilities: { source: true, execution: true, history: false },
+			nodes: [
+				{
+					id: "a",
+					name: "table",
+					inputs: [],
+					outputs: [{ id: "out", type: "Table" }],
+					parameters: component,
+				},
+			],
+		},
+		discovery: {
+			discover: async () => ({
+				kind: "components" as const,
+				components: [component],
+			}),
+		},
+		changed: vi.fn(),
+		writer: {
+			previewGraphEdit: () => ({
+				status: "ready" as const,
+				description: "Edit",
+				affected: ["a"],
+			}),
+			commitGraphEdit: vi.fn(async () => ({
+				status: "committed" as const,
+				description: "Edit",
+				affected: ["a"],
+				revision: 2,
+			})),
+		},
+	};
 }
 it("allows a writable provider to validate a non-numeric choice through SDK preview", async () => {
 	const previewGraphEdit = vi.fn(() => ({
@@ -1136,3 +1238,1170 @@ it.each([true, false])(
 		expect(slot.setPointerCapture).not.toHaveBeenCalled();
 	},
 );
+
+it("pages additional suggestions and ignores answers to a previous search", async () => {
+	const entry = (name: string) => ({
+		name,
+		key: name,
+		label: name,
+		category: "",
+		result: "Text",
+		aliases: [],
+		arguments: [],
+		defaults: [],
+		qualifiedName: "Other." + name,
+		unavailable: "Import required.",
+	});
+	let finish!: (r: DiscoveryResult) => void;
+	const old = new Promise<DiscoveryResult>((resolve) => {
+		finish = resolve;
+	});
+	const discover = vi.fn<RemotePicker["discovery"]["discover"]>(
+		({ search }) => {
+			if (!search) return { kind: "components", components: [], version: 7 };
+			if (search.keys)
+				return {
+					kind: "components",
+					components: search.keys.includes("find")
+						? [{ ...entry("find"), category: "Extra" }]
+						: [],
+					version: 7,
+				};
+			if (search.text === "old") return old;
+			return {
+				kind: "components",
+				version: 7,
+				next: search.offset ? undefined : 1,
+				components: [entry(search.offset ? "find_more" : "find")],
+			};
+		},
+	);
+	render(
+		<AddStep
+			trigger={createRef()}
+			session={{
+				graph: {
+					graphId: "g",
+					revision: 1,
+					nodes: [],
+					capabilities: { source: true, execution: true, history: false },
+				},
+				discovery: { discover },
+			}}
+			disabled={false}
+		/>,
+	);
+	const dialog = document.querySelector("dialog");
+	if (!dialog) throw Error("Missing dialog");
+	dialog.showModal = () => {
+		dialog.open = true;
+	};
+	fireEvent.click(screen.getByRole("button", { name: "Add source" }));
+	const field = await screen.findByRole("searchbox");
+	fireEvent.change(field, { target: { value: "old" } });
+	await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(2));
+	fireEvent.change(field, { target: { value: "find" } });
+	const more = await screen.findByRole("button", { name: "Show more results" });
+	more.focus();
+	fireEvent.click(more);
+	expect(screen.getByText("Loading more…")).toBeTruthy();
+	const loaded = await screen.findByRole("button", { name: "find_more" });
+	expect(document.activeElement).toBe(loaded);
+	expect(discover.mock.calls.at(-1)?.[0].search).toMatchObject({
+		text: "find",
+		offset: 1,
+		version: 7,
+	});
+	await act(async () =>
+		finish({
+			kind: "components",
+			version: 7,
+			components: [entry("find_wrong")],
+		}),
+	);
+	expect(screen.queryByRole("button", { name: "find_wrong" })).toBeNull();
+	expect(screen.getByRole("button", { name: "find" })).toBeTruthy();
+	fireEvent.click(screen.getByRole("button", { name: "Favourite find" }));
+	fireEvent.change(field, { target: { value: "" } });
+	expect(screen.queryByRole("button", { name: "find" })).toBeNull();
+	fireEvent.click(screen.getByRole("button", { name: "Favourites" }));
+	expect(await screen.findByRole("button", { name: "find" })).toBeTruthy();
+	expect(screen.queryByText("Extra")).toBeNull();
+});
+
+function searchPicker(menu = ["near"], paged = true) {
+	const entry = (name: string) => ({
+		name,
+		key: name,
+		label: name,
+		category: "",
+		result: "Text",
+		aliases: [],
+		arguments: [],
+		defaults: [],
+		qualifiedName: "Other." + name,
+		unavailable: "Import required.",
+	});
+	const state = { version: 7, fail: false };
+	const discover = vi.fn<RemotePicker["discovery"]["discover"]>(
+		async ({ search }) => {
+			if (state.fail) throw Error("Could not load components. Try again.");
+			return {
+				kind: "components",
+				version: paged ? state.version : undefined,
+				next: search && !search.offset ? 1 : undefined,
+				components: search
+					? [entry(search.offset ? "find_more" : "find")]
+					: menu.map((name) => ({ ...entry(name), unavailable: undefined })),
+			};
+		},
+	);
+	const discovery = { discover };
+	const trigger = createRef<HTMLButtonElement>();
+	const view = (revision: number) => (
+		<AddStep
+			trigger={trigger}
+			session={{
+				graph: {
+					graphId: "g",
+					revision,
+					nodes: [],
+					capabilities: { source: true, execution: true, history: false },
+				},
+				discovery,
+			}}
+			disabled={false}
+		/>
+	);
+	const { rerender } = render(view(1));
+	const dialog = document.querySelector("dialog");
+	if (!dialog) throw Error("Missing dialog");
+	dialog.showModal = () => {
+		dialog.open = true;
+	};
+	fireEvent.click(screen.getByRole("button", { name: "Add source" }));
+	const searches = () =>
+		discover.mock.calls.filter(([request]) => request.search).length;
+	const initial = () => discover.mock.calls.length - searches();
+	return {
+		view: (revision: number) => rerender(view(revision)),
+		state,
+		searches,
+		async refresh(revision = 1) {
+			const before = initial();
+			rerender(view(revision));
+			await vi.waitFor(() => expect(initial()).toBe(before + 1));
+			// Effects run as each act ends. Allow the menu, then any repeated
+			// search after its delay, then its results.
+			for (let i = 0; i < 3; i++)
+				await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+		},
+	};
+}
+it("keeps search pages and open details while controls refresh at one suggestion version", async () => {
+	const { state, searches, refresh } = searchPicker();
+	fireEvent.change(await screen.findByRole("searchbox"), {
+		target: { value: "find" },
+	});
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Show more results" }),
+	);
+	const row = await screen.findByRole("button", { name: "find_more" });
+	row.focus();
+	expect(searches()).toBe(2);
+	await refresh();
+	expect(screen.getAllByRole("button", { name: "find_more" })).toEqual([row]);
+	expect(document.activeElement).toBe(row);
+	expect(searches()).toBe(2);
+	fireEvent.click(row);
+	expect(screen.getByRole("button", { name: "Back" })).toBeTruthy();
+	await refresh();
+	expect(screen.getByRole("button", { name: "Back" })).toBeTruthy();
+	// New suggestions can remove the component, so start the search again.
+	state.version++;
+	await refresh();
+	expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+	expect(screen.queryByRole("button", { name: "find_more" })).toBeNull();
+	expect(await screen.findByRole("button", { name: "find" })).toBeTruthy();
+	expect(searches()).toBe(3);
+});
+
+it("still says when a search finds nothing after an unrelated warning", async () => {
+	const { refresh, view } = searchPicker(["near"], false);
+	await screen.findByRole("button", { name: "near" });
+	view(1);
+	fireEvent.click(screen.getByRole("button", { name: "near" }));
+	expect(screen.getByRole("alert").textContent).toContain("Refreshing");
+	fireEvent.change(screen.getByRole("searchbox"), {
+		target: { value: "zzzz" },
+	});
+	expect(screen.getByText("No matching operations")).toBeTruthy();
+	await refresh();
+});
+
+it("shows each search result once after a refresh fails and then recovers", async () => {
+	const { state, refresh } = searchPicker();
+	fireEvent.change(await screen.findByRole("searchbox"), {
+		target: { value: "find" },
+	});
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Show more results" }),
+	);
+	await screen.findByRole("button", { name: "find_more" });
+	state.fail = true;
+	await refresh();
+	state.fail = false;
+	await refresh();
+	expect(await screen.findAllByRole("button", { name: "find" })).toHaveLength(
+		1,
+	);
+	expect(
+		screen.queryAllByRole("button", { name: "find_more" }).length,
+	).toBeLessThanOrEqual(1);
+	expect(
+		screen.getByRole("button", { name: "Show more results" }),
+	).toBeTruthy();
+});
+
+it("keeps the typed search when a refresh fails with no initial components", async () => {
+	const { state, refresh } = searchPicker([]);
+	const field = (await screen.findByRole("searchbox")) as HTMLInputElement;
+	fireEvent.change(field, { target: { value: "find" } });
+	await screen.findByRole("button", { name: "find" });
+	state.fail = true;
+	await refresh();
+	expect(screen.getByRole("searchbox")).toBe(field);
+	expect(screen.getByRole("alert").textContent).toContain("Could not load");
+	expect(screen.queryByText("No matching operations")).toBeNull();
+	state.fail = false;
+	await refresh();
+	expect(screen.getByRole("searchbox")).toBe(field);
+	expect(field.value).toBe("find");
+	expect(await screen.findAllByRole("button", { name: "find" })).toHaveLength(
+		1,
+	);
+});
+
+it("clears the search when the workflow changes under an open picker", async () => {
+	const { searches, refresh } = searchPicker();
+	fireEvent.change(await screen.findByRole("searchbox"), {
+		target: { value: "find" },
+	});
+	await screen.findByRole("button", { name: "find" });
+	await refresh(2);
+	const field = (await screen.findByRole("searchbox")) as HTMLInputElement;
+	expect(field.value).toBe("");
+	expect(screen.queryByRole("button", { name: "find" })).toBeNull();
+	expect(screen.getByRole("button", { name: "near" })).toBeTruthy();
+	expect(searches()).toBe(1);
+});
+
+it.each(["conflict", "unavailable", "initial"] as const)(
+	"search recovery for %s",
+	async (kind) => {
+		let attempts = 0;
+		const session: RemotePicker = {
+			graph: {
+				graphId: "g",
+				revision: 0,
+				nodes: [],
+				capabilities: { source: true, execution: true, history: false },
+			},
+			discovery: {
+				discover: ({ search }) =>
+					!search
+						? { kind: "components", version: 2, components: [] }
+						: kind === "initial" && ++attempts === 1
+							? { kind: "unavailable", message: "Search failed." }
+							: search.offset
+								? kind !== "initial" && ++attempts === 1
+									? { kind, message: "Search failed." }
+									: { kind: "components", version: 2, components: [] }
+								: {
+										kind: "components",
+										version: 2,
+										next: 1,
+										components: [
+											{
+												key: "foo",
+												label: "foo",
+												name: "foo",
+												category: "",
+												aliases: [],
+												result: "Text",
+												arguments: [],
+												defaults: [],
+												unavailable: "Browse only.",
+											},
+										],
+									},
+			},
+		};
+		const picker = (lost: boolean) => (
+			<Disconnected.Provider value={lost}>
+				<AddStep session={session} disabled={false} trigger={trigger} />
+			</Disconnected.Provider>
+		);
+		const trigger = createRef<HTMLButtonElement>();
+		const { rerender } = render(picker(false));
+		const dialog = document.querySelector("dialog");
+		if (!dialog) throw Error("Missing dialog");
+		dialog.showModal = () => {
+			dialog.open = true;
+		};
+		fireEvent.click(screen.getByRole("button", { name: "Add source" }));
+		const field = await screen.findByRole("searchbox");
+		expect(screen.getByText("Search for a component.")).toBeTruthy();
+		fireEvent.change(field, { target: { value: "foo" } });
+		if (kind === "initial") {
+			await screen.findByText("Search failed.");
+			rerender(picker(true));
+			expect.soft(screen.queryByText("Retry search")).toBeNull();
+			expect.soft(screen.queryByText(/Search disconnected/)).toBeTruthy();
+			rerender(picker(false));
+			fireEvent.click(screen.getByRole("button", { name: "Retry search" }));
+			await screen.findByRole("button", { name: "foo" });
+			return;
+		}
+		const more = await screen.findByText("Show more results");
+		more.focus();
+		fireEvent.click(more);
+		await screen.findByText(
+			kind === "conflict"
+				? "Suggestions changed. Reopen the picker."
+				: "Search failed.",
+		);
+		if (kind === "unavailable") {
+			expect
+				.soft(document.activeElement)
+				.toBe(screen.getByText("Retry search"));
+			fireEvent.click(screen.getByText("Retry search"));
+			await vi.waitFor(() => expect(attempts).toBe(2));
+		}
+		expect(!!screen.queryByRole("button", { name: "foo" })).toBe(
+			kind !== "conflict",
+		);
+	},
+);
+
+function choiceSession() {
+	const p = writableProject("p");
+	const controls = vi.fn(async () => ({
+		kind: "controls" as const,
+		arguments: [
+			{
+				name: "count",
+				editor: {
+					kind: "single" as const,
+					choices: [{ label: "A dozen", value: "12", parameters: [] }],
+				},
+			},
+		],
+	}));
+	if (!p.graph.nodes[0]) throw Error("Missing source");
+	const session: RemotePicker = {
+		...p,
+		discovery: { ...p.discovery, controls },
+		graph: {
+			...p.graph,
+			nodes: [
+				{
+					...p.graph.nodes[0],
+					parameters: undefined,
+					id: "b",
+					name: "source",
+				},
+				{
+					...p.graph.nodes[0],
+					inputs: [
+						{
+							id: "self",
+							role: "primary",
+							required: true,
+							type: "Table",
+							binding: {
+								kind: "connection",
+								source: { nodeId: "b", portId: "out" },
+							},
+						},
+					],
+				},
+			],
+		},
+	};
+	return { session, controls, p };
+}
+it("keeps a denied live choices request idle until explicit retry", async () => {
+	const { session, controls } = choiceSession();
+	const deny = vi
+		.fn()
+		.mockResolvedValueOnce({ kind: "unavailable", message: "Denied" })
+		.mockImplementation(controls);
+	const current = {
+		...session,
+		discovery: { ...session.discovery, controls: deny },
+	};
+	const update = canvas(current);
+	fireEvent.click(
+		screen.getByRole("button", { name: "Load choices for table" }),
+	);
+	await screen.findByText("Denied");
+	update(current, true);
+	update(current);
+	await act(async () => {});
+	expect(deny).toHaveBeenCalledTimes(1);
+	fireEvent.click(
+		screen.getByRole("button", { name: "Retry choices for table" }),
+	);
+	await screen.findByRole("combobox", { name: "count" });
+	expect(deny).toHaveBeenCalledTimes(2);
+});
+it("resolves live choices on a shared card and commits the native value", async () => {
+	const { session, controls, p } = choiceSession();
+	canvas(session);
+	expect(controls).not.toHaveBeenCalled();
+	fireEvent.click(
+		screen.getByRole("button", { name: "Load choices for table" }),
+	);
+	const select = await screen.findByRole("combobox", { name: "count" });
+	expect(select.textContent).toContain("A dozen");
+	expect(controls).toHaveBeenCalledWith(
+		{
+			graphId: "p",
+			revision: 1,
+			context: {
+				kind: "append",
+				producer: { nodeId: "b", portId: "out" },
+				configureNodeId: "a",
+			},
+			controls: { key: "take", feeds: [] },
+		},
+		expect.any(AbortSignal),
+	);
+	await act(async () => fireEvent.change(select, { target: { value: "12" } }));
+	expect(p.writer.commitGraphEdit).toHaveBeenCalledWith(
+		expect.objectContaining({
+			commands: [
+				expect.objectContaining({ kind: "configure", values: ["12"] }),
+			],
+		}),
+	);
+});
+
+it("keeps working live choices when a sibling needs retry", async () => {
+	const { session, controls, p } = choiceSession();
+	const component = p.graph.nodes[0]?.parameters;
+	if (!component) throw Error("Missing parameters");
+	component.arguments.push({
+		label: "offset",
+		literal: true,
+		choices: [],
+		widget: "integer",
+	});
+	component.defaults.push("0");
+	const first = await controls();
+	const resolve = vi
+		.fn()
+		.mockResolvedValueOnce({
+			...first,
+			arguments: [
+				...first.arguments,
+				{ name: "offset", editor: null, message: "Offset failed" },
+			],
+		})
+		.mockResolvedValueOnce({
+			...first,
+			arguments: [
+				{ name: "count", editor: null, message: "Count failed" },
+				{ ...first.arguments[0], name: "offset" },
+			],
+		})
+		.mockImplementation(controls);
+	canvas({
+		...session,
+		discovery: { ...session.discovery, controls: resolve },
+	});
+	fireEvent.click(
+		screen.getByRole("button", { name: "Load choices for table" }),
+	);
+	await screen.findByRole("combobox", { name: "count" });
+	expect(screen.getByText(/Offset failed/)).toBeTruthy();
+	expect(screen.getByRole("spinbutton", { name: "offset" })).toBeTruthy();
+	fireEvent.click(
+		screen.getByRole("button", { name: "Retry choices for table" }),
+	);
+	await act(async () => {});
+	expect(resolve).toHaveBeenCalledTimes(2);
+	expect(screen.queryByText(/Offset failed/)).toBeNull();
+	expect(screen.getByRole("combobox", { name: "count" })).toBeTruthy();
+	expect(screen.getByRole("combobox", { name: "offset" })).toBeTruthy();
+	expect(screen.getByText(/Count failed/)).toBeTruthy();
+});
+
+it("hands keyboard focus to live choices after loading", async () => {
+	const { session } = choiceSession();
+	canvas(session);
+	const load = screen.getByRole("button", { name: "Load choices for table" });
+	load.focus();
+	fireEvent.click(load);
+	const choice = await screen.findByRole("combobox", { name: "count" });
+	expect(document.activeElement === choice).toBe(true);
+});
+
+it("restores focus after a confirmed edit waits for fresh live choices", async () => {
+	const { session, p, controls } = choiceSession();
+	const response = await controls();
+	let resolve!: (r: typeof response) => void;
+	const pending = new Promise<typeof response>((done) => {
+		resolve = done;
+	});
+	const reload = vi
+		.fn()
+		.mockResolvedValueOnce(response)
+		.mockReturnValue(pending);
+	const current = {
+		...session,
+		discovery: {
+			...session.discovery,
+			automaticControls: true,
+			controls: reload,
+		},
+	};
+	const update = canvas(current);
+	fireEvent.click(
+		screen.getByRole("button", { name: "Load choices for table" }),
+	);
+	const select = await screen.findByRole("combobox", { name: "count" });
+	const next = { ...current, graph: { ...current.graph, revision: 2 } };
+	p.writer.commitGraphEdit.mockImplementationOnce(async () => {
+		update(next);
+		return {
+			status: "committed",
+			description: "Edit",
+			affected: ["a"],
+			revision: 2,
+		};
+	});
+	select.focus();
+	fireEvent.change(select, { target: { value: "12" } });
+	await act(async () => {});
+	expect(reload).toHaveBeenCalledTimes(2);
+	await act(async () => resolve(response));
+	expect(
+		document.activeElement === screen.getByRole("combobox", { name: "count" }),
+	).toBe(true);
+});
+
+it.each(["text", "wired", "date", "expression"])(
+	"respects the %s encoding for live choices",
+	async (mode) => {
+		const { session, p } = choiceSession();
+		const component = p.graph.nodes[0]?.parameters;
+		if (!component) throw Error("Missing parameters");
+		const wired = mode === "wired" || mode === "expression";
+		const text = mode === "text" || mode === "wired";
+		const token = JSON.stringify("SKU");
+		Object.assign(component.arguments[0] ?? {}, {
+			widget: mode === "date" ? "date" : "string",
+			editor: text ? "text" : "expression",
+			feeds: wired ? ["source"] : [],
+			choices: wired ? ["source"] : [],
+		});
+		component.defaults[0] = wired
+			? "source"
+			: text
+				? JSON.stringify("Units")
+				: "2026-01-01";
+		const controls = vi.fn().mockResolvedValue({
+			kind: "controls",
+			arguments: [
+				{
+					name: "count",
+					editor: {
+						kind: "single",
+						choices: [
+							{
+								label: "SKU",
+								value: text
+									? token
+									: mode === "date"
+										? "(Date.new 2026 1 1)"
+										: "'SKU'",
+								parameters: [],
+							},
+							{
+								label: "Units",
+								value: JSON.stringify("Units"),
+								parameters: [],
+							},
+						],
+					},
+				},
+			],
+		});
+		canvas({ ...session, discovery: { ...session.discovery, controls } });
+		await act(async () =>
+			fireEvent.click(
+				screen.getByRole("button", { name: "Load choices for table" }),
+			),
+		);
+		if (!text) {
+			expect(screen.queryByRole("option", { name: "SKU" })).toBeNull();
+			return;
+		}
+		const select = screen.getByRole("combobox", {
+			name: "count",
+		}) as HTMLSelectElement;
+		expect(select.value).toBe(component.defaults[0]);
+		await act(async () =>
+			fireEvent.change(select, { target: { value: token } }),
+		);
+		expect(p.writer.commitGraphEdit).toHaveBeenCalledWith(
+			expect.objectContaining({
+				commands: [expect.objectContaining({ values: [token] })],
+			}),
+		);
+	},
+);
+
+it.each(["reload", "conflict", "failure", "success"])(
+	"refreshes focused live choices through %s without a graph edit",
+	async (mode) => {
+		const { session, controls } = choiceSession();
+		let version = "ready:1";
+		let notify = () => {};
+		const watch = {
+			read: () => version,
+			subscribe: (f: () => void) => {
+				notify = f;
+				return () => {};
+			},
+		};
+		const next = await controls();
+		const option = next.arguments[0]?.editor.choices[0];
+		if (!option) throw Error("Missing option");
+		option.label = "Updated";
+		let finish!: (v: typeof next) => void;
+		const delayed = new Promise<typeof next>((done) => {
+			finish = done;
+		});
+		const load = vi.fn().mockImplementationOnce(controls);
+		if (mode === "reload")
+			load.mockResolvedValueOnce({
+				kind: "unavailable",
+				message: "Suggestions are reloading.",
+			});
+		if (mode === "conflict") load.mockResolvedValueOnce({ kind: "conflict" });
+		if (mode === "failure") load.mockRejectedValueOnce(Error("interrupted"));
+		load.mockReturnValue(delayed);
+		canvas({
+			...session,
+			discovery: {
+				...session.discovery,
+				automaticControls: true,
+				controlUpdates: watch,
+				controls: load,
+			},
+		});
+		expect(load).not.toHaveBeenCalled();
+		fireEvent.click(
+			screen.getByRole("button", { name: "Load choices for table" }),
+		);
+		await screen.findByRole("option", { name: "A dozen" });
+		const focused = screen.getByRole("combobox", { name: "count" });
+		focused.focus();
+		if (mode !== "success") {
+			await act(async () => {
+				version = "loading:1";
+				notify();
+			});
+			expect(document.activeElement === focused).toBe(true);
+			expect(screen.queryByRole("option", { name: "A dozen" })).toBeNull();
+			fireEvent.change(focused, { target: { value: "12" } });
+			expect(session.writer?.commitGraphEdit).not.toHaveBeenCalled();
+		}
+		await act(async () => {
+			version = "ready:2";
+			notify();
+		});
+		expect(load).toHaveBeenCalledTimes(mode === "success" ? 2 : 3);
+		expect(document.activeElement === focused).toBe(true);
+		expect(screen.queryByRole("option", { name: "A dozen" })).toBeNull();
+		await act(async () => finish(next));
+		expect(document.activeElement === focused).toBe(true);
+		expect(screen.getByRole("option", { name: "Updated" })).toBeTruthy();
+	},
+);
+it("discarding a draft cancels its live choices request before the next card", async () => {
+	const { session, p, controls } = choiceSession();
+	const op = p.graph.nodes[0]?.parameters;
+	if (!op) throw Error("Missing parameters");
+	op.defaults[0] = "";
+	const load = vi
+		.fn()
+		.mockImplementationOnce(() => new Promise(() => {}))
+		.mockImplementation(controls);
+	canvas({
+		...session,
+		discovery: {
+			...session.discovery,
+			automaticControls: true,
+			controls: load,
+		},
+	});
+	fireEvent.click(screen.getByRole("button", { name: "Add step from source" }));
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Take · from source" }),
+	);
+	const discard = await screen.findByRole("button", { name: /Discard/ });
+	expect(load).toHaveBeenCalledOnce();
+	fireEvent.click(discard);
+	expect(load.mock.calls[0]?.[1]?.aborted).toBe(true);
+	fireEvent.click(
+		screen.getByRole("button", { name: "Load choices for table" }),
+	);
+	await screen.findByRole("combobox", { name: "count" });
+});
+
+it("loads live choices automatically only for the newly confirmed card", async () => {
+	const { session, p, controls } = choiceSession();
+	const source = session.graph.nodes[0];
+	const confirmed = session.graph.nodes[1];
+	if (!source || !confirmed) throw Error("Missing nodes");
+	const discovery = { ...session.discovery, automaticControls: true, controls };
+	const initial = {
+		...session,
+		discovery,
+		graph: { ...session.graph, nodes: [source] },
+	};
+	const update = canvas(initial);
+	p.writer.commitGraphEdit.mockImplementationOnce(async () => {
+		update({ ...session, discovery, graph: { ...session.graph, revision: 2 } });
+		return {
+			status: "committed",
+			description: "Create",
+			affected: ["a"],
+			revision: 2,
+		};
+	});
+	fireEvent.click(screen.getByRole("button", { name: "Add step from source" }));
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Take · from source" }),
+	);
+	await screen.findByRole("option", { name: "A dozen" });
+	expect(controls).toHaveBeenCalledWith(
+		expect.objectContaining({
+			revision: 2,
+			context: expect.objectContaining({ configureNodeId: "a" }),
+		}),
+		expect.any(AbortSignal),
+	);
+});
+
+it("uses the receiver for live choices subscription methods", () => {
+	const { session } = choiceSession();
+	const updates = {
+		read() {
+			expect(this === updates).toBe(true);
+			return "v";
+		},
+		subscribe() {
+			expect(this === updates).toBe(true);
+			return () => {};
+		},
+	};
+	canvas({
+		...session,
+		discovery: { ...session.discovery, controlUpdates: updates },
+	});
+});
+it("gives recovery advice instead of retrying obsolete live choices", async () => {
+	const { session } = choiceSession();
+	canvas({
+		...session,
+		discovery: {
+			...session.discovery,
+			controls: async () => ({
+				kind: "unavailable",
+				retryable: false,
+				message: "Reopen the project.",
+			}),
+		},
+	});
+	fireEvent.click(
+		screen.getByRole("button", { name: "Load choices for table" }),
+	);
+	await screen.findByText("Reopen the project.");
+	expect(
+		screen.queryByRole("button", { name: "Retry choices for table" }),
+	).toBeNull();
+});
+
+it("keeps live choices alongside compatible prefixed outputs on focus", async () => {
+	const { session, p } = choiceSession();
+	const a = p.graph.nodes[0]?.parameters?.arguments[0];
+	if (!a) throw Error("Missing argument");
+	Object.assign(a, {
+		type: "Table",
+		outputChoicePrefix: "@",
+		editor: "expression",
+		widget: "expression",
+		choices: [],
+	});
+	canvas(session);
+	fireEvent.click(
+		screen.getByRole("button", { name: "Load choices for table" }),
+	);
+	await screen.findByRole("option", { name: "A dozen" });
+	const select = screen.getByRole("combobox", { name: "count" });
+	act(() => select.focus());
+	expect(screen.getByRole("option", { name: "@source" })).toBeTruthy();
+	expect(screen.getByRole("option", { name: "A dozen" })).toBeTruthy();
+	await act(async () => fireEvent.change(select, { target: { value: "12" } }));
+	expect(p.writer.commitGraphEdit).toHaveBeenCalledWith(
+		expect.objectContaining({
+			commands: [
+				expect.objectContaining({ kind: "configure", values: ["12"] }),
+			],
+		}),
+	);
+});
+it("keeps connection guidance on focus when no outputs are available", () => {
+	const { session, p } = choiceSession();
+	const a = p.graph.nodes[0]?.parameters?.arguments[0];
+	if (!a) throw Error("Missing argument");
+	Object.assign(a, {
+		editor: "feed",
+		literal: false,
+		choices: [],
+		widget: undefined,
+	});
+	canvas(session);
+	const select = screen.getByRole("combobox", { name: "count" });
+	expect(select.textContent).toContain("Connect an output");
+	act(() => select.focus());
+	expect(select.textContent).toContain("Connect an output");
+});
+
+it.each([true, false])(
+	"retains multiline text when a saved choice disappears (editor removed %s)",
+	async (removed) => {
+		const { session, p, controls } = choiceSession();
+		const op = p.graph.nodes[0]?.parameters;
+		if (!op) throw Error("Missing parameters");
+		const saved = "first\nsecond";
+		op.defaults[0] = saved;
+		Object.assign(op.arguments[0] ?? {}, {
+			widget: "expression",
+			editor: "expression",
+			literal: true,
+			choices: [],
+		});
+		const initial = await controls();
+		Object.assign(initial.arguments[0]?.editor.choices[0] ?? {}, {
+			value: saved,
+			label: "Original",
+		});
+		controls.mockResolvedValueOnce(initial);
+		if (removed)
+			controls.mockResolvedValueOnce({ kind: "controls", arguments: [] });
+		let version = "1";
+		let notify = () => {};
+		canvas({
+			...session,
+			discovery: {
+				...session.discovery,
+				automaticControls: true,
+				controlUpdates: {
+					read: () => version,
+					subscribe(f) {
+						notify = f;
+						return () => {};
+					},
+				},
+			},
+		});
+		fireEvent.click(
+			screen.getByRole("button", { name: "Load choices for table" }),
+		);
+		await screen.findByRole("option", { name: "Original" });
+		await act(async () => {
+			version = "2";
+			notify();
+		});
+		expect(screen.getByText("first second").textContent).toBe(saved);
+		expect(screen.getByText("Saved choice no longer available.")).toBeTruthy();
+		if (removed) {
+			expect(p.writer.commitGraphEdit).not.toHaveBeenCalled();
+			return;
+		}
+		expect(screen.getByRole("option", { name: "A dozen" })).toBeTruthy();
+		await act(async () =>
+			fireEvent.change(screen.getByRole("combobox", { name: "count" }), {
+				target: { value: "12" },
+			}),
+		);
+		expect(p.writer.commitGraphEdit).toHaveBeenCalledWith(
+			expect.objectContaining({
+				commands: [expect.objectContaining({ values: ["12"] })],
+			}),
+		);
+	},
+);
+
+it.each([true, false])(
+	"flags a draft choice removed on the first confirmed refresh (automatic %s)",
+	async (automatic) => {
+		const { session, p, controls } = choiceSession();
+		const source = session.graph.nodes[0];
+		const confirmed = session.graph.nodes[1];
+		const op = p.graph.nodes[0]?.parameters;
+		if (!source || !confirmed || !op) throw Error("Missing card");
+		op.defaults[0] = "";
+		const initial = await controls();
+		controls
+			.mockResolvedValueOnce(initial)
+			.mockResolvedValue({ kind: "controls", arguments: [] });
+		const discovery = {
+			...session.discovery,
+			automaticControls: automatic,
+			controls,
+		};
+		const loadChoices = async () => {
+			if (!automatic)
+				await act(async () =>
+					fireEvent.click(screen.getByText("Load choices")),
+				);
+		};
+		const update = canvas({
+			...session,
+			discovery,
+			graph: { ...session.graph, nodes: [source] },
+		});
+		p.writer.commitGraphEdit.mockImplementationOnce(async () => {
+			update({
+				...session,
+				discovery,
+				graph: {
+					...session.graph,
+					revision: 2,
+					nodes: [
+						source,
+						{ ...confirmed, parameters: { ...op, defaults: ["12"] } },
+					],
+				},
+			});
+			return {
+				status: "committed",
+				description: "Create",
+				affected: ["a"],
+				revision: 2,
+			};
+		});
+		fireEvent.click(
+			screen.getByRole("button", { name: "Add step from source" }),
+		);
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Take · from source" }),
+		);
+		await screen.findByRole("button", { name: /^Discard/ });
+		await loadChoices();
+		const option = await screen.findByRole("option", { name: "A dozen" });
+		await act(async () =>
+			fireEvent.change(option.closest("select") as HTMLSelectElement, {
+				target: { value: "12" },
+			}),
+		);
+		expect(p.writer.commitGraphEdit).toHaveBeenCalledOnce();
+		await loadChoices();
+		expect(screen.getByText("Saved choice no longer available.")).toBeTruthy();
+		expect(controls).toHaveBeenCalledWith(
+			expect.objectContaining({
+				controls: expect.objectContaining({ draftName: expect.any(String) }),
+			}),
+			expect.any(AbortSignal),
+		);
+	},
+);
+
+it("lists a wide table's live choices only while their control is open", async () => {
+	const { session } = choiceSession();
+	const choices = Array.from({ length: 150 }, (_, i) => ({
+		label: "Column " + i,
+		value: String(i),
+		parameters: [],
+	}));
+	canvas({
+		...session,
+		discovery: {
+			...session.discovery,
+			controls: async () => ({
+				kind: "controls",
+				arguments: [{ name: "count", editor: { kind: "single", choices } }],
+			}),
+		},
+	});
+	fireEvent.click(
+		screen.getByRole("button", { name: "Load choices for table" }),
+	);
+	const select = await screen.findByRole<HTMLSelectElement>("combobox", {
+		name: "count",
+	});
+	fireEvent.blur(select);
+	expect(select.value).toBe("10");
+	expect(select.selectedOptions[0]?.textContent).toBe("Column 10");
+	expect(select.options.length).toBe(2);
+	fireEvent.focus(select);
+	expect(select.options.length).toBe(151);
+	expect(select.value).toBe("10");
+});
+
+it("asks again for live choices after a conflict without a new generation", async () => {
+	const { session, controls } = choiceSession();
+	const load = vi
+		.fn()
+		.mockResolvedValueOnce({ kind: "conflict" })
+		.mockImplementation(controls);
+	canvas({
+		...session,
+		discovery: { ...session.discovery, controls: load },
+	});
+	fireEvent.click(
+		screen.getByRole("button", { name: "Load choices for table" }),
+	);
+	await act(async () => {});
+	expect(screen.queryByText("Could not load choices.")).toBeNull();
+	await screen.findByRole("combobox", { name: "count" }, { timeout: 3000 });
+	expect(load).toHaveBeenCalledTimes(2);
+});
+
+it("offers no retry for a live choices message that cannot change", async () => {
+	const { session } = choiceSession();
+	canvas({
+		...session,
+		discovery: {
+			...session.discovery,
+			controls: async () => ({
+				kind: "controls",
+				arguments: [
+					{
+						name: "count",
+						editor: null,
+						message: "Too many choices",
+						retryable: false,
+					},
+				],
+			}),
+		},
+	});
+	fireEvent.click(
+		screen.getByRole("button", { name: "Load choices for table" }),
+	);
+	await screen.findByText(/Too many choices/);
+	expect(
+		screen.queryByRole("button", { name: /choices for table/ }),
+	).toBeNull();
+});
+
+it("closes a wide live list when focus moves away during an edit", async () => {
+	const labels = new Map(
+		Array.from({ length: 150 }, (_, i) => [String(i), "Column " + i]),
+	);
+	const widget = (disabled: boolean, value: string) => (
+		<>
+			<ArgumentWidget
+				argument={{
+					label: "count",
+					literal: true,
+					choices: [...labels.keys()],
+				}}
+				labels={labels}
+				existing
+				value={value}
+				disabled={disabled}
+				commit={() => {}}
+				cancel={() => {}}
+			/>
+			<button type="button">Elsewhere</button>
+		</>
+	);
+	const { rerender } = render(widget(false, "1"));
+	const select = screen.getByRole<HTMLSelectElement>("combobox");
+	act(() => select.focus());
+	fireEvent.change(select, { target: { value: "2" } });
+	rerender(widget(true, "1"));
+	// Browsers can move focus off a disabled control without a blur event.
+	const quiet = (e: Event) => e.stopImmediatePropagation();
+	window.addEventListener("focusout", quiet, true);
+	screen.getByText("Elsewhere").focus();
+	window.removeEventListener("focusout", quiet, true);
+	expect(select.options.length).toBe(151);
+	rerender(widget(false, "2"));
+	expect(select.options.length).toBe(2);
+});
+
+it("keeps labels distinct for outputs named like the placeholder", () => {
+	render(
+		<ArgumentWidget
+			argument={{
+				label: "right",
+				editor: "feed",
+				choices: ["Connect an output", "\\Connect an output"],
+			}}
+			value=""
+			disabled={false}
+			commit={() => {}}
+			cancel={() => {}}
+		/>,
+	);
+	const labels = screen.getAllByRole("option").map((o) => o.textContent);
+	expect(new Set(labels).size).toBe(3);
+});
+
+it("asks a backend for live choices as a method of its discovery", async () => {
+	const { session, controls } = choiceSession();
+	const discovery = {
+		...session.discovery,
+		answer: controls,
+		controls() {
+			return this.answer();
+		},
+	};
+	canvas({ ...session, discovery });
+	fireEvent.click(
+		screen.getByRole("button", { name: "Load choices for table" }),
+	);
+	await screen.findByRole("combobox", { name: "count" });
+});
+
+it("drops earlier live choices when a retry says there are too many", async () => {
+	const { session, controls } = choiceSession();
+	const [count] = (await controls()).arguments;
+	const load = vi
+		.fn()
+		.mockResolvedValueOnce({
+			kind: "controls",
+			arguments: [count, { name: "other", editor: null, message: "Broken" }],
+		})
+		.mockResolvedValue({
+			kind: "controls",
+			arguments: [
+				{
+					name: "count",
+					editor: null,
+					message: "Too many choices",
+					retryable: false,
+				},
+			],
+		});
+	canvas({ ...session, discovery: { ...session.discovery, controls: load } });
+	fireEvent.click(
+		screen.getByRole("button", { name: "Load choices for table" }),
+	);
+	await screen.findByRole("combobox", { name: "count" });
+	fireEvent.click(
+		screen.getByRole("button", { name: "Retry choices for table" }),
+	);
+	await screen.findByText(/Too many choices/);
+	expect(screen.queryByRole("combobox", { name: "count" })).toBeNull();
+});

@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { projectResults } from "../../sdk/src/results.ts";
 import { appendMethod } from "./append.mjs";
 import { discover, plan, restrictedTake, supported } from "./commands.mjs";
+import { controlQueries } from "./controls.mjs";
 import { callChoices, wireSources } from "./discovery.mjs";
 import { replaceSource } from "./edit.mjs";
 import { createFixture, reportRetained } from "./fixture.mjs";
@@ -59,11 +60,13 @@ export function controlRefresh(session, projectControls) {
 	session.on("search/suggestionsDatabaseUpdates", () => {
 		version++;
 	});
+	// Late component groups change what the picker shows without an update event.
+	const stamp = () => version + "/" + session.suggestionVersion;
 	const seen = new WeakMap();
 	function configure(graph) {
 		if (!session.snapshot) return;
 		projectControls(graph);
-		seen.set(graph, version);
+		seen.set(graph, stamp());
 	}
 	return {
 		configure,
@@ -71,7 +74,7 @@ export function controlRefresh(session, projectControls) {
 			if (
 				busy ||
 				graph.revision !== revision ||
-				seen.get(graph) === version ||
+				seen.get(graph) === stamp() ||
 				!session.snapshot
 			)
 				return;
@@ -197,11 +200,19 @@ async function openProject(signal, saved, save, editable) {
 			};
 		}
 		let busy = false;
+		const live = controlQueries(session, view, () => state.graph);
 		return {
 			get disconnected() {
 				return session.closed || view.closed;
 			},
-			read: () => ({ ...state, ...history() }),
+			get controlVersion() {
+				return session.controlVersion;
+			},
+			read: () => ({
+				...state,
+				...history(),
+				controlVersion: session.controlVersion,
+			}),
 			status: ({ revision }) => controls.status(state.graph, revision, busy),
 			async history(action, request) {
 				if (
@@ -214,6 +225,7 @@ async function openProject(signal, saved, save, editable) {
 				if (!from.length) return { status: "unchanged" };
 				busy = true;
 				try {
+					await live.cancel();
 					const previous = session.file.content;
 					await apply(await executionSource(from.at(-1)));
 					from.pop();
@@ -223,6 +235,7 @@ async function openProject(signal, saved, save, editable) {
 						description: action,
 						affected: [],
 						revision: state.graph.revision,
+						controlVersion: session.controlVersion,
 						...state,
 						...history(),
 					};
@@ -230,10 +243,21 @@ async function openProject(signal, saved, save, editable) {
 					busy = false;
 				}
 			},
-			discover(query) {
+			discover(query, signal) {
+				if (query.controls)
+					return busy || !editable
+						? { kind: "unavailable", message: "Controls unavailable." }
+						: live.read(query, signal);
 				const result = discover(session, state.graph, query);
+				if (result.kind === "components" && !query.search)
+					result.version =
+						session.suggestionVersion ?? session.snapshot?.currentVersion;
 				for (const d of result.components ?? []) {
-					if (!editable && !supported(d, query.context.kind === "source"))
+					if (
+						!editable &&
+						!d.unavailable &&
+						!supported(d, query.context.kind === "source")
+					)
 						d.unavailable =
 							"This method can be inspected but cannot run in this project.";
 				}
@@ -246,6 +270,7 @@ async function openProject(signal, saved, save, editable) {
 				if (check.status !== "ready") return check;
 				busy = true;
 				try {
+					await live.cancel();
 					const command = edit.commands[0];
 					const previous = session.file.content;
 					const { name } = command;
@@ -265,6 +290,7 @@ async function openProject(signal, saved, save, editable) {
 						revision: state.graph.revision,
 						description: check.description,
 						affected: added ? [added.id] : check.affected,
+						controlVersion: session.controlVersion,
 						...history(),
 						...state,
 					};
@@ -272,7 +298,10 @@ async function openProject(signal, saved, save, editable) {
 					busy = false;
 				}
 			},
-			close,
+			async close() {
+				await live.cancel();
+				await close();
+			},
 		};
 	} catch (error) {
 		if (error?.enginePending) reportRetained(dirname(fixture.project));

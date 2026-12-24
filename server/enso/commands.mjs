@@ -11,7 +11,7 @@ import { validateLiteral } from "./literals.mjs";
 
 export function supported(d, source = false) {
 	return (
-		d.category === "Standard.Table.Table" &&
+		d.qualifiedName === "Standard.Table.Table." + d.name &&
 		d.aliases[0] === "Standard.Table.Table.Table" &&
 		(source
 			? d.name === "new" &&

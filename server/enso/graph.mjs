@@ -54,6 +54,15 @@ export async function loadTooling() {
 	});
 }
 
+export function textArgument(ast, value) {
+	if (
+		value instanceof ast.TextLiteral &&
+		(!value.isInterpolated() ||
+			ast.TextLiteral.new(value.rawTextContent).code() === value.code())
+	)
+		return { text: value.rawTextContent };
+}
+
 async function parse(content) {
 	const { ast, file, ids, spanMapToSpanGetter } = await loadTooling();
 	const parts = file.splitFileContents(content);
@@ -168,10 +177,7 @@ export async function projectGraph(
 					args: args.map(({ name, value }) => ({
 						name,
 						code: value.code(),
-						...(value instanceof ast.TextLiteral &&
-							(!value.isInterpolated() ||
-								ast.TextLiteral.new(value.rawTextContent).code() ===
-									value.code()) && { text: value.rawTextContent }),
+						...textArgument(ast, value),
 					})),
 				},
 			}),
@@ -193,24 +199,37 @@ export async function projectGraph(
 	const result = [...main.body.statements()].at(-1);
 	const imports = ["local.Studio.Main"];
 	const importStatements = [];
+	const importBindings = [];
 	for (const statement of root.statements()) {
 		if (!(statement instanceof ast.Import)) continue;
 		importStatements.push(statement.code());
 		const from = statement.from?.code().replace(/\s/g, "");
 		if (statement.all) {
-			if (!from || statement.hiding) continue;
+			const hidden = statement.hiding
+				?.code()
+				.split(",")
+				.map((n) => n.trim());
+			importBindings.push({ from, hidden: hidden ?? [] });
+			if (!from || hidden) continue;
 			imports.push(from);
 			if (from === "Standard.Table") imports.push("Standard.Table.Table");
-		} else if (!statement.as) {
-			for (const path of statement.import_
+		} else {
+			for (const name of statement.import_
 				?.code()
 				.replace(/\s/g, "")
-				.split(",") ?? [])
-				imports.push(from ? from + "." + path : path);
+				.split(",") ?? []) {
+				const path = from ? from + "." + name : name;
+				importBindings.push({
+					name: statement.as?.code() ?? name.split(".").at(-1),
+					path,
+				});
+				if (!statement.as) imports.push(path);
+			}
 		}
 	}
 	return {
 		imports,
+		importBindings,
 		importSource: importStatements.join("\n"),
 		resultId:
 			result instanceof ast.ExpressionStatement
@@ -221,6 +240,47 @@ export async function projectGraph(
 		capabilities: { source: true, execution: true, history: true },
 		nodes: [...assignments.values()],
 	};
+}
+
+function validateSyntax(ast, expression, bodyId) {
+	ast.visitRecursive(expression, (n) => {
+		if (
+			n instanceof ast.Invalid ||
+			n instanceof ast.Generic ||
+			n instanceof ast.FunctionDef ||
+			(n instanceof ast.BodyBlock && n.id !== bodyId) ||
+			(n instanceof ast.TextLiteral &&
+				n.open?.code().length === 1 &&
+				!n.close?.code()) ||
+			(n instanceof ast.OprApp &&
+				(!n.lhs ||
+					!n.rhs ||
+					!n.operator.ok ||
+					n.operator.value.code() === "->"))
+		)
+			throw Error("Invalid or unsupported expression in main.");
+	});
+}
+function validateReferences(ast, expression, bindings, direct, available) {
+	ast.visitRecursive(expression, (n) => {
+		if (
+			n instanceof ast.Ident &&
+			bindings.has(n.code()) &&
+			(!direct.has(n.id) || !available.has(n.code()))
+		)
+			throw Error("Unsupported or ambiguous binding reference.");
+	});
+}
+export function validateChoice(ast, expression, bindings, feeds) {
+	validateSyntax(ast, expression);
+	// Only the argument itself can become a wire. Nested references have no port.
+	validateReferences(
+		ast,
+		expression,
+		bindings,
+		new Set([expression.id]),
+		new Set(feeds),
+	);
 }
 
 function editableBlock({ ast, root }) {
@@ -250,37 +310,14 @@ function editableBlock({ ast, root }) {
 		if (bindings.has(name)) throw Error("Name already exists.");
 		bindings.set(name, s);
 	}
-	ast.visitRecursive(main.body, (n) => {
-		if (
-			n instanceof ast.Invalid ||
-			n instanceof ast.Generic ||
-			n instanceof ast.FunctionDef ||
-			(n instanceof ast.BodyBlock && n.id !== main.body.id) ||
-			(n instanceof ast.TextLiteral &&
-				n.open?.code().length === 1 &&
-				!n.close?.code()) ||
-			(n instanceof ast.OprApp &&
-				(!n.lhs ||
-					!n.rhs ||
-					!n.operator.ok ||
-					n.operator.value.code() === "->"))
-		)
-			throw Error("Invalid or unsupported expression in main.");
-	});
+	validateSyntax(ast, main.body, main.body.id);
 	// Only direct receivers, aliases and direct arguments have graph ports.
 	// Reject dependencies that would otherwise disappear from the canvas.
 	const available = new Set();
 	for (const [name, s] of bindings) {
 		const { receiver, args } = callParts(ast, s.expression);
 		const direct = new Set([receiver?.id, ...args.map((a) => a.value.id)]);
-		ast.visitRecursive(s.expression, (n) => {
-			if (
-				n instanceof ast.Ident &&
-				bindings.has(n.code()) &&
-				(!direct.has(n.id) || !available.has(n.code()))
-			)
-				throw Error("Unsupported or ambiguous binding reference.");
-		});
+		validateReferences(ast, s.expression, bindings, direct, available);
 		available.add(name);
 	}
 	return { block: main.body, bindings };
@@ -304,7 +341,7 @@ export async function executionSource(content) {
 	result.expression.setExternalId(randomUUID());
 	return serialize(state);
 }
-function checkedText(value) {
+export function checkedText(value) {
 	if (typeof value !== "string" || !value.trim() || /[\r\n]/.test(value))
 		throw Error("Expected a single expression.");
 	return value.trim();
@@ -332,6 +369,20 @@ function uniqueChanges(before, after) {
 	return changes;
 }
 
+export function argumentCode(ast, parsed, literal) {
+	if (parsed instanceof ast.App && parsed.function instanceof ast.Vector)
+		throw Error("A vector cannot be called as a function.");
+
+	const atomic =
+		parsed instanceof ast.Ident ||
+		parsed instanceof ast.AutoscopedIdentifier ||
+		parsed instanceof ast.TextLiteral ||
+		parsed instanceof ast.NumericLiteral ||
+		parsed instanceof ast.Vector ||
+		parsed instanceof ast.Group ||
+		parsed instanceof ast.PropertyAccess;
+	return atomic ? literal : "(" + literal + ")";
+}
 function buildCall(state, command, plan) {
 	const { ast } = state;
 	const fields = [];
@@ -350,17 +401,7 @@ function buildCall(state, command, plan) {
 				? ast.TextLiteral.new(JSON.parse(value)).code()
 				: literalCode(arg, retained ? value : checkedText(value));
 		const parsed = parseExact(state, literal);
-		if (parsed instanceof ast.App && parsed.function instanceof ast.Vector)
-			throw Error("A vector cannot be called as a function.");
-		const atomic =
-			parsed instanceof ast.Ident ||
-			parsed instanceof ast.AutoscopedIdentifier ||
-			parsed instanceof ast.TextLiteral ||
-			parsed instanceof ast.NumericLiteral ||
-			parsed instanceof ast.Vector ||
-			parsed instanceof ast.Group ||
-			parsed instanceof ast.PropertyAccess;
-		const code = atomic ? literal : "(" + literal + ")";
+		const code = argumentCode(ast, parsed, literal);
 		// A block string consumes the rest of the line. Move later options
 		// before it and name the affected arguments to preserve their bindings.
 		if (/[\r\n]/.test(code)) {

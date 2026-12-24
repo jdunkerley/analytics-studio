@@ -1,4 +1,6 @@
 import type {
+	ComponentSearch,
+	DiscoveryRequest,
 	DiscoveryResult,
 	EvaluationState,
 	GraphDiscovery,
@@ -65,8 +67,17 @@ function localProject(onLost?: () => void): Project {
 			| "undo"
 			| "redo",
 		body: unknown = {},
+		signal?: AbortSignal,
 	) {
 		const json = JSON.stringify(body);
+		if (
+			method === "discover" &&
+			new TextEncoder().encode(json).length > ensoRequestLimit
+		)
+			return {
+				kind: "unavailable",
+				message: "That search is too large. Shorten it and try again.",
+			};
 		if (method === "commit" && graph.capabilities.editSource)
 			mayHaveSavedCode = true;
 		const response = await fetch("/api/studio/" + method, {
@@ -83,7 +94,7 @@ function localProject(onLost?: () => void): Project {
 					? AbortSignal.timeout(5000)
 					: method === "close" || method === "open"
 						? undefined
-						: activeRequests.signal,
+						: (signal ?? activeRequests.signal),
 		});
 		// A different owner means this token no longer holds the project.
 		if (method === "close" && response.status === 409) return;
@@ -91,6 +102,17 @@ function localProject(onLost?: () => void): Project {
 		// A server from before control refreshes accepts only an empty status check.
 		if (method === "status" && response.status === 400 && json !== "{}")
 			return request(method);
+		// Live choices are optional, so a server without them keeps its project.
+		if (
+			response.status === 400 &&
+			method === "discover" &&
+			(body as { controls?: unknown }).controls
+		)
+			return {
+				kind: "unavailable",
+				retryable: false,
+				message: "This server cannot list choices. Type values instead.",
+			};
 		if (!response.ok)
 			throw Error(
 				response.status === 409
@@ -108,14 +130,24 @@ function localProject(onLost?: () => void): Project {
 	async function send(
 		method: Parameters<typeof request>[0],
 		body: unknown = {},
+		signal?: AbortSignal,
 	) {
 		if (method === "close" || method === "open") return request(method, body);
 		if (closed || stale) throw Error("Project disconnected.");
 		try {
-			const data = await request(method, body);
+			const data = await request(method, body, signal);
 			if (stale || closed) throw Error("Project disconnected.");
 			return data;
-		} catch {
+		} catch (error) {
+			if (method === "discover" && signal?.aborted) throw error;
+			// Fetch may fail before headers or while reading the response body.
+			if (
+				method === "discover" &&
+				error instanceof TypeError &&
+				!closed &&
+				!stale
+			)
+				throw Error("Could not load components. Try again.");
 			if (!closed && !stale) {
 				stale = true;
 				activeRequests.abort();
@@ -127,11 +159,19 @@ function localProject(onLost?: () => void): Project {
 			);
 		}
 	}
+	let controlVersion = "";
+	const controlListeners = new Set<() => void>();
+	function adoptControls(version: unknown) {
+		if (typeof version !== "string" || version === controlVersion) return;
+		controlVersion = version;
+		for (const notify of controlListeners) notify();
+	}
 	function monitor() {
 		if (!closed && !stale && onLost)
 			timer = setTimeout(() => {
 				void send("status", { revision: graph.revision }).then(
 					(data) => {
+						adoptControls(data.controlVersion);
 						const next = data.graph;
 						if (
 							next &&
@@ -147,6 +187,16 @@ function localProject(onLost?: () => void): Project {
 					() => {},
 				);
 			}, 5000);
+	}
+	// Leave browser connections available for status and edits while Enso serializes reads.
+	const waiting = new Set<() => void>();
+	let activeControls = 0;
+	function dispatchControls() {
+		for (const start of waiting) {
+			if (activeControls >= 2) break;
+			waiting.delete(start);
+			start();
+		}
 	}
 	let closed = false,
 		opening = false;
@@ -185,6 +235,7 @@ function localProject(onLost?: () => void): Project {
 		historyPosition?: number;
 		canUndo: boolean;
 		canRedo: boolean;
+		controlVersion?: string;
 	}) {
 		menus.clear();
 		({ graph, snapshot, canUndo, canRedo, historyPosition = 0 } = data);
@@ -197,6 +248,7 @@ function localProject(onLost?: () => void): Project {
 			status: "applied",
 		};
 		for (const notify of listeners) notify();
+		adoptControls(data.controlVersion);
 	}
 	// The server can save an edit whose reply never arrived. Read its Code
 	// without running it so a failed reopen shows the newest saved version.
@@ -222,6 +274,74 @@ function localProject(onLost?: () => void): Project {
 			);
 		return trusted;
 	}
+	const controls: NonNullable<GraphDiscovery["controls"]> = async (
+		query,
+		signal,
+	) => {
+		if (
+			signal?.aborted ||
+			query.graphId !== graph.graphId ||
+			query.revision !== graph.revision
+		)
+			return { kind: "conflict" };
+		if (!graph.capabilities.editSource || !authorize())
+			return {
+				kind: "unavailable",
+				message: "Live controls require permission to run the project.",
+			};
+
+		const controller = new AbortController();
+		const cancel = () => controller.abort();
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		activeRequests.signal.addEventListener("abort", cancel);
+		signal?.addEventListener("abort", cancel);
+		let acquired = false;
+		try {
+			await new Promise<void>((done) => {
+				function start() {
+					activeControls++;
+					acquired = true;
+					// Waiting behind other cards does not count towards the deadline.
+					timer = setTimeout(cancel, 10000);
+					done();
+				}
+				controller.signal.addEventListener(
+					"abort",
+					() => {
+						waiting.delete(start);
+						done();
+					},
+					{ once: true },
+				);
+				waiting.add(start);
+				dispatchControls();
+			});
+			if (
+				signal?.aborted ||
+				closed ||
+				stale ||
+				query.graphId !== graph.graphId ||
+				query.revision !== graph.revision
+			)
+				return { kind: "conflict" };
+			try {
+				return await send("discover", query, controller.signal);
+			} catch (error) {
+				if (!controller.signal.aborted || signal?.aborted || closed || stale)
+					throw error;
+				return {
+					kind: "unavailable",
+					message: "Choices timed out. Try again.",
+				};
+			}
+		} finally {
+			clearTimeout(timer);
+			activeRequests.signal.removeEventListener("abort", cancel);
+			signal?.removeEventListener("abort", cancel);
+			if (acquired) activeControls--;
+			dispatchControls();
+		}
+	};
 	async function commit(edit: unknown) {
 		// Check the size first so an edit that cannot run never asks for permission.
 		if (
@@ -233,6 +353,53 @@ function localProject(onLost?: () => void): Project {
 		const data = await send("commit", edit);
 		if (data.status === "committed") update(data);
 		return data;
+	}
+	async function searchComponents(
+		query: DiscoveryRequest,
+		search: ComponentSearch,
+	): Promise<DiscoveryResult> {
+		if (!search.keys?.length) return send("discover", query);
+		// For favourites the public cursor counts saved keys. The server resolves
+		// a single bounded batch in the same graph and suggestion generation.
+		const keys = [...new Set(search.keys)];
+		const limit = Math.min(40, search.limit ?? 40);
+		let cursor = search.offset ?? 0;
+		if (
+			!Number.isSafeInteger(cursor) ||
+			cursor < 0 ||
+			(cursor > 0 && search.version === undefined) ||
+			!Number.isSafeInteger(limit) ||
+			limit < 1
+		)
+			return { kind: "unavailable", message: "Invalid favourites page." };
+		const encoder = new TextEncoder();
+		const batch: string[] = [];
+		const request = {
+			...query,
+			search: { ...search, keys: batch, offset: 0 },
+		};
+		let size = encoder.encode(JSON.stringify(request)).length;
+		while (cursor < keys.length && batch.length < limit) {
+			const key = keys[cursor];
+			if (typeof key !== "string") {
+				cursor++;
+				continue;
+			}
+			const bytes =
+				encoder.encode(JSON.stringify(key)).length + (batch.length ? 1 : 0);
+			if (size + bytes > ensoRequestLimit) {
+				if (batch.length) break;
+				// An individually oversized identity cannot be transmitted. Other keys remain usable.
+				cursor++;
+				continue;
+			}
+			size += bytes;
+			batch.push(key);
+			cursor++;
+		}
+		const response: DiscoveryResult = await send("discover", request);
+		if (response.kind !== "components") return response;
+		return { ...response, next: cursor < keys.length ? cursor : undefined };
 	}
 	return {
 		read: () => state,
@@ -392,7 +559,29 @@ function localProject(onLost?: () => void): Project {
 		},
 		commitGraphEdit: commit,
 		discovery: {
+			controlUpdates: {
+				read: () => controlVersion,
+				subscribe(listener) {
+					controlListeners.add(listener);
+					return () => {
+						controlListeners.delete(listener);
+					};
+				},
+			},
+			get automaticControls() {
+				return trusted;
+			},
+			get controls() {
+				return graph?.capabilities.editSource ? controls : undefined;
+			},
 			async discover(query) {
+				if ("controls" in query)
+					return {
+						kind: "unavailable",
+						message: "Use the authorized controls request.",
+					};
+				// Search pages are browse-only. Keep them out of the menus used to edit.
+				if (query.search) return searchComponents(query, query.search);
 				const key =
 					"configureNodeId" in query.context &&
 					query.context.configureNodeId !== undefined

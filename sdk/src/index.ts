@@ -12,6 +12,7 @@ export {
 	resultFor,
 	stepResults,
 } from "./results";
+export * from "./search";
 export { StructuredGraph } from "./structured";
 export { structuredSession } from "./structured-session";
 export * from "./studio-session";
@@ -88,6 +89,14 @@ export interface ComponentInfo {
 	readonly key: string;
 	/** Display name of the group in the component browser. */
 	readonly category: string;
+	/** Adapter-formatted call signature for the compact preview. */
+	readonly compactSignature?: string;
+	/** Stable identity when group labels overlap between libraries. */
+	readonly groupId?: string;
+	/** Ascending group position from the discovery service. */
+	readonly groupOrder?: number;
+	/** Ascending rank in Suggested. Omit for unranked entries. */
+	readonly suggestedRank?: number;
 	/** Additional search terms for this component. */
 	readonly aliases: readonly string[];
 	/** Short description of the output shown before configuration. */
