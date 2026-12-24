@@ -13,7 +13,12 @@ import {
 	type SourceResult,
 	snapshotResults,
 } from "@analytics-studio/sdk";
-import { lostConnection, type Project, type Provider } from "./projects";
+import {
+	LostReply,
+	lostConnection,
+	type Project,
+	type Provider,
+} from "./projects";
 
 // Translate the server's flags. Enso has no insert, bypass, move or delete.
 function capabilities({
@@ -149,7 +154,10 @@ function present(
 			draft: draft(),
 			pending: closed() ? undefined : pending,
 			connection,
-			...(editable && { authorized: project.consent?.authorized === true }),
+			...(editable && {
+				authorized: project.consent?.authorized === true,
+				controlVersion: project.discovery.controlUpdates?.read(),
+			}),
 		});
 	let state = snapshot();
 	const listeners = new Set<() => void>();
@@ -158,6 +166,12 @@ function present(
 		notifySubscribers(listeners);
 	}
 
+	/** The project has moved on and the draft that did it settles next. That announces
+	 * both, so that Code and its document change together. */
+	function settling() {
+		const { status, revision } = drafts.read();
+		return status === "pending" && revision !== confirmed.graph.revision;
+	}
 	let syncing = false;
 	const leaveProject = project.subscribe(() => {
 		const { revision } = project.readGraph();
@@ -167,8 +181,7 @@ function present(
 		syncing = true;
 		drafts.sync(confirmed.document, revision);
 		syncing = false;
-		// The draft settles next, so that Code and its document change together.
-		if (!landed || !running) publish();
+		if (!settling()) publish();
 	});
 	const leaveDrafts = drafts.subscribe(() => {
 		// The draft waits before consent and size checks. Show that only once it is sent.
@@ -177,6 +190,11 @@ function present(
 		if (sameDraft(state.draft, draft())) return;
 		publish();
 	});
+	const leaveControls = editable
+		? project.discovery.controlUpdates?.subscribe(() => {
+				if (!settling()) publish();
+			})
+		: undefined;
 	onLost(() => {
 		if (closed()) return;
 		connection = "lost";
@@ -188,16 +206,19 @@ function present(
 		status: "conflict" as const,
 		revision: state.graph.revision,
 	});
-	const failure = (error: unknown) =>
-		error instanceof SourceConflict
-			? conflict()
-			: {
-					status: "rejected" as const,
-					message:
-						error instanceof Error
-							? error.message
-							: "Could not apply the edit.",
-				};
+	function failure(error: unknown) {
+		if (error instanceof SourceConflict) return conflict();
+		const message =
+			error instanceof Error ? error.message : "Could not apply the edit.";
+		// The server can have saved a write whose answer never came, even if this page
+		// stopped waiting because it closed the project.
+		const status =
+			error instanceof LostReply ? ("unknown" as const) : ("rejected" as const);
+		return { status, message };
+	}
+	/** A subscriber can close the session on hearing that its write was saved. */
+	const mayHaveSaved = ({ status }: SourceResult) =>
+		status === "committed" || status === "unknown";
 	function refuse() {
 		if (connection === "lost") return { status: "rejected" as const, ...lost };
 		if (!canEdit(state)) return conflict();
@@ -209,7 +230,7 @@ function present(
 	async function settle(write: Promise<EditResult>) {
 		const mine = pending;
 		const result = await write.catch(failure);
-		if (closed()) return conflict();
+		if (closed()) return mayHaveSaved(result) ? result : conflict();
 		// A confirmed write has already been announced without its pending state.
 		if (mine && pending === mine) {
 			pending = undefined;
@@ -254,7 +275,7 @@ function present(
 				outcome = result;
 			};
 			await drafts.apply();
-			if (closed() || !outcome) return conflict();
+			if (!outcome || (closed() && !mayHaveSaved(outcome))) return conflict();
 			// Newer text replaced the Code that failed, so its reason no longer applies.
 			return outcome.status === "rejected" &&
 				connection === "open" &&
@@ -266,7 +287,26 @@ function present(
 			if (!closed() && state.draft) drafts.discard();
 		},
 	};
+	const { controls } = project.discovery;
 	return {
+		...(editable &&
+			controls && {
+				async controls(request, signal) {
+					if (closed()) return { kind: "conflict" };
+					if (connection === "lost") return { kind: "unavailable", ...lost };
+					// Asking can also ask for consent.
+					const before = state.authorized;
+					const answer = controls(request, signal);
+					if (before !== (project.consent?.authorized === true)) publish();
+					try {
+						return await answer;
+					} catch (error) {
+						if (closed()) return { kind: "conflict" };
+						throw error;
+					}
+				},
+				argumentForm: project.discovery.argumentForm,
+			}),
 		...(editable && {
 			source,
 			consent: {
@@ -316,7 +356,8 @@ function present(
 			if (refused) return refused;
 			const plan = project.previewGraphEdit(edit);
 			if (plan.status === "conflict") return conflict();
-			const nodeId = plan.status === "ready" ? plan.affected[0] : undefined;
+			if (plan.status !== "ready") return plan;
+			const [nodeId] = plan.affected;
 			const result = await settle(
 				project.commitGraphEdit(edit, () =>
 					begin({ kind: "edit", ...(nodeId !== undefined && { nodeId }) }),
@@ -334,6 +375,7 @@ function present(
 			connection = "closed";
 			leaveProject();
 			leaveDrafts();
+			leaveControls?.();
 			listeners.clear();
 			state = snapshot();
 			project.close();

@@ -30,7 +30,7 @@ export interface Studio {
 	};
 	/** A component with a required input that nothing fills in. */
 	readonly call?: {
-		readonly component: Component;
+		readonly component: Component & Required<Pick<Component, "input">>;
 		readonly input: string;
 		/** What the result contains once the table itself is that input. */
 		readonly result: string;
@@ -474,7 +474,7 @@ export const enso: Studio = {
 			desk.expect(desk.card("rest").getByRole("row")).toHaveCount(5 - +value),
 	},
 	call: {
-		component: { choice: "zip", search: "zip", card: "zip" },
+		component: { choice: "zip", search: "zip", card: "zip", input: "self" },
 		input: "right",
 		result: "Right Station",
 	},

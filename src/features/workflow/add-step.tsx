@@ -5,6 +5,7 @@ import {
 	type GraphEditor,
 	type GraphSnapshot,
 	type Operation,
+	singleOutput,
 	type WorkflowSession,
 } from "@analytics-studio/sdk";
 import {
@@ -20,7 +21,7 @@ import {
 } from "react";
 import { Calls } from "./calls";
 import { ComponentBrowser, useAnchor } from "./component-browser";
-import { type CanvasEditor, pickerOptions, singleOutput } from "./graph-edit";
+import { type CanvasEditor, pickerOptions } from "./graph-edit";
 export type RemotePicker = {
 	discovery: GraphDiscovery;
 	graph: GraphSnapshot;

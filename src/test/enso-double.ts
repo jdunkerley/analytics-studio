@@ -1,13 +1,13 @@
 import { Buffer } from "node:buffer";
 import { EventEmitter } from "node:events";
 import {
+	type ArgumentControl,
 	type ComponentDescriptor,
 	type GraphEdit,
 	type GraphNode,
 	type GraphSnapshot,
 	type Preview,
 	type Step,
-	type TablePreview,
 	tablePreview,
 	type WorkflowSnapshot,
 } from "@analytics-studio/sdk";
@@ -18,12 +18,15 @@ import {
 // stacks, reply shapes, history conflicts, status refresh and the loop that attaches
 // arguments and compatible sources to cards. The shape of a call is copied from
 // server/enso/graph.mjs, which needs the Enso parser.
-// It does not simulate a rollback that fails (HTTP 503), stored files or suggestions
-// that change. Its control version is therefore constant, and a query for live argument
-// choices is answered with none. Its logs are always empty, as the server's are, so
+// Live argument choices also go through the server's own code. Only the engine's answer
+// is simulated: none, unless a test offers some. A test that refreshes the suggestions
+// gets a new control version and the same suggestions.
+// It does not simulate a rollback that fails (HTTP 503) or stored files. Its logs are always empty, as the server's are, so
 // log assertions prove nothing here.
 // @ts-expect-error The server is plain JavaScript.
 import { discover, plan } from "../../server/enso/commands.mjs";
+// @ts-expect-error The server is plain JavaScript.
+import { controlQueries } from "../../server/enso/controls.mjs";
 // @ts-expect-error The server is plain JavaScript.
 import { callChoices, wireSources } from "../../server/enso/discovery.mjs";
 // @ts-expect-error The server is plain JavaScript.
@@ -70,7 +73,9 @@ const range =
 	integerType;
 const textType = base + "Text.Text";
 /** A few suggestions in the form that the engine sends, taken from Standard.Table and
- * Standard.Base 2026.1.1-dev. Evaluation only knows some of them. */
+ * Standard.Base 2026.1.1-dev. Evaluation only knows some of them. The signatures are
+ * copied by hand and leave out options that the real methods have. They can drift from
+ * the libraries without a test failing. */
 const method = (
 	name: string,
 	returnType: string,
@@ -190,7 +195,7 @@ function parse(
 	const lines = source.split("\n");
 	const module = lines.some((l) => /^(main =|from |import )/.test(l));
 	const result = module
-		? lines.map((l) => /^ +\S/.test(l)).lastIndexOf(true)
+		? lines.map((l) => /^ +[^\s#]/.test(l)).lastIndexOf(true)
 		: -1;
 	if (module && (!lines.includes("main =") || result < 0))
 		throw Error("Expected a single main block.");
@@ -243,11 +248,22 @@ function analyse(expression: string, earlier: readonly Binding[]) {
 		args,
 	};
 }
-const scalar = (value: string | number): Preview => ({ kind: "scalar", value });
-function table(
-	columns: readonly [string, readonly (string | number | null)[]][],
-) {
-	const length = Math.max(0, ...columns.map(([, cells]) => cells.length));
+type Column = readonly [string, readonly (string | number | null)[]];
+/** A whole result. A preview keeps only the first hundred rows of a table. */
+type Value =
+	| Extract<Preview, { kind: "scalar" }>
+	| { readonly kind: "table"; readonly columns: readonly Column[] };
+const scalar = (value: string | number): Value => ({ kind: "scalar", value });
+const table = (columns: readonly Column[]): Value => ({
+	kind: "table",
+	columns,
+});
+const rowCount = (columns: readonly Column[]) =>
+	Math.max(0, ...columns.map(([, cells]) => cells.length));
+function preview(value: Value): Preview {
+	if (value.kind === "scalar") return value;
+	const { columns } = value;
+	const length = rowCount(columns);
 	return tablePreview(
 		columns.map(([label], i) => ({ id: "c" + i, label })),
 		Array.from({ length }, (_, row) => ({
@@ -256,19 +272,13 @@ function table(
 		})),
 	);
 }
-function columnsOf({ columns, rows }: TablePreview) {
-	return columns.map(({ label }, i): [string, (string | number | null)[]] => [
-		label,
-		rows.map((row) => row.cells[i] ?? null),
-	]);
-}
 /** Run a handful of calls. Everything else is refused in the way that the server
  * refuses what Enso cannot evaluate, even where Enso could. */
 function evaluateStep(
 	{ expression }: Binding,
 	earlier: readonly Binding[],
-	values: ReadonlyMap<string, Preview>,
-): Preview {
+	values: ReadonlyMap<string, Value>,
+): Value {
 	if (expression === "table") return table([["Trips", [384, 212]]]);
 	if (/^-?\d+$/.test(expression)) return scalar(Number(expression));
 	const { callee, method, receiver, args } = analyse(expression, earlier);
@@ -288,12 +298,12 @@ function evaluateStep(
 	const count = argument("range", 0) ?? "1";
 	switch (method) {
 		case "row_count":
-			return scalar(self.rowCount);
+			return scalar(rowCount(self.columns));
 		case "take":
 		case "drop":
 			if (!/^\d+$/.test(count)) throw reverted();
 			return table(
-				columnsOf(self).map(([label, cells]) => [
+				self.columns.map(([label, cells]) => [
 					label,
 					method === "take" ? cells.slice(0, +count) : cells.slice(+count),
 				]),
@@ -303,11 +313,11 @@ function evaluateStep(
 			const right = from && values.get(from.id);
 			if (right?.kind !== "table") throw reverted();
 			const prefix = JSON.parse(argument("right_prefix", 1) ?? '"Right "');
-			const left = columnsOf(self);
+			const left = self.columns;
 			return table([
 				...left,
-				...columnsOf(right).map(
-					([label, cells]): [string, (string | number | null)[]] => [
+				...right.columns.map(
+					([label, cells]): Column => [
 						left.some(([l]) => l === label) ? prefix + label : label,
 						cells,
 					],
@@ -411,17 +421,18 @@ function openProject(
 	editable: boolean,
 	initial: string,
 	evaluate: () => Promise<void>,
+	widgets: () => readonly ArgumentControl[],
 ) {
 	let count = 0;
 	const next = () => "node-" + ++count;
 	const graphId = crypto.randomUUID();
-	const session = { snapshot: suggestions };
+	const session = { snapshot: suggestions, controlVersion: "1" };
 	function project(
 		source: string,
 		bindings: readonly Binding[],
 		revision: number,
 	) {
-		const values = new Map<string, Preview>();
+		const values = new Map<string, Value>();
 		const nodes: (GraphNode & { call?: object })[] = [];
 		const steps: Step[] = [];
 		for (const [index, b] of bindings.entries()) {
@@ -470,7 +481,7 @@ function openProject(
 						call: b.expression.slice(receiver.name.length + 1),
 					},
 				}),
-				result,
+				result: preview(result),
 				bindings: inputs.map(({ id: argument, offset = 0, binding }) => ({
 					argument,
 					offset,
@@ -522,10 +533,15 @@ function openProject(
 	const future: (typeof state)[] = [];
 	let busy = false;
 	let refreshed = false;
+	const live = controlQueries(
+		session,
+		{ widgets: async () => widgets() },
+		() => state.graph,
+	);
 	const reply = () => ({
 		graph: state.graph,
 		snapshot: state.snapshot,
-		controlVersion: "1",
+		controlVersion: session.controlVersion,
 		historyPosition: past.length,
 		canUndo: past.length > 0,
 		canRedo: future.length > 0,
@@ -536,7 +552,9 @@ function openProject(
 	}
 	return {
 		disconnected: false,
-		controlVersion: "1",
+		get controlVersion() {
+			return session.controlVersion;
+		},
 		read: reply,
 		status({ revision }: { revision?: number }) {
 			if (!refreshed || busy || revision !== state.graph.revision) return;
@@ -546,12 +564,16 @@ function openProject(
 		},
 		refresh() {
 			refreshed = true;
+			session.controlVersion = String(Number(session.controlVersion) + 1);
 		},
-		discover(query: { controls?: unknown; search?: unknown }) {
+		discover(
+			query: { controls?: unknown; search?: unknown },
+			signal?: AbortSignal,
+		) {
 			if (query.controls)
 				return busy || !editable
 					? { kind: "unavailable", message: "Controls unavailable." }
-					: { kind: "controls", arguments: [] };
+					: live.read(query, signal);
 			const result = discover(session, state.graph, query);
 			if (result.kind === "components" && !query.search)
 				result.version = suggestions.currentVersion;
@@ -690,13 +712,24 @@ export function ensoDouble({ editable = true, source = opened } = {}) {
 	const requests: { method: string; body: unknown }[] = [];
 	let stale = false;
 	let gate: Promise<void> | undefined;
+	let drop = () => {};
+	const dropped = () =>
+		new Promise<never>((_, reject) => {
+			drop = () => reject(new TypeError("Failed to fetch"));
+		});
+	let offered: readonly ArgumentControl[] = [];
 	let project: ReturnType<typeof openProject> | undefined;
 	async function start() {
-		project = openProject(editable, source, async () => {
-			const wait = gate;
-			gate = undefined;
-			await wait;
-		});
+		project = openProject(
+			editable,
+			source,
+			async () => {
+				const wait = gate;
+				gate = undefined;
+				await wait;
+			},
+			() => offered,
+		);
 		return project;
 	}
 	// The blank project opens with the same sample as the other one.
@@ -716,7 +749,7 @@ export function ensoDouble({ editable = true, source = opened } = {}) {
 			stale = false;
 			return Response.json({ status: "conflict", revision: 9 });
 		}
-		return requestInProcess(routes, url, init);
+		return Promise.race([requestInProcess(routes, url, init), dropped()]);
 	}
 	return {
 		fetch,
@@ -734,6 +767,11 @@ export function ensoDouble({ editable = true, source = opened } = {}) {
 			gate.catch(() => {});
 			return { release, fail: () => fail(reverted()) };
 		},
+		/** The connection drops, so the reply to the latest request never arrives. The
+		 * server still finishes it, as the real one does. */
+		drop: () => drop(),
+		/** What the server has saved, whether or not the client heard. */
+		saved: () => project?.read().snapshot.source,
 		/** Answer the next request as if the project had moved on. One tab owns a
 		 * project, so the server cannot be brought to this state from outside. */
 		conflict() {
@@ -742,6 +780,10 @@ export function ensoDouble({ editable = true, source = opened } = {}) {
 		/** The engine stops, so the server ends the session on the next request. */
 		disconnect() {
 			if (project) project.disconnected = true;
+		},
+		/** What the engine answers when asked for live argument choices from now on. */
+		offer(controls: readonly ArgumentControl[]) {
+			offered = controls;
 		},
 		/** Suggestions changed, so the next status check carries new controls. */
 		refresh: () => project?.refresh(),

@@ -45,6 +45,32 @@ export function readingContract(name: string, create: Open<SessionCore>) {
 		])
 			expect(await session.discover(stale)).toEqual({ kind: "conflict" });
 	});
+	it(`${name}: refuses live choices against another graph or revision and after closing`, async (test) => {
+		const session = await open();
+		const { graph, authorized } = session.read();
+		const producer = graph.nodes.flatMap(({ id, outputs }) =>
+			outputs.map((port) => ({ nodeId: id, portId: port.id })),
+		)[0];
+		if (!session.controls || !producer)
+			return test.skip("This backend looks up no live choices.");
+		const query = (revision: number, graphId = graph.graphId) => ({
+			graphId,
+			revision,
+			context: { kind: "append" as const, producer },
+			controls: { key: "any", feeds: [] },
+		});
+		for (const stale of [
+			query(graph.revision + 1),
+			query(graph.revision, graph.graphId + "-other"),
+		])
+			expect(await session.controls(stale)).toEqual({ kind: "conflict" });
+		// Knowing that a query is stale must not lead to a question about running code.
+		expect(session.read().authorized).toBe(authorized);
+		session.close();
+		expect(await session.controls(query(graph.revision))).toEqual({
+			kind: "conflict",
+		});
+	});
 	it(`${name}: resolves discovery that is under way when the session closes`, async () => {
 		const session = await open();
 		const { graphId, revision } = session.read().graph;
@@ -95,6 +121,10 @@ export interface EditingFixture {
 	/** Newer text or a discard abandons Code that is already running. Omit if such a
 	 * run still changes the project when it succeeds. */
 	readonly abandonsCode?: boolean;
+	/** End the connection so that the reply to the write under way never arrives, and the
+	 * backend may still save it. Omit if that cannot happen. A backend that supplies this
+	 * cannot say what became of a write that `close` interrupts either. */
+	lose?(): void;
 	/** How often the session released its backend. Omit if it holds nothing. */
 	released?(): number;
 }
@@ -169,9 +199,24 @@ export function expectFailure(session: SessionCore, before: SessionState) {
 	}
 	// Every other step still shows what it did. With none to keep, results may be absent.
 	const touched = affected(before.graph, graph, diagnostics);
-	const kept = (state: SessionState) =>
-		state.results?.outputs.filter((o) => !touched.has(o.output.nodeId)) ?? [];
+	// Moving a step changes the order of the list, not what the step did.
+	const kept = ({ results }: SessionState) =>
+		(results?.outputs ?? [])
+			.filter((o) => !touched.has(o.output.nodeId))
+			.map((o) => ({
+				...o,
+				key: JSON.stringify([o.output.nodeId, o.output.portId]),
+			}))
+			.sort((a, b) => (a.key < b.key ? -1 : 1));
 	expect(kept(session.read())).toEqual(kept(before));
+}
+/** Check that a refused write left the document as it was. Exported for the suite's own
+ * tests. */
+export function expectKept(after: SessionState, before: SessionState) {
+	expect(after.graph.nodes).toEqual(before.graph.nodes);
+	expect(after.history).toEqual(before.history);
+	expect(after.results?.outputs).toEqual(before.results?.outputs);
+	expect(after.diagnostics ?? []).toEqual(before.diagnostics ?? []);
 }
 /** Follow one write whose evaluation fails on a backend that commits it anyway. */
 function followFailure(session: SessionCore) {
@@ -353,9 +398,16 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		const first = session.read().graph.nodes;
 		await session.commit(edit());
 		const { graph, history } = session.read();
-		const result = await session.commit(refused());
+		const refusal = refused();
+		const preview = await session.preview(refusal);
+		const result = await session.commit(refusal);
 		if (result.status !== "rejected") throw Error(result.status);
 		expect(result.message.trim()).not.toBe("");
+		// A caller that commits without a preview must hear the same reason.
+		expect(preview).toMatchObject({
+			status: "rejected",
+			message: result.message,
+		});
 		expect(session.read().graph.nodes).toEqual(graph.nodes);
 		expect(session.read().history).toEqual(history);
 		// A refused edit must not leave a hidden step in front of the real one.
@@ -422,10 +474,7 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		expect(result.message.trim()).not.toBe("");
 		const after = session.read();
 		expect(after.pending).toBeUndefined();
-		expect(after.graph.nodes).toEqual(before.graph.nodes);
-		expect(after.history).toEqual(before.history);
-		expect(after.results?.outputs).toEqual(before.results?.outputs);
-		expect(after.diagnostics).toEqual(before.diagnostics);
+		expectKept(after, before);
 		// A revision that moved must be reported, so that a form can retry.
 		expect(result.restored ?? before.graph.revision).toBe(after.graph.revision);
 		// The same edit can be sent again against the revision that is readable now.
@@ -461,9 +510,50 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		expect(after.results?.outputs).toEqual(before.results?.outputs);
 		expect(after.diagnostics ?? []).toEqual([]);
 	});
+	it(`${name}: does not call a write refused when its reply is lost`, async (test) => {
+		const { session, edit, hold, lose } = await open();
+		if (!hold || !lose) return test.skip("This backend cannot lose a reply.");
+		const { graph } = session.read();
+		const next = edit();
+		hold();
+		const write = session.commit(edit());
+		lose();
+		const result = await write;
+		if (result.status !== "unknown") throw Error(result.status);
+		expect(result.message.trim()).not.toBe("");
+		const after = session.read();
+		expect(after.connection).toBe("lost");
+		expect(after.pending).toBeUndefined();
+		// The document that was last confirmed stays, whatever the backend has saved.
+		expect(after.graph).toBe(graph);
+		// This one was never sent, so its outcome is known.
+		expect((await session.commit(next)).status).toBe("rejected");
+	});
+	it(`${name}: does not call an undo refused when its reply is lost`, async (test) => {
+		const { session, edit, hold, lose } = await open();
+		if (!hold || !lose) return test.skip("This backend cannot lose a reply.");
+		await session.commit(edit());
+		hold();
+		const undo = session.undo();
+		lose();
+		expect((await undo).status).toBe("unknown");
+	});
+	it(`${name}: does not call Code refused when its reply is lost`, async (test) => {
+		const { session, code, hold, lose } = await open();
+		const { source } = session;
+		if (!hold || !lose || !source || !code)
+			return test.skip("This backend cannot lose a reply to Code.");
+		const [first] = code();
+		hold();
+		source.change(first);
+		const submitted = source.submit();
+		lose();
+		expect((await submitted).status).toBe("unknown");
+		expect(session.read().draft?.source).toBe(first);
+	});
 	for (const reply of ["release", "fail"] as const)
 		it(`${name}: ignores a reply that arrives after closing (${reply})`, async (test) => {
-			const { session, edit, hold } = await open();
+			const { session, edit, hold, lose } = await open();
 			if (!hold) return test.skip("This backend never waits.");
 			const { graph } = session.read();
 			const held = hold();
@@ -476,13 +566,41 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 			const closed = session.read();
 			expect(closed.pending).toBeUndefined();
 			held[reply]();
-			expect(await write).toEqual({
-				status: "conflict",
-				revision: graph.revision,
-			});
+			// Only a backend that abandons the write knows that nothing was saved.
+			expect(await write).toEqual(
+				lose
+					? { status: "unknown", message: expect.stringMatching(/\S/) }
+					: { status: "conflict", revision: graph.revision },
+			);
 			expect(session.read()).toBe(closed);
 			expect(closed.graph).toBe(graph);
 			expect(notified).toBe(0);
+		});
+	for (const write of ["commit", "undo", "Code"] as const)
+		it(`${name}: reports a write as saved when a subscriber closes on hearing of it (${write})`, async (test) => {
+			const { session, edit, code } = await open();
+			const { source } = session;
+			if (write === "Code" && (!source || !code))
+				return test.skip("This backend has no Code.");
+			await session.commit(edit());
+			const { graph } = session.read();
+			const change = edit();
+			if (write === "Code") source?.change(code?.()[0] ?? "");
+			session.subscribe(() => {
+				if (session.read().graph.revision > graph.revision) session.close();
+			});
+			const result =
+				write === "commit"
+					? await session.commit(change)
+					: write === "undo"
+						? await session.undo()
+						: await source?.submit();
+			expect(session.read().connection).toBe("closed");
+			// Nothing else can tell the caller that the project did change.
+			expect(result).toMatchObject({
+				status: "committed",
+				revision: session.read().graph.revision,
+			});
 		});
 	it(`${name}: releases its backend once`, async (test) => {
 		const { session, released } = await open();

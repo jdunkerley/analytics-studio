@@ -1,5 +1,9 @@
 // @vitest-environment node
-import { type GraphCommand, resultFor } from "@analytics-studio/sdk";
+import {
+	createStudioSession,
+	type GraphCommand,
+	resultFor,
+} from "@analytics-studio/sdk";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { requestInProcess } from "./test/enso-double";
 
@@ -81,11 +85,11 @@ it.skipIf(!engine)(
 			expect(await send(command)).toMatchObject({ status: "committed" });
 			expectResults();
 		}
-		async function add(method: string, name: string, from: string, value = "") {
+		function find(method: string, from: string) {
 			const { graphId, revision } = session.read().graph;
 			const producer = output(from);
 			// Suggestions can still be refreshing, which the UI retries too.
-			const component = await vi.waitFor(
+			return vi.waitFor(
 				async () => {
 					const found = await session.discover({
 						graphId,
@@ -99,6 +103,10 @@ it.skipIf(!engine)(
 				},
 				{ timeout: 60_000, interval: 1000 },
 			);
+		}
+		async function add(method: string, name: string, from: string, value = "") {
+			const producer = output(from);
+			const component = await find(method, from);
 			await commit({
 				kind: "create",
 				name,
@@ -161,6 +169,46 @@ it.skipIf(!engine)(
 			expect(session.read().graph.revision).toBe(revision);
 			expect(value("rows")).toBe(2);
 		}
+
+		// The engine lists its own choices for an argument.
+		const zip = await find("zip", "first");
+		const choices = await vi.waitFor(
+			async () => {
+				const { graphId, revision } = session.read().graph;
+				const answer = await session.controls?.({
+					graphId,
+					revision,
+					context: { kind: "append", producer: output("first") },
+					controls: { key: zip.key, draftName: "zip", feeds: [] },
+				});
+				if (answer?.kind !== "controls") throw Error(JSON.stringify(answer));
+				return answer.arguments;
+			},
+			{ timeout: 60_000, interval: 1000 },
+		);
+		expect(
+			choices.find((a) => a.name === "keep_unmatched")?.editor,
+		).toMatchObject({ kind: "single" });
+		expect(session.read().controlVersion).toBeTruthy();
+
+		// A call waits for its missing input, runs once it has one, and is one step.
+		const studio = createStudioSession(session);
+		const { position } = studio.read().history;
+		const id = await studio.calls.start({
+			...zip,
+			id: zip.key,
+			producer: node("first").id,
+			component: zip,
+			validate: () => undefined,
+		});
+		expect(studio.read().calls.drafts).toMatchObject([{ id }]);
+		const right = zip.arguments.findIndex((a) => a.label === "right");
+		const zipped = await studio.calls.change(id, right, "second");
+		expect(studio.read().calls.drafts).toEqual([]);
+		expect(node("zip").id).toBe(zipped);
+		expect(studio.read().history.position).toBe(position + 1);
+		expect((await studio.undo()).status).toBe("committed");
+		expect(session.read().graph.nodes.map((n) => n.name)).not.toContain("zip");
 
 		// Code always commits, because the server gives it new expression identities.
 		const { source } = session;

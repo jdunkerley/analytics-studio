@@ -1,0 +1,309 @@
+import { expect, it, onTestFinished, vi } from "vitest";
+import { evaluateBikeTrips } from "./example";
+import {
+	type CallChoice,
+	type ComponentDescriptor,
+	canEdit,
+	createStudioSession,
+	type GraphCommand,
+	readOnlySession,
+	type SessionCore,
+	type SessionState,
+	StructuredGraph,
+	structuredSession,
+} from "./index";
+import { editingContract, readingContract } from "./session-contract";
+import { notifySubscribers } from "./subscribers";
+
+const take: ComponentDescriptor = {
+	key: "take",
+	label: "Take",
+	name: "take",
+	category: "Rows",
+	aliases: [],
+	result: "Table",
+	arguments: [{ label: "count", choices: [] }],
+	defaults: [""],
+};
+const choice: CallChoice = {
+	...take,
+	id: "take",
+	component: take,
+	validate: () => undefined,
+};
+/** A Structured project whose session tests can watch and replace parts of. */
+function open(patch: (core: SessionCore) => Partial<SessionCore> = () => ({})) {
+	const graph = StructuredGraph.create("structured");
+	const core = structuredSession(graph);
+	const session = createStudioSession({ ...core, ...patch(core) });
+	onTestFinished(() => session.close());
+	const commit = (...commands: GraphCommand[]) => {
+		const { graphId, revision } = session.read().graph;
+		return session.commit({ graphId, baseRevision: revision, commands });
+	};
+	let count = 0;
+	const add = () =>
+		commit({
+			kind: "create",
+			operationId: "number",
+			name: "n" + ++count,
+			values: ["1"],
+		});
+	return { session, core, commit, add, graph };
+}
+
+readingContract("Studio over read-only", () =>
+	createStudioSession(readOnlySession("trips", evaluateBikeTrips(200))),
+);
+readingContract("Studio over Structured", () => open().session);
+editingContract("Studio over Structured", () => {
+	const { session } = open();
+	let count = 0;
+	const request = (...commands: GraphCommand[]) => {
+		const { graphId, revision } = session.read().graph;
+		return { graphId, baseRevision: revision, commands };
+	};
+	const create = (): GraphCommand => ({
+		kind: "create",
+		operationId: "number",
+		name: "added" + ++count,
+		values: ["1"],
+	});
+	return {
+		session,
+		failedEvaluation: "rejects",
+		edit: () => request(create()),
+		refused: () =>
+			request({ kind: "rename", nodeId: "missing", name: "other" }),
+		batch: () => request(create(), create()),
+	};
+});
+
+it("publishes the calls with the rest of the state and once for each change", async () => {
+	const { session } = open();
+	const seen: number[] = [];
+	session.subscribe(() => seen.push(session.read().calls.drafts.length));
+	await session.calls.start(choice);
+	expect(seen).toEqual([1]);
+	expect(session.read()).toBe(session.read());
+	expect(session.read().history).toEqual({
+		position: 0,
+		canUndo: true,
+		canRedo: false,
+	});
+});
+it("takes waiting calls and confirmed edits back in the order they were made", async () => {
+	const { session, add } = open();
+	session.calls.hold();
+	const drafts = () => session.read().calls.drafts.length;
+	const nodes = () => session.read().graph.nodes.length;
+	await session.calls.start(choice);
+	await add();
+	expect([drafts(), nodes()]).toEqual([1, 1]);
+
+	expect((await session.undo()).status).toBe("committed");
+	expect([drafts(), nodes()]).toEqual([1, 0]);
+	expect((await session.undo()).status).toBe("committed");
+	expect([drafts(), nodes()]).toEqual([0, 0]);
+	expect(session.read().history).toMatchObject({
+		canUndo: false,
+		canRedo: true,
+	});
+	expect(await session.undo()).toEqual({ status: "unchanged" });
+
+	expect((await session.redo()).status).toBe("committed");
+	expect([drafts(), nodes()]).toEqual([1, 0]);
+	expect((await session.redo()).status).toBe("committed");
+	expect([drafts(), nodes()]).toEqual([1, 1]);
+	expect(await session.redo()).toEqual({ status: "unchanged" });
+});
+/** A confirmed edit and then a waiting call, both undone. The first redo is refused. */
+async function openRefusedRedo() {
+	let fail = true;
+	const opened = open((core) => ({
+		redo: async () => {
+			if (!fail) return core.redo();
+			fail = false;
+			return { status: "rejected", message: "Engine busy." };
+		},
+	}));
+	const { session, add } = opened;
+	await add();
+	await session.calls.start(choice);
+	await session.undo();
+	await session.undo();
+	expect((await session.redo()).status).toBe("rejected");
+	return opened;
+}
+it("redoes the edit and then the call when a refused redo is tried again", async () => {
+	const { session } = await openRefusedRedo();
+	expect((await session.redo()).status).toBe("committed");
+	expect(session.read().graph.nodes).toHaveLength(1);
+	expect((await session.redo()).status).toBe("committed");
+	expect(session.read().calls.drafts).toHaveLength(1);
+});
+it("forgets an undone call when a new edit follows a refused redo", async () => {
+	const { session, add } = await openRefusedRedo();
+	await add();
+	expect(session.read().calls.removed).toEqual([]);
+});
+it.each([
+	["undo", true],
+	["redo", true],
+	["undo", false],
+	["redo", false],
+] as const)(
+	"keeps an undone call when %s is refused because a redo is running (shown=%s)",
+	async (second, shown) => {
+		let finish = () => {};
+		let running: SessionState | undefined;
+		const { session, add } = open((core) => ({
+			// A backend can check something else before it shows that it is busy.
+			read: () => (shown && running) || core.read(),
+			async redo() {
+				if (running) return { status: "conflict", revision: 0 };
+				running = { ...core.read(), pending: { kind: "history" } };
+				await new Promise<void>((done) => {
+					finish = done;
+				});
+				running = undefined;
+				return core.redo();
+			},
+			undo: async () =>
+				running ? { status: "conflict", revision: 0 } : core.undo(),
+		}));
+		await add();
+		await session.calls.start(choice);
+		await session.undo();
+		await session.undo();
+		const first = session.redo();
+		expect((await session[second]()).status).toBe("conflict");
+		finish();
+		expect((await first).status).toBe("committed");
+		expect(session.read().calls.removed).toHaveLength(1);
+		expect(session.read().history.canRedo).toBe(true);
+	},
+);
+it("keeps an undone call when a subscriber redoes as soon as a redo is refused", async () => {
+	const answers: (() => void)[] = [];
+	const listeners = new Set<() => void>();
+	let running: SessionState | undefined;
+	const { session, add } = open((core) => ({
+		read: () => running ?? core.read(),
+		subscribe(listener) {
+			const leave = core.subscribe(listener);
+			listeners.add(listener);
+			return () => {
+				leave();
+				listeners.delete(listener);
+			};
+		},
+		async redo() {
+			const refuse = !answers.length;
+			running = { ...core.read(), pending: { kind: "history" } };
+			notifySubscribers(listeners);
+			await new Promise<void>((done) => {
+				answers.push(done);
+			});
+			running = undefined;
+			if (!refuse) return core.redo();
+			notifySubscribers(listeners);
+			return { status: "rejected", message: "Engine busy." };
+		},
+	}));
+	await add();
+	await session.calls.start(choice);
+	await session.undo();
+	await session.undo();
+	const first = session.redo();
+	let second: ReturnType<typeof session.redo> | undefined;
+	const leave = session.subscribe(() => {
+		if (canEdit(session.read())) second ??= session.redo();
+	});
+	answers[0]?.();
+	expect((await first).status).toBe("rejected");
+	leave();
+	answers[1]?.();
+	expect((await second)?.status).toBe("committed");
+	expect(session.read().calls.removed).toHaveLength(1);
+	expect(session.read().history.canRedo).toBe(true);
+});
+it("leaves calls alone when the session does not accept edits", async () => {
+	let blocked = false;
+	const { session } = open((core) => {
+		const state = { ...core.read(), connection: "lost" as const };
+		return {
+			read: () => (blocked ? state : core.read()),
+			undo: async () => ({ status: "rejected", message: "Connection lost." }),
+		};
+	});
+	await session.calls.start(choice);
+	blocked = true;
+	expect((await session.undo()).status).toBe("rejected");
+	expect(session.read().calls.drafts).toHaveLength(1);
+});
+it("refuses undo while a call is running", async () => {
+	let finish = () => {};
+	const { session } = open((core) => ({
+		commit: async (edit) => {
+			await new Promise<void>((done) => {
+				finish = done;
+			});
+			return core.commit(edit);
+		},
+	}));
+	const id = session.calls.start({
+		...choice,
+		id: "number",
+		component: { ...take, key: "number" },
+		defaults: ["1"],
+	});
+	expect(session.read().calls.pending).toBeDefined();
+	expect(await session.undo()).toEqual({ status: "conflict", revision: 0 });
+	finish();
+	expect(await id).toBe(session.read().graph.nodes[0]?.id);
+	expect(canEdit(session.read())).toBe(true);
+});
+it("offers the backend's live choices", async () => {
+	const form = { choices: [], encode: () => undefined };
+	const { session } = open(() => ({
+		controls: async () => ({ kind: "controls", arguments: [] }),
+		argumentForm: () => form,
+	}));
+	const query = {
+		graphId: "structured",
+		revision: 0,
+		context: { kind: "append", producer: { nodeId: "n", portId: "out" } },
+		controls: { key: "take", feeds: [] },
+	} as const;
+	expect(await session.controls?.(query)).toEqual({
+		kind: "controls",
+		arguments: [],
+	});
+	expect(session.argumentForm?.({ kind: "text" }, "")).toBe(form);
+	expect(open().session).not.toHaveProperty("controls");
+});
+it("changes nothing after closing, whatever the calls were waiting for", async () => {
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	const discover = vi.fn(async () => ({
+		kind: "unavailable" as const,
+		message: "Loading.",
+		retryable: true,
+	}));
+	const { session, add } = open(() => ({ discover }));
+	await session.calls.start(choice);
+	await add();
+	await vi.advanceTimersByTimeAsync(0);
+	expect(discover).toHaveBeenCalledTimes(1);
+	session.close();
+	const closed = session.read();
+	expect(closed.calls.drafts).toHaveLength(1);
+	await vi.advanceTimersByTimeAsync(5000);
+	expect(discover).toHaveBeenCalledTimes(1);
+	session.calls.discard(closed.calls.drafts[0]?.id ?? "");
+	await session.calls.start(choice);
+	expect(session.read()).toBe(closed);
+});

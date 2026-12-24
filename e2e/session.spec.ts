@@ -320,7 +320,10 @@ const interactions: readonly Interaction[] = [
 			await desk.choose(component, table);
 			const card = desk.card(component.card);
 			await expect(card).toContainText(`Missing ${input}`);
-			const receiver = wire(table, { card: component.card, input: "self" });
+			const receiver = wire(table, {
+				card: component.card,
+				input: component.input,
+			});
 			const filled = wire(table, { card: component.card, input });
 			await expect
 				.poll(async () => (await desk.graph()).wires)
@@ -607,7 +610,7 @@ const interactions: readonly Interaction[] = [
 				await desk.shows(before);
 			}
 		},
-		async possible({ desk, studio }) {
+		async possible({ desk, studio, expect }) {
 			await studio.open(desk, "table");
 			const card = desk.card(studio.table);
 			await card.focus();
@@ -615,9 +618,17 @@ const interactions: readonly Interaction[] = [
 			const sent = () => desk.sent.filter((s) => s.method === "commit").length;
 			const before = sent();
 			await desk.page.keyboard.press("Delete");
-			// The key sends its edit at once, however long the engine then takes.
-			await card.evaluate(() => new Promise(requestAnimationFrame));
-			return sent() > before || (await card.count()) === 0;
+			// The key sends its edit at once, however long the engine then takes. Allow a
+			// second for a page that is busy.
+			return expect
+				.poll(async () => sent() > before || (await card.count()) === 0, {
+					timeout: 1000,
+				})
+				.toBe(true)
+				.then(
+					() => true,
+					() => false,
+				);
 		},
 	},
 	{

@@ -63,6 +63,14 @@ export interface GraphSnapshot {
 	readonly nodes: readonly GraphNode[];
 }
 
+/** The output of a node that has exactly one. */
+export function singleOutput(graph: GraphSnapshot, nodeId: string): PortRef {
+	const outputs = graph.nodes.find((n) => n.id === nodeId)?.outputs;
+	const output = outputs?.[0];
+	if (!output || outputs?.length !== 1) throw Error("Choose one output.");
+	return { nodeId, portId: output.id };
+}
+
 export interface GraphEdge {
 	readonly source: PortRef;
 	readonly target: PortRef;

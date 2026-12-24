@@ -52,6 +52,8 @@ export interface Provider {
 export function lostConnection(label: string) {
 	return `Connection lost. Switch projects and reopen ${label} from File.`;
 }
+/** A request was sent and its outcome never arrived. The server may have acted on it. */
+export class LostReply extends Error {}
 // Project identity survives File switches, while each connection has its own owner.
 let closing: Promise<void> = Promise.resolve();
 let retryClose: (() => Promise<void>) | undefined;
@@ -178,7 +180,7 @@ function localProject(onLost?: () => void, project = tables): Project {
 				clearTimeout(timer);
 				onLost?.();
 			}
-			throw Error(lostConnection(project.label));
+			throw new LostReply(lostConnection(project.label));
 		}
 	}
 	let controlVersion = "";

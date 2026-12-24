@@ -1,17 +1,17 @@
-import type {
-	ComponentContext,
-	Connection,
-	DiscoveryCursor,
-	DiscoveryResult,
-	GraphCommand,
-	GraphEdit,
-	GraphEditor,
-	GraphSnapshot,
-	Operation,
-	PortRef,
-	StepEdit,
-	StructuredGraph,
-	WorkflowSession,
+import {
+	type ComponentContext,
+	type Connection,
+	type DiscoveryCursor,
+	type DiscoveryResult,
+	type GraphCommand,
+	type GraphEdit,
+	type GraphEditor,
+	type GraphSnapshot,
+	type Operation,
+	type StepEdit,
+	type StructuredGraph,
+	singleOutput,
+	type WorkflowSession,
 } from "@analytics-studio/sdk";
 import type { RemotePicker } from "./add-step";
 
@@ -35,15 +35,13 @@ export async function submit(
 		case "conflict":
 			throw Error("Workflow changed. Start the edit again.");
 		case "rejected":
+		case "unknown":
 			throw Error(result.message);
+		default:
+			// Never take an outcome that this does not know for success.
+			result satisfies never;
+			throw Error("Could not apply the edit.");
 	}
-}
-
-export function singleOutput(graph: GraphSnapshot, nodeId: string): PortRef {
-	const outputs = graph.nodes.find((n) => n.id === nodeId)?.outputs;
-	const output = outputs?.[0];
-	if (!output || outputs?.length !== 1) throw Error("Choose one output.");
-	return { nodeId, portId: output.id };
 }
 
 // Only the submission that entered pending can advance this form after a failed
@@ -301,10 +299,6 @@ export function pickerOptions(
 
 export type CallAdapter = {
 	displayGraph?: GraphSnapshot;
-	submitExisting?: (
-		edit: GraphEdit,
-		onRestored: (graph: GraphSnapshot) => void,
-	) => ReturnType<typeof submit>;
 	historyPosition?: number;
 	history?: WorkflowSession | StructuredGraph;
 	locked?: boolean;
@@ -342,24 +336,6 @@ export function callAdapter(
 		graph: session.readGraph?.(),
 		displayGraph: session.lastConfirmedGraph,
 		writer: session.graphControls ? session : undefined,
-		async submitExisting(edit, onRestored) {
-			const openedAt = { current: edit.baseRevision };
-			try {
-				return await submitForm(session, edit.baseRevision, openedAt, () =>
-					submit(session, edit),
-				);
-			} catch (error) {
-				const restored = session.readGraph();
-				if (
-					restored &&
-					openedAt.current !== edit.baseRevision &&
-					restored.revision === openedAt.current &&
-					restored.graphId === edit.graphId
-				)
-					onRestored(restored);
-				throw error;
-			}
-		},
 		discovery: session,
 		historyPosition: session.historyPosition,
 		history: session,

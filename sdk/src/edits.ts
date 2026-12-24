@@ -88,6 +88,9 @@ export type EditPreview =
 	EditFailure | ({ readonly status: "ready" } & EditSummary);
 export type EditResult =
 	| EditFailure
+	/** The edit was sent but no answer came, so the backend may have saved it. Only
+	 * opening the project again shows whether it did. */
+	| { readonly status: "unknown"; readonly message: string }
 	| ({ readonly status: "committed"; readonly revision: number } & EditSummary);
 
 /** Structured backends may implement this interface without an evaluator. */
