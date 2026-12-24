@@ -166,6 +166,12 @@ function present(
 		notifySubscribers(listeners);
 	}
 
+	/** The project has moved on and the draft that did it settles next. That announces
+	 * both, so that Code and its document change together. */
+	function settling() {
+		const { status, revision } = drafts.read();
+		return status === "pending" && revision !== confirmed.graph.revision;
+	}
 	let syncing = false;
 	const leaveProject = project.subscribe(() => {
 		const { revision } = project.readGraph();
@@ -175,8 +181,7 @@ function present(
 		syncing = true;
 		drafts.sync(confirmed.document, revision);
 		syncing = false;
-		// The draft settles next, so that Code and its document change together.
-		if (!landed || !running) publish();
+		if (!settling()) publish();
 	});
 	const leaveDrafts = drafts.subscribe(() => {
 		// The draft waits before consent and size checks. Show that only once it is sent.
@@ -186,7 +191,9 @@ function present(
 		publish();
 	});
 	const leaveControls = editable
-		? project.discovery.controlUpdates?.subscribe(publish)
+		? project.discovery.controlUpdates?.subscribe(() => {
+				if (!settling()) publish();
+			})
 		: undefined;
 	onLost(() => {
 		if (closed()) return;

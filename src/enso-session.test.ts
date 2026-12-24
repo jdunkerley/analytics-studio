@@ -603,6 +603,52 @@ it("submits Code as one announced step with its draft", async () => {
 	]);
 	expect(await code.submit()).toEqual({ status: "unchanged" });
 });
+it("announces new live choices with the Code that they arrive with", async () => {
+	const { session, code, server } = await openCode();
+	const { controlVersion } = session.read();
+	code.change(changed);
+	const seen: unknown[] = [];
+	session.subscribe(() => {
+		const { draft, document, controlVersion } = session.read();
+		seen.push([draft?.status, document?.source, controlVersion]);
+	});
+	server.refresh();
+	expect(await code.submit()).toMatchObject({ status: "committed" });
+	const next = session.read().controlVersion;
+	expect(next).not.toBe(controlVersion);
+	expect(seen).toEqual([
+		["pending", original, controlVersion],
+		[undefined, changed, next],
+	]);
+});
+it("announces new live choices while Code is still running", async () => {
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	const { session, code, server } = await openCode();
+	const { controlVersion } = session.read();
+	server.refresh();
+	// The status reply and the Code cross on the way.
+	await vi.advanceTimersByTimeAsync(4999);
+	vi.advanceTimersByTime(1);
+	const { release } = server.hold();
+	code.change(changed);
+	const submitted = code.submit();
+	const announced = vi.fn();
+	session.subscribe(announced);
+	await vi.waitFor(() =>
+		expect(session.read().controlVersion).not.toBe(controlVersion),
+	);
+	expect(announced).toHaveBeenCalled();
+	expect(session.read()).toMatchObject({
+		draft: { source: changed, status: "pending" },
+		document: { source: original },
+	});
+	release();
+	expect((await submitted).status).toBe("committed");
+	expect(session.read().draft).toBeUndefined();
+});
 it("keeps failed Code with its reason until it is corrected or discarded", async () => {
 	const { session, code } = await openCode();
 	code.change("bad");
