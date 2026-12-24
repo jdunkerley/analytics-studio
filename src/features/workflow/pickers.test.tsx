@@ -169,10 +169,16 @@ const port = ([name, input]: readonly [string, string]) => {
 /** Let everything that is due happen, including events in their own task. */
 const settle = () =>
 	act(() => new Promise<void>((resolve) => setTimeout(resolve, 30)));
+/** The first word of a component's name. */
+const searchFor = (choice: RegExp) => {
+	const [word] = /\w+/.exec(choice.source) ?? [];
+	if (!word) throw Error("Missing word");
+	return word;
+};
 /** Choose a component in the open picker, which can start with a few suggestions. */
 async function pick(choice: RegExp) {
 	fireEvent.change(await screen.findByRole("searchbox"), {
-		target: { value: /w+/.exec(choice.source)?.[0] },
+		target: { value: searchFor(choice) },
 	});
 	fireEvent.click(await screen.findByRole("button", { name: choice }));
 }
@@ -462,12 +468,13 @@ describe.each(cases)("%s", (name, project) => {
 		back();
 		act(() => field.focus());
 		fireEvent.change(field, {
-			target: { value: /w+/.exec(choice.source)?.[0] },
+			target: { value: searchFor(choice) },
 		});
 		const again = leaveWindow();
 		await settle();
 		again();
 		expect(document.activeElement).toBe(field);
+		expect(field.value).toBe(searchFor(choice));
 		expect(session.read().graph.revision).toBe(revision);
 		fireEvent.click(await screen.findByRole("button", { name: choice }));
 		await waitFor(() => expect(document.activeElement).toBe(card(added)));
