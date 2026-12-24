@@ -218,3 +218,57 @@ test("an upload paused in validation cannot recreate a closed project", async (t
 	await assert.rejects(pending, { code: "ENOENT" });
 	await assert.rejects(readdir(root), { code: "ENOENT" });
 });
+
+test("a selected file only fills the supported argument that asked for it", async () => {
+	const { attachFile } = await import("./project-data.mjs");
+	const added = [];
+	const files = {
+		async add(name, bytes, retained) {
+			added.push({ name, bytes, retained });
+			if (name === "bad.csv") throw Error("Row 2 has 1 value.");
+			if (name === "disk.csv")
+				throw Object.assign(Error("ENOSPC: C:/private"), { code: "ENOSPC" });
+			return "(enso_project.data / 'copy.csv')";
+		},
+	};
+	const descriptor = {
+		arguments: [
+			{ label: "path", file: { accept: ".csv" } },
+			{ label: "format" },
+		],
+	};
+	const command = { kind: "create", name: "a", values: ["Selected CSV", "x"] };
+	const upload = { index: 0, name: "a.csv", bytes: Buffer.from("A\n1") };
+	const attach = (changes = {}) =>
+		attachFile({
+			command,
+			upload,
+			descriptor,
+			files,
+			history: ["old"],
+			...changes,
+		});
+	assert.deepEqual(await attach(), {
+		command: { ...command, values: ["(enso_project.data / 'copy.csv')", "x"] },
+	});
+	assert.deepEqual(added[0].retained, ["old", "Selected CSV", "x"]);
+	assert.deepEqual(command.values, ["Selected CSV", "x"]);
+	for (const changes of [
+		{ upload: { ...upload, index: 1 } },
+		{ upload: { ...upload, index: 5 } },
+		{ command: { ...command, values: ["other", "x"] } },
+		{ command: { kind: "setSource", source: "main = 1" } },
+		{ descriptor: undefined },
+	])
+		assert.equal(
+			(await attach(changes)).failure.message,
+			"Choose a supported file argument.",
+		);
+	assert.equal(added.length, 1);
+	const named = (name) => attach({ upload: { ...upload, name } });
+	assert.equal((await named("bad.csv")).failure.message, "Row 2 has 1 value.");
+	assert.equal(
+		(await named("disk.csv")).failure.message,
+		"Could not copy the CSV into this project.",
+	);
+});

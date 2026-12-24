@@ -50,6 +50,8 @@ export type GraphCommand =
 			readonly target: PortRef;
 	  };
 
+/** Value of an argument whose selected file travels as the edit's attachment. */
+export const selectedFile = "Selected CSV";
 export interface ArgumentFile {
 	readonly index: number;
 	readonly file: {

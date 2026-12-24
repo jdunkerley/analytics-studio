@@ -13,6 +13,7 @@ import {
 	type Operation,
 	type PortRef,
 	refreshFeed,
+	selectedFile,
 } from "@analytics-studio/sdk";
 import {
 	useContext,
@@ -1038,7 +1039,7 @@ export function CardArguments({ id }: { id: string }) {
 											e.currentTarget.value = "";
 											if (file) {
 												if (c.existing) fileFocus.current = e.currentTarget;
-												actions.change(c, i, "Selected CSV", false, file);
+												actions.change(c, i, selectedFile, false, file);
 											}
 										}}
 									/>

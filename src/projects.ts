@@ -581,7 +581,15 @@ function localProject(onLost?: () => void, project = tables): Project {
 				};
 			if (!authorize())
 				return { status: "rejected", message: "Execution cancelled." };
-			const bytes = await file.arrayBuffer();
+			let bytes: ArrayBuffer;
+			try {
+				bytes = await file.arrayBuffer();
+			} catch {
+				return {
+					status: "rejected",
+					message: "Could not read that file. Choose it again.",
+				};
+			}
 			if (
 				edit.graphId !== graph.graphId ||
 				edit.baseRevision !== graph.revision
