@@ -266,6 +266,15 @@ it("refuses what the engine could not evaluate or read as a module", async () =>
 	});
 	expect((await read()).snapshot.source).toBe(tripsSource);
 });
+it("reads a module whose result is followed by a comment", async () => {
+	const { commit, step, read } = await openTrips();
+	const source = tripsSource + "    # note\n";
+	expect(await commit({ kind: "setSource", source })).toMatchObject({
+		status: "committed",
+	});
+	expect((await read()).snapshot.source).toBe(source);
+	expect((await step("count")).result).toEqual({ kind: "scalar", value: 4 });
+});
 it("answers a query for live choices with none, and stops when the client leaves", async () => {
 	const { server, choose, send } = await openTrips();
 	const { graph, producer, component } = await choose("trips", "take");

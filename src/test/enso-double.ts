@@ -196,7 +196,7 @@ function parse(
 	const lines = source.split("\n");
 	const module = lines.some((l) => /^(main =|from |import )/.test(l));
 	const result = module
-		? lines.map((l) => /^ +\S/.test(l)).lastIndexOf(true)
+		? lines.map((l) => /^ +[^\s#]/.test(l)).lastIndexOf(true)
 		: -1;
 	if (module && (!lines.includes("main =") || result < 0))
 		throw Error("Expected a single main block.");
