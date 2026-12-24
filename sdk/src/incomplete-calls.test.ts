@@ -654,3 +654,38 @@ it("explains a value that the argument does not offer and keeps the old one", as
 	expect(only().error).toBeUndefined();
 	expect(edits).toEqual([]);
 });
+/** Leave an existing card with an explanation and nothing else. */
+async function explained() {
+	const fixture = open({
+		nodes: [
+			node("trips"),
+			node("other", { ...zip, defaults: ["trips", "inner"] }),
+		],
+	});
+	await fixture.calls.change("other", 0, "nothing");
+	expect(fixture.only()).toMatchObject({
+		existing: true,
+		values: ["trips", "inner"],
+		error: "Choose a compatible output.",
+	});
+	return fixture;
+}
+it("drops an explanation when the card's current value is chosen again", async () => {
+	const { calls, edits } = await explained();
+	expect(await calls.change("other", 1, "inner")).toBe("other");
+	expect(calls.read().drafts).toEqual([]);
+	expect(calls.read().removed).toEqual([]);
+	expect(edits).toEqual([]);
+});
+it("drops an explanation on Escape", async () => {
+	const { calls } = await explained();
+	expect(calls.cancelArgument("other", 0)).toBe("trips");
+	expect(calls.read().drafts).toEqual([]);
+});
+it("drops an explanation when the workflow moves on, instead of marking it stale", async () => {
+	const { calls, advance } = await explained();
+	advance();
+	await vi.waitFor(() => expect(calls.read().drafts).toEqual([]));
+	expect(calls.read().cards).toMatchObject([{ id: "other", revision: 1 }]);
+	expect(calls.read().cards[0]).not.toHaveProperty("error");
+});

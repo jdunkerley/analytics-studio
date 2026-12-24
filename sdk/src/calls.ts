@@ -44,6 +44,16 @@ function upsert(cards: readonly CallDraft[], card: CallDraft) {
 		? cards.map((c) => (c.id === card.id ? card : c))
 		: [...cards, card];
 }
+/** Whether an existing card differs from the confirmed one only by its explanation. */
+function unedited({ existing, attachment, op, values }: CallDraft) {
+	const { defaults } = op;
+	return (
+		!!existing &&
+		!attachment &&
+		defaults?.length === values.length &&
+		values.every((v, i) => v === defaults[i])
+	);
+}
 /** Incomplete calls sit alongside the confirmed graph and never enter execution history. */
 export class CallSession {
 	private state: CallStore;
@@ -104,6 +114,7 @@ export class CallSession {
 	cancelArgument = (card: CallDraft, index: number) => {
 		const { drafts, pending } = this.state;
 		const confirmed = card.op.defaults;
+		if (this.settle(card)) return { value: card.values[index] ?? "" };
 		if (
 			pending !== undefined ||
 			!drafts.includes(card) ||
@@ -140,6 +151,14 @@ export class CallSession {
 		if (pending !== undefined) return;
 		const error = reason instanceof Error ? reason.message : "Invalid value.";
 		this.publish({ drafts: upsert(drafts, { ...card, error }) });
+	}
+	/** Drop an explanation that no edit is waiting behind. Returns false for any other card. */
+	settle(card: CallDraft) {
+		const { drafts, pending } = this.state;
+		if (pending !== undefined || !drafts.includes(card) || !unedited(card))
+			return false;
+		this.publish({ drafts: drafts.filter((c) => c !== card) });
+		return true;
 	}
 	discard = (card: CallDraft) => {
 		const { drafts, removed, pending } = this.state;

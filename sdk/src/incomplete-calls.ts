@@ -187,6 +187,7 @@ export class IncompleteCalls implements CallActions {
 		if (this.refreshing !== run) return;
 		const { graph } = run;
 		const key = operationId(card);
+		if (this.store.settle(card)) return;
 		try {
 			if (card.existing && card.error && this.canRetry(card, graph))
 				return this.store.refresh(graph, card, {
@@ -386,6 +387,7 @@ export class IncompleteCalls implements CallActions {
 			return id;
 		}
 		if (!file && card.values[index] === values[index]) {
+			if (this.store.settle(card)) return id;
 			const graph = this.editable();
 			if (!card.error || !graph || !this.canRetry(card, graph)) return id;
 			// Unchanged values run once more, not on every Enter.
