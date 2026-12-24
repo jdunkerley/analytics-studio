@@ -399,7 +399,9 @@ The contract suite checks each rule against every adapter.
    never changes state, and its log never appears later. The exception is a
    backend that cannot abandon Code it has started, as Enso cannot. Its
    confirmed outcome is still published after a supersede or discard, because
-   the project really did change. Newer text stays as a draft. A fixture
+   the project really did change. Newer text stays as a draft. The exception
+   covers only a confirmed outcome. A late failure of superseded or
+   discarded Code still shows no diagnostic or log. A fixture
    supplies `code` only if its backend can abandon running Code.
 9. **Observers.** A throwing subscriber cannot stop a commit or starve
    other subscribers.
@@ -642,7 +644,8 @@ Known limits, unchanged for now:
 
 - Submitting the same text again while its first run is outstanding, after
   typing something else in between, answers `superseded` to the newest call.
-  The first call then commits that text.
+  The first call then commits that text, and its `confirmRenames` decides
+  whether reused names need confirming.
 - A revision is announced once per backend change. If a subscriber of the
   session itself commits during a notification, subscribers after it hear
   the newest state twice. `notifySubscribers` already behaved this way.
@@ -661,8 +664,17 @@ granting consent notifies subscribers.
 
 Move the draft half of rule 2 into the shared suite through an optional
 fixture hook, so that both Code backends prove that a draft blocks graph
-edits. Test Enso's outcome for superseded and discarded Code in its own
-tests, following the exception in rule 8.
+edits. The `code` hook gates the late-reply rules for both
+success and failure, so Enso skips them and needs its own tests:
+
+- [ ] A late failure of superseded or discarded Code shows no diagnostic or
+      log and keeps the newer text.
+- [ ] A late success is published, with newer text kept as a draft.
+
+Decide here what happens to newer text when such an outcome lands.
+`sourceSession` marks it as `conflict` when the document changes
+underneath it. `DraftSession` rebases it onto the new revision today, which
+lets typing continue while Enso runs.
 
 ### 4. Interaction suite on today's UI
 

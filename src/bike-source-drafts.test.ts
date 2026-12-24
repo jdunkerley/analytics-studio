@@ -1,6 +1,6 @@
 import { canEdit, sourceSession, WorkflowSession } from "@analytics-studio/sdk";
 import { evaluateBikeTrips } from "@analytics-studio/sdk/example";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { bikeCapabilities } from "./bike-capabilities";
 import { bikeGraph } from "./bike-graph";
 import { bikeEngine, bikeSnapshot } from "./test/bike-fixture";
@@ -317,7 +317,7 @@ it("can submit or discard Code that the engine evaluated on its own", async () =
 	expect(session.read().draft).toBeUndefined();
 	expect(canEdit(session.read())).toBe(true);
 });
-function legacy() {
+function legacy(result = ambiguous) {
 	const { snapshot } = bikeEngine(swapped).engine.read();
 	const engine = new WorkflowSession(snapshot, {
 		graph: (s) => bikeGraph("bike", s),
@@ -326,7 +326,7 @@ function legacy() {
 		planGraphEdit() {
 			throw Error("Unused.");
 		},
-		patch: () => ambiguous,
+		patch: () => result,
 		evaluate: async (source) => bikeSnapshot(source),
 		close() {},
 	});
@@ -354,4 +354,81 @@ it("stops showing a legacy card edit as pending when text was typed meanwhile", 
 	expect(session.read().draft?.source).toBe("minimum = 5");
 	session.source?.discard();
 	expect(canEdit(session.read())).toBe(true);
+});
+it("shows a card edit that starts on the engine after text was typed", async () => {
+	const { session, engine, code, hold } = open();
+	code.change(changed);
+	const { release } = hold();
+	const write = engine.commitGraphEdit(rename(session));
+	expect(session.read().pending).toEqual({ kind: "edit", nodeId: "minimum" });
+	expect((await code.submit()).status).toBe("conflict");
+	release();
+	expect((await write).status).toBe("committed");
+	expect(session.read().pending).toBeUndefined();
+	expect(session.read().draft?.status).toBe("conflict");
+});
+it("does not claim a run that the engine had already started", async () => {
+	const { session, engine, code, hold } = open();
+	const { release } = hold();
+	code.change(changed);
+	const direct = engine.edit(later);
+	code.change(later);
+	const submitted = code.submit();
+	release();
+	await direct;
+	expect(await submitted).toEqual({ status: "superseded" });
+	expect(session.read().draft).toMatchObject({
+		source: later,
+		status: "editing",
+	});
+	expect((await code.submit()).status).toBe("committed");
+	expect(session.read().document?.source).toBe(later);
+});
+it("shows a legacy card edit as pending until it is applied", async () => {
+	const { engine, session } = legacy("minimum = 5");
+	const seen: unknown[] = [];
+	session.subscribe(() => {
+		const { pending, draft, document } = session.read();
+		seen.push([pending?.kind, draft?.status, document?.source]);
+	});
+	await engine.change({ id: "minimum", name: "minimum" });
+	expect(seen).toEqual([
+		["edit", undefined, swapped],
+		[undefined, undefined, "minimum = 5"],
+	]);
+});
+it("keeps typed text when the engine has been closed by its owner", async () => {
+	const { session, engine, code } = open();
+	code.change(changed);
+	engine.close();
+	const before = session.read();
+	expect(await code.submit()).toEqual({ status: "conflict", revision: 0 });
+	expect(session.read()).toBe(before);
+	expect(before.draft?.source).toBe(changed);
+});
+it("never commits text that an engine subscriber put in its place", async () => {
+	const { session, engine, code } = open();
+	let replaced = false;
+	engine.subscribe(() => {
+		if (replaced || engine.read().status !== "pending") return;
+		replaced = true;
+		void engine.edit(later);
+	});
+	code.change(changed);
+	expect(await code.submit()).toEqual({ status: "superseded" });
+	await vi.waitFor(() =>
+		expect(session.read().draft).toMatchObject({
+			source: later,
+			status: "editing",
+		}),
+	);
+	expect(session.read().document?.source).toBe(original);
+});
+it("shows the log of hidden Code once the engine applies it", async () => {
+	const { session, engine, code } = open();
+	code.change(changed);
+	await engine.edit("minimum = 5");
+	engine.apply();
+	expect(session.read().document?.source).toBe("minimum = 5");
+	expect(session.read().logs).toEqual(["Parsed 11 characters."]);
 });

@@ -92,25 +92,36 @@ export function sourceSession(engine: WorkflowSession): SessionCore {
 		const next = engine.read();
 		// An earlier engine subscriber can act again, which announces the newest state first.
 		if (next === seen) return;
+		const card =
+			seen.pendingStepId !== undefined && seen.revision === next.revision;
 		seen = next;
+		const applied = next.status === "applied";
 		// Newer text has superseded this Code, so its outcome must not show.
-		if (typed && !state.pending && next.status !== "applied") {
+		if (
+			typed &&
+			!state.pending &&
+			!applied &&
+			next.pendingStepId === undefined
+		) {
 			hiddenLogs = next.logs;
 			return;
 		}
-		if (next.logs !== hiddenLogs) logs = next.logs;
+		// Hidden Code can still be applied by the engine's owner, and then its log belongs to the document.
+		const replaced = applied && next.snapshot !== confirmed.document;
+		if (replaced || next.logs !== hiddenLogs) logs = next.logs;
 		const evaluated = next.status === "draft";
-		waiting = evaluated && next.revision !== submitting;
-		if (next.status === "applied") {
-			const { document } = confirmed;
+		// The engine applies an evaluated card edit itself unless names need confirming.
+		const applying =
+			next.revision === submitting || (card && !engine.ambiguousRenames.length);
+		waiting = evaluated && !applying;
+		if (applied) {
 			confirmed = confirm();
 			if (typed)
-				typed =
-					document === confirmed.document
-						? { ...typed, baseRevision: confirmed.graph.revision }
-						: { ...typed, status: "conflict" };
+				typed = replaced
+					? { ...typed, status: "conflict" }
+					: { ...typed, baseRevision: confirmed.graph.revision };
 		}
-		// A submitted draft still counts as pending until submit applies it.
+		// Work about to be applied still counts as pending.
 		if (!evaluated || waiting) publish();
 	});
 	const conflict = () => ({
@@ -148,14 +159,22 @@ export function sourceSession(engine: WorkflowSession): SessionCore {
 			if (draft.status === "conflict" || draft.status === "pending")
 				return conflict();
 			const text = draft.source;
-			const handedOver = !!typed;
+			const handedOver = typed;
 			const before = seen;
 			typed = undefined;
 			// The engine skips text it has already evaluated, and then announces nothing.
 			const evaluated = engine.edit(text);
-			const { revision } = engine.read();
-			submitting = revision;
-			if (handedOver && seen === before) {
+			const { revision, source } = engine.read();
+			const started = seen !== before;
+			if (source !== text) {
+				// A subscriber replaced the text while it was announced.
+				if (started) return { status: "superseded" };
+				// The engine's owner has closed it, so keep the text.
+				typed = handedOver;
+				return conflict();
+			}
+			if (started) submitting = revision;
+			else if (handedOver) {
 				logs = seen.logs;
 				publish();
 			}

@@ -340,9 +340,7 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		expect(after.history).toEqual(before.history);
 		expect(after.results?.outputs).toEqual(before.results?.outputs);
 		// A revision that moved must be reported, so that a form can retry.
-		expect([before.graph.revision, result.restored]).toContain(
-			after.graph.revision,
-		);
+		expect(result.restored ?? before.graph.revision).toBe(after.graph.revision);
 		// The same edit can be sent again against the revision that is readable now.
 		expect(
 			await session.commit({
