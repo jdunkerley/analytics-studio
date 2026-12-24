@@ -18,6 +18,22 @@ function discoverSources(session: SessionCore) {
 	const { graphId, revision } = session.read().graph;
 	return session.discover({ graphId, revision, context: { kind: "source" } });
 }
+/** Check that nothing is discovered while edits are blocked, whatever is asked. */
+async function expectNoDiscovery(session: SessionCore) {
+	const { graphId, revision, nodes } = session.read().graph;
+	const node = nodes.find((n) => n.outputs.length);
+	const port = node?.outputs[0];
+	if (!node || !port) throw Error("Expected a graph with an output.");
+	const producer = { nodeId: node.id, portId: port.id };
+	for (const context of [
+		{ kind: "source" },
+		{ kind: "append", producer },
+		{ kind: "targets", producer },
+	] as const)
+		expect(await session.discover({ graphId, revision, context })).toEqual({
+			kind: "conflict",
+		});
+}
 
 /** Rules for every session, including read-only projects. Each call opens a new one. */
 export function readingContract(name: string, create: Open<SessionCore>) {
@@ -482,7 +498,7 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		expect(await session.commit(other)).toEqual(conflict);
 		expect(await session.undo()).toEqual(conflict);
 		expect(await session.redo()).toEqual(conflict);
-		expect(await discoverSources(session)).toEqual({ kind: "conflict" });
+		await expectNoDiscovery(session);
 		expect(session.read()).toBe(waiting);
 		release();
 		expect((await write).status).toBe("committed");
@@ -726,7 +742,7 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		expect(await session.commit(change)).toEqual(conflict);
 		expect(await session.undo()).toEqual(conflict);
 		expect(await session.redo()).toEqual(conflict);
-		expect(await discoverSources(session)).toEqual({ kind: "conflict" });
+		await expectNoDiscovery(session);
 		expect(session.read()).toBe(drafted);
 		source.discard();
 		expect(session.read().draft).toBeUndefined();
