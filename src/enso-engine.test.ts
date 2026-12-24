@@ -9,7 +9,8 @@ import { requestInProcess } from "./test/enso-double";
 //
 // It enables editing and accepts consent itself, whatever STUDIO_ENSO_EDIT says.
 // That is safe here because only the fixed expressions below run, on a disposable
-// project, and no port is opened. server/enso/edit.test.mjs does the same.
+// project. Studio opens no HTTP port, but the engine listens on loopback ports for
+// its RPC and Ydoc connections. server/enso/edit.test.mjs does the same.
 //
 // The server runs inside Vitest with `window` and `fetch` replaced. If it fails
 // while loading the Enso tooling (registerHooks in server/enso/graph.mjs, or the

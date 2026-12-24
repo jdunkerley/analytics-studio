@@ -720,7 +720,7 @@ Depends on 1.
       while another write is pending or a Code draft exists.
 - [ ] Declined consent and oversized edits send nothing and never pend.
 
-Decisions, provisional until the owner approves this spec:
+Decisions, approved with this spec:
 
 - **Newer text is rebased** when the outcome of superseded Code lands. This
   is what `DraftSession` does today. Marking it as `conflict` would stop
@@ -740,12 +740,26 @@ The request test compares the adapter with the same client at this commit.
 That the client itself still sends what it did before rests on
 `projects.test.ts` and the small diff to `src/projects.ts`.
 
-A conflict that the server reports for Code is final. Its project has moved on
-and this page cannot fetch the new version, so every later edit would conflict
-too. The draft stays as `conflict` with "Reopen the project" even after a
-discard, as `DraftSession` does today. One tab owns a project, so this is not
-expected to happen. Conflicts caused by an edit in the same page still clear on
-discard.
+A conflict that the server reports for Code is final in this adapter. Its
+project has moved on and this page cannot fetch the new version, so every later
+edit would conflict too. The draft stays as `conflict` with "Reopen the
+project" even after a discard, as `DraftSession` does today. One tab owns a
+project, so this is not expected to happen. Conflicts caused by an edit in the
+same page still clear on discard.
+
+This is a limit of the current Enso adapter and not a contract rule. A backend
+that can supply the newer document may clear such a conflict on discard. The
+contract therefore does not distinguish the two kinds.
+
+A failed `discover` follows the client. If the request fails on the way, the
+query rejects, the session stays open and the next query is answered. If the
+server answers with an error, the client ends the session and the adapter
+publishes `lost` first.
+
+An edit can carry a selected file. The adapter shows it as pending from the
+moment consent is given, before the file is read, so no second write can start
+in between. The message for a lost connection names the project that was opened,
+because there is now a blank Enso project beside Enso tables.
 
 The test double (`src/test/enso-double.ts`) uses the server's own code for
 routing, request limits, ownership, `plan` and `discover`. Everything else is
@@ -756,11 +770,15 @@ its own:
 - The busy flag, history stacks, reply shapes, history conflicts and status
   refresh are a hand copy of `openProject` in `server/enso/project.mjs`. They
   can drift from it without a test failing.
+- It rejects an edit that carries a file, after the server's own code has read
+  the upload. It opens the blank project with the same sample, and has no live
+  argument choices.
 - It has no suggestions, and does not simulate a rollback that fails and ends
   the session (HTTP 503).
-- It answers Code that is identical to the current text with `unchanged`. The
-  real server never does, because it gives submitted Code new expression
-  identities and so always sees a different module.
+- It answers Code that is identical to the current text with `unchanged`.
+  Reading the server suggests that it never does, because it gives submitted
+  Code new expression identities and so always sees a different module. No run
+  has proven this. The engine test submits text that differs.
 - Its logs are always empty, as the server's are. Log assertions therefore
   prove nothing for Enso.
 
@@ -783,12 +801,15 @@ _The adapter._ `src/enso-engine.test.ts` opens a project through
 `ENSO_BIN` and `ENSO_IDE_ROOT` are set, so `pnpm test` starts an engine too
 when they are exported. Without them it reports a skip. It enables editing and
 accepts consent itself, without `STUDIO_ENSO_EDIT`. Only its own fixed
-expressions run, on a disposable project, and it opens no port.
+expressions run, on a disposable project. Studio opens no HTTP port. The engine
+itself listens on loopback ports for its RPC and Ydoc connections while the test
+runs. The test retries discovery for up to 60 seconds whatever the reason for
+the failure, so a defect that clears itself within that time would go unseen.
 
 - [x] `create`, `configure` and `setInput` from real suggestions, checked by
       the row counts they produce. No other test sends these through the
       adapter.
-- [x] `results` present for every card after every edit.
+- [x] `results` present for every card after every card edit.
 - [x] Undo and redo restore the values.
 - [x] An edit that Enso cannot evaluate, and one that runs but cannot be
       previewed. Both keep the revision and values and give their own reason.
@@ -811,8 +832,10 @@ _By hand._ **Owner.** Each needs timing or a fault that the test does not
 create. The recipes extend `src/enso-engine.test.ts` and have not been tried:
 
 - [ ] A rollback that fails, which ends the session as a lost connection.
-      Start an edit without awaiting it, then end the `enso` process that the
-      test started. The edit is `rejected` and `connection` becomes `lost`.
+      Start an edit that Enso cannot evaluate, without awaiting it. End the
+      `enso` process that the test started once the server has sent the
+      reversing edit. The edit is `rejected` and `connection` becomes `lost`.
+      Ending the engine earlier, during the evaluation, skips the rollback.
 - [ ] Status checks during a run longer than five seconds. Suspend that
       process for about eight seconds during an edit, then resume it. The
       session stays `pending` and `open`, and the edit commits.
@@ -826,7 +849,9 @@ create. The recipes extend `src/enso-engine.test.ts` and have not been tried:
 
 Evidence, with cloud and database credentials removed from the environment
 and `STUDIO_ENSO_EDIT` unset. No engine process or temporary project was left
-behind by any run.
+behind by any run. These runs predate the merge of the #70 work from `main`,
+which changed the client and the server. Repeat all three commands on the merged
+branch before this slice merges.
 
 | Command                                        | Time | Result                                               |
 | ---------------------------------------------- | ---- | ---------------------------------------------------- |
@@ -850,6 +875,11 @@ Depends on 2 and 3. `createStudioSession`, `CallActions`, thin `useCalls`.
 - [ ] Refresh, retry, resume and undo order are tested without React.
 - [ ] `local` and `immediate` are gone from `calls.ts`.
 - [ ] Existing card and argument tests pass with their assertions unchanged.
+
+`main` has gained live argument choices since this spec was written: `controls`,
+`automaticControls`, `controlUpdates` and `argumentForm` on `GraphDiscovery`.
+`SessionCore` does not carry them yet. Decide here how it should, because cards
+use them through the client today and must keep them.
 
 Decide here whether undo and redo should report `affected` nodes, which are
 empty until then, and whether sessions need a hook for subscriber errors.
@@ -907,10 +937,11 @@ While the connection is open, the editor submits whenever the draft becomes
 draft remains, or treat that `conflict` as final. Only
 `draft.status: "conflict"` means that the text cannot be submitted.
 
-That status covers two cases. If an edit in the same page changed the
-document, a discard clears it. If the server reported the conflict, nothing
-clears it short of reopening the project. The UI can tell them apart only by
-the diagnostic. Decide here whether the contract should expose the difference.
+A discard may or may not clear that status. It does when the backend has the
+newer document, as after an edit in the same page. The current Enso adapter
+cannot clear a conflict that its server reported. The contract does not
+distinguish the two, and the UI does not need to. After a discard it shows
+whatever `state.draft` holds, with its diagnostic.
 
 - [ ] `SourceEditor` has one path for drafts, Escape and completions.
 - [ ] Cards and Inspector use the same results lookup on every project.
