@@ -587,3 +587,41 @@ it("labels each card by its operation without storing the label", async () => {
 	});
 	expect(session.save()).not.toContain("label");
 });
+it("shows every subscriber each revision once and in order when one of them edits", async () => {
+	const graph = StructuredGraph.create("observed");
+	const read = () => ({
+		revision: graph.readGraph().revision,
+		position: graph.historyPosition,
+		undo: graph.canUndo,
+		redo: graph.canRedo,
+	});
+	const first: unknown[] = [];
+	const last: unknown[] = [];
+	const nested: unknown[] = [];
+	graph.subscribe(() => {
+		first.push(read());
+		const { revision } = graph.readGraph();
+		if (revision === 1)
+			nested.push(
+				graph.commitGraphEdit(request(graph, create("table", "rates"))),
+			);
+		if (revision === 2) nested.push(graph.undo()?.revision);
+	});
+	graph.subscribe(() => {
+		last.push(read());
+	});
+	await commit(graph, create("table", "orders"));
+	const expected = [
+		{ revision: 1, position: 1, undo: true, redo: false },
+		{ revision: 2, position: 2, undo: true, redo: false },
+		{ revision: 3, position: 1, undo: true, redo: true },
+	];
+	expect(first).toEqual(expected);
+	expect(last).toEqual(expected);
+	expect(await Promise.all(nested)).toMatchObject([
+		{ status: "committed", revision: 2 },
+		3,
+	]);
+	expect(read()).toEqual(expected[2]);
+	expect(graph.readGraph().nodes.map((n) => n.name)).toEqual(["orders"]);
+});
