@@ -1,4 +1,8 @@
-import type { Step, WorkflowSession } from "@analytics-studio/sdk";
+import type {
+	Step,
+	StudioSession,
+	WorkflowSession,
+} from "@analytics-studio/sdk";
 import { useContext, useId, useRef, useState } from "react";
 import { DataTable } from "@/components/data-table";
 import { DisclosureButton } from "@/ui/disclosure-button";
@@ -10,7 +14,6 @@ import {
 	Table2,
 	Trash2,
 } from "@/ui/icons";
-import { AsyncComponents } from "./add-step";
 import { CardArguments } from "./arguments";
 import { Calls } from "./calls";
 import { CardForm } from "./card-form";
@@ -19,39 +22,45 @@ import type { CanvasEditor } from "./graph-edit";
 import { Outputs } from "./outputs";
 import { Expression, StepEdit } from "./step-edit";
 import { StreamAction } from "./stream-action";
+import { useStudio } from "./studio";
 import { tone } from "./syntax";
 import type { CanvasNode } from "./workflow-canvas";
 
 export function StepView({
-	appendSession,
+	session,
+	legacy,
+	engine,
 	position,
 	focusAdded,
 	steps,
 	node,
 	nodes,
 	stale,
-	session,
 	selected,
 	remove,
 	select,
 }: {
+	session: StudioSession;
+	/** For pickers and wires, until slice 7 of the session spec. */
+	legacy?: WorkflowSession | CanvasEditor;
+	/** For Bike's menus while they can be used, until slice 8. */
+	engine?: WorkflowSession;
 	focusAdded?: (id: string) => void;
-	appendSession?: WorkflowSession | CanvasEditor;
 	position?: { gridRow: number; gridColumn: number };
 	node: CanvasNode;
 	nodes: readonly CanvasNode[];
 	steps?: readonly Step[];
 	stale?: boolean;
-	session?: WorkflowSession;
 	selected?: boolean;
 	remove?: () => void;
 	select?: () => void;
 }) {
 	const step = node.source;
-	const native =
-		appendSession && "editor" in appendSession ? appendSession : undefined;
+	const { capabilities } = useStudio(session);
+	// A call that waits for its input has neither, and is named beside its arguments.
+	const confirmed = !!step || !!node.inputs;
 	const card = useContext(CardForm);
-	const blocked = !!native && (native.locked || card.open);
+	const blocked = !!node.onActions && card.open;
 	const primary = node.inputs?.find(
 		(p) => p.role === "primary" && p.binding.kind === "connection",
 	);
@@ -60,22 +69,12 @@ export function StepView({
 
 	const insertTrigger = useRef<HTMLButtonElement>(null);
 	const trigger = useRef<HTMLButtonElement>(null);
-	const canEdit = session?.canPatch;
-	const remote = useContext(AsyncComponents);
-	const capabilities = remote?.writer && remote.graph.capabilities;
-	const rename = canEdit ? session : capabilities?.rename ? remote : undefined;
 	const multiline =
-		capabilities?.setExpression && step && /[\r\n]/.test(step.expression);
+		capabilities.setExpression && step && /[\r\n]/.test(step.expression);
 	const calls = useContext(Calls);
 	const inlineValue =
 		step?.editableValue &&
 		calls?.list.some((c) => c.id === step.id && c.existing);
-	const expression =
-		canEdit && !inlineValue && (step?.editableExpression || step?.editableValue)
-			? session
-			: capabilities?.setExpression && !multiline
-				? remote
-				: undefined;
 	const icon =
 		node.kind === "table" && !node.bindings?.length ? (
 			<FileText size={17} />
@@ -120,20 +119,20 @@ export function StepView({
 					+
 				</button>
 			)}
-			{step?.insert && steps && appendSession && "read" in appendSession && (
+			{step?.insert && steps && legacy && "read" in legacy && (
 				<StreamAction
 					onWire
 					trigger={insertTrigger}
 					step={step}
 					steps={steps}
-					session={appendSession}
+					session={legacy}
 				/>
 			)}
 			{step && steps && !!step.bindings?.length && (
-				<Ports step={step} steps={steps} session={session} />
+				<Ports step={step} steps={steps} session={engine} />
 			)}
 			<div className="step-heading flex flex-wrap items-center gap-2">
-				{select || canEdit || node.onActions ? (
+				{select || engine?.canPatch || node.onActions ? (
 					<fieldset
 						aria-label="Step controls"
 						className="relative"
@@ -178,12 +177,12 @@ export function StepView({
 									Show in Code
 								</button>
 							)}
-							{step && session && steps && (
+							{step && engine && steps && (
 								<StreamAction
 									trigger={trigger}
 									step={step}
 									steps={steps}
-									session={session}
+									session={engine}
 								/>
 							)}
 						</div>
@@ -192,14 +191,8 @@ export function StepView({
 					icon
 				)}
 				<div className="mr-auto min-w-0 text-sm font-medium italic text-accent font-mono">
-					{native ? (
-						<StepEdit
-							field="name"
-							step={{ id: node.id, name: node.name }}
-							session={native}
-						/>
-					) : step && rename ? (
-						<StepEdit field="name" step={step} session={rename} />
+					{confirmed && capabilities.rename === true ? (
+						<StepEdit field="name" step={node} session={session} />
 					) : (
 						node.name
 					)}
@@ -258,10 +251,10 @@ export function StepView({
 				)}
 			</div>
 			<CardArguments id={node.id} />
-			{!step && !native && node.bindings?.length && steps ? (
+			{!confirmed && node.bindings?.length && steps ? (
 				<Ports step={node} steps={steps} />
 			) : null}
-			{native && !!node.inputs?.length && (
+			{!step && !!node.inputs?.length && (
 				<div className="grid grid-flow-col auto-cols-fr gap-2 py-2">
 					{node.inputs?.map((p, i) => {
 						const source =
@@ -315,12 +308,14 @@ export function StepView({
 						hidden={!code}
 						className="expression font-mono overflow-auto"
 					>
-						{expression ? (
-							<StepEdit field="expression" step={step} session={expression} />
+						{capabilities.setExpression === true &&
+						!multiline &&
+						!inlineValue ? (
+							<StepEdit field="expression" step={step} session={session} />
 						) : (
 							<Expression step={step} steps={steps} />
 						)}
-						{multiline && capabilities?.editSource && (
+						{multiline && capabilities.code === "draft" && (
 							<p className="text-muted text-xs">
 								Edit multiline expressions in Code.
 							</p>
@@ -352,11 +347,11 @@ export function StepView({
 					</div>
 				</>
 			)}
-			{(step || native) && (
+			{confirmed && (
 				<Outputs
 					step={node}
 					steps={nodes}
-					session={appendSession}
+					session={legacy}
 					focusAdded={focusAdded}
 				/>
 			)}

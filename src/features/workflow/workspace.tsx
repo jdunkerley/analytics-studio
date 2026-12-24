@@ -1,7 +1,11 @@
-import type {
-	WorkflowClient,
-	WorkflowSession,
-	WorkflowSnapshot,
+import {
+	createStudioSession,
+	readOnlySession,
+	type StudioSession,
+	sourceSession,
+	type WorkflowClient,
+	type WorkflowSession,
+	type WorkflowSnapshot,
 } from "@analytics-studio/sdk";
 import {
 	useContext,
@@ -12,50 +16,90 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
+import { connectEnso } from "@/enso-session";
 import {
 	ActiveProvider,
 	ProjectSlot,
 	StructuredExample,
 } from "@/features/shell/shell";
 import type { Project, Provider } from "@/projects";
-import { AsyncComponents, Disconnected, type RemotePicker } from "./add-step";
+import { AsyncComponents, type RemotePicker } from "./add-step";
 import { ProjectBar } from "./project-bar";
 import { StructuredProject } from "./structured-project";
+import { useOpenSession, useStudio } from "./studio";
 import { ReadOnlyCode, Workflow } from "./workflow";
 
-export function Live({ session }: { session: WorkflowSession }) {
-	const state = useSyncExternalStore(session.subscribe, session.read);
-	return <Workflow snapshot={state.snapshot} editing={{ session, state }} />;
+/** A Bike project. The engine still serves Code, files, pickers, wires and menus beside
+ * its session. Closing the session closes the engine. */
+export interface BikeProject {
+	readonly engine: WorkflowSession;
+	readonly session: StudioSession;
 }
+export const bikeProject = (engine: WorkflowSession): BikeProject => ({
+	engine,
+	session: createStudioSession(sourceSession(engine)),
+});
+export function Live({
+	project: { engine, session },
+	active,
+}: {
+	project: BikeProject;
+	active?: boolean;
+}) {
+	const state = useSyncExternalStore(engine.subscribe, engine.read);
+	return (
+		<Workflow
+			session={session}
+			active={active}
+			snapshot={state.snapshot}
+			editing={{ session: engine, state }}
+		/>
+	);
+}
+const example = (snapshot: WorkflowSnapshot) =>
+	readOnlySession("bike-trips", snapshot);
 
+interface Connection {
+	readonly project: Project;
+	readonly session: StudioSession;
+}
 function Connected({
-	project,
-	lost,
+	connection: { project, session },
 	label,
 }: {
-	project: Project;
-	lost: boolean;
+	connection: Connection;
 	label: string;
 }) {
 	const state = useSyncExternalStore(project.subscribe, project.read);
+	const lost = useStudio(session).connection === "lost";
 	const graph = project.readGraph();
 	const picker = useMemo<RemotePicker>(
 		() => ({
 			graph,
 			discovery: project.discovery,
-			writer: project,
-			history: {
-				historyPosition: project.historyPosition,
-				canUndo: project.canUndo,
-				canRedo: project.canRedo,
-				undo: () => project.history("undo"),
-				redo: () => project.history("redo"),
+			// A wire confirmed here counts as this session's edit while it runs.
+			writer: {
+				previewGraphEdit: (edit) => project.previewGraphEdit(edit),
+				commitGraphEdit: (edit) => session.commit(edit),
 			},
 		}),
-		[project, graph],
+		[project, session, graph],
+	);
+	const code = useMemo(
+		() => ({
+			applySource: project.applySource,
+			// Cards hear about consent from the session, however it was given.
+			consent: {
+				get authorized() {
+					return session.read().authorized === true;
+				},
+				authorize: () => session.consent?.authorize() === true,
+			},
+		}),
+		[project, session],
 	);
 	return (
-		<Disconnected.Provider value={lost}>
+		<>
 			{lost && (
 				<p role="alert" className="px-5 py-2">
 					Connection lost. Results are stale. Switch projects in File and reopen{" "}
@@ -64,35 +108,36 @@ function Connected({
 			)}
 			<AsyncComponents.Provider value={picker}>
 				<Workflow
+					session={session}
 					snapshot={state.snapshot}
-					sourceEditor={graph.capabilities.editSource ? project : undefined}
+					sourceEditor={graph.capabilities.editSource ? code : undefined}
 					sourceRevision={state.revision}
 				/>
 			</AsyncComponents.Provider>
-		</Disconnected.Provider>
+		</>
 	);
 }
 function ProjectView({ provider }: { provider: Provider }) {
-	const [active, setActive] = useState<Project>();
-	const [lost, setLost] = useState(false);
+	const [active, setActive] = useState<Connection>();
 	const [error, setError] = useState<string>();
 	const [attempt, retry] = useState(1);
 	useEffect(() => {
 		if (!attempt) return;
 		let disposed = false;
-		let project: ReturnType<Provider["connect"]> | undefined;
+		let close: (() => void) | undefined;
 		setActive(undefined);
 		setError(undefined);
 		queueMicrotask(async () => {
 			if (disposed) return;
 			try {
-				setLost(false);
-				project = provider.connect(() => {
-					if (!disposed) setLost(true);
-				});
-				const current = project;
-				await current.readWorkflow();
-				if (!disposed) setActive(current);
+				const { project, open } = connectEnso(provider);
+				// Leaving while it opens has to release the project at once, so that it can
+				// be opened again.
+				close = project.close;
+				const session = createStudioSession(await open());
+				close = session.close;
+				if (disposed) session.close();
+				else setActive({ project, session });
 			} catch (error) {
 				if (!disposed)
 					setError(
@@ -102,7 +147,7 @@ function ProjectView({ provider }: { provider: Provider }) {
 		});
 		return () => {
 			disposed = true;
-			project?.close();
+			close?.();
 		};
 	}, [provider, attempt]);
 	if (error) {
@@ -134,7 +179,7 @@ function ProjectView({ provider }: { provider: Provider }) {
 		);
 	}
 	return active ? (
-		<Connected project={active} label={provider.label} lost={lost} />
+		<Connected connection={active} label={provider.label} />
 	) : (
 		<p role="status" className="p-5 text-muted">
 			Opening {provider.label}…
@@ -158,16 +203,18 @@ export function Workspace({
 	useEffect(() => {
 		if (structured) setOpened(true);
 	}, [structured]);
-	const [session, setSession] = useState<WorkflowSession>();
+	const viewed = useOpenSession(original, example);
+	const [bike, setBike] = useState<BikeProject>();
 	const [recovery, setRecovery] = useState<string>();
 	const stored = useRef<string | null>(null);
-	const active = useRef<WorkflowSession | undefined>(undefined);
+	const active = useRef<BikeProject | undefined>(undefined);
 	const [generation, setGeneration] = useState(0);
-	function replace(next: WorkflowSession) {
+	function replace(engine: WorkflowSession) {
+		const next = bikeProject(engine);
 		setRecovery(undefined);
-		active.current?.close();
+		active.current?.session.close();
 		active.current = next;
-		setSession(next);
+		setBike(next);
 		setGeneration((n) => n + 1);
 	}
 	const [failed, setFailed] = useState(false);
@@ -202,8 +249,8 @@ export function Workspace({
 				}
 				if (disposed) first.close();
 				else {
-					active.current = first;
-					setSession(first);
+					active.current = bikeProject(first);
+					setBike(active.current);
 				}
 			} catch {
 				if (!disposed) setFailed(true);
@@ -213,7 +260,7 @@ export function Workspace({
 		void load();
 		return () => {
 			disposed = true;
-			active.current?.close();
+			active.current?.session.close();
 			active.current = undefined;
 		};
 	}, [client, attempt]);
@@ -228,18 +275,18 @@ export function Workspace({
 						: "flex min-h-0 flex-1 flex-col"
 				}
 			>
-				<Workflow snapshot={original} />
+				{viewed && <Workflow session={viewed} snapshot={original} />}
 			</div>
 			<div className={editable ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-				{session ? (
+				{bike ? (
 					<div key={generation} className="flex min-h-0 flex-1 flex-col">
-						{session.files &&
+						{bike.engine.files &&
 							menu &&
 							createPortal(
 								<div hidden={structured}>
 									<ProjectBar
-										session={session}
-										files={session.files}
+										session={bike.engine}
+										files={bike.engine.files}
 										recovery={recovery}
 										stored={stored}
 										replaced={generation > 0}
@@ -249,7 +296,7 @@ export function Workspace({
 								menu,
 							)}
 						{recovery === undefined ? (
-							<Live session={session} />
+							<Live project={bike} active={editable} />
 						) : (
 							<p className="p-6 text-muted">
 								{recovery

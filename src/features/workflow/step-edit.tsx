@@ -1,51 +1,46 @@
-import type { Step, WorkflowSession } from "@analytics-studio/sdk";
+import {
+	editProblem,
+	type GraphCommand,
+	type Step,
+	type StudioSession,
+} from "@analytics-studio/sdk";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
-import { Disconnected, type RemotePicker } from "./add-step";
 import { CardForm } from "./card-form";
-import { type CanvasEditor, changeStep, request, submit } from "./graph-edit";
+import { useStudio } from "./studio";
 import { reference, tokens, tone } from "./syntax";
 
+type Field =
+	| { readonly field: "name"; readonly step: Pick<Step, "id" | "name"> }
+	| { readonly field: "expression"; readonly step: Step };
+
+function command({ step, field }: Field, entry: string): GraphCommand {
+	const nodeId = step.id;
+	if (field === "name") return { kind: "rename", nodeId, name: entry };
+	return step.editableValue
+		? { kind: "setValue", nodeId, value: entry }
+		: { kind: "setExpression", nodeId, expression: entry };
+}
+/** Edit a card's name or expression in place. Enter and leaving the field submit a
+ * change. A value that was refused is sent again only by Enter, or once it is edited. */
 export function StepEdit({
-	step,
-	field,
 	session,
-}:
-	| {
-			step: Step;
-			field: "name" | "expression";
-			session: WorkflowSession | RemotePicker;
-	  }
-	| {
-			step: { id: string; name: string };
-			field: "name";
-			session: CanvasEditor;
-	  }) {
-	const [error, setError] = useState("");
+	...edit
+}: Field & { readonly session: StudioSession }) {
+	const { step, field } = edit;
+	const pending = !!useStudio(session).pending;
 	const card = useContext(CardForm);
-	const disconnected = useContext(Disconnected);
-	const [sending, setSending] = useState(false);
-	function readRevision() {
-		if ("discovery" in session) return session.graph.revision;
-		return "editor" in session
-			? session.editor.readGraph().revision
-			: session.read().revision;
-	}
-	const openedAt = useRef(readRevision());
-	const project = useRef<string>(undefined);
 	const [open, setOpen] = useState(false);
-	const pending =
-		"editor" in session
-			? session.locked
-			: "read" in session
-				? session.read().status === "pending"
-				: sending;
+	const [error, setError] = useState("");
+	const openedAt = useRef({ graphId: "", revision: 0 });
+	// The submission that this field waits for. A discarded one can answer much later.
+	const awaited = useRef<object>(undefined);
 	const cancelling = useRef(false);
-	const rejectedEntry = useRef<string | undefined>(undefined);
+	const refused = useRef<string>(undefined);
 	const input = useRef<HTMLInputElement>(null);
 	const trigger = useRef<HTMLButtonElement>(null);
-	const rename = field === "name";
-	const label = rename ? "Name" : step.editableValue ? "Value" : "Expression";
+	const text = field === "name" ? step.name : step.expression;
 	function close() {
+		awaited.current = undefined;
 		setError("");
 		setOpen(false);
 		requestAnimationFrame(() => {
@@ -58,10 +53,45 @@ export function StepEdit({
 			input.current?.select();
 		}
 	}, [open]);
+	// The field loses the focus while it is disabled. Return it unless the user has moved on.
 	useLayoutEffect(() => {
-		if (error && !sending && document.activeElement === document.body)
+		if (error && !pending && document.activeElement === document.body)
 			input.current?.focus();
-	}, [error, sending]);
+	}, [error, pending]);
+	function refuse(entry: string, reason: string) {
+		awaited.current = undefined;
+		refused.current = entry;
+		setError(reason);
+	}
+	async function submit(entry: string) {
+		const { graph, connection, pending } = session.read();
+		if (pending) return;
+		if (entry === text) return close();
+		const { graphId, revision } = graph;
+		// An edit whose outcome is unknown keeps saying so.
+		if (connection !== "open")
+			return refuse(entry, error || "Editing unavailable. Reopen the project.");
+		if (
+			graphId !== openedAt.current.graphId ||
+			revision !== openedAt.current.revision
+		)
+			return refuse(entry, "Workflow changed. Start the edit again.");
+		setError("");
+		const submission = {};
+		awaited.current = submission;
+		const result = await session.commit({
+			graphId,
+			baseRevision: revision,
+			commands: [command(edit, entry)],
+		});
+		if (awaited.current !== submission) return;
+		const problem = editProblem(result);
+		if (!problem) return close();
+		// The document is as it was when the field opened, only at a later revision.
+		if (result.status === "rejected" && result.restored !== undefined)
+			openedAt.current = { graphId, revision: result.restored };
+		refuse(entry, problem);
+	}
 	if (!open)
 		return (
 			<button
@@ -69,18 +99,18 @@ export function StepEdit({
 				ref={trigger}
 				className="cursor-text max-w-full text-left whitespace-pre-wrap [overflow-wrap:anywhere] hover:bg-white/5 rounded"
 				aria-label={
-					rename ? "Rename " + step.name : "Change expression for " + step.name
+					(field === "name" ? "Rename " : "Change expression for ") + step.name
 				}
 				disabled={card.open}
 				onClick={() => {
 					cancelling.current = false;
-					rejectedEntry.current = undefined;
-					openedAt.current = readRevision();
-					if ("discovery" in session) project.current = session.graph.graphId;
+					refused.current = undefined;
+					openedAt.current = session.read().graph;
+					setError("");
 					setOpen(true);
 				}}
 			>
-				{rename ? step.name : <Expression step={step} />}
+				{field === "name" ? step.name : <Expression step={step} />}
 			</button>
 		);
 	return (
@@ -95,122 +125,39 @@ export function StepEdit({
 					close();
 				}
 			}}
-			onSubmit={async (event) => {
+			onSubmit={(event) => {
 				event.preventDefault();
-				if (pending) return;
-				const form = event.currentTarget;
-				const data = new FormData(form);
-				setError("");
-				if ("editor" in session || "discovery" in session) {
-					const graph =
-						"editor" in session ? session.editor.readGraph() : session.graph;
-					const writer = "editor" in session ? session.editor : session.writer;
-					const entry = String(data.get("entry"));
-					try {
-						if (!writer || disconnected)
-							throw Error("Editing unavailable. Reopen the project.");
-						if (
-							graph.revision !== openedAt.current ||
-							("discovery" in session && graph.graphId !== project.current)
-						)
-							throw Error("Workflow changed. Start the edit again.");
-						const edit = request(
-							graph,
-							rename
-								? { kind: "rename", nodeId: step.id, name: entry }
-								: {
-										kind: "setExpression",
-										nodeId: step.id,
-										expression: entry,
-									},
-						);
-						if ("discovery" in session) {
-							if (entry === input.current?.defaultValue) return close();
-							const preview = writer.previewGraphEdit(edit);
-							if (preview.status === "rejected") throw Error(preview.message);
-							if (preview.status === "conflict")
-								throw Error("Workflow changed. Start the edit again.");
-							if (preview.status === "unchanged") return close();
-							setSending(true);
-						}
-						await submit(writer, edit);
-						session.changed?.();
-						close();
-					} catch (e) {
-						rejectedEntry.current = entry;
-						setError(e instanceof Error ? e.message : "Cannot update step.");
-						input.current?.focus();
-					} finally {
-						setSending(false);
-					}
-					return;
-				}
-				if (!("expression" in step)) return;
-				const submission = changeStep(
-					session,
-					{
-						id: step.id,
-						name: rename ? String(data.get("entry")) : step.name,
-						value: step.editableValue
-							? rename
-								? step.expression
-								: String(data.get("entry"))
-							: undefined,
-						expression:
-							!rename && !step.editableValue
-								? String(data.get("entry"))
-								: undefined,
-					},
-					openedAt,
-				);
-				// change publishes the pending revision before yielding. Discard
-				// invalidates it even when the same form stays open for a retry.
-				const revision = readRevision();
-				const current = () => form.isConnected && readRevision() === revision;
-				try {
-					await submission;
-					if (!current()) return;
-					close();
-				} catch (reason) {
-					if (!current()) return;
-					setError(
-						reason instanceof Error && reason.message.trim()
-							? reason.message
-							: "Cannot update step.",
-					);
-					if (
-						document.activeElement === document.body ||
-						form.contains(document.activeElement)
-					) {
-						input.current?.focus();
-					}
-				}
+				if (input.current) void submit(input.current.value);
 			}}
 		>
 			<input
 				ref={input}
-				onBlur={(event) => {
-					if (
-						"discovery" in session &&
-						event.currentTarget.value !== event.currentTarget.defaultValue
-					)
-						return;
+				// An empty field is explained by the browser, which returns the focus to it.
+				onInvalid={(event) => {
+					refused.current = event.currentTarget.value;
+				}}
+				onBlur={({ currentTarget: field, relatedTarget }) => {
 					if (
 						!cancelling.current &&
-						!disconnected &&
-						event.currentTarget.value !== rejectedEntry.current &&
-						!pending &&
-						!event.currentTarget.disabled &&
-						!event.currentTarget.form?.contains(event.relatedTarget)
+						!field.disabled &&
+						session.read().connection === "open" &&
+						field.value !== refused.current &&
+						!field.form?.contains(relatedTarget)
 					)
-						event.currentTarget.form?.requestSubmit();
+						field.form?.requestSubmit();
 				}}
-				aria-label={label}
+				aria-label={
+					field === "name"
+						? "Name"
+						: step.editableValue
+							? "Value"
+							: "Expression"
+				}
 				className="min-w-0 grow rounded border border-brand bg-white px-2 py-1 font-mono"
 				name="entry"
 				required
 				disabled={pending}
-				defaultValue={rename ? step.name : step.expression}
+				defaultValue={text}
 			/>
 			{error && (
 				<p className="w-full text-red-800" role="alert">

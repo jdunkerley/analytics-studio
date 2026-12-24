@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import { expect, it, vi } from "vitest";
 import { LeaveGuard } from "@/features/shell/shell";
-import { AsyncComponents, Disconnected } from "./add-step";
+import { RemoteStudio } from "@/test/remote-session";
 import { Workflow } from "./workflow";
 import { WorkflowCanvas } from "./workflow-canvas";
 
@@ -73,11 +73,13 @@ function setup(expression?: string) {
 		revision = 2,
 		status: "draft" | "applied" = "applied",
 	) => (
-		<Disconnected.Provider value={lost}>
-			<AsyncComponents.Provider
-				value={{ ...remote, graph: { ...remote.graph, revision } }}
-			>
+		<RemoteStudio
+			lost={lost}
+			remote={{ ...remote, graph: { ...remote.graph, revision } }}
+		>
+			{(session) => (
 				<WorkflowCanvas
+					session={session}
 					nodes={[
 						{ ...source, source, kind: "scalar" },
 						{ ...downstream, source: downstream, kind: "scalar" },
@@ -85,8 +87,8 @@ function setup(expression?: string) {
 					addTrigger={createRef()}
 					status={status}
 				/>
-			</AsyncComponents.Provider>
-		</Disconnected.Provider>
+			)}
+		</RemoteStudio>
 	);
 	const { rerender } = render(view());
 	return { writer, changed, view, rerender };
@@ -115,15 +117,16 @@ it("guards a disconnected write until it settles, then permits discarding the dr
 	};
 	const view = (lost: boolean) => (
 		<LeaveGuard.Provider value={guard}>
-			<Disconnected.Provider value={lost}>
-				<AsyncComponents.Provider value={remote}>
+			<RemoteStudio lost={lost} remote={remote}>
+				{(session) => (
 					<Workflow
+						session={session}
 						snapshot={snapshot}
 						sourceRevision={2}
 						sourceEditor={{ applySource: vi.fn() }}
 					/>
-				</AsyncComponents.Provider>
-			</Disconnected.Provider>
+				)}
+			</RemoteStudio>
 		</LeaveGuard.Provider>
 	);
 	try {
@@ -131,7 +134,6 @@ it("guards a disconnected write until it settles, then permits discarding the dr
 		fireEvent.click(button("Change expression for trips"));
 		const draft = screen.getByLabelText("Expression");
 		fireEvent.change(draft, { target: { value: "table.take 7" } });
-		fireEvent.blur(draft);
 		expect(guard.current?.()).toBe(false);
 		expect(guard.current?.()).toBe(true);
 		expect(writer.commitGraphEdit).not.toHaveBeenCalled();
@@ -140,7 +142,6 @@ it("guards a disconnected write until it settles, then permits discarding the dr
 		fireEvent.click(button("Rename trips"));
 		const input = screen.getByLabelText("Name") as HTMLInputElement;
 		fireEvent.change(input, { target: { value: "rides" } });
-		fireEvent.blur(input);
 		expect(writer.commitGraphEdit).not.toHaveBeenCalled();
 		expect(guard.current?.()).toBe(false);
 		expect(guard.current?.()).toBe(true);
@@ -231,7 +232,7 @@ it.each([
 	},
 );
 
-it("requires explicit submit even after changing rejected text", async () => {
+it("sends refused text again on Enter but not on blur, and changed text on both", async () => {
 	const { writer, changed } = setup();
 	writer.commitGraphEdit
 		.mockRejectedValueOnce(Error("Rejected"))
@@ -245,11 +246,11 @@ it("requires explicit submit even after changing rejected text", async () => {
 	fireEvent.blur(input);
 	expect(writer.commitGraphEdit).toHaveBeenCalledOnce();
 	fireEvent.submit(input.form);
-	expect((await screen.findByRole("alert")).textContent).toBe("Again");
-	fireEvent.change(input, { target: { value: "table.take 3" } });
+	await screen.findByText("Again");
 	fireEvent.blur(input);
 	expect(writer.commitGraphEdit).toHaveBeenCalledTimes(2);
-	fireEvent.submit(input.form);
+	fireEvent.change(input, { target: { value: "table.take 3" } });
+	fireEvent.blur(input);
 	await waitFor(() => expect(changed).toHaveBeenCalledOnce());
 	expect(writer.commitGraphEdit).toHaveBeenCalledTimes(3);
 });
@@ -262,8 +263,6 @@ it("keeps a rejected name focused and blocks stale or disconnected retries", asy
 	fireEvent.change(input, { target: { value: "rides" } });
 	if (!input.form) throw Error("Missing form");
 	input.blur();
-	expect(writer.commitGraphEdit).not.toHaveBeenCalled();
-	fireEvent.submit(input.form);
 	expect((await screen.findByRole("alert")).textContent).toBe("Name in use");
 	expect(screen.getByDisplayValue("rides")).toBe(document.activeElement);
 	rerender(view(false, 3));
@@ -305,19 +304,22 @@ async function placeZip() {
 		],
 	});
 	const view = (revision: number) => (
-		<AsyncComponents.Provider
-			value={{
+		<RemoteStudio
+			remote={{
 				...remote,
 				graph: { ...remote.graph, revision },
 				history: { ...remote.history, historyPosition: revision },
 				discovery: { discover },
 			}}
 		>
-			<WorkflowCanvas
-				nodes={[{ ...source, source, kind: "table" }]}
-				addTrigger={createRef()}
-			/>
-		</AsyncComponents.Provider>
+			{(session) => (
+				<WorkflowCanvas
+					session={session}
+					nodes={[{ ...source, source, kind: "table" }]}
+					addTrigger={createRef()}
+				/>
+			)}
+		</RemoteStudio>
 	);
 	const { rerender } = render(view(2));
 	for (const d of document.querySelectorAll("dialog")) {
@@ -431,8 +433,8 @@ it("keeps optional controls on multiline cards without flattening block text", a
 		defaults: [code, ""],
 	};
 	render(
-		<AsyncComponents.Provider
-			value={{
+		<RemoteStudio
+			remote={{
 				...remote,
 				graph: {
 					...remote.graph,
@@ -440,11 +442,14 @@ it("keeps optional controls on multiline cards without flattening block text", a
 				},
 			}}
 		>
-			<WorkflowCanvas
-				nodes={[{ ...source, source, kind: "table" }]}
-				addTrigger={createRef()}
-			/>
-		</AsyncComponents.Provider>,
+			{(session) => (
+				<WorkflowCanvas
+					session={session}
+					nodes={[{ ...source, source, kind: "table" }]}
+					addTrigger={createRef()}
+				/>
+			)}
+		</RemoteStudio>,
 	);
 	expect(screen.queryByLabelText("columns")).toBeNull();
 	fireEvent.click(button("Add argument to trips"));
@@ -494,8 +499,8 @@ it("handles Escape on False and on Remove for an optional password", async () =>
 		defaults: [code, "", ""],
 	};
 	render(
-		<AsyncComponents.Provider
-			value={{
+		<RemoteStudio
+			remote={{
 				...remote,
 				graph: {
 					...remote.graph,
@@ -503,11 +508,14 @@ it("handles Escape on False and on Remove for an optional password", async () =>
 				},
 			}}
 		>
-			<WorkflowCanvas
-				nodes={[{ ...source, source, kind: "table" }]}
-				addTrigger={createRef()}
-			/>
-		</AsyncComponents.Provider>,
+			{(session) => (
+				<WorkflowCanvas
+					session={session}
+					nodes={[{ ...source, source, kind: "table" }]}
+					addTrigger={createRef()}
+				/>
+			)}
+		</RemoteStudio>,
 	);
 	expect(screen.queryByLabelText("columns")).toBeNull();
 	fireEvent.click(button("Add argument to trips"));
@@ -556,14 +564,17 @@ function inlineCanvas(initial = "2") {
 		nodes: remote.graph.nodes.map((n) => ({ ...n, parameters })),
 	};
 	const { unmount } = render(
-		<AsyncComponents.Provider value={{ ...remote, graph }}>
-			<WorkflowCanvas
-				nodes={[{ ...source, source, kind: "scalar" }]}
-				addTrigger={createRef()}
-				status="applied"
-				onCalls={onCalls}
-			/>
-		</AsyncComponents.Provider>,
+		<RemoteStudio remote={{ ...remote, graph }}>
+			{(session) => (
+				<WorkflowCanvas
+					session={session}
+					nodes={[{ ...source, source, kind: "scalar" }]}
+					addTrigger={createRef()}
+					status="applied"
+					onCalls={onCalls}
+				/>
+			)}
+		</RemoteStudio>,
 	);
 	return {
 		unmount,
@@ -726,13 +737,16 @@ it.each(["escape", "refreshed", "retype"])(
 		};
 		const trigger = createRef<HTMLButtonElement>();
 		const view = (current: typeof graph) => (
-			<AsyncComponents.Provider value={{ ...remote, graph: current }}>
-				<WorkflowCanvas
-					nodes={[{ ...source, source, kind: "scalar" }]}
-					addTrigger={trigger}
-					status="applied"
-				/>
-			</AsyncComponents.Provider>
+			<RemoteStudio remote={{ ...remote, graph: current }}>
+				{(session) => (
+					<WorkflowCanvas
+						session={session}
+						nodes={[{ ...source, source, kind: "scalar" }]}
+						addTrigger={trigger}
+						status="applied"
+					/>
+				)}
+			</RemoteStudio>
 		);
 		const { rerender } = render(view(graph));
 		writer.commitGraphEdit

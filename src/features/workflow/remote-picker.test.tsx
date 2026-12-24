@@ -10,6 +10,11 @@ import { createRef } from "react";
 import { expect, it, vi } from "vitest";
 import { conditions } from "@/enso-conditions";
 import {
+	type Remote,
+	RemoteStudio,
+	useRemoteSession,
+} from "@/test/remote-session";
+import {
 	AddStep,
 	AsyncComponents,
 	Disconnected,
@@ -17,7 +22,6 @@ import {
 } from "./add-step";
 import { ArgumentWidget, CardArguments } from "./arguments";
 import { Calls, useCalls } from "./calls";
-import { callAdapter } from "./graph-edit";
 import { Outputs } from "./outputs";
 import { WorkflowCanvas } from "./workflow-canvas";
 
@@ -342,7 +346,7 @@ it("shows typed overloads and defaults from synchronous discovery", async () => 
 	render(
 		<AddStep
 			trigger={createRef()}
-			session={{ editor, changed: () => {}, locked: false }}
+			session={{ editor, locked: false }}
 			disabled={false}
 		/>,
 	);
@@ -443,28 +447,31 @@ it("starts fresh discovery when reopened before the queued close event", async (
 	reopen();
 	await screen.findByText("Third request");
 });
-function canvas(initial: RemotePicker, wire = false) {
-	const view = (session: RemotePicker, locked = false) => (
-		<AsyncComponents.Provider value={session}>
-			<WorkflowCanvas
-				status={locked ? "pending" : "applied"}
-				addTrigger={createRef()}
-				nodes={session.graph.nodes.map((n) => ({
-					...n,
-					kind: "table",
-					bindings:
-						wire && n.id === "a"
-							? [{ stepId: "b", argument: "self", offset: 0, kind: "scalar" }]
-							: undefined,
-					source: {
-						id: n.id,
-						name: n.name,
-						expression: "data",
-						result: { kind: "scalar", value: 1 },
-					},
-				}))}
-			/>
-		</AsyncComponents.Provider>
+function canvas(initial: Remote, wire = false) {
+	const view = (remote: Remote, locked = false) => (
+		<RemoteStudio remote={remote}>
+			{(session) => (
+				<WorkflowCanvas
+					session={session}
+					status={locked ? "pending" : "applied"}
+					addTrigger={createRef()}
+					nodes={remote.graph.nodes.map((n) => ({
+						...n,
+						kind: "table",
+						bindings:
+							wire && n.id === "a"
+								? [{ stepId: "b", argument: "self", offset: 0, kind: "scalar" }]
+								: undefined,
+						source: {
+							id: n.id,
+							name: n.name,
+							expression: "data",
+							result: { kind: "scalar", value: 1 },
+						},
+					}))}
+				/>
+			)}
+		</RemoteStudio>
 	);
 	const { rerender } = render(view(initial));
 	for (const d of document.querySelectorAll("dialog")) {
@@ -476,7 +483,7 @@ function canvas(initial: RemotePicker, wire = false) {
 			fireEvent(d, new Event("close"));
 		};
 	}
-	return (next: RemotePicker, locked = false) => rerender(view(next, locked));
+	return (next: Remote, locked = false) => rerender(view(next, locked));
 }
 function writableProject(graphId: string) {
 	const component = {
@@ -893,7 +900,7 @@ it.each([
 					kind: "table" as const,
 					bindings: [],
 				})),
-				callAdapter(undefined, r),
+				useRemoteSession(r),
 				false,
 				() => {},
 			),

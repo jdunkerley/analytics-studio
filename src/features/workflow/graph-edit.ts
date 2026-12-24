@@ -59,9 +59,11 @@ async function submitForm<T>(
 		throw error;
 	}
 }
+/** For the menus and the Reconnect form that slice 8 of
+ * docs/superpowers/specs/2026-12-23-studio-session-design.md replaces. */
 export async function changeStep(
 	session: WorkflowSession,
-	edit: StepEdit,
+	edit: Pick<StepEdit, "id" | "name" | "stream" | "reconnect">,
 	openedAt: { current: number },
 ) {
 	if (!session.graphControls) return session.change(edit);
@@ -72,7 +74,7 @@ export async function changeStep(
 	const node = graph.nodes.find((n) => n.id === nodeId);
 	if (!node) throw Error("Unknown step.");
 	const commands: GraphCommand[] = [];
-	const { stream, reconnect, expression, value, name } = edit;
+	const { stream, reconnect } = edit;
 	if (stream) {
 		const step = session.read().snapshot.steps.find((s) => s.id === nodeId);
 		if (stream.kind === "insert") {
@@ -119,12 +121,6 @@ export async function changeStep(
 							source: singleOutput(graph, reconnect.stepId),
 						},
 		});
-	} else if (expression !== undefined) {
-		commands.push({ kind: "setExpression", nodeId, expression });
-	} else {
-		if (name !== node.name) commands.push({ kind: "rename", nodeId, name });
-		if (value !== undefined && value !== node.expression)
-			commands.push({ kind: "setValue", nodeId, value });
 	}
 	if (commands.length) {
 		const committed = await submitForm(session, graph.revision, openedAt, () =>
@@ -135,34 +131,8 @@ export async function changeStep(
 	}
 }
 
-export async function appendStep(
-	session: WorkflowSession,
-	operation: Operation,
-	name: string,
-	values: readonly string[],
-	openedAt: { current: number },
-) {
-	if (!session.graphControls) return session.append(operation, name, values);
-	const graph = session.readGraph();
-	if (!graph || graph.revision !== openedAt.current)
-		throw Error("Workflow changed. Choose the component again.");
-	const operationId = operation.component?.key;
-	if (!operationId) throw Error("Operation unavailable.");
-	const producer = operation.producer
-		? singleOutput(graph, operation.producer)
-		: undefined;
-	const created = await submitForm(session, graph.revision, openedAt, () =>
-		submit(
-			session,
-			request(graph, { kind: "create", operationId, producer, name, values }),
-		),
-	);
-	if (!created) throw Error("Step was not created.");
-}
-
 export type CanvasEditor = {
 	editor: StructuredGraph;
-	changed: () => void;
 	locked: boolean;
 };
 function targetQuery(
@@ -286,48 +256,16 @@ export function pickerOptions(
 	});
 }
 
-export type CallAdapter = {
-	displayGraph?: GraphSnapshot;
-	historyPosition?: number;
-	history?: WorkflowSession | StructuredGraph;
-	locked?: boolean;
-	graph?: GraphSnapshot;
-	writer?: GraphEditor;
-	changed?: () => void;
-	local?: WorkflowSession;
-	discovery?: RemotePicker["discovery"];
-	immediate?: boolean;
-};
+/** What confirms a wire. A remote project's writer goes through its session. */
 export function callAdapter(
 	session?: WorkflowSession | CanvasEditor,
 	remote?: RemotePicker,
-): CallAdapter {
-	if (!session)
-		return {
-			historyPosition: remote?.history?.historyPosition,
-			discovery: remote?.discovery,
-			graph: remote?.graph,
-			writer: remote?.writer,
-			changed: remote?.changed,
-		};
+): { graph?: GraphSnapshot; writer?: GraphEditor } {
+	if (!session) return { graph: remote?.graph, writer: remote?.writer };
 	if ("editor" in session)
-		return {
-			historyPosition: session.editor.historyPosition,
-			history: session.editor,
-			locked: session.locked,
-			immediate: true,
-			discovery: session.editor,
-			graph: session.editor.readGraph(),
-			writer: session.editor,
-			changed: session.changed,
-		};
+		return { graph: session.editor.readGraph(), writer: session.editor };
 	return {
-		graph: session.readGraph?.(),
-		displayGraph: session.lastConfirmedGraph,
+		graph: session.readGraph(),
 		writer: session.graphControls ? session : undefined,
-		discovery: session,
-		historyPosition: session.historyPosition,
-		history: session,
-		local: session,
 	};
 }

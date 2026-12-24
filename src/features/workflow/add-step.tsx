@@ -26,15 +26,8 @@ export type RemotePicker = {
 	discovery: GraphDiscovery;
 	graph: GraphSnapshot;
 	writer?: GraphEditor;
-	changed?: () => void;
-	history?: {
-		historyPosition?: number;
-		canUndo: boolean;
-		canRedo: boolean;
-		undo(): Promise<void>;
-		redo(): Promise<void>;
-	};
 };
+/** The canvas tells its pickers and wires until they read the session (slice 7). */
 export const Disconnected = createContext(false);
 export const AsyncComponents = createContext<RemotePicker | undefined>(
 	undefined,
