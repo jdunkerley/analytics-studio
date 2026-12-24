@@ -425,9 +425,11 @@ The contract suite checks each rule against every adapter.
    backend that cannot abandon Code it has started, as Enso cannot. Its
    confirmed outcome is still published after a supersede or discard, because
    the project really did change. Newer text stays as a draft. The exception
-   covers only a confirmed outcome. A late failure of superseded or
-   discarded Code still shows no diagnostic or log. A fixture
-   supplies `code` only if its backend can abandon running Code.
+   covers only a confirmed outcome. A late **rejection** of superseded or
+   discarded Code still shows no diagnostic or log. A run that commits is a
+   confirmed outcome even if some steps failed. It is published with its
+   diagnostics, which belong to the document and not to the newer draft. A
+   fixture supplies `code` only if its backend can abandon running Code.
 9. **Observers.** A throwing subscriber cannot stop a commit or starve
    other subscribers.
 10. **Close.** `close` is idempotent, ends notifications and releases the
@@ -590,11 +592,15 @@ session, edits that should succeed or be refused, and an optional
 multi-command batch. Either may be asynchronous. Together they check every
 contract rule. A fixture can also pause a write and count releases, which
 enables the rules for waiting writes, late replies and closing. Rules
-whose hook is missing are reported as skipped. The suite runs against all
+whose hook is missing are reported as skipped. Each fixture declares whether
+a failed evaluation `rejects` or `commits` (rule 4), which selects the matching
+tests. Every current backend declares `rejects`. The `commits` form is proven
+by a small in-memory backend in the suite's own tests
+(`sdk/src/session-contract.test.ts`). The suite runs against all
 adapters: Bike with its real parser and planner but no DuckDB
 (`src/test/bike-fixture.ts`), and Enso through the real transport code with
 a stubbed `fetch`. `bike-controls.test.ts` keeps its own older setup until
-#70 lands, because those branches rewrite that file. Slice 6 merges the two.
+slice 6 merges the two.
 
 **Interaction suite (Playwright).** `e2e/session.spec.ts` runs one list of
 interactions against each project, opened through the normal File menu.
@@ -684,9 +690,10 @@ Known limits, unchanged for now:
   typing something else in between, answers `superseded` to the newest call.
   The first call then commits that text, and its `confirmRenames` decides
   whether reused names need confirming.
-- A revision is announced once per backend change. If a subscriber of the
-  session itself commits during a notification, subscribers after it hear
+- A revision is announced once per backend change. If a subscriber of a
+  Bike session itself commits during a notification, subscribers after it hear
   the newest state twice. `notifySubscribers` already behaved this way.
+  Structured does not have this limit.
 
 ### 3. Enso adapter and test double
 
@@ -806,8 +813,9 @@ Depends on 11.
 - [ ] SDK and main READMEs describe the interface and how to add a backend.
 
 Slices 1 to 3 add SDK and adapter code only. From slice 4 the work changes
-the shared UI, so it waits for the Enso component picker and graph-only
-workflow changes tracked in #70 to land first.
+the shared UI. It was held back for the Enso component picker and graph-only
+workflow changes tracked in #70. Those have landed on `main`, so slice 4 can
+start once slices 1 to 3 have merged.
 
 Slices 2 and 3 can proceed in parallel after 1. Slice 9 can proceed
 alongside 7 and 8 once 6 has landed. The rest are sequential.
@@ -881,5 +889,5 @@ backend changes its behaviour.
   can supply the newer document. The contract does not distinguish it from a
   conflict caused in the page.
 - A backend may commit an edit whose evaluation failed, with diagnostics
-  (rule 4). A contract fixture declares which of the two its backend
+  (rules 4 and 8). A contract fixture declares which of the two its backend
   does.

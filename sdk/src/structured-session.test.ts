@@ -25,6 +25,7 @@ function editing() {
 	let count = 0;
 	return {
 		session,
+		failedEvaluation: "rejects" as const,
 		edit: () =>
 			request(session, {
 				kind: "create",

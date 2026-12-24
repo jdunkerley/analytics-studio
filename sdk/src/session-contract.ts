@@ -73,6 +73,9 @@ export interface EditingFixture {
 	/** Pause the next write until it is released or its evaluation fails. Omit if
 	 * the backend applies every edit at once. */
 	hold?(): { release(): void; fail(): void };
+	/** What a write does when its evaluation fails. `rejects` keeps the document as it was.
+	 * `commits` keeps the edit, with diagnostics and no result for the failed steps. */
+	readonly failedEvaluation: "rejects" | "commits";
 	/** Two valid Code texts that differ from the opened one. Omit without Code, or if
 	 * the backend cannot abandon Code that is already running. */
 	code?(): readonly [string, string];
@@ -102,6 +105,36 @@ function follow(session: SessionCore) {
 		expect(last).toBe(session.read());
 		expect(last?.graph).not.toBe(before.graph);
 		expect(last?.history).not.toEqual(before.history);
+	};
+}
+/** Follow one write whose evaluation fails on a backend that commits it anyway. */
+function followFailure(session: SessionCore) {
+	const before = session.read();
+	const checkAnnounced = follow(session);
+	let landed = 0;
+	const stop = session.subscribe(() => {
+		if (session.read().graph !== before.graph) landed++;
+	});
+	return () => {
+		stop();
+		checkAnnounced();
+		expect(landed).toBe(1);
+		const { graph, history, results, diagnostics = [] } = session.read();
+		expect(graph.revision).toBe(before.graph.revision + 1);
+		expect(history).toEqual({
+			position: before.history.position + 1,
+			canUndo: true,
+			canRedo: false,
+		});
+		expect(diagnostics).not.toHaveLength(0);
+		expect(results).toBeDefined();
+		for (const { nodeId, message } of diagnostics) {
+			expect(message.trim()).not.toBe("");
+			expect(graph.nodes.map((n) => n.id)).toContain(nodeId);
+			expect(results?.outputs.map((o) => o.output.nodeId)).not.toContain(
+				nodeId,
+			);
+		}
 	};
 }
 /** Check that nothing was announced and the state object stayed the same. */
@@ -322,8 +355,10 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		expect(session.read().pending).toBeUndefined();
 	});
 	it(`${name}: keeps the document and history when a write fails`, async (test) => {
-		const { session, edit, hold } = await open();
+		const { session, edit, hold, failedEvaluation } = await open();
 		if (!hold) return test.skip("This backend never waits.");
+		if (failedEvaluation === "commits")
+			return test.skip("This backend commits a failed evaluation.");
 		await session.commit(edit());
 		await session.undo();
 		const before = session.read();
@@ -348,6 +383,31 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 				baseRevision: after.graph.revision,
 			}),
 		).toMatchObject({ status: "committed" });
+	});
+	it(`${name}: commits a write whose evaluation failed, until it is undone`, async (test) => {
+		const { session, edit, hold, failedEvaluation } = await open();
+		if (!hold) return test.skip("This backend never waits.");
+		if (failedEvaluation === "rejects")
+			return test.skip("This backend rejects a failed evaluation.");
+		await session.commit(edit());
+		await session.undo();
+		const before = session.read();
+		const { fail } = hold();
+		const checkFailure = followFailure(session);
+		const write = session.commit(edit());
+		fail();
+		expect(await write).toMatchObject({
+			status: "committed",
+			revision: before.graph.revision + 1,
+		});
+		checkFailure();
+		expect(session.read().graph.nodes).not.toEqual(before.graph.nodes);
+		expect((await session.undo()).status).toBe("committed");
+		const after = session.read();
+		expect(after.graph.nodes).toEqual(before.graph.nodes);
+		expect(after.document?.source).toBe(before.document?.source);
+		expect(after.results?.outputs).toEqual(before.results?.outputs);
+		expect(after.diagnostics ?? []).toEqual([]);
 	});
 	for (const reply of ["release", "fail"] as const)
 		it(`${name}: ignores a reply that arrives after closing (${reply})`, async (test) => {

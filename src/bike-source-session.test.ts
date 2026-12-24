@@ -33,6 +33,7 @@ editingContract("Bike", () => {
 	let count = 0;
 	return {
 		session,
+		failedEvaluation: "rejects",
 		edit: () => request(session, rename("limit" + ++count)),
 		batch: () =>
 			request(session, rename("limit"), {

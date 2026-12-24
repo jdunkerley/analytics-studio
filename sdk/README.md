@@ -36,7 +36,10 @@ The canvas still uses the older interfaces described below while it moves
 to sessions. To check an adapter, call `readingContract` and
 `editingContract` from `@analytics-studio/sdk/session-contract` in its Vitest
 tests. The functions that open a session may be asynchronous. A fixture must
-open with empty history, and the suite closes its session. Supply `batch`
+open with empty history, and the suite closes its session. Set
+`failedEvaluation` to `rejects` if a failed evaluation leaves the document as
+it was. Set it to `commits` if the edit is kept, with a `diagnostics` entry and
+no result for each failed step. Supply `batch`
 only if the backend accepts several commands in one edit, `hold` if its
 writes wait, `code` if it can also abandon Code that is already running, and
 `released` if it holds something to release. Rules without

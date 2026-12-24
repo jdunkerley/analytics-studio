@@ -24,6 +24,10 @@ export interface SessionCapabilities {
 	readonly delete?: Availability;
 }
 
+export interface StepDiagnostic {
+	readonly nodeId: string;
+	readonly message: string;
+}
 export interface SourceDraft {
 	readonly source: string;
 	readonly baseRevision: number;
@@ -66,6 +70,9 @@ export interface SessionState {
 	readonly document?: WorkflowSnapshot;
 	/** Results for this graph revision only. */
 	readonly results?: GraphResults;
+	/** Why steps of the confirmed document have no result. Never about a draft.
+	 * Absent or empty unless the backend commits edits whose evaluation failed. */
+	readonly diagnostics?: readonly StepDiagnostic[];
 	readonly logs: readonly string[];
 	/** Unconfirmed Code. Its presence blocks graph edits. */
 	readonly draft?: SourceDraft;
