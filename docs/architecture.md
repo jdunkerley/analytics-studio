@@ -216,10 +216,11 @@ until they are complete.
 
 These are the changes that most affect the goals above.
 
-1. **One session interface.** Shared components tell backends apart by
-   testing for `editor`, `read` or `discovery` on the object they
-   receive. A single asynchronous session interface in the SDK would
-   remove those branches and the legacy step-edit paths.
+1. **One session interface.** Cards, pickers, wires and history use
+   `StudioSession`. Bike's insert and remove menus, Code and the file
+   controls still use older shapes beside it. The
+   [session spec](superpowers/specs/2026-12-23-studio-session-design.md)
+   lists what is left.
 2. **Structured host.** [structured-project.tsx](../src/features/workflow/structured-project.tsx)
    mounts the canvas directly with its own dialogs, File items and
    persistence. It should run through the same host as the other

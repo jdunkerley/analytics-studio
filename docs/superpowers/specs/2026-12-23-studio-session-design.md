@@ -301,6 +301,8 @@ every project Enter sends a rejected value again, and blur never does.
   canvas picker, which lists "Filter · from stations" beside sources.
   Adapters also set it on `append` results, so `calls.start` needs only
   the descriptor. The Enso adapter fills it in after the reply arrives.
+- `GraphPort.typeName?: string` is what the picker's heading calls an output's type. An
+  adapter whose `type` only names the kind of result, as Bike's does, leaves it empty.
 - `{ kind: "sources"; target: PortRef }` returns the outputs that can
   feed an input, as `TargetChoice` entries.
 - `{ kind: "actions"; nodeId: string }` returns the node's actions:
@@ -329,8 +331,8 @@ locally from its capabilities and never sends them to the server.
 
 ```ts
 export interface CallActions {
-	/** Resolves with the card to focus: the committed node, or the waiting call. */
-	start(choice: CallChoice): Promise<string>;
+	/** Resolves with the card: the committed node, or the call that waits or was refused. */
+	start(component: ComponentDescriptor): Promise<string>;
 	/** A file is the value of an argument that takes one. `live` marks a live choice. */
 	change(
 		id: string,
@@ -454,7 +456,8 @@ The contract suite checks each rule against every adapter.
 2. **One write at a time.** `commit`, `undo` and `redo` return `conflict`
    while `canEdit` is false for a pending write or a draft. After a lost
    connection they return `rejected` with the reconnect message, because nothing
-   is sent. After `close` they return `conflict`. A `commit` refuses whatever
+   is sent. After `close` they return `conflict`. `discover` follows the same rule, with
+   `unavailable` and the reconnect message after a lost connection. A `commit` refuses whatever
    `preview` refuses, for the same reason, so a caller may skip the preview.
 3. **No throwing for expected outcomes.** Actions resolve with a result.
    Only `discover` and `controls` may reject, when the backend does not answer or
@@ -575,7 +578,8 @@ operation through an optional `GraphNode.label`. There is no `document`,
    query returns. A drop before then opens the connection menu with its
    existing "Checking connections…" message, and the menu takes over the
    outstanding query. The query is cancelled when the revision changes, when
-   the gesture ends without a drop, or when that menu closes.
+   the gesture ends without a drop, or when that menu closes. If it fails during the
+   drag, the drag ends and the menu gives the reason.
 
 A card's appearance depends on data. A node with an expression shows it. A
 project with execution shows results. A node without an expression shows
@@ -991,21 +995,18 @@ Depends on 3. Adds the CI build and the suite before the canvas changes.
 Skips and known differences are lists at the top of `e2e/session.spec.ts`. The
 suite checks today's behaviour of each listed difference and that the approved
 one does not hold yet, so the slice that changes it has to remove the entry. The table
-lists what is left after slice 6.
+lists what is left after slice 7.
 
-| Interaction | Project          | Difference today                              | Row | Slice |
-| ----------- | ---------------- | --------------------------------------------- | --- | ----- |
-| 1, 2        | Bike             | A **+** button has the focus after adding     | 1   | 7     |
-| 7           | Enso             | Inputs are not highlighted during a drag      | 5   | 7     |
-| 7           | Enso             | Search takes the focus when components arrive | –   | 7     |
-| 12          | Bike             | **Remove** with a dialog, not **Bypass**      | 2   | 8     |
-| 12          | Bike, Structured | The wire's button has its old name            | 3   | 8     |
-| 12          | Structured       | The card menu is a dialog                     | 4   | 8     |
-| 13          | Bike             | Live status is in the header                  | 7   | 9     |
-| 13          | Bike, Enso       | The Inspector does not label stale results    | 8   | 9     |
-| 14          | Structured       | There is no Inspector                         | 9   | 10    |
-| 15          | Bike             | A refused name is left without a question     | –   | 10    |
-| 15          | Structured       | A refused name is left without a question     | –   | 10    |
+| Interaction | Project          | Difference today                           | Row | Slice |
+| ----------- | ---------------- | ------------------------------------------ | --- | ----- |
+| 12          | Bike             | **Remove** with a dialog, not **Bypass**   | 2   | 8     |
+| 12          | Bike, Structured | The wire's button has its old name         | 3   | 8     |
+| 12          | Structured       | The card menu is a dialog                  | 4   | 8     |
+| 13          | Bike             | Live status is in the header               | 7   | 9     |
+| 13          | Bike, Enso       | The Inspector does not label stale results | 8   | 9     |
+| 14          | Structured       | There is no Inspector                      | 9   | 10    |
+| 15          | Bike             | A refused name is left without a question  | –   | 10    |
+| 15          | Structured       | A refused name is left without a question  | –   | 10    |
 
 What today's UI showed that the list of interactions did not say:
 
@@ -1021,8 +1022,8 @@ What today's UI showed that the list of interactions did not say:
   and `e2e/filter.spec.ts` expects that. Slice 10 must decide what "one guard" in
   [Failure handling](#failure-handling) changes for that draft.
 - On Enso the picker opens before its components arrive, and then moves the focus
-  to search. An Enter meant for **Connect to an input…** can add a component
-  instead. Slice 7 must keep the focus where the user put it.
+  to search. An Enter meant for **Connect to an input…** could add a component
+  instead. Slice 7 keeps the focus where the user has it.
 - The double offers no live argument choices in the browser and stores no files, so
   the card controls for those stay covered by `e2e/enso.spec.ts` alone.
 
@@ -1277,15 +1278,72 @@ Adds `ComponentDescriptor.producer`, which `calls.start` then takes instead of a
 The rule in `workflow-canvas.tsx` that keeps the focus on **Add source** after adding a
 card on Bike goes away here, because row 1 replaces it.
 
-Decide here what discovery answers while `canEdit` is false. Bike returns
-`conflict`, because its engine hides the graph. Enso asks the server.
-
 - [ ] `add-step.tsx` and `outputs.tsx` have no property tests.
 - [ ] One query serves a whole drag, and an early drop still completes.
 - [ ] Bike's canvas picker still lists "Filter · from stations".
 - [ ] Rows 1 and 5 hold on all three.
 - [ ] Components that arrive late do not move the focus from **Connect to an
       input…**, where an Enter would add a component and run it.
+
+Decisions made in this slice:
+
+- **Discovery answers `conflict` while a write or a draft blocks edits, on every
+  project.** The answer could only lead to an edit that is refused. An open picker keeps
+  its list, asks nothing until `canEdit` is true, and then asks only if the graph is
+  another one. Enso used to ask its server, which was changing the project at the time.
+  Rejected: answering from the last confirmed graph, because Bike's engine would have to
+  plan against a graph that it hides. Also rejected: leaving it open, because then the
+  shared UI must handle both.
+- **A refused new card takes the focus only if nothing else has it.** The canvas uses the ID
+  from `calls.start` for a call that waits, as in slice 6, and now for a refused one too.
+  The card has to be corrected or discarded, so it is where the user goes next. If they have
+  already turned to something else, the focus stays there, as for a refused name. Before
+  this slice Bike went to **Add source** and Enso left the focus nowhere. Structured answers
+  before the button that was used loses the focus, so it stays there, as before.
+  Rejected: always focusing the card, which interrupts the user. Also rejected: never doing
+  so, which loses the place of a keyboard user on Bike.
+- **The picker starts in search if its components are there at once.** Otherwise it starts on
+  **Connect to an input…** and later answers do not move the focus. "At once" means before
+  the browser can deliver another key. The picker measures it, so no flag says which backend
+  is slow. On Enso a user who wants to search presses Tab or clicks first.
+- **A wire that is being committed counts as a running call on every project**, as it did on
+  Enso. On Bike and Structured the project cannot be left until it settles.
+- **An edit that is refused at a new revision leaves the wire menu open** with its reason. Any
+  other change of revision closes the menu and ends a drag.
+- **Structured describes a ready connection by the name of its input.** The menu did this for
+  Structured alone. Its planner has no source text to show.
+
+One difference between projects is not in the table and is unchanged. While a name or
+expression is open, Bike's pickers open and ask the user to finish that field first. On
+Structured and Enso the buttons are disabled. The canvas tells them apart by `engine`, which
+slice 8 removes, so slice 8 has to choose one.
+
+What the hosts still pass beside the session, and which slice removes it:
+
+- `engine` on `WorkflowCanvas` and `StepView`, with `menus` and `pendingStepId`, for Bike's
+  insert and remove menus and the `Reconnect` form (8). `changeStep` and its helpers in
+  `graph-edit.ts` go with them.
+- `locked`, while one of Structured's dialogs applies an edit (8) or a file loads (11).
+- `editing` and `sourceEditor` on `Workflow`, `status` and `drafted` on the canvas, and
+  `connectEnso`, for Code and results (9).
+- `WorkflowSession.operations`, for completions in Code (9). Nothing in the app calls
+  `connect`, `canConnect` or `previewConnection` on the engine any more (12).
+
+Real engine, 24 December 2026, 2026.1.1-dev on Windows. The session suite and
+`e2e/enso.spec.ts` had the editing switch that the owner authorised, except for the
+restricted preview, which needs it unset.
+
+| Command                                                   | Result               |
+| --------------------------------------------------------- | -------------------- |
+| `pnpm exec playwright test e2e/session.spec.ts -g "Enso"` | 13 passed, 2 skipped |
+| `pnpm exec playwright test e2e/enso.spec.ts`              | 6 passed, 1 skipped  |
+| The skipped test, with `STUDIO_ENSO_EDIT` unset           | 1 passed             |
+| `pnpm exec vitest run src/enso-engine.test.ts`            | 1 passed             |
+| `pnpm test:server`                                        | 319 passed, no skips |
+
+Twenty drags on a project with four cards each sent one request. It took 15 ms at the
+median and 20 ms at most, and the inputs were marked within 19 ms of the drag starting. A
+drop before the answer opens the menu, which the suite checks by holding the answer back.
 
 ### 8. Card and input menus
 
@@ -1404,8 +1462,8 @@ On merged `main`, from the normal Studio entry point:
   microtask. Existing focus tests cover the known cases, including typing
   immediately after adding a source.
 - **More Enso queries.** Highlighting during a drag adds one request per
-  gesture. The server answers from memory. If a real-engine run shows
-  delay, inputs remain usable while the query is outstanding.
+  gesture. The server answers from memory, in about 15 ms in
+  [slice 7](#7-pickers-and-wires). Inputs remain usable while the query is outstanding.
 - **CI time.** A second production build and suite are added to a job with
   a 15-minute limit. [Slice 4](#4-interaction-suite-on-todays-ui) records the
   measured time.

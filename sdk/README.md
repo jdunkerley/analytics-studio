@@ -160,7 +160,12 @@ graph, revision and ports before listing components and returns `unavailable`
 for connection previews without a planner.
 Supply source, append or insert context to list compatible components.
 Each descriptor key identifies the operation in that context. Pass the
-producer or target alongside the key when constructing an edit.
+producer or target alongside the key when constructing an edit. An append answer names
+its output in `producer` on every descriptor. A source answer can also offer components
+that extend a card, and then names that card's output. `session.calls.start(descriptor)`
+adds any of them. `discoverGraph` sets it for append. Use `withProducer` for answers that
+come from a server. A session answers `conflict` while `canEdit` is false for a write or a
+draft, so ask again once it is true.
 
 Live argument choices are optional. Implement `GraphDiscovery.controls` only
 where the backend permits execution. Resolve the component key, receiver
