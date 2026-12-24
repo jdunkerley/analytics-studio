@@ -1,6 +1,6 @@
 import { expect, it, onTestFinished, vi } from "vitest";
+import { type CallBackend, IncompleteCalls } from "./incomplete-calls";
 import {
-	type CallBackend,
 	type CallChoice,
 	type ComponentDescriptor,
 	type DiscoveryRequest,
@@ -8,7 +8,6 @@ import {
 	type EditResult,
 	type GraphEdit,
 	type GraphSnapshot,
-	IncompleteCalls,
 	type SessionState,
 	selectedFile,
 } from "./index";
