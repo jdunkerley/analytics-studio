@@ -171,3 +171,22 @@ test("blank menu is available only for editable loopback development", () => {
 		else process.env.STUDIO_ENSO_EDIT = previous;
 	}
 });
+
+test("only a test build can include the Enso client without its server", () => {
+	const plugin = config.plugins.find((entry) => entry.name === "studio-client");
+	const previous = process.env.STUDIO_ENSO_CLIENT;
+	const check = (outDir, command = "build") =>
+		plugin.configResolved({ root: process.cwd(), command, build: { outDir } });
+	try {
+		delete process.env.STUDIO_ENSO_CLIENT;
+		check("dist");
+		process.env.STUDIO_ENSO_CLIENT = "1";
+		check(".playwright/enso-client/dist");
+		check("dist", "serve");
+		assert.throws(() => check("dist"), /only for tests/);
+		assert.throws(() => check(".playwright/../dist"), /only for tests/);
+	} finally {
+		if (previous === undefined) delete process.env.STUDIO_ENSO_CLIENT;
+		else process.env.STUDIO_ENSO_CLIENT = previous;
+	}
+});
