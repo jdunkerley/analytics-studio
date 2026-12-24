@@ -1,5 +1,6 @@
 import {
 	canEdit,
+	createStudioSession,
 	type GraphCommand,
 	type SessionCore,
 } from "@analytics-studio/sdk";
@@ -68,21 +69,24 @@ readingContract(
 	"Enso preview",
 	async () => (await open({ editable: false })).session,
 );
-editingContract("Enso", async () => {
-	const { session, server } = await open();
+async function editing(wrap: (core: SessionCore) => SessionCore) {
+	const { session: core, server } = await open();
+	const session = wrap(core);
 	let count = 0;
 	return {
 		session,
-		failedEvaluation: "rejects",
+		failedEvaluation: "rejects" as const,
 		edit: () => request(session, rename("orders" + ++count)),
 		refused: () =>
 			request(session, { kind: "setValue", nodeId: "node-1", value: 1 }),
 		hold: server.hold,
 		lose: server.drop,
-		code: () => [changed, later],
+		code: () => [changed, later] as const,
 		released: () => server.sent("close").length,
 	};
-});
+}
+editingContract("Enso", () => editing((core) => core));
+editingContract("Studio over Enso", () => editing(createStudioSession));
 
 it("describes what trusted editing and the restricted preview allow", async () => {
 	const { session } = await open();

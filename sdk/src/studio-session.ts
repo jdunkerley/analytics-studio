@@ -162,6 +162,16 @@ export interface CallActions {
 	hold(held: boolean): void;
 }
 
+export interface StudioState extends SessionState {
+	readonly calls: CallState;
+}
+/** What the user interface sees. It adds incomplete calls, which behave the same on
+ * every backend, and orders undo and redo between them and confirmed edits. */
+export interface StudioSession extends SessionCore {
+	read(): StudioState;
+	readonly calls: CallActions;
+}
+
 /** The only rule for whether a new graph edit can be submitted. */
 export function canEdit(
 	state: Pick<SessionState, "connection" | "pending" | "draft">,

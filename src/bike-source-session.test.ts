@@ -1,4 +1,5 @@
 import {
+	createStudioSession,
 	type GraphCommand,
 	type SessionCore,
 	sourceSession,
@@ -28,12 +29,13 @@ const rename = (name: string): GraphCommand => ({
 });
 
 readingContract("Bike", () => open().session);
-editingContract("Bike", () => {
-	const { session, close, hold } = open();
+function editing(wrap: (core: SessionCore) => SessionCore) {
+	const { session: core, close, hold } = open();
+	const session = wrap(core);
 	let count = 0;
 	return {
 		session,
-		failedEvaluation: "rejects",
+		failedEvaluation: "rejects" as const,
 		edit: () => request(session, rename("limit" + ++count)),
 		batch: () =>
 			request(session, rename("limit"), {
@@ -44,14 +46,17 @@ editingContract("Bike", () => {
 		refused: () =>
 			request(session, { kind: "rename", nodeId: "absent", name: "x" }),
 		hold,
-		code: () => [
-			sample.replace("minimum = 200", "minimum = 160"),
-			sample.replace("minimum = 200", "minimum = 300"),
-		],
+		code: () =>
+			[
+				sample.replace("minimum = 200", "minimum = 160"),
+				sample.replace("minimum = 200", "minimum = 300"),
+			] as const,
 		abandonsCode: true,
 		released: () => close.mock.calls.length,
 	};
-});
+}
+editingContract("Bike", () => editing((core) => core));
+editingContract("Studio over Bike", () => editing(createStudioSession));
 
 it("shows the applied document with its results and capabilities", () => {
 	const { session, engine } = open();

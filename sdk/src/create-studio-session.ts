@@ -1,0 +1,92 @@
+import type { EditResult } from "./edits";
+import { IncompleteCalls } from "./incomplete-calls";
+import {
+	canEdit,
+	type SessionCore,
+	type StudioSession,
+	type StudioState,
+} from "./studio-session";
+import { notifySubscribers } from "./subscribers";
+
+/** Add incomplete calls to a backend's session, and one order for undo and redo. */
+export function createStudioSession(core: SessionCore): StudioSession {
+	const calls = new IncompleteCalls(core);
+	const listeners = new Set<() => void>();
+	let confirmed = core.read();
+	let waiting = calls.read();
+	function project(): StudioState {
+		const { history } = confirmed;
+		return Object.freeze({
+			...confirmed,
+			calls: waiting,
+			history: Object.freeze({
+				position: history.position,
+				canUndo: history.canUndo || waiting.drafts.length > 0,
+				canRedo: history.canRedo || waiting.removed.length > 0,
+			}),
+		});
+	}
+	let state = project();
+	/** Returns false if nothing changed. */
+	function update() {
+		if (core.read() === confirmed && calls.read() === waiting) return false;
+		confirmed = core.read();
+		waiting = calls.read();
+		state = project();
+		return true;
+	}
+	// The calls follow the backend first, so one notification covers both.
+	const leave = calls.subscribe(() => {
+		if (update()) notifySubscribers(listeners);
+	});
+	const disconnect = calls.connect();
+	const closed = () => state.connection === "closed";
+
+	async function step(
+		action: "undo" | "redo",
+		confirm: () => Promise<EditResult>,
+	): Promise<EditResult> {
+		const { revision } = state.graph;
+		if (!closed()) {
+			if (calls.read().pending !== undefined)
+				return { status: "conflict", revision };
+			// An incomplete call is not in the document, so its revision stays.
+			if (canEdit(core.read()) && calls[action]())
+				return {
+					status: "committed",
+					revision,
+					description: action,
+					affected: [],
+				};
+		}
+		const result = await confirm();
+		if (result.status !== "committed") calls.cancelRedo();
+		return result;
+	}
+	return {
+		calls,
+		...(core.source && { source: core.source }),
+		...(core.consent && { consent: core.consent }),
+		read: () => state,
+		subscribe(listener) {
+			if (closed()) return () => {};
+			listeners.add(listener);
+			return () => {
+				listeners.delete(listener);
+			};
+		},
+		discover: (request) => core.discover(request),
+		preview: (edit) => core.preview(edit),
+		commit: (edit) => core.commit(edit),
+		undo: () => step("undo", () => core.undo()),
+		redo: () => step("redo", () => core.redo()),
+		close() {
+			if (closed()) return;
+			leave();
+			disconnect();
+			listeners.clear();
+			core.close();
+			update();
+		},
+	};
+}
