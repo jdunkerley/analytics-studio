@@ -1185,6 +1185,18 @@ What the hosts still pass beside the session, and which slice removes it:
   the editor keeps its own draft until then, so `state.draft` stays empty in the app.
 - `connectEnso`, which gives the host the client beside its session (9).
 
+Real engine, 24 December 2026, 2026.1.1-dev on Windows. The session suite and
+`e2e/enso.spec.ts` had the editing switch that the owner authorised, except for the
+restricted preview, which needs it unset.
+
+| Command                                                   | Result               |
+| --------------------------------------------------------- | -------------------- |
+| `pnpm exec playwright test e2e/session.spec.ts -g "Enso"` | 13 passed, 2 skipped |
+| `pnpm exec playwright test e2e/enso.spec.ts`              | 6 passed, 1 skipped  |
+| The skipped test, with `STUDIO_ENSO_EDIT` unset           | 1 passed             |
+| `pnpm exec vitest run src/enso-engine.test.ts`            | 1 passed             |
+| `pnpm test:server`                                        | 319 passed, no skips |
+
 ### 7. Pickers and wires
 
 Depends on 6. `AddStep` and `Outputs` use asynchronous discovery only.
