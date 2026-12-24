@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { ComponentBrowser } from "./component-browser";
@@ -195,6 +195,65 @@ it("lets touch users inspect a different overload before accepting it", async ()
 	expect(entries[1]?.select).not.toHaveBeenCalled();
 	await user.pointer({ keys: "[TouchA]", target });
 	expect(entries[1]?.select).toHaveBeenCalledOnce();
+});
+it("needs a second tap even on the overload highlighted by default", async () => {
+	const { entries, user } = browserCases(["join", "join", "take"]);
+	const [target] = screen.getAllByRole("button", { name: "join" });
+	if (!target) throw Error("Missing overload");
+	await user.pointer({ keys: "[TouchA]", target });
+	expect(entries[0]?.select).not.toHaveBeenCalled();
+	await user.pointer({ keys: "[TouchA]", target });
+	expect(entries[0]?.select).toHaveBeenCalledOnce();
+	// A name that appears once has nothing to compare.
+	await user.pointer({
+		keys: "[TouchA]",
+		target: screen.getByRole("button", { name: "take" }),
+	});
+	expect(entries[2]?.select).toHaveBeenCalledOnce();
+});
+it("tells apart same-name components in help by their full name and receiver", async () => {
+	const entry = (module: string, label: string) => ({
+		id: module + label,
+		label,
+		inputs: "",
+		select: vi.fn(),
+		component: {
+			key: module + label,
+			qualifiedName: module + "." + label,
+			receiverType: "Standard.Table.Table.Table",
+			compactSignature: "No arguments → Table",
+			aliases: [],
+			category: "Selections",
+			result: "Table",
+			documentation: "Joins rows.",
+		},
+	});
+	render(
+		<ComponentBrowser
+			entries={[
+				entry("First.Tools", "join"),
+				entry("Second.Tools", "join"),
+				entry("Third.Tools", "take"),
+			]}
+		/>,
+	);
+	const user = userEvent.setup();
+	const help = async (name: string) => {
+		await user.click(screen.getByRole("button", { name: "Help for " + name }));
+		await screen.findByText("Joins rows.");
+		const text = document.querySelector(".component-help-popup")?.textContent;
+		await user.keyboard("{Escape}");
+		return text;
+	};
+	const rows = screen.getAllByRole("button", { name: "join" });
+	act(() => rows[0]?.focus());
+	expect(await help("join")).toContain("First.Tools.join");
+	act(() => rows[1]?.focus());
+	const second = await help("join");
+	expect(second).toContain("Second.Tools.join");
+	expect(second).toContain("On Standard.Table.Table.Table");
+	act(() => screen.getByRole("button", { name: "take" }).focus());
+	expect(await help("take")).not.toContain("Third.Tools");
 });
 it("shows the corresponding details when tabbing between stars", async () => {
 	const { user } = browserCases(["take", "drop"]);

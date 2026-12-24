@@ -59,11 +59,13 @@ export function controlRefresh(session, projectControls) {
 	session.on("search/suggestionsDatabaseUpdates", () => {
 		version++;
 	});
+	// Late component groups change what the picker shows without an update event.
+	const stamp = () => version + "/" + session.suggestionVersion;
 	const seen = new WeakMap();
 	function configure(graph) {
 		if (!session.snapshot) return;
 		projectControls(graph);
-		seen.set(graph, version);
+		seen.set(graph, stamp());
 	}
 	return {
 		configure,
@@ -71,7 +73,7 @@ export function controlRefresh(session, projectControls) {
 			if (
 				busy ||
 				graph.revision !== revision ||
-				seen.get(graph) === version ||
+				seen.get(graph) === stamp() ||
 				!session.snapshot
 			)
 				return;

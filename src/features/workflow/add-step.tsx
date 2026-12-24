@@ -191,7 +191,7 @@ export function AddStep({
 					menu: next,
 				};
 				report("");
-				if (next.length) browse(true);
+				if (next.length || nextVersion !== undefined) browse(true);
 				setMenu(next);
 				setVersion(nextVersion);
 				if (!sameSearch) requestPage({ offset: 0 });

@@ -1271,7 +1271,7 @@ it("pages additional suggestions and ignores answers to a previous search", asyn
 	expect(screen.queryByText("Extra")).toBeNull();
 });
 
-function searchPicker() {
+function searchPicker(menu = ["near"]) {
 	const entry = (name: string) => ({
 		name,
 		key: name,
@@ -1294,7 +1294,7 @@ function searchPicker() {
 				next: search && !search.offset ? 1 : undefined,
 				components: search
 					? [entry(search.offset ? "find_more" : "find")]
-					: [{ ...entry("near"), unavailable: undefined }],
+					: menu.map((name) => ({ ...entry(name), unavailable: undefined })),
 			};
 		},
 	);
@@ -1389,6 +1389,23 @@ it("shows each search result once after a refresh fails and then recovers", asyn
 	expect(
 		screen.getByRole("button", { name: "Show more results" }),
 	).toBeTruthy();
+});
+
+it("keeps the typed search when a refresh fails with no initial components", async () => {
+	const { state, refresh } = searchPicker([]);
+	const field = (await screen.findByRole("searchbox")) as HTMLInputElement;
+	fireEvent.change(field, { target: { value: "find" } });
+	await screen.findByRole("button", { name: "find" });
+	state.fail = true;
+	await refresh();
+	expect(screen.getByRole("searchbox")).toBe(field);
+	state.fail = false;
+	await refresh();
+	expect(screen.getByRole("searchbox")).toBe(field);
+	expect(field.value).toBe("find");
+	expect(await screen.findAllByRole("button", { name: "find" })).toHaveLength(
+		1,
+	);
 });
 
 it("clears the search when the workflow changes under an open picker", async () => {

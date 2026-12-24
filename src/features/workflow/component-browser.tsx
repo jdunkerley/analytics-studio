@@ -160,7 +160,22 @@ function ComponentHelp({
 							{item.name ?? item.label}
 						</Popover.Title>
 						{ambiguous && (
-							<code>{item.component?.compactSignature ?? signature(item)}</code>
+							<>
+								{item.component && (
+									<code>
+										{item.component.qualifiedName}
+										{item.component.receiverType && (
+											<>
+												<br />
+												On {item.component.receiverType}
+											</>
+										)}
+									</code>
+								)}
+								<code>
+									{item.component?.compactSignature ?? signature(item)}
+								</code>
+							</>
 						)}
 						<Popover.Description>
 							{summary || "No description available."}
@@ -491,7 +506,7 @@ export function ComponentBrowser({
 									touch.current =
 										e.pointerType === "touch" &&
 										ambiguous.has(name) &&
-										selected !== item
+										active !== item.id
 											? item.id
 											: undefined;
 								}}
