@@ -179,7 +179,7 @@ it("checks context, graph identity and the precise output before planning", () =
 	const context = { kind: "append" as const, producer };
 	expect(lookup(context)).toEqual({
 		kind: "components",
-		components: components(),
+		components: components().map((c) => ({ ...c, producer })),
 	});
 	expect(provide).toHaveBeenCalledWith(context);
 });
@@ -274,7 +274,7 @@ it("supports read-only discovery without an edit planner and rejects wire previe
 	const append = { ...request, context: { kind: "append" as const, producer } };
 	expect(discoverGraph(graph, append, undefined, list)).toEqual({
 		kind: "components",
-		components: components(),
+		components: components().map((c) => ({ ...c, producer })),
 	});
 	for (const stale of [
 		{ ...append, revision: 0 },

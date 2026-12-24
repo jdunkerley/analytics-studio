@@ -491,8 +491,14 @@ it("explains a connection lost while a selected file is read", async () => {
 		attachment,
 	});
 	server.disconnect();
+	const producer = { nodeId: "node-1", portId: "result" };
 	await session
-		.discover({ graphId, revision, context: { kind: "source" } })
+		.controls?.({
+			graphId,
+			revision,
+			context: { kind: "append", producer },
+			controls: { key: "any", feeds: [] },
+		})
 		.catch(() => {});
 	expect(session.read().connection).toBe("lost");
 	arrive("a");

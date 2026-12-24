@@ -192,14 +192,17 @@ export function describeBikeComponents(
 			},
 		];
 	}
-	const producer =
-		context.kind === "append" ? context.producer.nodeId : undefined;
-	if (producer && !numeric) return [];
-	return bikeOperations(snapshot).flatMap((op) =>
-		op.producer === producer && op.component
+	// The canvas picker lists every step that fits somewhere, and the card it extends.
+	const matches = (producer?: string) =>
+		context.kind === "source" || producer === context.producer.nodeId;
+	return bikeOperations(snapshot).flatMap(({ producer, ...op }) =>
+		matches(producer) && op.component && (numeric || !producer)
 			? [
 					{
 						...op.component,
+						...(producer && {
+							producer: { nodeId: producer, portId: "result" },
+						}),
 						label: op.label,
 						name: op.name,
 						arguments: op.arguments,

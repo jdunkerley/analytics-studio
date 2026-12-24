@@ -1,21 +1,24 @@
 import {
 	createStudioSession,
 	type EditResult,
+	type GraphDiscovery,
+	type GraphEditor,
+	type GraphSnapshot,
 	notifySubscribers,
 	readOnlySession,
 	type SessionCore,
 	type SessionState,
 	type StudioSession,
 	type WorkflowSnapshot,
+	withProducer,
 } from "@analytics-studio/sdk";
 import { type ReactNode, useLayoutEffect, useState } from "react";
-import {
-	AsyncComponents,
-	type RemotePicker,
-} from "@/features/workflow/add-step";
 
 /** What a test supplies: a graph, and functions that answer for the backend. */
-export interface Remote extends RemotePicker {
+export interface Remote {
+	readonly graph: GraphSnapshot;
+	readonly discovery: GraphDiscovery;
+	readonly writer?: GraphEditor;
 	/** Called after each confirmed edit. */
 	readonly changed?: () => void;
 	readonly history?: {
@@ -111,7 +114,8 @@ function remoteSession(initial: Remote) {
 				listeners.delete(listener);
 			};
 		},
-		discover: async (request) => remote.discovery.discover(request),
+		discover: async (request) =>
+			withProducer(request.context, await remote.discovery.discover(request)),
 		preview: async (edit) =>
 			remote.writer?.previewGraphEdit(edit) ?? {
 				status: "rejected",
@@ -165,7 +169,7 @@ export function useRemoteSession(remote: Remote, lost = false) {
 	useLayoutEffect(() => update(remote, lost));
 	return session;
 }
-/** Give a canvas that session, and its pickers and wires the same props. */
+/** Give a canvas that session. */
 export function RemoteStudio({
 	remote,
 	lost,
@@ -176,11 +180,7 @@ export function RemoteStudio({
 	children: (session: StudioSession) => ReactNode;
 }) {
 	const session = useRemoteSession(remote, lost);
-	return (
-		<AsyncComponents.Provider value={remote}>
-			{children(session)}
-		</AsyncComponents.Provider>
-	);
+	return children(session);
 }
 /** A project that can only be read, for tests of what surrounds the canvas. */
 export const viewSession = (snapshot: WorkflowSnapshot) =>

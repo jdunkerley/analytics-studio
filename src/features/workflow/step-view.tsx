@@ -18,7 +18,6 @@ import { CardArguments } from "./arguments";
 import { Calls } from "./calls";
 import { CardForm } from "./card-form";
 import { Ports } from "./graph";
-import type { CanvasEditor } from "./graph-edit";
 import { Outputs } from "./outputs";
 import { Expression, StepEdit } from "./step-edit";
 import { StreamAction } from "./stream-action";
@@ -28,10 +27,9 @@ import type { CanvasNode } from "./workflow-canvas";
 
 export function StepView({
 	session,
-	legacy,
 	engine,
+	menus = false,
 	position,
-	focusAdded,
 	steps,
 	node,
 	nodes,
@@ -41,11 +39,10 @@ export function StepView({
 	select,
 }: {
 	session: StudioSession;
-	/** For pickers and wires, until slice 7 of the session spec. */
-	legacy?: WorkflowSession | CanvasEditor;
-	/** For Bike's menus while they can be used, until slice 8. */
+	/** For Bike's insert and remove menus, until slice 8 of the session spec. */
 	engine?: WorkflowSession;
-	focusAdded?: (id: string) => void;
+	/** Whether those menus can be used now. */
+	menus?: boolean;
 	position?: { gridRow: number; gridColumn: number };
 	node: CanvasNode;
 	nodes: readonly CanvasNode[];
@@ -55,6 +52,7 @@ export function StepView({
 	remove?: () => void;
 	select?: () => void;
 }) {
+	const usable = menus ? engine : undefined;
 	const step = node.source;
 	const { capabilities } = useStudio(session);
 	// A call that waits for its input has neither, and is named beside its arguments.
@@ -119,20 +117,20 @@ export function StepView({
 					+
 				</button>
 			)}
-			{step?.insert && steps && legacy && "read" in legacy && (
+			{step?.insert && steps && engine && (
 				<StreamAction
 					onWire
 					trigger={insertTrigger}
 					step={step}
 					steps={steps}
-					session={legacy}
+					session={engine}
 				/>
 			)}
 			{step && steps && !!step.bindings?.length && (
-				<Ports step={step} steps={steps} session={engine} />
+				<Ports step={step} steps={steps} session={usable} />
 			)}
 			<div className="step-heading flex flex-wrap items-center gap-2">
-				{select || engine?.canPatch || node.onActions ? (
+				{select || usable?.canPatch || node.onActions ? (
 					<fieldset
 						aria-label="Step controls"
 						className="relative"
@@ -177,12 +175,12 @@ export function StepView({
 									Show in Code
 								</button>
 							)}
-							{step && engine && steps && (
+							{step && usable && steps && (
 								<StreamAction
 									trigger={trigger}
 									step={step}
 									steps={steps}
-									session={engine}
+									session={usable}
 								/>
 							)}
 						</div>
@@ -347,14 +345,7 @@ export function StepView({
 					</div>
 				</>
 			)}
-			{confirmed && (
-				<Outputs
-					step={node}
-					steps={nodes}
-					session={legacy}
-					focusAdded={focusAdded}
-				/>
-			)}
+			{confirmed && <Outputs step={node} steps={nodes} session={session} />}
 		</article>
 	);
 }

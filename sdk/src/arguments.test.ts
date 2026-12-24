@@ -119,7 +119,7 @@ it("clears a missing feed even without an output reference", () =>
 const zipDraft = {
 	id: "draft",
 	name: "zip",
-	op: { ...op, id: "zip", label: "Zip", validate: () => undefined },
+	op: { ...op, id: "zip", label: "Zip" },
 	values: ["", ""],
 };
 

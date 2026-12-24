@@ -12,6 +12,7 @@ import {
 	type SourceDrafts,
 	type SourceResult,
 	snapshotResults,
+	withProducer,
 } from "@analytics-studio/sdk";
 import {
 	LostReply,
@@ -47,7 +48,7 @@ function sameDraft(a: SourceDraft | undefined, b: SourceDraft | undefined) {
 }
 
 /** Connect to an Enso project. Closing `project` abandons an `open` that is under way.
- * Pickers, wires and Code still use the project beside its session, until slices 7 and 9 of
+ * Code still uses the project beside its session, until slice 9 of
  * docs/superpowers/specs/2026-12-23-studio-session-design.md. */
 export function connectEnso(provider: Provider) {
 	let disconnect = () => {};
@@ -344,6 +345,7 @@ function present(
 		async discover(request) {
 			if (closed()) return { kind: "conflict" };
 			if (connection === "lost") return { kind: "unavailable", ...lost };
+			if (!canEdit(state)) return { kind: "conflict" };
 			// The server treats an unknown query as an error that ends the session.
 			if (request.context.kind === "insert") {
 				const { graphId, revision } = confirmed.graph;
@@ -355,7 +357,8 @@ function present(
 					: { kind: "conflict" };
 			}
 			try {
-				return await project.discovery.discover(request);
+				const found = await project.discovery.discover(request);
+				return withProducer(request.context, found);
 			} catch (error) {
 				// Closing cancels the request. Nothing was lost.
 				if (closed()) return { kind: "conflict" };

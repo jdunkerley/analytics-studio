@@ -194,13 +194,7 @@ it.skipIf(!engine)(
 		// A call waits for its missing input, runs once it has one, and is one step.
 		const studio = createStudioSession(session);
 		const { position } = studio.read().history;
-		const id = await studio.calls.start({
-			...zip,
-			id: zip.key,
-			producer: node("first").id,
-			component: zip,
-			validate: () => undefined,
-		});
+		const id = await studio.calls.start(zip);
 		expect(studio.read().calls.drafts).toMatchObject([{ id }]);
 		const right = zip.arguments.findIndex((a) => a.label === "right");
 		const zipped = await studio.calls.change(id, right, "second");

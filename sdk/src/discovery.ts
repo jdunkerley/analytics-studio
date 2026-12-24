@@ -41,6 +41,9 @@ export type ArgumentEditor = {
 
 /** Use key as the operationId together with the requested context. */
 export interface ComponentDescriptor extends ComponentInfo {
+	/** The output this component is added to. Set in every answer to an `append` query. A
+	 * `source` query can also offer components that need one. Absent for a source. */
+	readonly producer?: PortRef;
 	readonly label: string;
 	readonly name: string;
 	readonly arguments: readonly {
@@ -211,6 +214,19 @@ function input(graph: GraphSnapshot, port: PortRef) {
 		?.inputs.find((p) => p.id === port.portId);
 }
 
+/** Name the output that an `append` query asked about on every component it found. */
+export function withProducer(
+	context: DiscoveryContext,
+	result: DiscoveryResult,
+): DiscoveryResult {
+	if (context.kind !== "append" || result.kind !== "components") return result;
+	const { producer } = context;
+	return {
+		...result,
+		components: result.components.map((c) => ({ ...c, producer })),
+	};
+}
+
 /** Run on the backend side of the boundary. One request serves the entire gesture. */
 export function discoverGraph(
 	graph: GraphSnapshot | undefined,
@@ -229,7 +245,10 @@ export function discoverGraph(
 	if (context.kind === "insert" && !input(graph, context.target))
 		return { kind: "unavailable", message: "Input unavailable." };
 	if (context.kind !== "targets")
-		return { kind: "components", components: components(context) };
+		return withProducer(context, {
+			kind: "components",
+			components: components(context),
+		});
 	if (!editor)
 		return { kind: "unavailable", message: "Connection previews unavailable." };
 	const { producer, from } = context;

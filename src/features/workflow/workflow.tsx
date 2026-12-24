@@ -120,7 +120,7 @@ export function Workflow({
 	/** False while another project covers this one. */
 	active?: boolean;
 	snapshot: WorkflowSnapshot;
-	/** For Code, results and the menus that slices 7 to 9 of the session spec move. */
+	/** For Code, results and the menus that slices 8 and 9 of the session spec move. */
 	editing?: { session: WorkflowSession; state: EvaluationState };
 	sourceEditor?: SourceDraftEditor;
 	sourceRevision?: number;
@@ -231,9 +231,10 @@ export function Workflow({
 					source,
 				}))}
 				session={studio}
-				legacy={editing?.session}
+				engine={editing?.session}
 				active={active}
 				status={status}
+				drafted={dirty}
 				pendingStepId={editing?.state.pendingStepId}
 				addTrigger={addTrigger}
 				selected={selected}

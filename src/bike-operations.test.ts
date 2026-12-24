@@ -1,6 +1,6 @@
 import { evaluateBikeTrips } from "@analytics-studio/sdk/example";
 import { expect, it } from "vitest";
-import { bikeOperations } from "./bike-operations";
+import { bikeOperations, describeBikeComponents } from "./bike-operations";
 import { parseBikeSource } from "./bike-source";
 
 it("checks names, arity and safe literals before adding a number", () => {
@@ -54,6 +54,22 @@ it("limits number slots and offers only compatible continuations", () => {
 		"busy",
 		"stations",
 	]);
+});
+it("lists steps that extend a card beside sources, and names that card", () => {
+	const sample = evaluateBikeTrips(200);
+	const offered = (numeric: boolean) =>
+		describeBikeComponents(
+			{ ...sample, steps: sample.steps.slice(0, 1) },
+			{ kind: "source" },
+			numeric,
+		).map((c) => [c.label, c.producer]);
+	const stations = { nodeId: "stations", portId: "result" };
+	expect(offered(true)).toEqual([
+		["Number", undefined],
+		["Filter", stations],
+		["Sum", stations],
+	]);
+	expect(offered(false)).toEqual([["Number", undefined]]);
 });
 it("cannot remove a connected input and substitute a sample", () => {
 	expect(() => parseBikeSource("", true)).toThrow(/connected input/);

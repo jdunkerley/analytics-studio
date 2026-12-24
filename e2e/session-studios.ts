@@ -112,6 +112,10 @@ export class Desk {
 			else await dialog.dismiss();
 		});
 	}
+	/** Whether the project has a server, so that the picker has to wait for its answers. */
+	get served() {
+		return this.sent.length > 0;
+	}
 	get canvas() {
 		return this.page.locator(".canvas:visible");
 	}

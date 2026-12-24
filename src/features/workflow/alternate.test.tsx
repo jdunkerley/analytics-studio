@@ -54,6 +54,7 @@ function arrow(
 			code: "draft",
 			execution: true,
 			history: true,
+			append: true,
 			rename: true,
 			setExpression: true,
 		}),

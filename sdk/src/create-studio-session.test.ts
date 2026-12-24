@@ -2,7 +2,6 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { evaluateBikeTrips } from "./example";
 import type { IncompleteCalls } from "./incomplete-calls";
 import {
-	type CallChoice,
 	type ComponentDescriptor,
 	canEdit,
 	createStudioSession,
@@ -25,12 +24,6 @@ const take: ComponentDescriptor = {
 	result: "Table",
 	arguments: [{ label: "count", choices: [] }],
 	defaults: [""],
-};
-const choice: CallChoice = {
-	...take,
-	id: "take",
-	component: take,
-	validate: () => undefined,
 };
 /** A Structured project whose session tests can watch and replace parts of. */
 function open(patch: (core: SessionCore) => Partial<SessionCore> = () => ({})) {
@@ -100,7 +93,7 @@ it("publishes the calls with the rest of the state and once for each change", as
 	const { session } = open();
 	const seen: number[] = [];
 	session.subscribe(() => seen.push(session.read().calls.drafts.length));
-	await session.calls.start(choice);
+	await session.calls.start(take);
 	expect(seen).toEqual([1]);
 	expect(session.read()).toBe(session.read());
 	expect(session.read().history).toEqual({
@@ -114,7 +107,7 @@ it("takes waiting calls and confirmed edits back in the order they were made", a
 	session.calls.hold();
 	const drafts = () => session.read().calls.drafts.length;
 	const nodes = () => session.read().graph.nodes.length;
-	await session.calls.start(choice);
+	await session.calls.start(take);
 	await add();
 	expect([drafts(), nodes()]).toEqual([1, 1]);
 
@@ -146,7 +139,7 @@ async function openRefusedRedo() {
 	}));
 	const { session, add } = opened;
 	await add();
-	await session.calls.start(choice);
+	await session.calls.start(take);
 	await session.undo();
 	await session.undo();
 	expect((await session.redo()).status).toBe("rejected");
@@ -190,7 +183,7 @@ it.each([
 				running ? { status: "conflict", revision: 0 } : core.undo(),
 		}));
 		await add();
-		await session.calls.start(choice);
+		await session.calls.start(take);
 		await session.undo();
 		await session.undo();
 		const first = session.redo();
@@ -229,7 +222,7 @@ it("keeps an undone call when a subscriber redoes as soon as a redo is refused",
 		},
 	}));
 	await add();
-	await session.calls.start(choice);
+	await session.calls.start(take);
 	await session.undo();
 	await session.undo();
 	const first = session.redo();
@@ -261,7 +254,7 @@ it("keeps an undone call when two redos overlap on a backend that is slow to sho
 		},
 	}));
 	await add();
-	await session.calls.start(choice);
+	await session.calls.start(take);
 	await session.undo();
 	await session.undo();
 	const first = session.redo();
@@ -283,9 +276,9 @@ it("drops an undone call when a new edit lands before a redo is refused", async 
 			return { status: "rejected", message: "Engine busy." };
 		},
 	}));
-	const kept = await session.calls.start(choice);
+	const kept = await session.calls.start(take);
 	await add();
-	await session.calls.start(choice);
+	await session.calls.start(take);
 	await session.undo();
 	await session.undo();
 	const redo = session.redo();
@@ -314,7 +307,7 @@ it("keeps an undone call when two redos before it overlap and both land", async 
 	}));
 	await add();
 	await add();
-	await session.calls.start(choice);
+	await session.calls.start(take);
 	for (let i = 0; i < 3; i++) await session.undo();
 	const redos = [session.redo(), session.redo()];
 	for (const answer of answers) answer();
@@ -336,7 +329,7 @@ it("keeps an undone call when the first of two redos lands alone", async () => {
 		},
 	}));
 	await add();
-	await session.calls.start(choice);
+	await session.calls.start(take);
 	await session.undo();
 	await session.undo();
 	const [first, second] = [session.redo(), session.redo()];
@@ -352,7 +345,7 @@ async function undoneAroundCall(
 ) {
 	const { session, add } = open(patch);
 	await add();
-	await session.calls.start(choice);
+	await session.calls.start(take);
 	await add();
 	for (let i = 0; i < 3; i++) await session.undo();
 	/** Confirmed edits and waiting calls that are back. */
@@ -435,7 +428,7 @@ it("forgets a redo that failed without an answer", async () => {
 		},
 	}));
 	await add();
-	await session.calls.start(choice);
+	await session.calls.start(take);
 	await session.undo();
 	await session.undo();
 	await expect(session.redo()).rejects.toThrow("Engine gone.");
@@ -452,7 +445,7 @@ it("leaves calls alone when the session does not accept edits", async () => {
 			undo: async () => ({ status: "rejected", message: "Connection lost." }),
 		};
 	});
-	await session.calls.start(choice);
+	await session.calls.start(take);
 	blocked = true;
 	expect((await session.undo()).status).toBe("rejected");
 	expect(session.read().calls.drafts).toHaveLength(1);
@@ -468,9 +461,8 @@ it("refuses undo while a call is running", async () => {
 		},
 	}));
 	const id = session.calls.start({
-		...choice,
-		id: "number",
-		component: { ...take, key: "number" },
+		...take,
+		key: "number",
 		defaults: ["1"],
 	});
 	expect(session.read().calls.pending).toBeDefined();
@@ -510,7 +502,7 @@ it("tells nobody about its calls after closing", async () => {
 	const calls = session.calls as IncompleteCalls;
 	let heard = 0;
 	calls.subscribe(() => heard++);
-	const running = session.calls.start({ ...choice, defaults: ["1"] });
+	const running = session.calls.start({ ...take, defaults: ["1"] });
 	expect(heard).toBeGreaterThan(0);
 	expect(session.read().calls.pending).toBeDefined();
 	session.close();
@@ -535,7 +527,7 @@ it("changes nothing after closing, whatever the calls were waiting for", async (
 		retryable: true,
 	}));
 	const { session, add } = open(() => ({ discover }));
-	await session.calls.start(choice);
+	await session.calls.start(take);
 	await add();
 	await vi.advanceTimersByTimeAsync(0);
 	expect(discover).toHaveBeenCalledTimes(1);
@@ -545,6 +537,6 @@ it("changes nothing after closing, whatever the calls were waiting for", async (
 	await vi.advanceTimersByTimeAsync(5000);
 	expect(discover).toHaveBeenCalledTimes(1);
 	session.calls.discard(closed.calls.drafts[0]?.id ?? "");
-	await session.calls.start(choice);
+	await session.calls.start(take);
 	expect(session.read()).toBe(closed);
 });

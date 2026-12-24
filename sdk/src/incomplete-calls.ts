@@ -6,7 +6,7 @@ import {
 	startCall,
 } from "./arguments";
 import { type CallChoice, type CallDraft, CallSession } from "./calls";
-import type { TargetChoice } from "./discovery";
+import type { ComponentDescriptor, TargetChoice } from "./discovery";
 import { type ArgumentFile, editProblem, selectedFile } from "./edits";
 import { type GraphSnapshot, type PortRef, singleOutput } from "./graph";
 import {
@@ -35,6 +35,16 @@ export type CallBackend = Pick<
 
 const operationId = ({ op }: CallDraft) => op.component?.key ?? op.id;
 
+const choice = (
+	component: ComponentDescriptor,
+	producer = component.producer,
+): CallChoice => ({
+	...component,
+	id: component.key,
+	producer: producer?.nodeId,
+	component,
+});
+
 /** Present every confirmed node with arguments as a card. */
 function confirmedCards(graph: GraphSnapshot): readonly CallDraft[] {
 	return graph.nodes.flatMap((node) => {
@@ -50,14 +60,10 @@ function confirmedCards(graph: GraphSnapshot): readonly CallDraft[] {
 				choiceGraph: graph,
 				name: node.name,
 				values: component.defaults,
-				op: {
-					...component,
-					id: component.key,
-					producer:
-						self?.kind === "connection" ? self.source.nodeId : undefined,
+				op: choice(
 					component,
-					validate: () => undefined,
-				},
+					self?.kind === "connection" ? self.source : undefined,
+				),
 			},
 		];
 	});
@@ -241,7 +247,10 @@ export class IncompleteCalls implements CallActions {
 			}
 			const component =
 				result.kind === "components"
-					? result.components.find((c) => c.key === key)
+					? // A source query can offer the same function for an output as well.
+						result.components.find(
+							(c) => c.key === key && (producer || !c.producer),
+						)
 					: undefined;
 			if (
 				!component ||
@@ -363,7 +372,8 @@ export class IncompleteCalls implements CallActions {
 		return this.state.cards.find((c) => c.id === id);
 	}
 
-	async start(op: CallChoice) {
+	async start(component: ComponentDescriptor) {
+		const op = choice(component);
 		const { graph, drafts } = this.store.read();
 		const { name, values } = startCall(
 			op,

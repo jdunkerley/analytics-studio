@@ -122,7 +122,11 @@ it("discovers and commits the same target, swaps table inputs, clears and delete
 	if (result.kind !== "targets") throw Error(result.kind);
 	const choice = result.choices.find((c) => c.target.portId === "right");
 	if (!choice) throw Error("No join target");
-	expect(choice.preview.status).toBe("ready");
+	// Its commands have no source text to show, so the input is described by its name.
+	expect(choice.preview).toMatchObject({
+		status: "ready",
+		description: choice.name,
+	});
 	await commit(session, choice.command);
 	await commit(session, {
 		kind: "swapInputs",

@@ -13,6 +13,12 @@ import {
 /** Backends that connect first can return a promise. */
 type Open<T> = () => T | Promise<T>;
 
+/** Ask what could be added to the graph that is readable now. */
+function discoverSources(session: SessionCore) {
+	const { graphId, revision } = session.read().graph;
+	return session.discover({ graphId, revision, context: { kind: "source" } });
+}
+
 /** Rules for every session, including read-only projects. Each call opens a new one. */
 export function readingContract(name: string, create: Open<SessionCore>) {
 	async function open() {
@@ -71,6 +77,24 @@ export function readingContract(name: string, create: Open<SessionCore>) {
 		expect(await session.controls(query(graph.revision))).toEqual({
 			kind: "conflict",
 		});
+	});
+	it(`${name}: says which output each component is added to`, async () => {
+		const session = await open();
+		const { graphId, revision, nodes } = session.read().graph;
+		const outputs = nodes.flatMap(({ id, outputs }) =>
+			outputs.map((port) => ({ nodeId: id, portId: port.id })),
+		);
+		for (const producer of outputs) {
+			const context = { kind: "append", producer } as const;
+			const found = await session.discover({ graphId, revision, context });
+			if (found.kind !== "components") continue;
+			for (const component of found.components)
+				expect(component.producer).toEqual(producer);
+		}
+		const found = await discoverSources(session);
+		if (found.kind !== "components") return;
+		for (const { producer } of found.components)
+			if (producer) expect(outputs).toContainEqual(producer);
 	});
 	it(`${name}: resolves discovery that is under way when the session closes`, async () => {
 		const session = await open();
@@ -458,6 +482,7 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		expect(await session.commit(other)).toEqual(conflict);
 		expect(await session.undo()).toEqual(conflict);
 		expect(await session.redo()).toEqual(conflict);
+		expect(await discoverSources(session)).toEqual({ kind: "conflict" });
 		expect(session.read()).toBe(waiting);
 		release();
 		expect((await write).status).toBe("committed");
@@ -701,6 +726,7 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		expect(await session.commit(change)).toEqual(conflict);
 		expect(await session.undo()).toEqual(conflict);
 		expect(await session.redo()).toEqual(conflict);
+		expect(await discoverSources(session)).toEqual({ kind: "conflict" });
 		expect(session.read()).toBe(drafted);
 		source.discard();
 		expect(session.read().draft).toBeUndefined();

@@ -32,8 +32,8 @@ export async function openEnso() {
 	return { core, session, server, confirm };
 }
 /** Bike with its planner and no DuckDB. */
-export function openBike() {
-	const { engine, hold } = bikeEngine();
+export function openBike(source?: string) {
+	const { engine, hold } = bikeEngine(source);
 	const core = sourceSession(engine);
 	return { core, session: createStudioSession(core), hold };
 }

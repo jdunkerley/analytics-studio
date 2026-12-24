@@ -72,15 +72,7 @@ function mount() {
 		calls: () => hook.result.current,
 		session: () => session,
 		unmount: hook.unmount,
-		start: () =>
-			act(() =>
-				hook.result.current.start({
-					...take,
-					id: "take",
-					component: take,
-					validate: () => undefined,
-				}),
-			),
+		start: () => act(() => hook.result.current.start(take)),
 		fill(index: number, value: string) {
 			const draft = hook.result.current.drafts[index];
 			if (!draft) throw Error("Missing draft.");

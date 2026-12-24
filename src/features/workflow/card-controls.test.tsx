@@ -66,8 +66,7 @@ function Card({ session, id }: { session: StudioSession; id: string }) {
 async function show() {
 	const project = open();
 	const { session } = project;
-	const choice = { ...take, component: take, validate: () => undefined };
-	const id = await session.calls.start({ ...choice, id: "take" });
+	const id = await session.calls.start(take);
 	render(<Card session={session} id={id} />);
 	return {
 		...project,
@@ -116,13 +115,7 @@ it("disables them until a confirmed call has its answer, although its graph is s
 	const number = { ...take, key: "number", defaults: ["1"] };
 	let started: Promise<string> | undefined;
 	await act(async () => {
-		started = session.calls.start({
-			...number,
-			id: "number",
-			name: "limit",
-			component: number,
-			validate: () => undefined,
-		});
+		started = session.calls.start({ ...number, name: "limit" });
 		await vi.waitFor(() => expect(session.read().graph.nodes).toHaveLength(1));
 	});
 	expect(canEdit(session.read())).toBe(true);
