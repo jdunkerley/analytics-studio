@@ -276,7 +276,7 @@ export function ArgumentWidget({
 	const placeholder = literal ? "Enter a value" : "Connect an output";
 	// A wide table can repeat a thousand columns in every picker on a card.
 	const options =
-		!expanded && labels && labels.size > 100
+		!expanded && labels && labels.size > longList
 			? choices.filter((v) => v === value || v === entry)
 			: choices;
 	// Only an unprefixed feed can share its spelling with a literal.
@@ -455,6 +455,8 @@ export function ArgumentWidget({
 		</>
 	);
 }
+// Wide tables repeat their columns in every control, so draw long lists on demand.
+const longList = 100;
 const conditionStyle =
 	"min-w-0 max-w-full rounded-md border border-line bg-[var(--surface)] px-2 py-1";
 type PendingCondition = {
@@ -468,6 +470,7 @@ function ConditionFields({
 	set,
 	cancel,
 	waiting,
+	replaces,
 	form,
 	label,
 	disabled,
@@ -477,12 +480,14 @@ function ConditionFields({
 	set: (selection?: FormSelection) => void;
 	cancel: () => void;
 	waiting: boolean;
+	replaces: boolean;
 	form: ArgumentForm;
 	label: string;
 	disabled: boolean;
 	commit: (value: string) => void;
 }) {
 	const selector = useRef<HTMLSelectElement>(null);
+	const [open, setOpen] = useState<number>();
 	const current = draft ?? form.selected;
 	const choice = form.choices.find((c) => c.value === current?.choice);
 	const token = draft && !waiting && form.encode(draft);
@@ -560,12 +565,17 @@ function ConditionFields({
 									label + " " + field.name + (field.numeric ? " source" : "")
 								}
 								value={numeric ? "" : value}
+								onFocus={() => setOpen(i)}
+								onBlur={() => setOpen(undefined)}
 								onChange={(e) => {
 									if (!waiting) change(i, e.target.value);
 								}}
 							>
 								<option value="">{field.numeric ? "Number" : "Choose…"}</option>
-								{field.options.map((o) => (
+								{(field.options.length > longList && open !== i
+									? field.options.filter((o) => o.value === value)
+									: field.options
+								).map((o) => (
 									<option key={o.value} value={o.value}>
 										{choiceLabel(o.label)}
 									</option>
@@ -588,6 +598,9 @@ function ConditionFields({
 					</span>
 				);
 			})}
+			{draft && replaces && (
+				<span role="status">Applying replaces the current expression.</span>
+			)}
 			{draft && !waiting && !token && draft.values.every(Boolean) && (
 				<span role="status">
 					Choose available values or enter a decimal number.
@@ -849,7 +862,25 @@ export function CardArguments({ id }: { id: string }) {
 		if (target.isConnected && document.activeElement === document.body)
 			target.focus();
 	});
-	if (!c || !actions) return null;
+	if (!actions) return null;
+	const cancelPending = pending && (
+		<button
+			type="button"
+			className="disclosure"
+			aria-label={"Cancel " + pending.label}
+			onClick={() => stage(undefined)}
+		>
+			Cancel
+		</button>
+	);
+	if (!c)
+		return (
+			pending && (
+				<span role="status">
+					{pending.label} is unavailable. {cancelPending}
+				</span>
+			)
+		);
 	const args = c.op.arguments;
 	const hidden = (i: number) =>
 		pending?.label !== args[i]?.label &&
@@ -871,11 +902,7 @@ export function CardArguments({ id }: { id: string }) {
 			{pending && (
 				<span role="status">
 					Apply or cancel {pending.label} before editing other arguments.
-					{!args.some((a) => a.label === pending.label) && (
-						<button type="button" onClick={() => stage(undefined)}>
-							Cancel
-						</button>
-					)}
+					{!args.some((a) => a.label === pending.label) && cancelPending}
 				</span>
 			)}
 			{args.map((a, i) => {
@@ -1000,6 +1027,7 @@ export function CardArguments({ id }: { id: string }) {
 									!!controls.error ||
 									!!incompatible
 								}
+								replaces={!!value && !fresh?.selected}
 								form={form}
 								label={a.label}
 								disabled={blocked || (!!pending && !staged)}
@@ -1077,7 +1105,9 @@ export function CardArguments({ id }: { id: string }) {
 								>
 									Other choices and expression
 								</summary>
-								{argument}
+								<div className="flex flex-wrap items-center gap-1 max-w-full">
+									{argument}
+								</div>
 							</details>
 						) : a.file ? (
 							<details open={!hasCopy}>
@@ -1219,7 +1249,10 @@ export function CardArguments({ id }: { id: string }) {
 				<button
 					type="button"
 					className="disclosure"
-					disabled={actions.blocked}
+					disabled={
+						actions.blocked ||
+						(!!actions.editingCondition && actions.editingCondition !== id)
+					}
 					aria-label={"Discard " + c.name}
 					onClick={() => actions.discard(c)}
 				>
