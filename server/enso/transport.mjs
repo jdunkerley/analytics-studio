@@ -1,4 +1,5 @@
 import { ensoRequestLimit } from "../../src/enso-transport.ts";
+import { inputLimit } from "../../src/import-table.ts";
 
 // Engine messages can contain source or values. Log only known failure categories.
 export function failureStage(error) {
@@ -10,8 +11,33 @@ export function failureStage(error) {
 		return "engine request timeout";
 	return "";
 }
+function validControls({ controls, context, search }) {
+	return (
+		search === undefined &&
+		context?.kind === "append" &&
+		typeof controls?.key === "string" &&
+		(controls.draftName === undefined ||
+			(context.configureNodeId === undefined &&
+				typeof controls.draftName === "string")) &&
+		Object.keys(controls).every(
+			(k) => k === "key" || k === "feeds" || k === "draftName",
+		) &&
+		Array.isArray(controls.feeds) &&
+		controls.feeds.every(
+			(f) =>
+				typeof f?.name === "string" &&
+				typeof f.nodeId === "string" &&
+				Object.keys(f).length === 2,
+		)
+	);
+}
+
 // Local, opt-in, single owner. The trusted server provisions the fixture.
-export function projectRoutes(open, readSaved = async () => undefined) {
+export function projectRoutes(
+	open,
+	readSaved = async () => undefined,
+	allowBlank = false,
+) {
 	let owner, opening, timer, closing, controller, pendingCleanup;
 	let stopped = false;
 	let cleaning, retryTimer;
@@ -46,6 +72,7 @@ export function projectRoutes(open, readSaved = async () => undefined) {
 		return cleaning;
 	}
 	// A pagehide keepalive can overtake an earlier open on another socket.
+	let ownerKey;
 	const cancelled = new Set();
 	function close() {
 		clearTimeout(timer);
@@ -85,6 +112,9 @@ export function projectRoutes(open, readSaved = async () => undefined) {
 			res.end(JSON.stringify(data));
 		}
 		const host = `127.0.0.1:${req.socket.localPort}`;
+		const upload =
+			req.url === "/commit" &&
+			req.headers["content-type"] === "application/octet-stream";
 		const token = req.headers["x-studio-session"];
 		const key = req.headers["x-studio-project"] ?? token;
 		if (
@@ -94,7 +124,7 @@ export function projectRoutes(open, readSaved = async () => undefined) {
 			req.headers.host !== host ||
 			req.headers.origin !== `http://${host}` ||
 			req.method !== "POST" ||
-			req.headers["content-type"] !== "application/json" ||
+			(!upload && req.headers["content-type"] !== "application/json") ||
 			typeof token !== "string" ||
 			!/^[a-f0-9-]{36}$/.test(token)
 		)
@@ -113,24 +143,61 @@ export function projectRoutes(open, readSaved = async () => undefined) {
 			].includes(req.url)
 		)
 			return send(404);
-		let data;
+		let data, file;
+		if (upload && (owner !== token || ownerKey !== key)) return send(409);
 		let size = 0;
 		const chunks = [];
 		try {
 			for await (const chunk of req) {
 				size += chunk.length;
-				if (size > ensoRequestLimit) return send(413);
+				if (size > ensoRequestLimit + (upload ? 1 + inputLimit : 0))
+					return send(413);
 				chunks.push(chunk);
 			}
-			data = JSON.parse(Buffer.concat(chunks).toString());
+			const body = Buffer.concat(chunks);
+			if (upload) {
+				const split = body.indexOf(10);
+				if (split < 0) return send(400);
+				if (split > ensoRequestLimit || body.length - split - 1 > inputLimit)
+					return send(413);
+				const header = JSON.parse(body.toString("utf8", 0, split));
+				if (
+					!Number.isSafeInteger(header.index) ||
+					header.index < 0 ||
+					typeof header.name !== "string" ||
+					Object.keys(header).length !== 3
+				)
+					return send(400);
+				data = header.edit;
+				file = {
+					name: header.name,
+					index: header.index,
+					bytes: body.subarray(split + 1),
+				};
+			} else data = JSON.parse(body.toString());
 			if (
 				data === null ||
 				typeof data !== "object" ||
 				Array.isArray(data) ||
 				(req.url === "/discover"
 					? Object.keys(data).some(
-							(key) => !["graphId", "revision", "context"].includes(key),
-						) || !["append", "source", "targets"].includes(data.context?.kind)
+							(key) =>
+								![
+									"graphId",
+									"revision",
+									"context",
+									"search",
+									"controls",
+								].includes(key),
+						) ||
+						("controls" in data && !validControls(data)) ||
+						!["append", "source", "targets"].includes(data.context?.kind) ||
+						("search" in data &&
+							(typeof data.search?.text !== "string" ||
+								Object.keys(data.search).some(
+									(k) =>
+										!["text", "offset", "limit", "version", "keys"].includes(k),
+								)))
 					: req.url === "/status"
 						? Object.keys(data).some((k) => k !== "revision") ||
 							("revision" in data && !Number.isSafeInteger(data.revision))
@@ -143,7 +210,9 @@ export function projectRoutes(open, readSaved = async () => undefined) {
 										(key) =>
 											!["graphId", "baseRevision", "commands"].includes(key),
 									) || !Array.isArray(data.commands)
-								: Object.keys(data).length)
+								: allowBlank && req.url === "/open" && data.blank === true
+									? Object.keys(data).length !== 1
+									: Object.keys(data).length)
 			)
 				return send(400);
 		} catch {
@@ -175,11 +244,12 @@ export function projectRoutes(open, readSaved = async () => undefined) {
 			if (!opening) {
 				if (req.url !== "/open") return send(409);
 				owner = token;
+				ownerKey = key;
 				controller = new AbortController();
 				const { signal } = controller;
 				opening = finishCleanup().then(() => {
 					signal.throwIfAborted();
-					return open(signal, key);
+					return open(signal, key, data.blank === true);
 				});
 			}
 			if (req.url !== "/status") {
@@ -203,12 +273,32 @@ export function projectRoutes(open, readSaved = async () => undefined) {
 				await close();
 				return send(409);
 			}
-			if (req.url === "/status") return send(200, project.status?.(data));
+			if (req.url === "/status")
+				return send(200, {
+					...project.status?.(data),
+					controlVersion: project.controlVersion,
+				});
+			if (req.url === "/discover" && data.controls) {
+				if (res.destroyed) return;
+				const controller = new AbortController();
+				const cancel = () => controller.abort();
+				res.once("close", cancel);
+				try {
+					const answer = await project.discover(data, controller.signal);
+					if (active === opening && project.disconnected) await close();
+					if (res.destroyed) return;
+					if (closing || active !== opening) return send(409);
+					send(200, answer);
+				} finally {
+					res.off("close", cancel);
+				}
+				return;
+			}
 			const snapshot =
 				req.url === "/discover"
 					? await project.discover(data)
 					: req.url === "/commit"
-						? await project.commit(data)
+						? await project.commit(data, file)
 						: req.url === "/undo" || req.url === "/redo"
 							? await project.history(req.url.slice(1), data)
 							: await project.read();

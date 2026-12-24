@@ -4,10 +4,13 @@ import { notifySubscribers } from "./subscribers";
 export type CallChoice = Omit<Operation, "append"> &
 	Partial<Pick<Operation, "append">>;
 export type CallDraft = {
+	attachment?: import("./edits").ArgumentFile;
 	id: string;
 	op: CallChoice;
 	name: string;
 	values: readonly string[];
+	/** Live choices selected on the draft, keyed by parameter label. */
+	liveChoices?: ReadonlyMap<string, string>;
 	// Resolve each visible feed label against the revision that supplied its choices.
 	choiceGraph?: GraphSnapshot;
 	ports?: readonly (PortRef | undefined)[];
@@ -112,6 +115,8 @@ export class CallSession {
 		const { choiceGraph } = card;
 		const draft: CallDraft = {
 			...card,
+			...(card.attachment?.index === index && { attachment: undefined }),
+			error: "Other argument changes have not been applied.",
 			values: card.values.map((v, i) => (i === index ? value : v)),
 			ports: card.ports?.map((port, i) =>
 				i !== index

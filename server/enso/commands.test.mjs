@@ -802,6 +802,93 @@ test("competing descriptors reject wires on named inputs instead of comparing ty
 	}
 });
 
+test("wires on a source follow the picker when its short name is ambiguous", () => {
+	const module = (name, reexport = "Standard.Base.Main") => ({
+		suggestion: { type: "module", module: name, reexport },
+	});
+	const read = (name) => ({
+		suggestion: {
+			...suggestion,
+			module: name,
+			selfType: name,
+			name: "read",
+			isStatic: true,
+			arguments: [{ name: "path", reprType: type }],
+		},
+	});
+	const base = [module("Standard.Base.Data"), read("Standard.Base.Data")];
+	const star = { from: "Standard.Base", hidden: [] };
+	for (const [reason, entries, bindings, expected] of [
+		["one owner", base, [star], "ready"],
+		[
+			"an import alias takes the name",
+			base,
+			[star, { name: "Data", path: "Other.Tools" }],
+			"rejected",
+		],
+		[
+			"another exported owner lacks the method",
+			[...base, module("Other.Data", "Standard.Base")],
+			[star],
+			"rejected",
+		],
+		[
+			"another exported owner has the method",
+			[...base, module("Other.Data", "Standard.Base"), read("Other.Data")],
+			[star],
+			"rejected",
+		],
+	])
+		for (const name of ["path", undefined]) {
+			const portId = name ?? "#1";
+			const db = { snapshot: { entries } };
+			const g = {
+				...graph,
+				imports: ["Standard.Base"],
+				importBindings: bindings,
+				capabilities: { editSource: true, createSource: true, connect: true },
+				nodes: [
+					...["left", "other"].map((id) => ({
+						id,
+						name: id,
+						inputs: [],
+						outputs: [{ id: "result", type }],
+					})),
+					{
+						id: "pair",
+						name: "pair",
+						call: { callee: "Data.read", args: [{ name, code: "left" }] },
+						inputs: [
+							{
+								id: portId,
+								type,
+								binding: {
+									kind: "connection",
+									source: { nodeId: "left", portId: "result" },
+								},
+							},
+						],
+						outputs: [{ id: "result", type }],
+					},
+				],
+			};
+			const { status } = adapter.plan(db, g, {
+				...edit,
+				commands: [
+					{
+						kind: "setInput",
+						target: { nodeId: "pair", portId },
+						binding: {
+							kind: "connection",
+							source: { nodeId: "other", portId: "result" },
+						},
+					},
+				],
+			});
+			assert.equal(status, expected, reason + " " + portId);
+		}
+});
+
 test("positional and receiver wires accept sibling types but respect method overrides", () => {
 	const db = {
 		snapshot: {
@@ -1166,4 +1253,38 @@ test("controls refresh when a late descriptor arrives and only for an installed 
 		key: "new",
 	});
 	assert.equal(controls.status(graph, 3, false), undefined);
+	// Late component groups change the version without a suggestion update.
+	session.suggestionVersion = 1;
+	assert.equal(controls.status(graph, 3, false).graph, graph);
+	assert.equal(controls.status(graph, 3, false), undefined);
+});
+
+test("a negative integer from live choices passes the edit planner", async () => {
+	const { decodeCallWidgets } = await import("./widgets.mjs");
+	const current = { ...graph, capabilities: { editSource: true } };
+	const [descriptor] = discoverMethods(session, current, {
+		graphId: graph.graphId,
+		revision: graph.revision,
+		context: { kind: "append", producer },
+	}).components;
+	const [field] = await decodeCallWidgets(
+		[
+			[
+				"range",
+				{
+					constructor: "Single_Choice",
+					display: { constructor: "Always" },
+					values: [{ value: "(-1)", label: "Last", parameters: [] }],
+				},
+			],
+		],
+		descriptor,
+	);
+	const value = field.editor.choices[0].value;
+	const result = adapter.plan(session, current, {
+		...edit,
+		commands: [{ ...command, values: [value] }],
+	});
+	assert.equal(result.status, "ready");
+	assert.equal(value, "-1");
 });

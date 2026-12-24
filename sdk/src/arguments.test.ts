@@ -415,7 +415,12 @@ it("cancels only the rejected field on an existing call without creating a redo 
 	expect(session.cancelArgument(both, 1)).toMatchObject({ value: "" });
 	// The other edit stays rejected, so Escape can still cancel it.
 	const kept = rejectedDraft();
-	expect(kept).toEqual({ ...both, values: ["other", ""] });
+	expect(kept).toEqual({
+		...both,
+		values: ["other", ""],
+		// "Rejected" described the edit that was just cancelled.
+		error: "Other argument changes have not been applied.",
+	});
 	expect(session.cancelArgument(kept, 0)).toMatchObject({ value: "tail" });
 	expect(session.read().drafts).toEqual([]);
 	expect(session.read().removed).toEqual([]);

@@ -190,6 +190,7 @@ it("omits circular adapter metadata at every graph boundary", () => {
 		label: "value",
 		portId: "value-port",
 		outputChoicePrefix: "From ",
+		file: { accept: ".csv", name: "orders.csv" },
 		choices: ["a"],
 		feeds: ["split"],
 		optional: false,

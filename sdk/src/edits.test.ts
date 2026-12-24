@@ -319,3 +319,23 @@ it("says where the document is readable again only after a failed evaluation", a
 	fail(Error("Late"));
 	expect(await discarded).toEqual({ status: "conflict", revision: 3 });
 });
+const attachment = {
+	index: 0,
+	file: {
+		name: "test.csv",
+		size: 1,
+		arrayBuffer: async () => new ArrayBuffer(1),
+	},
+};
+it("rejects attachments before JSON serialization", () => {
+	expect(() =>
+		serializeGraphEdit({ ...setup().request("next"), attachment }),
+	).toThrow(/attachment/i);
+});
+it("rejects an attachment before local planning and execution", async () => {
+	const { session, request, run } = setup();
+	const edit = { ...request("next"), attachment };
+	expect(session.previewGraphEdit(edit).status).toBe("rejected");
+	expect((await session.commitGraphEdit(edit)).status).toBe("rejected");
+	expect(run).not.toHaveBeenCalled();
+});

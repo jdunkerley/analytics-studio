@@ -11,7 +11,7 @@ import {
 	type GraphCommand,
 	type GraphEdit,
 	type GraphEditor,
-	validateEditNumbers,
+	validatePlainEdit,
 } from "./edits";
 import type { GraphSnapshot, PortRef } from "./graph";
 import {
@@ -255,8 +255,12 @@ export class StructuredGraph implements GraphEditor, GraphDiscovery {
 	private past: Item[][] = [];
 	private future: Item[][] = [];
 	private listeners = new Set<() => void>();
+	private published: ReturnType<StructuredGraph["view"]>;
+	private waiting: ReturnType<StructuredGraph["view"]>[] = [];
+	private announcing = false;
 	private constructor(private doc: Document) {
 		this.graph = project(doc);
+		this.published = this.view();
 	}
 	static create(graphId: string) {
 		return new StructuredGraph({ graphId, revision: 0, next: 1, items: [] });
@@ -267,8 +271,10 @@ export class StructuredGraph implements GraphEditor, GraphDiscovery {
 	save() {
 		return JSON.stringify({ format: "structured-1", ...this.doc });
 	}
-	readGraph = () => this.graph;
-	/** Called after each committed edit, undo or redo, before the action returns. */
+	/** The graph and history stay at the announced revision while subscribers hear about it. */
+	readGraph = () => this.published.graph;
+	/** Called once for each committed edit, undo or redo, before the action returns.
+	 * An edit made by a subscriber is announced once the others have heard this one. */
 	subscribe = (listener: () => void) => {
 		this.listeners.add(listener);
 		return () => {
@@ -298,12 +304,31 @@ export class StructuredGraph implements GraphEditor, GraphDiscovery {
 			components(this.doc, context),
 		);
 	}
+	private view() {
+		const { graph, canAdvance, past, future } = this;
+		return {
+			graph,
+			position: past.length,
+			canUndo: canAdvance && !!past.length,
+			canRedo: canAdvance && !!future.length,
+		};
+	}
+	private publish() {
+		this.waiting.push(this.view());
+		if (this.announcing) return;
+		this.announcing = true;
+		for (let next = this.waiting.shift(); next; next = this.waiting.shift()) {
+			this.published = next;
+			notifySubscribers(this.listeners);
+		}
+		this.announcing = false;
+	}
 	private plan(edit: GraphEdit, mode: "preview" | "snapshot") {
 		const { revision, graphId, items } = this.doc;
 		if (edit.graphId !== graphId || edit.baseRevision !== revision)
 			return { status: "conflict" as const, revision };
 		try {
-			validateEditNumbers(edit);
+			validatePlainEdit(edit);
 			if (!this.canAdvance) throw Error("Revision limit reached.");
 			const candidate: Document = {
 				...this.doc,
@@ -352,7 +377,7 @@ export class StructuredGraph implements GraphEditor, GraphDiscovery {
 		this.future = [];
 		this.doc = plan.candidate;
 		this.graph = plan.graph;
-		notifySubscribers(this.listeners);
+		this.publish();
 		return {
 			status: "committed",
 			revision: plan.graph.revision,
@@ -364,13 +389,13 @@ export class StructuredGraph implements GraphEditor, GraphDiscovery {
 		return this.doc.revision < Number.MAX_SAFE_INTEGER;
 	}
 	get historyPosition() {
-		return this.past.length;
+		return this.published.position;
 	}
 	get canUndo() {
-		return this.canAdvance && !!this.past.length;
+		return this.published.canUndo;
 	}
 	get canRedo() {
-		return this.canAdvance && !!this.future.length;
+		return this.published.canRedo;
 	}
 	/** Returns the restored graph, or nothing when there is no step to take. */
 	undo() {
@@ -388,7 +413,7 @@ export class StructuredGraph implements GraphEditor, GraphDiscovery {
 		to.push(this.doc.items);
 		this.doc = next;
 		this.graph = graph;
-		notifySubscribers(this.listeners);
+		this.publish();
 		return graph;
 	}
 }

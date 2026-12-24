@@ -613,3 +613,58 @@ it("announces each committed change to its subscribers and nothing else", async 
 	expect(graph.redo()?.revision).toBe(3);
 	expect(seen).toEqual([1, 2]);
 });
+it("shows every subscriber each revision once and in order when one of them edits", async () => {
+	const graph = StructuredGraph.create("observed");
+	const read = () => ({
+		revision: graph.readGraph().revision,
+		position: graph.historyPosition,
+		undo: graph.canUndo,
+		redo: graph.canRedo,
+	});
+	const first: unknown[] = [];
+	const last: unknown[] = [];
+	const nested: unknown[] = [];
+	graph.subscribe(() => {
+		first.push(read());
+		const { revision } = graph.readGraph();
+		if (revision === 1)
+			nested.push(
+				graph.commitGraphEdit(request(graph, create("table", "rates"))),
+			);
+		if (revision === 2) nested.push(graph.undo()?.revision);
+	});
+	graph.subscribe(() => {
+		last.push(read());
+	});
+	await commit(graph, create("table", "orders"));
+	const expected = [
+		{ revision: 1, position: 1, undo: true, redo: false },
+		{ revision: 2, position: 2, undo: true, redo: false },
+		{ revision: 3, position: 1, undo: true, redo: true },
+	];
+	expect(first).toEqual(expected);
+	expect(last).toEqual(expected);
+	expect(await Promise.all(nested)).toMatchObject([
+		{ status: "committed", revision: 2 },
+		3,
+	]);
+	expect(read()).toEqual(expected[2]);
+	expect(graph.readGraph().nodes.map((n) => n.name)).toEqual(["orders"]);
+});
+it("rejects unsupported attachments without applying the command", async () => {
+	const session = StructuredGraph.create("demo");
+	const edit = {
+		...request(session, create("table", "orders")),
+		attachment: {
+			index: 0,
+			file: {
+				name: "test.csv",
+				size: 1,
+				arrayBuffer: async () => new ArrayBuffer(1),
+			},
+		},
+	};
+	expect(session.previewGraphEdit(edit).status).toBe("rejected");
+	expect((await session.commitGraphEdit(edit)).status).toBe("rejected");
+	expect(session.readGraph().nodes).toHaveLength(0);
+});

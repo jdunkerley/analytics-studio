@@ -121,6 +121,32 @@ export async function sendRpc(
 		pending.delete(id);
 	}
 }
+/** Groups only organise the picker. Wait briefly, then accept a late reply. */
+export function componentGroups(request, limit = 1000) {
+	let current = [];
+	let version = 0;
+	const loaded = request("runtime/getComponentGroups").then(
+		(result) => {
+			if (!Array.isArray(result?.componentGroups)) return;
+			current = result.componentGroups;
+			version++;
+		},
+		(error) => console.warn("Enso component groups unavailable", error.name),
+	);
+	let timer;
+	const waited = new Promise((resolve) => {
+		timer = setTimeout(resolve, limit);
+	});
+	return {
+		ready: Promise.race([loaded, waited]).finally(() => clearTimeout(timer)),
+		get current() {
+			return current;
+		},
+		get version() {
+			return version;
+		},
+	};
+}
 function patchFields(source, changes) {
 	const result = { ...source };
 	for (const [field, patch] of Object.entries(changes)) {
@@ -433,6 +459,8 @@ export function liveSuggestions(
 		);
 		timer.unref?.();
 	}
+	// Equal engine versions may still change the ordered result set.
+	let suggestionVersion = 0;
 	let queued,
 		failed = false;
 	async function receive(batch) {
@@ -462,6 +490,7 @@ export function liveSuggestions(
 			const expired = Date.now() >= rebuildingUntil;
 			const minimum = Math.max(index.pendingVersion ?? 0, batch.currentVersion);
 			index.merge(batch, true);
+			suggestionVersion++;
 			if (index.invalid) {
 				if (retried) {
 					failed = true;
@@ -475,6 +504,8 @@ export function liveSuggestions(
 			return;
 		}
 		if (!index.hasGap(batch)) {
+			if (batch.currentVersion >= index.currentVersion && batch.updates.length)
+				suggestionVersion++;
 			index.merge(batch);
 			if (!index.invalid) return;
 			if (
@@ -511,6 +542,7 @@ export function liveSuggestions(
 					continue;
 				}
 				index = candidate;
+				suggestionVersion++;
 
 				settleAt = 0;
 				rebuildingUntil =
@@ -528,6 +560,16 @@ export function liveSuggestions(
 			queued = undefined;
 			checkImports();
 		}
+	}
+	function available() {
+		checkImports();
+		return !(
+			failed ||
+			rebuildingUntil ||
+			queued ||
+			index.invalid ||
+			!index.entries.size
+		);
 	}
 	return {
 		receive,
@@ -547,16 +589,19 @@ export function liveSuggestions(
 				(!!queued || (!index.invalid && Date.now() < rebuildingUntil))
 			);
 		},
+		get controlVersion() {
+			const state = this.refreshing
+				? "loading"
+				: available()
+					? "ready"
+					: "failed";
+			return state + ":" + suggestionVersion;
+		},
+		get suggestionVersion() {
+			return suggestionVersion;
+		},
 		get snapshot() {
-			checkImports();
-			if (
-				failed ||
-				rebuildingUntil ||
-				queued ||
-				index.invalid ||
-				!index.entries.size
-			)
-				return undefined;
+			if (!available()) return undefined;
 			return {
 				currentVersion: index.currentVersion,
 				entries: [...index.entries.values()],
@@ -647,11 +692,11 @@ export async function openSession({
 	);
 	const controller = new AbortController();
 	const startupDeadline = Date.now() + 100000;
-	const startup = AbortSignal.any([
+	const cancellation = AbortSignal.any([
 		...(signal ? [signal] : []),
 		controller.signal,
-		AbortSignal.timeout(100000),
 	]);
+	const startup = AbortSignal.any([cancellation, AbortSignal.timeout(100000)]);
 	let ws,
 		provider,
 		indexDoc,
@@ -701,11 +746,12 @@ export async function openSession({
 			ls: `gui-rpc-${randomUUID()}`,
 			data: `gui-data-${randomUUID()}`,
 		};
-		const attach = (doc, room) =>
+		const attach = (doc, room, options) =>
 			new WebsocketProvider(`ws://${host}:${ydocPort}/project`, room, doc, {
 				params,
 				disableBc: true,
 				awareness: provider?.awareness,
+				...options,
 			});
 		ws = new YjsChannel(indexDoc, params.ls);
 
@@ -789,6 +835,9 @@ export async function openSession({
 			() => nodes.every((n) => types.has(n.id)),
 			startupDeadline,
 		);
+		const groups = componentGroups(request);
+		await groups.ready;
+		cancellation.throwIfAborted();
 		return {
 			pid: child.pid,
 			get closed() {
@@ -801,8 +850,16 @@ export async function openSession({
 				return live.refreshing;
 			},
 			refreshSuggestions: live.refresh,
+			get suggestionVersion() {
+				// Either change can reorder search results.
+				return live.suggestionVersion + groups.version;
+			},
+			get controlVersion() {
+				return live.controlVersion;
+			},
 			get snapshot() {
-				return live.snapshot;
+				const snapshot = live.snapshot;
+				return snapshot && { ...snapshot, groups: groups.current };
 			},
 			rootId,
 			clientId,

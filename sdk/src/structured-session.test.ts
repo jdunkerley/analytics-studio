@@ -75,7 +75,7 @@ it("follows edits and history made directly on the graph", async () => {
 	expect(session.read().graph).toBe(graph.readGraph());
 	expect(session.read().history.canRedo).toBe(true);
 });
-it("announces a revision once when an earlier graph subscriber edits again", async () => {
+it("announces every revision in order when an earlier graph subscriber edits again", async () => {
 	const graph = StructuredGraph.create("shared");
 	let nested = false;
 	graph.subscribe(() => {
@@ -97,7 +97,22 @@ it("announces a revision once when an earlier graph subscriber edits again", asy
 	const { revision } = graph.readGraph();
 	await graph.commitGraphEdit(request(session, table("first")));
 	expect(graph.readGraph().revision).toBe(revision + 2);
-	expect(revisions).toEqual([revision + 2]);
+	expect(revisions).toEqual([revision + 1, revision + 2]);
+});
+it("stays silent about the revision that was being announced when it opened", async () => {
+	const graph = StructuredGraph.create("shared");
+	const first = request(structuredSession(graph), table("first"));
+	let session: SessionCore | undefined;
+	let notified = 0;
+	graph.subscribe(() => {
+		session ??= structuredSession(graph);
+		session.subscribe(() => {
+			notified++;
+		});
+	});
+	await graph.commitGraphEdit(first);
+	expect(session?.read().graph).toBe(graph.readGraph());
+	expect(notified).toBe(0);
 });
 it("stops following the graph once closed", async () => {
 	const graph = StructuredGraph.create("shared");

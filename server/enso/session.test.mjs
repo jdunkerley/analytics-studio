@@ -298,3 +298,51 @@ test("a new project method enters discovery without reopening the project", {
 		off();
 	}
 });
+
+test("component groups never hold up a project and still arrive late", async (t) => {
+	const { componentGroups } = await import("./session.mjs");
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const reply = Promise.withResolvers();
+	const methods = [];
+	const groups = componentGroups((method) => {
+		methods.push(method);
+		return reply.promise;
+	});
+	assert.deepEqual(methods, ["runtime/getComponentGroups"]);
+	let ready = false;
+	const waiting = groups.ready.then(() => {
+		ready = true;
+	});
+	t.mock.timers.tick(999);
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(ready, false);
+	t.mock.timers.tick(1);
+	await waiting;
+	assert.deepEqual(groups.current, []);
+	// Search ranks by group, so pages from before and after must not mix.
+	const before = groups.version;
+	const found = [{ library: "Standard.Base", name: "Selections" }];
+	reply.resolve({ componentGroups: found });
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.deepEqual(groups.current, found);
+	assert.ok(groups.version > before);
+});
+
+test("missing or malformed component groups fall back to none", async (t) => {
+	const { componentGroups } = await import("./session.mjs");
+	const warn = t.mock.method(console, "warn", () => {});
+	for (const reply of [
+		Promise.reject(Error("private engine text")),
+		Promise.resolve(undefined),
+		Promise.resolve({ componentGroups: "none" }),
+	]) {
+		const groups = componentGroups(() => reply);
+		await groups.ready;
+		assert.deepEqual(groups.current, []);
+	}
+	assert.equal(warn.mock.callCount(), 1);
+	assert.doesNotMatch(
+		JSON.stringify(warn.mock.calls[0].arguments),
+		/private engine text/,
+	);
+});

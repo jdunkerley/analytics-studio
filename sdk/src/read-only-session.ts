@@ -16,12 +16,24 @@ function results(graph: GraphSnapshot, snapshot: WorkflowSnapshot) {
 	}
 }
 
+/** Copy plain data, so that a caller changing its own copy cannot change the session. */
+function detach<T>(value: T): T {
+	if (typeof value !== "object" || value === null) return value;
+	const copy = Array.isArray(value)
+		? value.map(detach)
+		: Object.fromEntries(
+				Object.entries(value).map(([key, entry]) => [key, detach(entry)]),
+			);
+	return Object.freeze(copy) as T;
+}
+
 /** Show an evaluated snapshot as a session without edits. Use a fresh graph ID for each one. */
 export function readOnlySession(
 	graphId: string,
 	snapshot: WorkflowSnapshot,
 ): SessionCore {
-	const graph = immutableGraph(stepGraph(graphId, snapshot), 0);
+	const document = detach(snapshot);
+	const graph = immutableGraph(stepGraph(graphId, document), 0);
 	graphEdges(graph);
 	const open: SessionState = Object.freeze({
 		graph,
@@ -30,9 +42,9 @@ export function readOnlySession(
 			execution: true,
 			history: false,
 		}),
-		document: snapshot,
-		results: results(graph, snapshot),
-		logs: snapshot.logs,
+		document,
+		results: results(graph, document),
+		logs: document.logs,
 		connection: "open",
 		history: Object.freeze({ position: 0, canUndo: false, canRedo: false }),
 	});

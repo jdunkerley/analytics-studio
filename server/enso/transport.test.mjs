@@ -63,6 +63,11 @@ test("local project routes isolate owners, cap bodies and never forward client p
 		(await send("open", {}, { origin: "https://example.org" })).status,
 		403,
 	);
+	assert.equal((await send("open", { blank: "yes" })).status, 400);
+	assert.equal(
+		(await send("open", { blank: true, path: "unexpected" })).status,
+		400,
+	);
 	assert.equal((await send("open", { path: "unexpected" })).status, 400);
 	assert.equal((await send("open", { text: "x".repeat(70000) })).status, 413);
 	assert.equal(opened, 0);
@@ -98,6 +103,7 @@ test("local project routes isolate owners, cap bodies and never forward client p
 	assert.equal(rejection.status, "rejected");
 	assert.match(rejection.message, /ran.*preview/);
 	assert.match(rejection.message, /may have run again/);
+	assert.match(rejection.message, /external effects/i);
 	assert.equal(closed, 0);
 	assert.equal((await (await send("commit", edit)).json()).status, "committed");
 	assert.equal(
@@ -110,6 +116,36 @@ test("local project routes isolate owners, cap bodies and never forward client p
 		revision: 1,
 		context: { kind: "append", producer: { nodeId: "n", portId: "result" } },
 	};
+	const controls = {
+		key: "join",
+		feeds: [{ name: "right", nodeId: "lookup" }],
+	};
+	assert.equal((await send("discover", { ...query, controls })).status, 200);
+	assert.equal(
+		(
+			await send("discover", {
+				...query,
+				controls: { ...controls, draftName: "filtered" },
+			})
+		).status,
+		200,
+	);
+	for (const invalid of [
+		{ ...controls, draftName: 42 },
+		{ ...controls, expression: "bad" },
+		{ ...controls, feeds: [null] },
+		{ ...controls, feeds: [{ name: "left", nodeId: "1", code: "x" }] },
+	]) {
+		assert.equal(
+			(await send("discover", { ...query, controls: invalid })).status,
+			400,
+		);
+	}
+	assert.equal(
+		(await send("discover", { ...query, controls, search: { text: "x" } }))
+			.status,
+		400,
+	);
 	assert.equal((await send("discover", { ...query, path: "bad" })).status, 400);
 	assert.equal(
 		(
@@ -119,6 +155,24 @@ test("local project routes isolate owners, cap bodies and never forward client p
 			})
 		).status,
 		200,
+	);
+	assert.equal(
+		(
+			await send("discover", {
+				...query,
+				search: { text: "take", version: 1, offset: 0 },
+			})
+		).status,
+		200,
+	);
+	assert.equal(
+		(
+			await send("discover", {
+				...query,
+				search: { text: "take", path: "bad" },
+			})
+		).status,
+		400,
 	);
 	assert.deepEqual(await (await send("discover", query)).json(), {
 		kind: "components",
@@ -305,7 +359,7 @@ async function serve(t, routes) {
 	await once(server, "listening");
 	t.after(() => server.close());
 	const origin = "http://127.0.0.1:" + server.address().port;
-	const send = (path, token) =>
+	const send = (path, token, body = {}, signal) =>
 		fetch(origin + "/" + path, {
 			method: "POST",
 			headers: {
@@ -313,7 +367,8 @@ async function serve(t, routes) {
 				"x-studio-session": token,
 				"content-type": "application/json",
 			},
-			body: "{}",
+			body: JSON.stringify(body),
+			signal,
 		});
 	return send;
 }
@@ -695,4 +750,210 @@ test("saved Code can be read after a failed open without starting the project", 
 	assert.equal((await send("read", key, owner)).status, 200);
 	assert.equal(opens, 2);
 	await routes.close();
+});
+
+test("abandoned widget HTTP requests release their resolver without closing the owner", {
+	timeout: 4000,
+}, async (t) => {
+	const start = Promise.withResolvers(),
+		done = Promise.withResolvers();
+	const routes = projectRoutes(async () => ({
+		read: () => ({}),
+		discover: async (_, signal) => {
+			start.resolve(signal);
+			await done.promise;
+			return { kind: "conflict" };
+		},
+		close: async () => {},
+	}));
+	const send = await serve(t, routes),
+		token = randomUUID();
+	t.after(() => routes.close());
+	await send("open", token);
+	const abort = new AbortController();
+	const pending = send(
+		"discover",
+		token,
+		{
+			graphId: "g",
+			revision: 1,
+			context: { kind: "append", producer: { nodeId: "n", portId: "result" } },
+			controls: { key: "take", feeds: [] },
+		},
+		abort.signal,
+	).catch(() => {});
+	try {
+		const signal = await start.promise;
+		abort.abort();
+		assert.ok(signal);
+		if (!signal.aborted) await once(signal, "abort");
+		assert.equal((await send("status", token)).status, 200);
+	} finally {
+		done.resolve();
+		await pending;
+	}
+});
+test("status reports the current control generation", async (t) => {
+	const routes = projectRoutes(async () => ({
+		read: () => ({}),
+		controlVersion: "ready:7",
+		close: async () => {},
+	}));
+	const send = await serve(t, routes),
+		token = randomUUID();
+	t.after(() => routes.close());
+	await send("open", token);
+	assert.equal(
+		(await (await send("status", token)).json()).controlVersion,
+		"ready:7",
+	);
+});
+test("CSV commit keeps ownership and separate byte and edit limits", async (t) => {
+	const token = randomUUID(),
+		key = randomUUID();
+	const commits = [];
+	const routes = projectRoutes(async () => ({
+		read: () => ({}),
+		close: async () => {},
+		commit: (edit, file) => {
+			commits.push({ edit, file });
+			return { status: "committed" };
+		},
+	}));
+	const server = createServer(routes);
+	server.listen(0, "127.0.0.1");
+	await once(server, "listening");
+	t.after(async () => {
+		await routes.close();
+		server.close();
+	});
+	const origin = "http://127.0.0.1:" + server.address().port;
+	const headers = {
+		origin,
+		"x-studio-session": token,
+		"x-studio-project": key,
+	};
+	const edit = {
+		graphId: "g",
+		baseRevision: 0,
+		commands: [{ kind: "create", values: ["selected.csv"] }],
+	};
+	const csv = Buffer.from("SKU,Name\n" + "1,Bean\n".repeat(9800));
+	async function post(bytes, meta = {}, extra = {}) {
+		const line = JSON.stringify({
+			edit,
+			index: 0,
+			name: "selected.csv",
+			...meta,
+		});
+		return (
+			await fetch(origin + "/commit", {
+				method: "POST",
+				headers: {
+					...headers,
+					"content-type": "application/octet-stream",
+					...extra,
+				},
+				body: Buffer.concat([Buffer.from(line + "\n"), bytes]),
+			})
+		).status;
+	}
+	assert.equal(
+		(
+			await fetch(origin + "/open", {
+				method: "POST",
+				headers: { ...headers, "content-type": "application/json" },
+				body: "{}",
+			})
+		).status,
+		200,
+	);
+	assert.equal(await post(csv), 200);
+	assert.deepEqual(commits, [
+		{ edit, file: { index: 0, name: "selected.csv", bytes: csv } },
+	]);
+	assert.equal(await post(csv, {}, { "x-studio-session": randomUUID() }), 409);
+	assert.equal(await post(csv, {}, { "x-studio-project": randomUUID() }), 409);
+	assert.equal(await post(csv, { index: -1 }), 400);
+	assert.equal(await post(csv, { name: "x".repeat(70000) }), 413);
+	assert.equal(await post(Buffer.alloc(5 * 1024 * 1024 + 1)), 413);
+	assert.equal(commits.length, 1);
+});
+
+test("blank opens reach temporary projects only when editing is enabled", async (t) => {
+	const { temporaryProjects } = await import("./project.mjs");
+	for (const editable of [false, true]) {
+		const received = [];
+		const routes = projectRoutes(
+			temporaryProjects(async (_signal, _saved, _save, blank) => {
+				received.push(blank);
+				return { read: () => ({}), close: async () => {} };
+			}),
+			undefined,
+			editable,
+		);
+		const server = createServer(routes);
+		server.listen(0, "127.0.0.1");
+		await once(server, "listening");
+		t.after(async () => {
+			server.close();
+			await routes.close();
+		});
+		const origin = `http://127.0.0.1:${server.address().port}`;
+		const response = await fetch(origin + "/open", {
+			method: "POST",
+			headers: {
+				origin,
+				"content-type": "application/json",
+				"x-studio-session": randomUUID(),
+			},
+			body: JSON.stringify({ blank: true }),
+		});
+		assert.equal(response.status, editable ? 200 : 400);
+		assert.deepEqual(received, editable ? [true] : []);
+	}
+});
+
+test("an engine lost during a control query releases the project", async (t) => {
+	let closed = 0;
+	const project = {
+		disconnected: false,
+		read: () => ({}),
+		async discover() {
+			project.disconnected = true;
+			return { kind: "unavailable", message: "Argument controls unavailable." };
+		},
+		close: async () => {
+			closed++;
+		},
+	};
+	const routes = projectRoutes(async () => project);
+	const server = createServer(routes);
+	server.listen(0, "127.0.0.1");
+	await once(server, "listening");
+	t.after(async () => {
+		server.close();
+		await routes.close();
+	});
+	const origin = "http://127.0.0.1:" + server.address().port;
+	const token = randomUUID();
+	const send = (path, body) =>
+		fetch(origin + path, {
+			method: "POST",
+			headers: {
+				origin,
+				"content-type": "application/json",
+				"x-studio-session": token,
+			},
+			body: JSON.stringify(body),
+		});
+	assert.equal((await send("/open", {})).status, 200);
+	const response = await send("/discover", {
+		graphId: "g",
+		revision: 0,
+		context: { kind: "append", producer: { nodeId: "n", portId: "result" } },
+		controls: { key: "join", feeds: [] },
+	});
+	assert.equal(response.status, 409);
+	assert.equal(closed, 1);
 });
