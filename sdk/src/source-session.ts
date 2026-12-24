@@ -92,8 +92,7 @@ export function sourceSession(engine: WorkflowSession): SessionCore {
 		const next = engine.read();
 		// An earlier engine subscriber can act again, which announces the newest state first.
 		if (next === seen) return;
-		const card =
-			seen.pendingStepId !== undefined && seen.revision === next.revision;
+		const card = seen.pendingStepId !== undefined;
 		seen = next;
 		const applied = next.status === "applied";
 		// Newer text has superseded this Code, so its outcome must not show.

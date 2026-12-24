@@ -405,6 +405,9 @@ it("keeps typed text when the engine has been closed by its owner", async () => 
 	expect(await code.submit()).toEqual({ status: "conflict", revision: 0 });
 	expect(session.read()).toBe(before);
 	expect(before.draft?.source).toBe(changed);
+	// Closing projects the state again, so the text must really be kept.
+	session.close();
+	expect(session.read().draft?.source).toBe(changed);
 });
 it("never commits text that an engine subscriber put in its place", async () => {
 	const { session, engine, code } = open();
