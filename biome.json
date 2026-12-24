@@ -26,7 +26,7 @@
 							"options": {
 								"patterns": [
 									{
-										"group": ["@/test/**", "**/test/enso-double*"],
+										"group": ["@/test/**", "**/test/**"],
 										"message": "Only tests can import test doubles."
 									}
 								]
@@ -96,7 +96,7 @@
 										"message": "Use @/ imports across directories so layer checks apply."
 									},
 									{
-										"group": ["@/test/**", "**/test/enso-double*"],
+										"group": ["@/test/**", "**/test/**"],
 										"message": "Only tests can import test doubles."
 									}
 								]
@@ -162,7 +162,7 @@
 										"message": "Use @/ imports across directories so layer checks apply."
 									},
 									{
-										"group": ["@/test/**", "**/test/enso-double*"],
+										"group": ["@/test/**", "**/test/**"],
 										"message": "Only tests can import test doubles."
 									}
 								]
@@ -250,7 +250,7 @@
 										"message": "Only tests can import the contract suite."
 									},
 									{
-										"group": ["@/test/**", "**/test/enso-double*"],
+										"group": ["@/test/**", "**/test/**"],
 										"message": "Only tests can import test doubles."
 									}
 								]
@@ -278,7 +278,7 @@
 										"message": "Only tests can import the contract suite."
 									},
 									{
-										"group": ["@/test/**", "**/test/enso-double*"],
+										"group": ["@/test/**", "**/test/**"],
 										"message": "Only tests can import test doubles."
 									}
 								]

@@ -602,10 +602,13 @@ double lives in test code only, is never imported by the app, and reuses
 the shared wire planner and result validation. The ordinary build is
 unchanged. A test asserts that it still has no Enso entry.
 
-**Real Enso.** A double can drift from the server. The same suite therefore
-also runs against the real engine when `ENSO_BIN`, `ENSO_IDE_ROOT` and
-`STUDIO_ENSO_EDIT` are set. Slices 3 and 5 to 12 need that local run, and
-the existing live scenarios, recorded in their PRs.
+**Real Enso.** A double can drift from the server, so slices that touch Enso
+also need a local run against a real engine, recorded in their PRs. Slice 3
+comes before the interaction suite and follows its own
+[merge gate](#3-enso-adapter-and-test-double). From slice 4 the interaction
+suite also runs against the real engine when `ENSO_BIN`, `ENSO_IDE_ROOT` and
+`STUDIO_ENSO_EDIT` are set. Slices 5 to 12 need that run and the existing
+live scenarios.
 
 Existing browser tests stay. A test changes only where the table of visible
 differences says so, and the PR names it.
@@ -710,6 +713,9 @@ its own:
   can drift from it without a test failing.
 - It has no suggestions, and does not simulate a rollback that fails and ends
   the session (HTTP 503).
+- It answers Code that is identical to the current text with `unchanged`. The
+  real server never does, because it gives submitted Code new expression
+  identities and so always sees a different module.
 - Its logs are always empty, as the server's are. Log assertions therefore
   prove nothing for Enso.
 
@@ -724,42 +730,64 @@ During a Code run it is announced twice: first `lost` with the draft
 
 **Merge gate.** This slice does not merge until these have been exercised
 against a real engine. Nothing in the app uses the adapter yet, so opening
-Enso tables in Studio does not test it. There are three separate runs.
+Enso tables in Studio does not test it. There are three kinds of run. Ticked
+items were proven on 24 December 2026 with engine 2026.1.1-dev on Windows.
 
-_The existing UI_, which proves the client and server but not the adapter. Set
-`ENSO_BIN` and `ENSO_IDE_ROOT`, then run `e2e/enso.spec.ts` twice:
+_The adapter._ `src/enso-engine.test.ts` opens a project through
+`openEnsoSession`, the real client and the real server. It runs whenever
+`ENSO_BIN` and `ENSO_IDE_ROOT` are set, so `pnpm test` starts an engine too
+when they are exported. Without them it reports a skip. It enables editing and
+accepts consent itself, without `STUDIO_ENSO_EDIT`. Only its own fixed
+expressions run, on a disposable project, and it opens no port.
 
-- [ ] With `STUDIO_ENSO_EDIT=1`, for the two live editing scenarios.
-- [ ] With it unset, for the restricted preview.
+- [x] `create`, `configure` and `setInput` from real suggestions, checked by
+      the row counts they produce. No other test sends these through the
+      adapter.
+- [x] `results` present for every card after every edit.
+- [x] Undo and redo restore the values.
+- [x] An edit that Enso cannot evaluate, and one that runs but cannot be
+      previewed. Both keep the revision and values and give their own reason.
+- [x] Code that changes only whitespace is `committed` at the next revision.
 
-_The adapter_, with the same two variables set:
-`pnpm exec vitest run src/enso-engine.test.ts`. It opens a project through
-`openEnsoSession`, the real client and the real server. **It has never run
-against an engine**, so its own expectations may need correcting. Without the
-variables it reports a skip. It covers:
+The server runs inside Vitest there, with `window` and `fetch` replaced. That
+worked with this engine. If a later version fails while loading the Enso
+tooling, suspect this arrangement before the adapter. Externalise
+`server/enso` and the IDE checkout in the Vitest config, or run the server in
+its own process.
 
-- [ ] `create`, `configure` and `setInput` from real suggestions. No other
-      test sends these through the adapter. `setInput` is otherwise sent only
-      straight to the double. Discovery itself is covered by the request test,
-      but only against a double without suggestions.
-- [ ] `results` present for every card. The adapter expects each output to be
-      called `result`, as `server/enso/graph.mjs` names it.
-- [ ] An edit that Enso cannot evaluate keeps the revision and gives a reason.
-- [ ] Code that changes only whitespace. Record which answer arrives. The
-      server answers `unchanged` only if the module is identical byte for
-      byte, so `committed` with a new revision is more likely.
+_The existing UI_, which proves the client and server but not the adapter:
 
-_By hand_, by extending that test or calling the server, because each needs
-timing or a fault that the test does not create:
+- [x] `e2e/enso.spec.ts` with `STUDIO_ENSO_EDIT` unset, for the restricted
+      preview.
+- [ ] The same file with `STUDIO_ENSO_EDIT=1`, for the two live editing
+      scenarios. **Owner.** This opens the endpoint that runs any Enso code.
 
-- [ ] An edit that runs but whose preview fails, which keeps the revision and
-      shows the server's reason.
+_By hand._ **Owner.** Each needs timing or a fault that the test does not
+create. The recipes extend `src/enso-engine.test.ts` and have not been tried:
+
 - [ ] A rollback that fails, which ends the session as a lost connection.
-- [ ] Status checks during a run longer than five seconds.
-- [ ] A second write through the adapter while one runs, which is refused with
-      `conflict` and sends nothing. Separately, a second `/commit` sent
-      straight to the server, which answers "An edit is in progress."
-- [ ] Closing during a run, then reopening with the saved source.
+      Start an edit without awaiting it, then end the `enso` process that the
+      test started. The edit is `rejected` and `connection` becomes `lost`.
+- [ ] Status checks during a run longer than five seconds. Suspend that
+      process for about eight seconds during an edit, then resume it. The
+      session stays `pending` and `open`, and the edit commits.
+- [ ] A second write while one runs. Start one edit and call `commit` again.
+      The second returns `conflict` and sends nothing. Separately, keep the
+      headers of a request in the `fetch` stub and send a second `/commit` with
+      them. The server answers "An edit is in progress."
+- [ ] Closing during a run, then reopening. Start an edit, close the session
+      and call `openEnsoSession` again without reloading the modules. It
+      opens the last source that the server saved.
+
+Evidence, with cloud and database credentials removed from the environment
+and `STUDIO_ENSO_EDIT` unset. No engine process or temporary project was left
+behind by any run.
+
+| Command                                        | Time | Result                                               |
+| ---------------------------------------------- | ---- | ---------------------------------------------------- |
+| `pnpm exec vitest run src/enso-engine.test.ts` | 31 s | 1 passed                                             |
+| `pnpm test:server`                             | 59 s | 206 passed, none skipped                             |
+| `pnpm exec playwright test e2e/enso.spec.ts`   | 36 s | 1 passed, 2 skipped (they need `STUDIO_ENSO_EDIT=1`) |
 
 ### 4. Interaction suite on today's UI
 

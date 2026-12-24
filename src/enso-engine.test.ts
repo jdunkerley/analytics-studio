@@ -1,11 +1,21 @@
 // @vitest-environment node
-import type { GraphCommand, SessionCore } from "@analytics-studio/sdk";
+import { type GraphCommand, resultFor } from "@analytics-studio/sdk";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { requestInProcess } from "./test/enso-double";
 
-// Drives the adapter through the real server and a real Enso engine. It has
-// never run: no engine was available when it was written. Treat a first failure
-// as a question about this test as much as about the adapter.
+// Drives the adapter through the real client, the real server and a real Enso
+// engine. It runs whenever ENSO_BIN and ENSO_IDE_ROOT are set, so `pnpm test`
+// starts an engine too when they are exported.
+//
+// It enables editing and accepts consent itself, whatever STUDIO_ENSO_EDIT says.
+// That is safe here because only the fixed expressions below run, on a disposable
+// project, and no port is opened. server/enso/edit.test.mjs does the same.
+//
+// The server runs inside Vitest with `window` and `fetch` replaced. If it fails
+// while loading the Enso tooling (registerHooks in server/enso/graph.mjs, or the
+// Yjs paths in session.mjs), suspect this arrangement before the adapter. The way
+// out is to externalise server/enso and the IDE checkout in the Vitest config, or
+// to run the server in its own process.
 const engine = process.env.ENSO_BIN && process.env.ENSO_IDE_ROOT;
 
 it.skipIf(!engine)(
@@ -23,11 +33,15 @@ it.skipIf(!engine)(
 		vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
 			requestInProcess(routes, url, init),
 		);
+		// Closing allows the engine twelve seconds before its directory is removed.
 		onTestFinished(async () => {
-			await routes.close();
-			vi.unstubAllGlobals();
-			vi.unstubAllEnvs();
-		});
+			try {
+				await routes.close();
+			} finally {
+				vi.unstubAllGlobals();
+				vi.unstubAllEnvs();
+			}
+		}, 60_000);
 		const { providers } = await import("./projects");
 		const { openEnsoSession } = await import("./enso-session");
 		if (!providers.enso) throw Error("Missing local provider");
@@ -43,27 +57,47 @@ it.skipIf(!engine)(
 			nodeId: node(name).id,
 			portId: "result",
 		});
-		async function commit(command: GraphCommand) {
+		function value(name: string) {
+			const { graph, results } = session.read();
+			const preview = resultFor(graph, results, output(name));
+			return preview?.kind === "table" ? preview.rowCount : preview?.value;
+		}
+		function expectResults() {
+			const { graph, results } = session.read();
+			expect(results?.outputs.map((o) => o.output.nodeId).sort()).toEqual(
+				graph.nodes.map((n) => n.id).sort(),
+			);
+		}
+		function send(command: GraphCommand) {
 			const { graphId, revision } = session.read().graph;
-			const result = await session.commit({
+			return session.commit({
 				graphId,
 				baseRevision: revision,
 				commands: [command],
 			});
-			expect(result).toMatchObject({ status: "committed" });
-			expectResults(session);
+		}
+		async function commit(command: GraphCommand) {
+			expect(await send(command)).toMatchObject({ status: "committed" });
+			expectResults();
 		}
 		async function add(method: string, name: string, from: string, value = "") {
 			const { graphId, revision } = session.read().graph;
 			const producer = output(from);
-			const found = await session.discover({
-				graphId,
-				revision,
-				context: { kind: "append", producer },
-			});
-			if (found.kind !== "components") throw Error(JSON.stringify(found));
-			const component = found.components.find((d) => d.name === method);
-			if (!component) throw Error("No suggestion for " + method);
+			// Suggestions can still be refreshing, which the UI retries too.
+			const component = await vi.waitFor(
+				async () => {
+					const found = await session.discover({
+						graphId,
+						revision,
+						context: { kind: "append", producer },
+					});
+					if (found.kind !== "components") throw Error(JSON.stringify(found));
+					const match = found.components.find((d) => d.name === method);
+					if (!match) throw Error("No suggestion for " + method);
+					return match;
+				},
+				{ timeout: 60_000, interval: 1000 },
+			);
 			await commit({
 				kind: "create",
 				name,
@@ -72,14 +106,23 @@ it.skipIf(!engine)(
 				values: component.arguments.map((_, i) => (i ? "" : value)),
 			});
 		}
-		expectResults(session);
+		expectResults();
+		expect(value("trips")).toBe(4);
 
 		// Create, configure and rewire from the engine's own suggestions.
 		await add("take", "first", "trips", "2");
 		await add("take", "second", "trips", "3");
 		await add("row_count", "rows", "second");
-		const { parameters } = node("second");
-		if (!parameters) throw Error("No arguments for take");
+		expect(value("rows")).toBe(3);
+		// Argument metadata can arrive with a later status check.
+		const parameters = await vi.waitFor(
+			() => {
+				const found = node("second").parameters;
+				if (!found) throw Error("No arguments for take");
+				return found;
+			},
+			{ timeout: 30_000, interval: 500 },
+		);
 		await commit({
 			kind: "configure",
 			nodeId: node("second").id,
@@ -87,44 +130,47 @@ it.skipIf(!engine)(
 			producer: output("trips"),
 			values: parameters.arguments.map((_, i) => (i ? "" : "1")),
 		});
+		expect(value("rows")).toBe(1);
 		await commit({
 			kind: "setInput",
 			target: { nodeId: node("rows").id, portId: "self" },
 			binding: { kind: "connection", source: output("first") },
 		});
+		expect(value("rows")).toBe(2);
 		expect((await session.undo()).status).toBe("committed");
+		expect(value("rows")).toBe(1);
 		expect((await session.redo()).status).toBe("committed");
+		expect(value("rows")).toBe(2);
 
-		// A failed edit keeps the revision and says why.
-		const before = session.read();
-		const failed = await session.commit({
-			graphId: before.graph.graphId,
-			baseRevision: before.graph.revision,
-			commands: [
-				{
-					kind: "setExpression",
-					nodeId: node("rows").id,
-					expression: "first.no_such_method",
-				},
-			],
-		});
-		expect(failed).toMatchObject({ status: "rejected" });
-		expect(session.read().graph.revision).toBe(before.graph.revision);
-		expectResults(session);
+		// Neither kind of failure moves the revision, and each says what happened.
+		for (const [expression, reason] of [
+			["first.no_such_method", /could not evaluate/],
+			["[1, 2]", /could not preview/],
+		] as const) {
+			const { revision } = session.read().graph;
+			const result = await send({
+				kind: "setExpression",
+				nodeId: node("rows").id,
+				expression,
+			});
+			expect(result).toEqual({
+				status: "rejected",
+				message: expect.stringMatching(reason),
+			});
+			expect(session.read().graph.revision).toBe(revision);
+			expect(value("rows")).toBe(2);
+		}
 
-		// Record which answer Enso gives to a change of whitespace alone.
+		// Code always commits, because the server gives it new expression identities.
 		const { source } = session;
-		if (!source || !before.document) throw Error("Expected editable Code");
-		source.change(before.document.source + "\n");
-		const { status } = await source.submit();
-		console.info("Whitespace-only Code was answered with", status);
-		expect(["committed", "unchanged"]).toContain(status);
+		const { document, graph } = session.read();
+		if (!source || !document) throw Error("Expected editable Code");
+		source.change(document.source + "\n");
+		expect(await source.submit()).toMatchObject({
+			status: "committed",
+			revision: graph.revision + 1,
+		});
 		expect(session.read().draft).toBeUndefined();
+		expect(value("rows")).toBe(2);
 	},
 );
-function expectResults(session: SessionCore) {
-	const { graph, results } = session.read();
-	expect(results?.outputs.map((o) => o.output.nodeId).sort()).toEqual(
-		graph.nodes.map((n) => n.id).sort(),
-	);
-}
