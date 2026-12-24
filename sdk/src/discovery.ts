@@ -2,6 +2,41 @@ import type { EditPreview, GraphCommand, GraphEditor } from "./edits";
 import type { GraphSnapshot, PortRef } from "./graph";
 import type { ComponentInfo } from "./index";
 
+/** Dynamic controls resolved for individual arguments. Values are opaque adapter tokens. */
+export interface ArgumentControl {
+	readonly name: string;
+	/** Null leaves the basic editor in place. A message explains a failed resolution. */
+	readonly editor: ArgumentEditor | null;
+	readonly message?: string;
+	readonly dependencies?: readonly string[];
+	readonly searchable?: boolean;
+}
+export type ArgumentEditor = {
+	readonly label?: string;
+	readonly display?: "always" | "modified";
+} & (
+	| { readonly kind: "boolean" | "number" | "text" }
+	| {
+			readonly kind: "file";
+			/** Bare suffixes such as csv. Empty or * means no additional engine restriction. */
+			readonly extensions: readonly string[];
+	  }
+	| {
+			readonly kind: "list";
+			readonly itemDefault: string;
+			readonly item: ArgumentEditor | null;
+	  }
+	| {
+			readonly kind: "single" | "multiple";
+			readonly choices: readonly {
+				readonly label: string;
+				readonly value: string;
+				readonly groups?: readonly string[];
+				readonly parameters: readonly ArgumentControl[];
+			}[];
+	  }
+);
+
 /** Use key as the operationId together with the requested context. */
 export interface ComponentDescriptor extends ComponentInfo {
 	readonly label: string;

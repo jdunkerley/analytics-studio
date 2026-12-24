@@ -28,6 +28,7 @@ async function createView(t) {
 	const view = await openResults({
 		indexDoc,
 		contextId: crypto.randomUUID(),
+		snapshot: { entries: [] },
 		attach: () => provider,
 		on: () => () => {},
 	});
@@ -149,6 +150,118 @@ test(
 		} finally {
 			view.close();
 		}
+	},
+);
+test(
+	"asking for argument controls first leaves the previews their one reattach",
+	upstream,
+	async (t) => {
+		const { methodPointer } = await import("./discovery.mjs");
+		const { view, nodes, vis } = await createView(t);
+		const controls = view.widgets(nodes[0].id, {
+			name: "filter",
+			arguments: [],
+			[methodPointer]: { module: "M", definedOnType: "M.T" },
+		});
+		while (!vis.slots.size)
+			await new Promise((resolve) => setImmediate(resolve));
+		const encode = (value) => new TextEncoder().encode(JSON.stringify(value));
+		vis.recordResponse([...vis.slots.keys()][0], encode([]));
+		assert.deepEqual(await controls, []);
+		t.mock.timers.enable({ apis: ["setTimeout"] });
+		const read = view.read({ nodes });
+		const first = [...vis.slots.keys()];
+		t.mock.timers.tick(10000);
+		const second = [...vis.slots.keys()];
+		assert.ok(second.every((id) => !first.includes(id)));
+		for (const id of second) vis.recordResponse(id, encode(42));
+		assert.equal((await read).length, 2);
+	},
+);
+test(
+	"asking for argument controls first keeps previews able to reconnect",
+	upstream,
+	async (t) => {
+		const { methodPointer } = await import("./discovery.mjs");
+		const { view, nodes, provider, vis } = await createView(t);
+		const abort = new AbortController();
+		const controls = view.widgets(
+			nodes[0].id,
+			{
+				name: "filter",
+				arguments: [],
+				[methodPointer]: { module: "M", definedOnType: "M.T" },
+			},
+			abort.signal,
+		);
+		while (!vis.slots.size)
+			await new Promise((resolve) => setImmediate(resolve));
+		provider.synced = false;
+		provider.emit("connection-close");
+		assert.equal(view.closed, false);
+		abort.abort(Error("Moved on"));
+		await assert.rejects(controls, /Moved on/);
+		const read = view.read({ nodes });
+		provider.synced = true;
+		provider.emit("sync", true);
+		while (!vis.slots.size)
+			await new Promise((resolve) => setImmediate(resolve));
+		for (const id of vis.slots.keys())
+			vis.recordResponse(id, new TextEncoder().encode("42"));
+		assert.equal((await read).length, 2);
+		provider.emit("connection-close");
+		assert.equal(view.closed, true);
+	},
+);
+test(
+	"argument controls and previews load together and release their slots",
+	upstream,
+	async (t) => {
+		const { methodPointer } = await import("./discovery.mjs");
+		const { view, nodes, vis } = await createView(t);
+		const descriptor = {
+			name: "filter",
+			arguments: [{ label: "column" }],
+			[methodPointer]: { module: "M", definedOnType: "M.T" },
+		};
+		const answer = (id, value) =>
+			vis.recordResponse(id, new TextEncoder().encode(JSON.stringify(value)));
+		const added = async (start) => {
+			const before = new Set(vis.slots.keys());
+			const result = start();
+			while (vis.slots.size === before.size)
+				await new Promise((resolve) => setImmediate(resolve));
+			return {
+				result,
+				ids: [...vis.slots.keys()].filter((k) => !before.has(k)),
+			};
+		};
+		const controls = await added(() => view.widgets(nodes[0].id, descriptor));
+		const slot = vis.getSlot(controls.ids[0]);
+		assert.equal(slot.nodeExternalId, nodes[0].id);
+		assert.equal(slot.request.expression.name, "get_widget_json");
+		// A slow query for controls must not reject the previews an edit needs.
+		const previews = await added(() => view.read({ nodes }));
+		await assert.rejects(view.read({ nodes }), /read in progress/);
+		for (const id of previews.ids) answer(id, 42);
+		assert.equal((await previews.result).length, 2);
+		answer(controls.ids[0], [["column", { constructor: "Text_Input" }]]);
+		assert.deepEqual(await controls.result, [
+			{ name: "column", editor: { kind: "text" } },
+		]);
+		assert.equal(vis.slots.size, 0);
+		const abort = new AbortController();
+		const cancelled = await added(() =>
+			view.widgets(nodes[0].id, descriptor, abort.signal),
+		);
+		abort.abort(Error("Moved on"));
+		await assert.rejects(cancelled.result, /Moved on/);
+		const closing = await added(() => view.widgets(nodes[0].id, descriptor));
+		const reading = await added(() => view.read({ nodes }));
+		view.close();
+		await assert.rejects(closing.result, /session closed/);
+		await assert.rejects(reading.result, /session closed/);
+		assert.equal(vis.slots.size, 0);
 	},
 );
 test(
@@ -286,8 +399,18 @@ test("Studio reads real Enso Table and row_count values for their expression IDs
 	timeout: 180000,
 }, async () => {
 	const { createFixture } = await import("./fixture.mjs");
+	const { trackSource } = await import("./graph.mjs");
 	const { openSession } = await import("./session.mjs");
-	const fixture = await createFixture(engine);
+	const source = await trackSource(`from Standard.Base import all
+from Standard.Table import all
+
+main =
+    trips = Table.new [["Trips", [384, 212, 161, 98]], ["Station", ["North", "East", "West", "South"]]]
+    lookup = Table.new [["Region", ["North", "South"]], ["SKU", [10, 20]]]
+    count = trips.row_count
+    count + 0
+`);
+	const fixture = await createFixture(engine, undefined, source);
 	try {
 		const session = await openSession({ engine, project: fixture.project });
 		try {
@@ -307,6 +430,49 @@ test("Studio reads real Enso Table and row_count values for their expression IDs
 					)?.preview;
 				assert.equal(byName("count")?.value, 4);
 				assert.equal(byName("trips")?.rowCount, 4);
+				const trips = graph.nodes.find((n) => n.name === "trips");
+				const { discoverMethods } = await import("./discovery.mjs");
+				const context = {
+					kind: "append",
+					producer: { nodeId: trips.id, portId: trips.outputs[0].id },
+				};
+				const components = discoverMethods(session, graph, {
+					graphId: graph.graphId,
+					revision: 0,
+					context,
+				}).components;
+				const filter = components.find((c) => c.name === "filter");
+				assert.ok(filter);
+				const widgets = await view.widgets(trips.id, filter);
+				const column = widgets.find((w) => w.name === "column");
+				assert.equal(column.editor.kind, "single");
+				assert.ok(column.editor.choices.some((c) => c.label === "Station"));
+				assert.ok(
+					widgets
+						.find((w) => w.name === "filter")
+						.editor.choices.some((c) => c.value === "..Greater"),
+				);
+
+				const join = components.find((c) => c.name === "join");
+				const joinWidgets = await view.widgets(trips.id, join, undefined, {
+					ids: { right: graph.nodes.find((n) => n.name === "lookup").id },
+				});
+				const keys = joinWidgets
+					.find((w) => w.name === "on")
+					.editor.item.choices.find((c) => c.value === "..Equals").parameters;
+				const labels = (name) =>
+					keys.find((k) => k.name === name).editor.choices.map((c) => c.label);
+				assert.deepEqual(labels("right"), ["Region", "SKU"]);
+				assert.deepEqual(labels("left"), ["Trips", "Station"]);
+				assert.equal(
+					joinWidgets.find((w) => w.name === "on").editor.kind,
+					"list",
+				);
+				assert.ok(
+					joinWidgets
+						.find((w) => w.name === "join_kind")
+						.editor.choices.some((c) => c.value === "..Inner"),
+				);
 				assert.deepEqual(byName("trips").rows[0].cells, [384, "North"]);
 			} finally {
 				view.close();
