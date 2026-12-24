@@ -119,6 +119,23 @@ function follow(session: SessionCore) {
 		expect(last?.history).not.toEqual(before.history);
 	};
 }
+/** Check that one write landed although its evaluation failed, and says why. */
+function expectFailure(session: SessionCore, before: SessionState) {
+	const { graph, history, results, diagnostics = [] } = session.read();
+	expect(graph.revision).toBe(before.graph.revision + 1);
+	expect(history).toEqual({
+		position: before.history.position + 1,
+		canUndo: true,
+		canRedo: false,
+	});
+	expect(diagnostics).not.toHaveLength(0);
+	expect(results).toBeDefined();
+	for (const { nodeId, message } of diagnostics) {
+		expect(message.trim()).not.toBe("");
+		expect(graph.nodes.map((n) => n.id)).toContain(nodeId);
+		expect(results?.outputs.map((o) => o.output.nodeId)).not.toContain(nodeId);
+	}
+}
 /** Follow one write whose evaluation fails on a backend that commits it anyway. */
 function followFailure(session: SessionCore) {
 	const before = session.read();
@@ -131,22 +148,7 @@ function followFailure(session: SessionCore) {
 		stop();
 		checkAnnounced();
 		expect(landed).toBe(1);
-		const { graph, history, results, diagnostics = [] } = session.read();
-		expect(graph.revision).toBe(before.graph.revision + 1);
-		expect(history).toEqual({
-			position: before.history.position + 1,
-			canUndo: true,
-			canRedo: false,
-		});
-		expect(diagnostics).not.toHaveLength(0);
-		expect(results).toBeDefined();
-		for (const { nodeId, message } of diagnostics) {
-			expect(message.trim()).not.toBe("");
-			expect(graph.nodes.map((n) => n.id)).toContain(nodeId);
-			expect(results?.outputs.map((o) => o.output.nodeId)).not.toContain(
-				nodeId,
-			);
-		}
+		expectFailure(session, before);
 	};
 }
 /** Check that nothing was announced and the state object stayed the same. */
@@ -522,10 +524,13 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		expect((await session.commit(change)).status).toBe("committed");
 	});
 	it(`${name}: keeps newer text without a trace of the Code that failed before it`, async (test) => {
-		const { session, hold, code } = await open();
+		const { session, hold, code, abandonsCode, failedEvaluation } =
+			await open();
 		const { source } = session;
 		if (!source || !hold || !code)
 			return test.skip("This backend has no Code that runs.");
+		if (failedEvaluation === "commits" && !abandonsCode)
+			return test.skip("This backend commits a failed evaluation.");
 		const [first, second] = code();
 		const before = session.read();
 		const { fail } = hold();
@@ -544,6 +549,37 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		expect(after.document).toBe(before.document);
 		expect((await source.submit()).status).toBe("committed");
 		expect(session.read().document?.source).toBe(second);
+	});
+	it(`${name}: commits superseded Code that failed and keeps newer text free of its reason`, async (test) => {
+		const { session, hold, code, abandonsCode, failedEvaluation } =
+			await open();
+		const { source } = session;
+		if (!source || !hold || !code)
+			return test.skip("This backend has no Code that runs.");
+		if (failedEvaluation === "rejects" || abandonsCode)
+			return test.skip("This backend drops superseded Code that fails.");
+		const [first, second] = code();
+		const before = session.read();
+		const { fail } = hold();
+		source.change(first);
+		const landed = source.submit();
+		source.change(second);
+		fail();
+		expect(await landed).toMatchObject({
+			status: "committed",
+			revision: before.graph.revision + 1,
+		});
+		expectFailure(session, before);
+		const after = session.read();
+		expect(after.document?.source).toBe(first);
+		expect(after.draft).toEqual({
+			source: second,
+			baseRevision: after.graph.revision,
+			status: "editing",
+		});
+		expect((await source.submit()).status).toBe("committed");
+		expect(session.read().document?.source).toBe(second);
+		expect(session.read().diagnostics ?? []).toEqual([]);
 	});
 	it(`${name}: publishes Code it could not abandon and keeps newer text as a draft`, async (test) => {
 		const { session, hold, code, abandonsCode } = await open();
@@ -596,10 +632,13 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		expect(session.read().document?.source).toBe(first);
 	});
 	it(`${name}: shows why running Code failed after a discard, until it is discarded too`, async (test) => {
-		const { session, hold, code, abandonsCode } = await open();
+		const { session, hold, code, abandonsCode, failedEvaluation } =
+			await open();
 		const { source } = session;
 		if (!source || !hold || !code || abandonsCode)
 			return test.skip("This backend abandons running Code.");
+		if (failedEvaluation === "commits")
+			return test.skip("This backend commits a failed evaluation.");
 		const [first, second] = code();
 		const { fail } = hold();
 		source.change(first);
@@ -618,5 +657,39 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		source.discard();
 		expect(session.read().draft).toBeUndefined();
 		expect(canEdit(session.read())).toBe(true);
+	});
+	it(`${name}: commits running Code that failed after a discard, with its reason until it is undone`, async (test) => {
+		const { session, hold, code, abandonsCode, failedEvaluation } =
+			await open();
+		const { source } = session;
+		if (!source || !hold || !code || abandonsCode)
+			return test.skip("This backend abandons running Code.");
+		if (failedEvaluation === "rejects")
+			return test.skip("This backend rejects a failed evaluation.");
+		const [first, second] = code();
+		const before = session.read();
+		const { fail } = hold();
+		source.change(first);
+		const landed = source.submit();
+		source.change(second);
+		source.discard();
+		fail();
+		expect(await landed).toMatchObject({
+			status: "committed",
+			revision: before.graph.revision + 1,
+		});
+		expectFailure(session, before);
+		const after = session.read();
+		expect(after.document?.source).toBe(first);
+		expect(after.draft).toBeUndefined();
+		expect(canEdit(after)).toBe(true);
+		// The reason belongs to the document, so typing and discarding leave it alone.
+		source.change(second);
+		expect(session.read().diagnostics).toEqual(after.diagnostics);
+		source.discard();
+		expect(session.read().diagnostics).toEqual(after.diagnostics);
+		expect((await session.undo()).status).toBe("committed");
+		expect(session.read().document?.source).toBe(before.document?.source);
+		expect(session.read().diagnostics ?? []).toEqual([]);
 	});
 }
