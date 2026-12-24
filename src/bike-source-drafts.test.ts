@@ -506,3 +506,17 @@ it("recovers when an engine subscriber discards and runs the same text again", a
 	expect((await code.submit()).status).toBe("committed");
 	expect(session.read().document?.source).toBe(changed);
 });
+it("announces Code once when the engine's owner applies it during the run", async () => {
+	const { session, engine, code } = open();
+	engine.subscribe(() => {
+		if (engine.read().status === "draft") engine.apply();
+	});
+	code.change(changed);
+	let applied = 0;
+	session.subscribe(() => {
+		if (session.read().document?.source === changed) applied++;
+	});
+	await code.submit();
+	expect(applied).toBe(1);
+	expect(session.read().draft).toBeUndefined();
+});

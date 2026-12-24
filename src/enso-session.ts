@@ -36,6 +36,15 @@ function capabilities({
 	});
 }
 
+function sameDraft(a: SourceDraft | undefined, b: SourceDraft | undefined) {
+	return (
+		a?.source === b?.source &&
+		a?.status === b?.status &&
+		a?.baseRevision === b?.baseRevision &&
+		a?.diagnostic === b?.diagnostic
+	);
+}
+
 /** Open an Enso project and present it as a session. The connection keeps its own transport. */
 export async function openEnsoSession(
 	provider: Provider,
@@ -81,10 +90,14 @@ function present(
 
 	// Code that the server is running. It cannot be cancelled, only outlived.
 	let running = false;
-	let outcome: SourceResult | undefined;
+	// The server has moved on, so this page can no longer send Code.
+	let stranded = false;
+	// Each submission hears only about its own run.
+	let report: (outcome: SourceResult) => void = () => {};
 	const drafts = new DraftSession(
 		{
 			async applySource(source, baseRevision) {
+				const tell = report;
 				const { revision: before } = confirmed.graph;
 				try {
 					const result = await project.applySource(source, baseRevision, () => {
@@ -92,7 +105,7 @@ function present(
 						publish();
 					});
 					const { revision } = result;
-					outcome =
+					tell(
 						revision === before
 							? { status: "unchanged" }
 							: {
@@ -100,10 +113,12 @@ function present(
 									revision,
 									description: "Edit Code",
 									affected: [],
-								};
+								},
+					);
 					return result;
 				} catch (error) {
-					outcome = failure(error);
+					stranded = error instanceof SourceConflict;
+					tell(failure(error));
 					throw error;
 				} finally {
 					running = false;
@@ -120,8 +135,7 @@ function present(
 			source,
 			baseRevision: revision,
 			status:
-				revision !== confirmed.graph.revision ||
-				(status === "invalid" && outcome?.status === "conflict")
+				revision !== confirmed.graph.revision || stranded
 					? "conflict"
 					: status === "invalid"
 						? "invalid"
@@ -135,7 +149,7 @@ function present(
 		Object.freeze({
 			...confirmed,
 			draft: draft(),
-			pending: connection === "open" ? pending : undefined,
+			pending: closed() ? undefined : pending,
 			connection,
 			...(editable && { authorized: project.consent?.authorized === true }),
 		});
@@ -161,11 +175,15 @@ function present(
 	const leaveDrafts = drafts.subscribe(() => {
 		// The draft waits before consent and size checks. Show that only once it is sent.
 		if (syncing || (drafts.read().status === "pending" && !running)) return;
+		// Leaving text as it was, or discarding nothing, is not a change.
+		if (state.graph === confirmed.graph && sameDraft(state.draft, draft()))
+			return;
 		publish();
 	});
 	onLost(() => {
 		if (closed()) return;
 		connection = "lost";
+		pending = undefined;
 		publish();
 	});
 
@@ -228,8 +246,13 @@ function present(
 			if (closed() || state.pending) return conflict();
 			const { draft } = state;
 			if (!draft) return { status: "unchanged" };
-			if (draft.status === "conflict" || draft.status === "pending")
+			// A submission waits in the draft before it is sent, which the state does not show.
+			if (draft.status === "conflict" || drafts.read().status === "pending")
 				return conflict();
+			let outcome: SourceResult | undefined;
+			report = (result) => {
+				outcome = result;
+			};
 			await drafts.apply();
 			if (closed() || !outcome) return conflict();
 			// Newer text replaced the Code that failed, so its reason no longer applies.
@@ -248,7 +271,7 @@ function present(
 			source,
 			consent: {
 				authorize() {
-					if (closed()) return false;
+					if (connection !== "open") return state.authorized === true;
 					const before = state.authorized;
 					const granted = project.consent?.authorize() === true;
 					if (granted !== before) publish();
@@ -268,12 +291,22 @@ function present(
 			if (closed()) return { kind: "conflict" };
 			if (connection === "lost") return { kind: "unavailable", ...lost };
 			// The server treats an unknown query as an error that ends the session.
-			if (request.context.kind === "insert")
-				return {
-					kind: "unavailable",
-					message: "Enso projects cannot insert a step on a connection.",
-				};
-			return project.discovery.discover(request);
+			if (request.context.kind === "insert") {
+				const { graphId, revision } = confirmed.graph;
+				return request.graphId === graphId && request.revision === revision
+					? {
+							kind: "unavailable",
+							message: "Enso projects cannot insert a step on a connection.",
+						}
+					: { kind: "conflict" };
+			}
+			try {
+				return await project.discovery.discover(request);
+			} catch (error) {
+				// Closing cancels the request. Nothing was lost.
+				if (closed()) return { kind: "conflict" };
+				throw error;
+			}
 		},
 		async preview(edit) {
 			return refuse() ?? project.previewGraphEdit(edit);

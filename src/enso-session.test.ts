@@ -466,3 +466,117 @@ it("releases a project that could not open", async () => {
 	).rejects.toThrow("Could not open");
 	expect(project.close).toHaveBeenCalledOnce();
 });
+it("answers discovery with a conflict when closed while waiting for it", async () => {
+	const { session } = await open();
+	const { graphId, revision } = session.read().graph;
+	const query = session.discover({
+		graphId,
+		revision,
+		context: { kind: "source" },
+	});
+	session.close();
+	expect(await query).toEqual({ kind: "conflict" });
+});
+it("never gives a second submission the outcome of an earlier one", async () => {
+	const { session, code, server } = await openCode();
+	code.change(changed);
+	expect((await code.submit()).status).toBe("committed");
+	const { length } = server.requests;
+	code.change("x".repeat(65536));
+	const [first, second] = await Promise.all([code.submit(), code.submit()]);
+	expect(first.status).toBe("rejected");
+	expect(second).toEqual({ status: "conflict", revision: 1 });
+	expect(server.requests).toHaveLength(length);
+	expect(session.read().history.position).toBe(1);
+});
+it("keeps outcomes apart when a subscriber submits newer text as soon as it can", async () => {
+	const { session, code, server } = await openCode();
+	const { release } = server.hold();
+	code.change(changed);
+	const first = code.submit();
+	// Too large to send, so this submission settles before the first is read.
+	const large = "x".repeat(65536);
+	code.change(large);
+	let second: ReturnType<typeof code.submit> | undefined;
+	session.subscribe(() => {
+		if (session.read().draft?.status === "editing") second ??= code.submit();
+	});
+	release();
+	expect(await first).toMatchObject({ status: "committed", revision: 1 });
+	expect((await second)?.status).toBe("rejected");
+	expect(session.read().document?.source).toBe(changed);
+	expect(session.read().draft?.source).toBe(large);
+});
+it("treats a server conflict in Code as final until the project is reopened", async () => {
+	const { session, code, server } = await openCode();
+	code.change(changed);
+	server.conflict();
+	await code.submit();
+	code.discard();
+	expect(session.read().draft).toMatchObject({
+		status: "conflict",
+		diagnostic: expect.stringMatching(/Reopen the project/),
+	});
+	expect(canEdit(session.read())).toBe(false);
+	expect(session.read().connection).toBe("open");
+});
+it("announces a connection lost during a write once", async () => {
+	const { session, server } = await open();
+	server.disconnect();
+	const seen: unknown[] = [];
+	session.subscribe(() => {
+		const { connection, pending } = session.read();
+		seen.push([connection, pending?.kind]);
+	});
+	await session.commit(request(session, rename("orders")));
+	expect(seen).toEqual([
+		["open", "edit"],
+		["lost", undefined],
+	]);
+});
+it("does not ask for consent once the connection is lost", async () => {
+	const { session, server, confirm } = await open({ editable: true });
+	const { graphId, revision } = session.read().graph;
+	server.disconnect();
+	await session
+		.discover({ graphId, revision, context: { kind: "source" } })
+		.catch(() => {});
+	expect(session.read().connection).toBe("lost");
+	expect(session.consent?.authorize()).toBe(false);
+	expect(confirm).not.toHaveBeenCalled();
+});
+it("announces nothing when Code is unchanged or a discard removes nothing", async () => {
+	const { session, code, server } = await openCode();
+	const seen = watch(session);
+	const before = session.read();
+	code.change(original);
+	expect(session.read()).toBe(before);
+	const { release } = server.hold();
+	code.change(changed);
+	const submitted = code.submit();
+	const running = session.read();
+	code.discard();
+	code.change(changed);
+	expect(session.read()).toBe(running);
+	release();
+	await submitted;
+	expect(seen.map((s) => (s as unknown[])[1])).toEqual([
+		"editing",
+		"pending",
+		undefined,
+	]);
+});
+it("refuses stale insert discovery like any other", async () => {
+	const { session, server } = await open();
+	const { graphId, revision } = session.read().graph;
+	const context = {
+		kind: "insert",
+		target: { nodeId: "node-3", portId: "self" },
+	} as const;
+	for (const stale of [
+		{ graphId, revision: revision + 1, context },
+		{ graphId: "other", revision, context },
+	])
+		expect(await session.discover(stale)).toEqual({ kind: "conflict" });
+	expect(server.sent("discover")).toEqual([]);
+});

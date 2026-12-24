@@ -42,6 +42,16 @@ export function readingContract(name: string, create: Open<SessionCore>) {
 		])
 			expect(await session.discover(stale)).toEqual({ kind: "conflict" });
 	});
+	it(`${name}: resolves discovery that is under way when the session closes`, async () => {
+		const session = await open();
+		const { graphId, revision } = session.read().graph;
+		const context = { kind: "source" } as const;
+		const query = session.discover({ graphId, revision, context });
+		session.close();
+		// A local backend may have answered already. Nothing was lost, so nothing may reject.
+		await expect(query).resolves.toHaveProperty("kind");
+		expect(session.read().connection).toBe("closed");
+	});
 	it(`${name}: closes once, stays readable and refuses discovery`, async () => {
 		const session = await open();
 		const { graph } = session.read();
@@ -524,5 +534,29 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		expect((await landed).status).toBe("committed");
 		expect(session.read().draft).toBeUndefined();
 		expect(session.read().document?.source).toBe(first);
+	});
+	it(`${name}: shows why running Code failed after a discard, until it is discarded too`, async (test) => {
+		const { session, hold, code, abandonsCode } = await open();
+		const { source } = session;
+		if (!source || !hold || !code || abandonsCode)
+			return test.skip("This backend abandons running Code.");
+		const [first, second] = code();
+		const { fail } = hold();
+		source.change(first);
+		const failed = source.submit();
+		source.change(second);
+		source.discard();
+		fail();
+		const result = await failed;
+		if (result.status !== "rejected") throw Error(result.status);
+		expect(result.message.trim()).not.toBe("");
+		expect(session.read().draft).toMatchObject({
+			source: first,
+			status: "invalid",
+			diagnostic: result.message,
+		});
+		source.discard();
+		expect(session.read().draft).toBeUndefined();
+		expect(canEdit(session.read())).toBe(true);
 	});
 }

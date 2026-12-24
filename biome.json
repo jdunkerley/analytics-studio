@@ -17,6 +17,26 @@
 	},
 	"overrides": [
 		{
+			"includes": ["src/**", "!src/test/**", "!**/*.test.ts", "!**/*.test.tsx"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@/test/**", "**/test/enso-double"],
+										"message": "Only tests can import test doubles."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
 			"includes": ["src/ui/**"],
 			"linter": {
 				"rules": {
@@ -41,6 +61,10 @@
 									{
 										"group": ["../**"],
 										"message": "Use @/ imports across directories so layer checks apply."
+									},
+									{
+										"group": ["@/test/**", "**/test/enso-double"],
+										"message": "Only tests can import test doubles."
 									}
 								]
 							}
@@ -72,6 +96,10 @@
 									{
 										"group": ["../**"],
 										"message": "Use @/ imports across directories so layer checks apply."
+									},
+									{
+										"group": ["@/test/**", "**/test/enso-double"],
+										"message": "Only tests can import test doubles."
 									}
 								]
 							}
@@ -156,6 +184,10 @@
 									{
 										"group": ["@analytics-studio/sdk/session-contract"],
 										"message": "Only tests can import the contract suite."
+									},
+									{
+										"group": ["@/test/**", "**/test/enso-double"],
+										"message": "Only tests can import test doubles."
 									}
 								]
 							}
@@ -180,6 +212,10 @@
 									{
 										"group": ["@analytics-studio/sdk/session-contract"],
 										"message": "Only tests can import the contract suite."
+									},
+									{
+										"group": ["@/test/**", "**/test/enso-double"],
+										"message": "Only tests can import test doubles."
 									}
 								]
 							}

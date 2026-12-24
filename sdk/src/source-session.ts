@@ -189,7 +189,7 @@ export function sourceSession(engine: WorkflowSession): SessionCore {
 					message: result.diagnostic ?? "Evaluation failed",
 				};
 			if (result.status !== "draft") {
-				if (started) {
+				if (started && result.status !== "applied") {
 					// The run ended without an outcome, so stop waiting for one. A subscriber
 					// may have run the same text again, or the engine's owner closed it.
 					submitting = undefined;
