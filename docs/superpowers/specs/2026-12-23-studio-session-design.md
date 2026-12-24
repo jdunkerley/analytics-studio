@@ -385,6 +385,10 @@ waits for that answer, so that a call comes back before the edits that followed 
 undo or redo called while a step waits runs after it, in the order of the calls. Closing the
 session ends the wait with `conflict`. `history.canUndo` accounts for both.
 
+Before the first redo has landed, a second one does not wait. The backend answers it, normally
+with `conflict`, because one write runs at a time (rule 2). A backend that breaks that rule
+and accepts it can still bring back a later edit before the call.
+
 ### Code drafts
 
 ```ts
