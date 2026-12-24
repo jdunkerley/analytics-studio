@@ -302,6 +302,41 @@ it.each(["commit", "undo"] as const)(
 		expect(server.sent("commit")).toHaveLength(length);
 	},
 );
+it.each(["commit", "undo"] as const)(
+	"stays open when the server is busy with Code that the session did not send (%s)",
+	async (write) => {
+		await open();
+		const { providers } = await import("./projects");
+		const { connectEnso } = await import("./enso-session");
+		if (!providers.enso) throw Error("Missing local provider");
+		const server = ensoDouble();
+		vi.stubGlobal("fetch", server.fetch);
+		const { project, open: start } = connectEnso(providers.enso);
+		const session = await start();
+		onTestFinished(async () => {
+			session.close();
+			await server.stop();
+		});
+		await session.commit(request(session, rename("orders")));
+		// Until slice 9 the editor submits Code to the client directly.
+		const { release } = server.hold();
+		const running = project.applySource(changed, 1);
+		await vi.waitFor(() => expect(server.sent("commit")).toHaveLength(2));
+		expect(
+			write === "commit"
+				? await session.commit(request(session, rename("other")))
+				: await session.undo(),
+		).toEqual({ status: "rejected", message: "An edit is in progress." });
+		expect(session.read()).toMatchObject({
+			connection: "open",
+			pending: undefined,
+		});
+		release();
+		await running;
+		expect(session.read().document?.source).toBe(changed);
+		expect((await session.undo()).status).toBe("committed");
+	},
+);
 it("reports a conflict in Code that only the server can see and keeps the text", async () => {
 	const { session, code, server } = await openCode();
 	await session.commit(request(session, rename("orders")));

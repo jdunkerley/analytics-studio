@@ -493,6 +493,10 @@ function localProject(onLost?: () => void, project = tables): Project {
 				baseRevision: graph.revision,
 			});
 			if (data.status === "rejected") throw Error(data.message);
+			// The server also answers this while another write runs. Then it is still at the
+			// revision shown here, and nothing has moved on.
+			if (data.status === "conflict" && data.revision === graph.revision)
+				throw Error("An edit is in progress.");
 			if (data.status !== "committed")
 				throw new SourceConflict("Workflow changed. Try again.");
 			update(data);
