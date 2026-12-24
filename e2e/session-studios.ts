@@ -30,7 +30,7 @@ export interface Studio {
 	};
 	/** A component with a required input that nothing fills in. */
 	readonly call?: {
-		readonly component: Component;
+		readonly component: Component & Required<Pick<Component, "input">>;
 		readonly input: string;
 		/** What the result contains once the table itself is that input. */
 		readonly result: string;

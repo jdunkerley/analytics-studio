@@ -322,7 +322,7 @@ const interactions: readonly Interaction[] = [
 			await expect(card).toContainText(`Missing ${input}`);
 			const receiver = wire(table, {
 				card: component.card,
-				input: component.input ?? "table",
+				input: component.input,
 			});
 			const filled = wire(table, { card: component.card, input });
 			await expect
