@@ -77,7 +77,7 @@ One canvas and one card component serve every backend.
 | [graph.tsx](../src/features/workflow/graph.tsx)                         | Layout rules, wire drawing, input ports.                        |
 | [step-view.tsx](../src/features/workflow/step-view.tsx)                 | The card.                                                       |
 | [arguments.tsx](../src/features/workflow/arguments.tsx)                 | Argument widgets shown on a card.                               |
-| [calls.ts](../src/features/workflow/calls.ts)                           | Binds incomplete cards to the SDK call session.                 |
+| [calls.ts](../src/features/workflow/calls.ts)                           | Subscribes the canvas to its incomplete calls in the SDK.       |
 | [outputs.tsx](../src/features/workflow/outputs.tsx)                     | Output ports, drag to connect, connection choices.              |
 | [add-step.tsx](../src/features/workflow/add-step.tsx)                   | Component picker.                                               |
 | [component-browser.tsx](../src/features/workflow/component-browser.tsx) | Search, categories and favourites.                              |
@@ -102,18 +102,19 @@ debounced draft once the user has enabled live editing.
 The [SDK](../sdk/README.md) is framework-independent TypeScript. The
 interface should depend on nothing else to talk to an engine.
 
-| Module                                    | Contract                                                                             |
-| ----------------------------------------- | ------------------------------------------------------------------------------------ |
-| [graph.ts](../sdk/src/graph.ts)           | `GraphSnapshot`: nodes in dependency order, typed ports, bindings, capability flags. |
-| [edits.ts](../sdk/src/edits.ts)           | `GraphEdit`: a batch of commands against a base revision, with preview and commit.   |
-| [discovery.ts](../sdk/src/discovery.ts)   | `ComponentDescriptor`, argument metadata and contextual discovery.                   |
-| [arguments.ts](../sdk/src/arguments.ts)   | Argument values, feeds from other outputs and connection targets.                    |
-| [calls.ts](../sdk/src/calls.ts)           | `CallSession`: cards that are not yet complete enough to run.                        |
-| [results.ts](../sdk/src/results.ts)       | `GraphResults`: one preview per output, scoped to a graph revision.                  |
-| [table.ts](../sdk/src/table.ts)           | `TablePreview`: up to 100 rows plus a profile for each column.                       |
-| [session.ts](../sdk/src/session.ts)       | `WorkflowSession`: revisions, history and evaluation for a source-backed adapter.    |
-| [draft.ts](../sdk/src/draft.ts)           | `DraftSession`: Code drafts applied against the revision where editing began.        |
-| [structured.ts](../sdk/src/structured.ts) | `StructuredGraph`: a graph document with no source text and no execution.            |
+| Module                                                | Contract                                                                                              |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| [graph.ts](../sdk/src/graph.ts)                       | `GraphSnapshot`: nodes in dependency order, typed ports, bindings, capability flags.                  |
+| [edits.ts](../sdk/src/edits.ts)                       | `GraphEdit`: a batch of commands against a base revision, with preview and commit.                    |
+| [discovery.ts](../sdk/src/discovery.ts)               | `ComponentDescriptor`, argument metadata and contextual discovery.                                    |
+| [arguments.ts](../sdk/src/arguments.ts)               | Argument values, feeds from other outputs and connection targets.                                     |
+| [incomplete-calls.ts](../sdk/src/incomplete-calls.ts) | `IncompleteCalls`: cards that are not yet complete enough to run. Refreshes, queues and submits them. |
+| [studio-session.ts](../sdk/src/studio-session.ts)     | `SessionCore` and `StudioSession`: the interface that every backend is moving to.                     |
+| [results.ts](../sdk/src/results.ts)                   | `GraphResults`: one preview per output, scoped to a graph revision.                                   |
+| [table.ts](../sdk/src/table.ts)                       | `TablePreview`: up to 100 rows plus a profile for each column.                                        |
+| [session.ts](../sdk/src/session.ts)                   | `WorkflowSession`: revisions, history and evaluation for a source-backed adapter.                     |
+| [draft.ts](../sdk/src/draft.ts)                       | `DraftSession`: Code drafts applied against the revision where editing began.                         |
+| [structured.ts](../sdk/src/structured.ts)             | `StructuredGraph`: a graph document with no source text and no execution.                             |
 
 Three rules hold across the SDK.
 
@@ -174,7 +175,7 @@ route changes so a clean checkout can type-check immediately.
 5. If evaluation fails, the previous document stays in place. The Enso
    adapter restores the previous module, which can run it again.
 
-Cards that are missing a required argument stay in the `CallSession`.
+Cards that are missing a required argument stay in `IncompleteCalls`.
 They appear on the canvas but never reach the engine or the undo history
 until they are complete.
 

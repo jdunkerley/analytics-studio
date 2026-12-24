@@ -4,8 +4,14 @@
 canvas. Read one state with `read()`, follow it with `subscribe()` and send
 every change through `preview`, `commit`, `undo` and `redo`. All of them
 return promises, including on local backends. Expected outcomes resolve as
-results. Only `discover` can reject, when the backend does not answer. Check
-`connection` afterwards. If it is still `open`, the query can be sent again.
+results. Only `discover` and `controls` can reject, when the backend does not
+answer. Check `connection` afterwards. If it is still `open`, the query can be
+sent again.
+
+`commit`, `undo`, `redo` and `source.submit` answer `rejected` or `conflict` only
+if nothing was saved. `unknown` means that the reply was lost, or that the session
+closed first, and the backend may have saved the change. Open the project again to
+find out. `commit` refuses whatever `preview` refuses, so the preview is optional.
 
 The state holds the last confirmed graph with its document, results, history
 and capabilities. Drafts, writes in progress and lost connections appear
@@ -16,6 +22,17 @@ used at the moment. Never test which backend supplied a session.
 
 A session with `consent` runs code that the user wrote. `state.authorized`
 says whether they have agreed, and `consent.authorize()` asks them.
+
+A backend that can look up choices for an argument supplies `controls` and
+`argumentForm`. Ask on a user action, or unprompted unless `authorized` is false.
+Ask again whenever `state.controlVersion` changes.
+
+`createStudioSession(core)` adds what every backend shares. `calls` starts and
+edits cards that are not complete enough to run. It refreshes them when the graph
+moves on and submits them once nothing is missing. `state.calls` lists them beside
+the confirmed cards. `undo` and `redo` then take incomplete calls and confirmed
+edits in the order they were made. Pass a file as the value of an argument that takes
+one, and call `calls.hold(true)` while a run would interrupt the user.
 
 - `structuredSession(graph)` presents a `StructuredGraph`. It
   follows edits made directly on the graph too. An edit publishes before
@@ -47,7 +64,7 @@ it was. Set it to `commits` if the edit is kept, with a `diagnostics` entry and
 no result for each failed step. The suite can only check that choice when the
 fixture supplies `hold`. Supply `batch`
 only if the backend accepts several commands in one edit, `hold` if its
-writes wait, `code` if it has editable Code, `abandonsCode` if newer text or a discard
+writes wait, `lose` if the reply to a write can be lost, `code` if it has editable Code, `abandonsCode` if newer text or a discard
 abandons Code that is already running, and
 `released` if it holds something to release. Rules without
 their hook are reported as skipped. This entry point

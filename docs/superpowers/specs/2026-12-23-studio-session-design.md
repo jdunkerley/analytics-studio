@@ -134,6 +134,8 @@ export interface SessionState {
 	readonly connection: "open" | "lost" | "closed";
 	/** Whether the user has agreed to run code. Present only when the session has consent. */
 	readonly authorized?: boolean;
+	/** Changes when live choices have to be asked for again, even at the same revision. */
+	readonly controlVersion?: string;
 	readonly history: {
 		readonly position: number;
 		readonly canUndo: boolean;
@@ -230,6 +232,13 @@ export interface SessionCore {
 	readonly source?: SourceDrafts;
 	/** Present when committing runs code the user wrote. A commit asks for it first, however it was started. */
 	readonly consent?: { authorize(): boolean };
+	/** Live choices for a card's arguments. Can run the user's code. */
+	controls?(
+		request: ControlRequest,
+		signal?: AbortSignalLike,
+	): Promise<ControlResult>;
+	/** Map a nested editor from `controls` to a form. Runs nothing. */
+	argumentForm?: GraphDiscovery["argumentForm"];
 	readonly files?: SessionFiles;
 	close(): void;
 }
@@ -255,7 +264,15 @@ inside adapters and by `discoverGraph`.
 
 ### Edit results
 
-`EditFailure` gains one optional field.
+`EditResult` gains a status, and `EditFailure` one optional field.
+
+```ts
+/** The edit was sent but no answer came, so the backend may have saved it. */
+| { readonly status: "unknown"; readonly message: string }
+```
+
+A preview never returns `unknown`, because it sends nothing. Only opening the
+project again shows whether an edit with this status was saved.
 
 ```ts
 | {
@@ -313,23 +330,45 @@ locally from its capabilities and never sends them to the server.
 ```ts
 export interface CallActions {
 	/** Resolves with the card to focus: the committed node, or the waiting call. */
-	start(choice: ComponentDescriptor): Promise<string>;
-	change(id: string, argument: number, value: string): Promise<string>;
+	start(choice: CallChoice): Promise<string>;
+	/** A file is the value of an argument that takes one. `live` marks a live choice. */
+	change(
+		id: string,
+		argument: number,
+		value: string | ArgumentFile["file"],
+		options?: { readonly live?: boolean },
+	): Promise<string>;
+	/** Rename a waiting call. */
 	rename(id: string, name: string): Promise<string>;
 	/** Escape on a rejected value. Returns the restored value, if any. */
 	cancelArgument(id: string, argument: number): string | undefined;
 	discard(id: string): void;
 	/** Argument slots that accept this output, including on waiting calls. */
 	targets(producer: PortRef): readonly TargetChoice[];
+	/** Keep complete calls queued while the user builds something a run would interrupt. */
+	hold(held: boolean): void;
+}
+
+export interface CallState {
+	/** Every card with arguments. Confirmed cards come first and waiting calls last. */
+	readonly cards: readonly CallDraft[];
+	/** Cards whose values are not confirmed: incomplete, queued, running or refused. */
+	readonly drafts: readonly CallDraft[];
+	/** Calls that undo or a discard took away. */
+	readonly removed: readonly CallDraft[];
+	/** The card whose edit is running. */
+	readonly pending?: string;
+	/** Nodes that calls created, with the live choices each was created from. */
+	readonly created: ReadonlyMap<string, CallDraft["liveChoices"]>;
 }
 ```
 
-`CallState` lists every card with arguments, both confirmed and waiting,
-with its values, error, missing arguments and whether it is updating. The
+A card holds its values and its error. `missingArguments` says what it lacks. The
 logic comes from `CallSession` and from the effects in `useCalls`
 (refreshing choices, retrying discovery, submitting when complete). It
 moves into the SDK without behaviour changes. `useCalls` becomes a
-subscription. Text typed but not yet submitted stays in the component.
+subscription. Text typed but not yet submitted stays in the component. An action
+does nothing while `canEdit` is false or another call is running.
 
 `StudioSession.undo()` keeps the existing position rules. Each incomplete call
 remembers the confirmed history position at which it was started. `undo()`
@@ -411,15 +450,19 @@ The contract suite checks each rule against every adapter.
    returns `conflict` and changes nothing.
 2. **One write at a time.** `commit`, `undo` and `redo` return `conflict`
    while `canEdit` is false for a pending write or a draft. After a lost
-   connection they return `rejected` with the reconnect message. After
-   `close` they return `conflict`.
+   connection they return `rejected` with the reconnect message, because nothing
+   is sent. After `close` they return `conflict`. A `commit` refuses whatever
+   `preview` refuses, for the same reason, so a caller may skip the preview.
 3. **No throwing for expected outcomes.** Actions resolve with a result.
-   Only `discover` may reject, when the backend does not answer. A backend
+   Only `discover` and `controls` may reject, when the backend does not answer or
+   the caller aborts. A backend
    that treats this as the end of the session publishes
    `connection: "lost"` first. It does not have to, because a brief fault
    should not end a session. The session then stays open and the same query
    can be sent again.
-4. **Atomicity.** A **rejected** commit leaves the document and history as they
+4. **Atomicity.** `rejected` and `conflict` say that nothing was saved. A write that
+   was sent and never answered is `unknown` instead, for commits, history and Code
+   alike. The state keeps the last confirmed document. A **rejected** commit leaves the document and history as they
    were. It may advance the revision, and then reports `restored`. A backend
    may instead commit an edit whose evaluation failed. The new document then
    has diagnostics and no result for the failed steps. Steps that the failure
@@ -431,7 +474,8 @@ The contract suite checks each rule against every adapter.
    it holds. A backend may reject edits with more than one command, as Enso
    does. Undo and redo
    produce a new revision and keep node IDs. With nothing to restore they
-   return `unchanged`.
+   return `unchanged`. A `StudioSession` that takes back an incomplete call
+   keeps its revision, because the document did not change.
 7. **Results.** `results` always matches `graph.revision`, or is absent.
    A malformed result set is absent and never throws from `read`.
 8. **Late replies.** A reply for a superseded, discarded or closed request
@@ -451,7 +495,9 @@ The contract suite checks each rule against every adapter.
 9. **Observers.** A throwing subscriber cannot stop a commit or starve
    other subscribers.
 10. **Close.** `close` is idempotent, ends notifications and releases the
-    backend once. The host that closes a session owns the change to
+    backend once. A write that it interrupts resolves with `conflict` if the
+    backend abandons it, as Bike does. It resolves with `unknown` if the backend
+    may still save it, as Enso may. The host that closes a session owns the change to
     `connection: "closed"`. Subscribers are not told, so other views must
     not wait for it.
 
@@ -540,6 +586,7 @@ is how Structured cards keep their current look on the shared card.
 | Evaluation fails on Bike       | The previous document returns at the next revision, with a log entry.                                                                                                                         |
 | Discovery not ready            | `unavailable` with `retryable` keeps today's retry timing.                                                                                                                                    |
 | Discovery gets no answer       | `discover` rejects and the menu offers a retry. The session stays open unless the backend publishes `lost`.                                                                                   |
+| Reply to an edit lost          | `unknown` with the reopen message. The card keeps its value. The project may have changed, which reopening shows.                                                                             |
 | Connection lost                | State becomes `lost`. Results are marked stale, edits are blocked, and drafts and incomplete calls stay readable. The reopen message is unchanged.                                            |
 | Project cannot open            | The host shows the provider's message and **Retry**. Enso also shows its last saved Code.                                                                                                     |
 | Invalid Code                   | The draft becomes `invalid` with a diagnostic. Escape restores confirmed text.                                                                                                                |
@@ -616,9 +663,10 @@ requires:
 that opens a session. `editingContract` takes one that opens a fixture: the
 session, edits that should succeed or be refused, and an optional
 multi-command batch. Either may be asynchronous. Together they check every
-contract rule. A fixture can also pause a write and count releases, which
-enables the rules for waiting writes, late replies and closing. Rules
-whose hook is missing are reported as skipped. Each fixture declares whether
+contract rule. A fixture can also pause a write, lose its reply and count
+releases, which enables the rules for waiting writes, unknown outcomes, late
+replies and closing. Structured, Bike and Enso also run it wrapped in
+`createStudioSession`. Rules whose hook is missing are reported as skipped. Each fixture declares whether
 a failed evaluation `rejects` or `commits` (rule 4), which selects the matching
 tests. The suite can only check that declaration when the fixture can pause a
 write. Every current backend declares `rejects`. The `commits` form is proven
@@ -793,10 +841,12 @@ the module that Enso tables opens with. Everything else is its own:
 - The busy flag, history stacks, reply shapes, history conflicts, status refresh
   and the loop that attaches arguments and compatible sources to cards are a hand
   copy of `openProject` in `server/enso/project.mjs`. They can drift from it
-  without a test failing. Its control version never changes.
+  without a test failing.
+- Since slice 5 a query for live argument choices goes through the server's own
+  `controlQueries`. Only the engine's answer is simulated: none, unless a test
+  offers some. A test that refreshes the suggestions gets a new control version.
 - It rejects an edit that carries a file, after the server's own code has read
-  the upload. It opens the blank project with the same sample, and answers a
-  query for live argument choices with none.
+  the upload. It opens the blank project with the same sample.
 - It offers those five methods and two more to browse, with hand copies of their
   real signatures and groups. The copies leave out options that the real methods
   have, and can drift from the libraries without a test failing. Like the engine
@@ -814,9 +864,9 @@ settling, a `change()` made in a promise continuation announces the newer text
 as `conflict` at the old revision, and then corrects it to `editing`. Typing
 arrives as its own task, so it cannot fall into that gap.
 
-Accepted limit: an acknowledgement that is lost on the way is reported as
-`rejected` and the connection as `lost`, although the server may have saved the
-edit. Reopening the project shows what was saved. Slice 5 must tell the two apart.
+An acknowledgement that is lost on the way is reported as `unknown` and the
+connection as `lost`, because the server may have saved the edit. Slice 3 reported
+it as `rejected`. [Slice 5](#5-incomplete-calls-in-the-session) told the two apart.
 
 Losing the connection is announced once during a card edit or history step.
 During a Code run it is announced twice: first `lost` with the draft
@@ -932,8 +982,8 @@ What today's UI showed that the list of interactions did not say:
 - On Enso the picker opens before its components arrive, and then moves the focus
   to search. An Enter meant for **Connect to an input…** can add a component
   instead. Slice 7 must keep the focus where the user put it.
-- The double offers no live argument choices and stores no files, so the card
-  controls for those stay covered by `e2e/enso.spec.ts` alone.
+- The double offers no live argument choices in the browser and stores no files, so
+  the card controls for those stay covered by `e2e/enso.spec.ts` alone.
 
 All of it runs in the existing CI job. Measured locally with the two workers that
 CI uses, `pnpm e2e` went from 72 and 70 seconds to 107, for 47 more tests
@@ -988,13 +1038,51 @@ use them through the client today and must keep them.
   until the committed card replaces the draft.
 
 Make the contract distinguish a confirmed rejection from an outcome that is
-unknown until the project is reopened. Today a write on Enso whose
-acknowledgement is lost is reported as `rejected`, although the server may have
-saved it. An edit interrupted by `close` returns `conflict` even when the server
-saved it. Nobody can act on that result, so it may stay, but the rule must say so.
+unknown until the project is reopened. Before this slice a write on Enso whose
+acknowledgement was lost was reported as `rejected`, although the server may have
+saved it. An edit interrupted by `close` returned `conflict` even when the server
+saved it.
 
-Decide here whether undo and redo should report `affected` nodes, which are
-empty until then, and whether sessions need a hook for subscriber errors.
+Decisions made in this slice:
+
+- **Undo and redo leave `affected` empty.** Nothing uses it, and no backend knows
+  it: Enso's server sends an empty list. A caller that needs it can compare the graph
+  before and after. Taking back an incomplete call answers `committed` at the
+  current revision, because the document did not change.
+- **Sessions have no hook for subscriber errors.** A failing subscriber is isolated
+  by rule 9. A host that wants to report one can catch it in its own listener.
+  `WorkflowSession` keeps the optional callback it has.
+- **`change` accepts the file as the value.** The SDK sets the `selectedFile`
+  placeholder and the attachment itself, so a file without its placeholder, or the
+  reverse, cannot be sent. `{ live: true }` marks a value from a live list.
+  `CallState.created` keeps those choices for the node that replaced the call.
+- **`start` takes a `CallChoice` for now.** Pickers hold that today, with the
+  producer as a node ID. Slice 7 narrows it to a descriptor with `producer`.
+- **`hold` is part of `CallActions`.** A queued call must not run while the user
+  builds a condition, has a form open or connects a wire. Only the UI knows that.
+- **Live choices are two members of the session and one of its state.**
+  `controls` and `argumentForm` keep their signatures from `GraphDiscovery`.
+  `controlUpdates` becomes `state.controlVersion`, so there is still one way to hear
+  about a change. `automaticControls` is not carried, because `state.authorized`
+  already answers it: ask unprompted unless it is false. Resolving and encoding stay
+  in the adapter. A new version can be announced just after the graph it belongs to.
+- **A lost reply is a status, not a flag on `rejected`.** A caller that checks for
+  `rejected` must not mistake one for the other. Any failure after Enso's request was
+  sent counts, including an error reply that ends the session. That can call a
+  refused edit `unknown`, but never the reverse.
+- **An interrupted write is `unknown` too** where the backend may still save it. A
+  contract fixture that supplies `lose` declares such a backend.
+- **Calls commit without a preview**, so that a local backend applies them in the
+  same event. Rule 2 therefore requires a commit to refuse what its preview refuses.
+  The Enso adapter now does so before it sends anything or asks for consent.
+- **Waiting calls refresh only while `canEdit` is true**, because Bike answers
+  discovery with `conflict` until then.
+
+The canvas does not receive a session until slice 6. Until then `useCalls` gives the
+same SDK class its props through `canvas-backend.ts`, which slice 6 deletes. History
+on the canvas and live choices on cards still use the old props. The rules for both
+already exist on `StudioSession` and in the Enso adapter, and only tests use them
+there.
 
 ### 6. Cards, history and deletion
 
@@ -1006,6 +1094,7 @@ edit or undo. Today the session stays open and `canEdit` stays true, although
 every later edit would conflict too.
 
 - [ ] Rename, expression, undo, redo and delete use one path.
+- [ ] `canvas-backend.ts` is gone. Cards ask the session for live choices.
 - [ ] `step-edit.tsx` has no property tests.
 - [ ] Rows 6 and 11 of the table hold on all three. The interaction suite also
       checks expressions for row 11.
@@ -1014,7 +1103,8 @@ every later edit would conflict too.
 ### 7. Pickers and wires
 
 Depends on 6. `AddStep` and `Outputs` use asynchronous discovery only.
-Adds `ComponentDescriptor.producer`.
+Adds `ComponentDescriptor.producer`, which `calls.start` then takes instead of a
+`CallChoice`.
 
 Decide here what discovery answers while `canEdit` is false. Bike returns
 `conflict`, because its engine hides the graph. Enso asks the server.
