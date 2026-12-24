@@ -1,11 +1,4 @@
-import {
-	createStudioSession,
-	type Step,
-	StructuredGraph,
-	type StudioSession,
-	sourceSession,
-	structuredSession,
-} from "@analytics-studio/sdk";
+import type { Step, StudioSession } from "@analytics-studio/sdk";
 import {
 	act,
 	fireEvent,
@@ -13,9 +6,8 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { expect, it, onTestFinished, vi } from "vitest";
-import { bikeEngine } from "@/test/bike-fixture";
-import { ensoDouble } from "@/test/enso-double";
+import { expect, it, vi } from "vitest";
+import { openBike, openEnso, openStructured } from "@/test/real-sessions";
 import { StepEdit } from "./step-edit";
 import { useStudio } from "./studio";
 
@@ -35,43 +27,6 @@ const rename = (card: string, refused: string): Edit => ({
 	reads: ["first", "second"],
 	refused,
 });
-async function enso() {
-	vi.resetModules();
-	vi.stubEnv("STUDIO_LOCAL", "1");
-	const server = ensoDouble({
-		source: "trips = table\nrest = trips.drop 2",
-	});
-	vi.stubGlobal("fetch", server.fetch);
-	const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
-	const { providers } = await import("@/projects");
-	const { openEnsoSession } = await import("@/enso-session");
-	if (!providers.enso) throw Error("Missing local provider");
-	const session = createStudioSession(await openEnsoSession(providers.enso));
-	onTestFinished(async () => {
-		session.close();
-		await server.stop();
-		confirm.mockRestore();
-		vi.unstubAllGlobals();
-		vi.unstubAllEnvs();
-	});
-	return { session, server, confirm };
-}
-function bike() {
-	const { engine, hold } = bikeEngine();
-	const session = createStudioSession(sourceSession(engine));
-	return { session, hold };
-}
-async function structured() {
-	const graph = StructuredGraph.create("structured");
-	const session = createStudioSession(structuredSession(graph));
-	for (const [revision, name] of ["table", "other"].entries())
-		await session.commit({
-			graphId: "structured",
-			baseRevision: revision,
-			commands: [{ kind: "create", operationId: "table", name, values: [] }],
-		});
-	return { session };
-}
 type Open = () =>
 	| { readonly session: StudioSession }
 	| Promise<{ readonly session: StudioSession }>;
@@ -90,10 +45,10 @@ const ensoExpression: Edit = {
 };
 // Each project behind its real adapter. Structured has no expressions.
 const cases: [string, Open, Edit][] = [
-	["Bike", bike, rename("minimum", "busy")],
+	["Bike", openBike, rename("minimum", "busy")],
 	[
 		"Bike",
-		bike,
+		openBike,
 		{
 			field: "expression",
 			card: "total",
@@ -102,9 +57,9 @@ const cases: [string, Open, Edit][] = [
 			refused: 'sum(nothing, column="Trips")',
 		},
 	],
-	["Structured", structured, rename("table", "other")],
-	["Enso", enso, ensoName],
-	["Enso", enso, ensoExpression],
+	["Structured", openStructured, rename("table", "other")],
+	["Enso", openEnso, ensoName],
+	["Enso", openEnso, ensoExpression],
 ];
 
 function Card({
@@ -223,7 +178,7 @@ for (const [project, open, edit] of cases) {
 for (const edit of [ensoName, ensoExpression]) {
 	const { field, values, refused } = edit;
 	it(`${field}: asks for consent when the field is left, and keeps the text if it is declined`, async () => {
-		const project = await enso();
+		const project = await openEnso();
 		project.confirm.mockReturnValue(false);
 		const { input, type, leave } = show(project, edit);
 		type(values[0]);
@@ -238,7 +193,7 @@ for (const edit of [ensoName, ensoExpression]) {
 		expect(project.server.sent("commit")).toEqual([]);
 	});
 	it(`${field}: says that an edit without an answer may have been saved, and keeps saying it`, async () => {
-		const project = await enso();
+		const project = await openEnso();
 		const { input, type, enter } = show(project, edit);
 		project.server.disconnect();
 		type(values[0]);
@@ -253,7 +208,7 @@ for (const edit of [ensoName, ensoExpression]) {
 		expect(project.server.sent("commit")).toHaveLength(1);
 	});
 	it(`${field}: replaces an old refusal once the connection is lost`, async () => {
-		const project = await enso();
+		const project = await openEnso();
 		const { type, enter } = show(project, edit);
 		type(refused);
 		await enter();
@@ -275,7 +230,7 @@ for (const edit of [ensoName, ensoExpression]) {
 	});
 }
 it("retries in place after a failed evaluation, which moves the revision on", async () => {
-	const project = bike();
+	const project = openBike();
 	const { type, enter, trigger } = show(project, rename("minimum", "busy"));
 	const { fail } = project.hold();
 	type("limit");
