@@ -1,6 +1,7 @@
 import {
 	type ComponentContext,
 	type ComponentDescriptor,
+	editProblem,
 	type GraphCommand,
 	type GraphNode,
 	type PortRef,
@@ -21,7 +22,7 @@ import { createPortal } from "react-dom";
 import { FileSlot, LeaveGuard } from "@/features/shell/shell";
 import { projectLimit } from "@/import-table";
 import { ComponentBrowser } from "./component-browser";
-import { request, submit } from "./graph-edit";
+import { request } from "./graph-edit";
 import { useOpenSession } from "./studio";
 import { WorkflowCanvas } from "./workflow-canvas";
 
@@ -232,17 +233,13 @@ export function StructuredProject({ active }: { active: boolean }) {
 		return [];
 	}
 	async function commit(command: GraphCommand) {
-		if (locked) return;
+		if (locked || !session) return;
 		setBusy(true);
-		try {
-			await submit(editor, request(graph, command));
-			show(undefined);
-			report("");
-		} catch (e) {
-			report(e instanceof Error ? e.message : "Edit failed.");
-		} finally {
-			setBusy(false);
-		}
+		const problem = editProblem(await session.commit(request(graph, command)));
+		setBusy(false);
+		if (problem) return report(problem);
+		show(undefined);
+		report("");
 	}
 	function action(
 		title: string,
