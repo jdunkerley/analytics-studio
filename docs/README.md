@@ -23,6 +23,7 @@ table says so.
 | 2026-12-21 | [Enso function inputs](superpowers/specs/2026-12-21-enso-function-inputs-design.md)       | Delivered. Its setup form was replaced by Inline argument widgets.                                                                                      |
 | 2026-12-21 | [Inline argument widgets](superpowers/specs/2026-12-21-inline-argument-widgets-design.md) | Mostly delivered. Shared components still branch on the session shape. Password binding is unavailable.                                                 |
 | 2026-12-21 | [Theme dropdown](superpowers/specs/2026-12-21-theme-dropdown-design.md)                   | Delivered.                                                                                                                                              |
+| 2026-12-23 | [One session interface](superpowers/specs/2026-12-23-studio-session-design.md)            | Approved. Being delivered in slices under #82.                                                                                                          |
 
 ## Experiments
 

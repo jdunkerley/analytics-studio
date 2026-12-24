@@ -4,7 +4,8 @@
 canvas. Read one state with `read()`, follow it with `subscribe()` and send
 every change through `preview`, `commit`, `undo` and `redo`. All of them
 return promises, including on local backends. Expected outcomes resolve as
-results. Only an unreachable backend rejects, and only from `discover`.
+results. Only `discover` can reject, when the backend does not answer. Check
+`connection` afterwards. If it is still `open`, the query can be sent again.
 
 The state holds the last confirmed graph with its document, results, history
 and capabilities. Drafts, writes in progress and lost connections appear
@@ -16,7 +17,7 @@ used at the moment. Never test which backend supplied a session.
 - `structuredSession(graph)` presents a `StructuredGraph`. It
   follows edits made directly on the graph too. An edit publishes before
   `commit` returns, so it never appears as pending.
-- `readOnlySession(graphId, snapshot)` presents an evaluated snapshot. List
+- `readOnlySession(graphId, snapshot)` presents a copy of an evaluated snapshot. List
   steps in dependency order and pass a fresh graph ID for each session. It
   throws if a wire refers to a missing or later step.
 
@@ -194,7 +195,10 @@ new document its own unique ID. The example supports Table and Number
 sources, Filter with an optional numeric minimum, and Join with an optional
 right input. It has no Code view or evaluator. Use discovery to obtain
 component keys, arguments and defaults. Use `readGraph()` after committing
-or restoring history.
+or restoring history. `subscribe` calls back once for each revision. If a
+subscriber edits during a callback, the edit applies at once. It is announced,
+and becomes readable through `readGraph()`, once every subscriber has heard the
+earlier revision.
 
 Set an optional input to `unbound` to clear it. Delete resets optional inputs
 and marks required table inputs as `missing` until repaired. Native files

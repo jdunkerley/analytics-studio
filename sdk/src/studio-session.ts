@@ -87,7 +87,8 @@ export interface SessionCore {
 	/** Returns the same object until something changes. */
 	read(): SessionState;
 	subscribe(listener: () => void): () => void;
-	/** Rejects only when the backend cannot be reached. */
+	/** May reject when the backend does not answer. The session publishes `lost` first only
+	 * if that ended it. Otherwise it stays open and the query can be sent again. */
 	discover(request: DiscoveryRequest): Promise<DiscoveryResult>;
 	preview(edit: GraphEdit): Promise<EditPreview>;
 	commit(edit: GraphEdit): Promise<EditResult>;

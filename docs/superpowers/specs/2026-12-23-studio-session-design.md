@@ -1,9 +1,9 @@
 # One session interface
 
-Status: provisional. Work proceeds on the recommended answers in
-[Decisions needed](#decisions-needed) until the owner reviews this spec.
-Nothing from this feature merges before that approval. Based on `main` at
-3f4ee32.
+Status: approved by the owner on 24 December 2026. See
+[Approved decisions](#approved-decisions). Tracked in epic #82, with one
+sub-issue per slice. "Today" describes `main` at 3f4ee32, where this work
+started.
 
 ## Goal
 
@@ -72,7 +72,7 @@ avoids blocking the first three.
 
 ## Approaches considered
 
-### A. Small adapter core with shared behaviour on top (recommended)
+### A. Small adapter core with shared behaviour on top (approved)
 
 Each backend implements a narrow `SessionCore`: state, discovery, preview,
 commit and history. One SDK function, `createStudioSession(core)`, adds
@@ -121,6 +121,8 @@ export interface SessionState {
 	readonly document?: WorkflowSnapshot;
 	/** Results for this graph revision only. */
 	readonly results?: GraphResults;
+	/** Why steps of the confirmed document have no result. Never about a draft. */
+	readonly diagnostics?: readonly StepDiagnostic[];
 	readonly logs: readonly string[];
 	/** Unconfirmed Code. Its presence blocks graph edits. */
 	readonly draft?: SourceDraft;
@@ -137,6 +139,11 @@ export interface SessionState {
 	};
 }
 
+export interface StepDiagnostic {
+	readonly nodeId: string;
+	readonly message: string;
+}
+
 export interface StudioState extends SessionState {
 	readonly calls: CallState;
 }
@@ -146,6 +153,10 @@ export function canEdit(state: SessionState): boolean {
 	return state.connection === "open" && !state.pending && !state.draft;
 }
 ```
+
+`diagnostics` is for a backend that commits an edit whose evaluation failed.
+See [rule 4](#contract-rules). No backend in this feature does, so they all
+omit it.
 
 The existing `SessionState` export in `session.ts` is renamed
 `EvaluationState` and becomes internal to the Bike engine.
@@ -208,7 +219,7 @@ export interface SessionCore {
 	undo(): Promise<EditResult>;
 	redo(): Promise<EditResult>;
 	readonly source?: SourceDrafts;
-	/** Present when committing runs code the user wrote. */
+	/** Present when committing runs code the user wrote. A commit asks for it first, however it was started. */
 	readonly consent?: { readonly authorized: boolean; authorize(): boolean };
 	readonly files?: SessionFiles;
 	close(): void;
@@ -245,8 +256,12 @@ inside adapters and by `discoverGraph`.
 
 Bike advances its revision when evaluation fails. Today `submitForm` and
 `onRestored` infer afterwards whether the original document came back. The
-session knows this directly. Enso omits `restored`, which keeps its current
-rule that Enter does not resubmit an unchanged rejected value.
+session knows this directly. Enso omits `restored`, because a failed edit
+leaves its revision where it was. Its argument controls keep their current
+rule that Enter does not resubmit an unchanged rejected value. Name and
+expression fields follow row 11 of the
+[visible differences](#visible-differences) instead: on
+every project Enter sends a rejected value again, and blur never does.
 
 ### Discovery
 
@@ -304,9 +319,14 @@ logic comes from `CallSession` and from the effects in `useCalls`
 moves into the SDK without behaviour changes. `useCalls` becomes a
 subscription. Text typed but not yet submitted stays in the component.
 
-`StudioSession.undo()` removes the latest incomplete call before touching
-confirmed history, and `redo()` mirrors it, using the existing position
-rules. `history.canUndo` accounts for both.
+`StudioSession.undo()` keeps the existing position rules. Each incomplete call
+remembers the confirmed history position at which it was started. `undo()`
+removes the latest eligible incomplete call, meaning one started at or after
+the current position. If there is none, it undoes the latest confirmed edit.
+So a wire edit made after a call was started is undone first, and the call
+becomes eligible after that. `redo()` mirrors this. A removed call returns once
+the confirmed edits before it have been redone, and a new confirmed edit
+forgets the removed calls. `history.canUndo` accounts for both.
 
 ### Code drafts
 
@@ -382,12 +402,17 @@ The contract suite checks each rule against every adapter.
    connection they return `rejected` with the reconnect message. After
    `close` they return `conflict`.
 3. **No throwing for expected outcomes.** Actions resolve with a result.
-   `discover` rejects only when the backend cannot be reached, and the
-   session publishes `connection: "lost"` first.
-4. **Atomicity.** A failed commit leaves the document and history as they
-   were. It may advance the revision, and then reports `restored`.
-5. **One publication.** Graph, document, results and history change
-   together in one notification.
+   Only `discover` may reject, when the backend does not answer. A backend
+   that treats this as the end of the session publishes
+   `connection: "lost"` first. It does not have to, because a brief fault
+   should not end a session. The session then stays open and the same query
+   can be sent again.
+4. **Atomicity.** A **rejected** commit leaves the document and history as they
+   were. It may advance the revision, and then reports `restored`. A backend
+   may instead commit an edit whose evaluation failed. The new document then
+   has diagnostics and no result for the failed steps.
+5. **One publication.** Graph, document, results, diagnostics and history
+   change together in one notification.
 6. **History.** One committed edit is one undo step, however many commands
    it holds. A backend may reject edits with more than one command, as Enso
    does. Undo and redo
@@ -429,7 +454,10 @@ keeps evaluation, supersession, history and drafts.
 **Structured.** `structuredSession(graph)` in the SDK wraps
 `StructuredGraph`, which becomes observable. The session therefore follows
 edits made directly on the graph while slices 6 to 9 hold both the session
-and the old `CanvasEditor`. Commits and history publish synchronously. Labels currently inferred in
+and the old `CanvasEditor`. Commits and history publish synchronously. If a
+subscriber edits during a notification, the edit applies at once but is
+announced after the others have heard the earlier one. Every subscriber
+therefore reads each revision once, in order. Labels currently inferred in
 `structured-project.tsx` ("Join", "Filter") come from the document's
 operation through an optional `GraphNode.label`. There is no `document`,
 `results`, `source` or `consent`.
@@ -460,8 +488,9 @@ operation through an optional `GraphNode.label`. There is no `document`,
 5. A wire gesture makes one `targets` query when dragging starts. Inputs
    can be hit immediately and show whether they are eligible once the
    query returns. A drop before then opens the connection menu with its
-   existing "Checking connections…" message. The query is cancelled if the
-   revision changes or the gesture ends.
+   existing "Checking connections…" message, and the menu takes over the
+   outstanding query. The query is cancelled when the revision changes, when
+   the gesture ends without a drop, or when that menu closes.
 
 A card's appearance depends on data. A node with an expression shows it. A
 project with execution shows results. A node without an expression shows
@@ -470,27 +499,28 @@ is how Structured cards keep their current look on the shared card.
 
 ## Failure handling
 
-| Failure                        | Behaviour                                                                                                                                          |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Stale menu, form or gesture    | `conflict`. "Workflow changed. Start the edit again." Entered text is kept.                                                                        |
-| Rejected edit                  | The message appears on the control. The value stays for correction. An unchanged value retries only if `restored` is set.                          |
-| Evaluation fails on Bike       | The previous document returns at the next revision, with a log entry.                                                                              |
-| Discovery not ready            | `unavailable` with `retryable` keeps today's retry timing.                                                                                         |
-| Connection lost                | State becomes `lost`. Results are marked stale, edits are blocked, and drafts and incomplete calls stay readable. The reopen message is unchanged. |
-| Project cannot open            | The host shows the provider's message and **Retry**. Enso also shows its last saved Code.                                                          |
-| Invalid Code                   | The draft becomes `invalid` with a diagnostic. Escape restores confirmed text.                                                                     |
-| Project changed under a draft  | The draft becomes `conflict`. It is never submitted.                                                                                               |
-| Consent declined               | `rejected` with "Execution cancelled." Nothing is sent.                                                                                            |
-| Storage changed or unavailable | The existing warnings and compare-before-write under a browser lock remain.                                                                        |
-| Leaving with unsaved work      | One guard covers drafts, incomplete calls, open forms, pending writes and unsaved files.                                                           |
+| Failure                        | Behaviour                                                                                                                                                                                     |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Stale menu, form or gesture    | `conflict`. "Workflow changed. Start the edit again." Entered text is kept.                                                                                                                   |
+| Rejected edit                  | The message appears on the control. The value stays for correction. An unchanged argument retries only if `restored` is set. An unchanged name or expression retries on Enter, never on blur. |
+| Evaluation fails on Bike       | The previous document returns at the next revision, with a log entry.                                                                                                                         |
+| Discovery not ready            | `unavailable` with `retryable` keeps today's retry timing.                                                                                                                                    |
+| Discovery gets no answer       | `discover` rejects and the menu offers a retry. The session stays open unless the backend publishes `lost`.                                                                                   |
+| Connection lost                | State becomes `lost`. Results are marked stale, edits are blocked, and drafts and incomplete calls stay readable. The reopen message is unchanged.                                            |
+| Project cannot open            | The host shows the provider's message and **Retry**. Enso also shows its last saved Code.                                                                                                     |
+| Invalid Code                   | The draft becomes `invalid` with a diagnostic. Escape restores confirmed text.                                                                                                                |
+| Project changed under a draft  | The draft becomes `conflict`. It is never submitted. A discard clears it where the backend has the newer document.                                                                            |
+| Consent declined               | `rejected` with "Execution cancelled." Nothing is sent, and the text stays in its field.                                                                                                      |
+| Storage changed or unavailable | The existing warnings and compare-before-write under a browser lock remain.                                                                                                                   |
+| Leaving with unsaved work      | One guard covers drafts, incomplete calls, open forms, pending writes and unsaved files.                                                                                                      |
 
-## Visible differences that must be settled
+## Visible differences
 
 "No regression" and "one behaviour everywhere" conflict where projects
-behave differently today, sometimes with a test on each side. The proposed
+behave differently today, sometimes with a test on each side. The approved
 result for each is below. Everything not listed stays as it is.
 
-| #   | Today                                                                                                     | Proposed for all projects                                                                                                                          |
+| #   | Today                                                                                                     | Approved for all projects                                                                                                                          |
 | --- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1   | After adding a card, Bike focuses **Add source**. Structured and Enso focus the new card.                 | Focus the new card.                                                                                                                                |
 | 2   | Bike's card menu has **Remove**, which opens a dialog with a replacement list. Structured has **Bypass**. | **Bypass** in the card menu, with no dialog. Bike only ever offered one replacement. If bypass is impossible, the entry is disabled with a reason. |
@@ -502,11 +532,17 @@ result for each is below. Everything not listed stays as it is.
 | 8   | During a Code draft the Inspector shows results on Bike and hides them on Enso.                           | Show the last confirmed results, labelled stale.                                                                                                   |
 | 9   | Structured has no Inspector.                                                                              | It has one, showing the card's type and inputs, and stating that the project has no results. Code and Logs stay hidden.                            |
 | 10  | Enso waits for text composition (IME input) to finish before submitting Code. Bike does not.              | Wait on both.                                                                                                                                      |
+| 11  | Changed name and expression text commits on Enter and on blur on Bike and Structured. Enso needs Enter.   | Commit on Enter and on blur.                                                                                                                       |
 
-One difference stays deliberately. Changed name and expression text on Enso
-needs Enter, while Bike and Structured also commit on blur. This follows
-from `consent`: a session that runs user-written code needs an explicit
-submit in those fields. It is a rule about the capability, not the project.
+Row 11 in detail:
+
+- Unchanged text sends nothing on blur.
+- A rejected value is not resubmitted on blur. Editing it or pressing Enter
+  tries again.
+- If the user has not yet agreed to run code, a blur asks for consent in the
+  same way as an argument edit. Declining sends nothing and keeps the text.
+
+Slice 6 implements it. Until then Enso fields need Enter, as today.
 
 ## Reused components
 
@@ -530,10 +566,12 @@ Extended once for every backend here: a subscription for Structured, node
 actions, input sources, insertable inputs, the restored revision, and a
 session for read-only projects.
 
-Left open for owner review, as the widgets spec requires:
+Left out of this feature with the owner's approval, as the widgets spec
+requires:
 
 - Enso cannot delete, insert, bypass or move. The server does not
   implement these commands. Once it does, only the Enso adapter changes.
+  Tracked in #81.
 - Bike cannot move a filter. Its grammar allows one filter on one table.
 - Structured has no expressions or Code by design.
 
@@ -555,11 +593,11 @@ interactions against each project, opened through the normal File menu.
 2. Add a component from an output **+**, and by dropping on blank canvas.
 3. Start a call with a missing input, fill it, and undo it in one step.
 4. Edit an argument with Enter and with blur. Restore it with Escape.
-5. Submit a rejected value, see it kept, correct it.
+5. Submit a rejected value, see it kept when leaving the field, correct it.
 6. Add and remove an optional argument.
 7. Connect an output by dragging and by keyboard. See a refusal explained.
 8. Swap two connected inputs and undo both together.
-9. Rename a card. Reject a duplicate name.
+9. Rename a card with Enter and with blur. Reject a duplicate name.
 10. Undo and redo, checking cards and wires each time.
 11. Delete a card, see the missing input, undo.
 12. Insert on a wire, and bypass.
@@ -601,7 +639,7 @@ the session and the old props. No slice may add a new property test.
 Types for `SessionCore` and what it returns, `canEdit`, `readOnlySession`,
 `structuredSession`, `GraphNode.label`, contract suite. The remaining types
 arrive with their first implementation: `restored` in slice 2, `StudioSession`
-and `CallActions` in 5, new discovery contexts and `insertable` in 8, and
+and `CallActions` in 5, `StepDiagnostic` in 2, new discovery contexts and `insertable` in 8, and
 `SessionFiles` in 10. The suite checks waiting writes, late replies and
 backend release from slice 2, the first backend that waits or holds a resource.
 
@@ -660,7 +698,8 @@ session. Lost connections come from state.
 
 - [ ] Rename, expression, undo, redo and delete use one path.
 - [ ] `step-edit.tsx` has no property tests.
-- [ ] Row 6 of the table holds on all three.
+- [ ] Rows 6 and 11 of the table hold on all three.
+- [ ] A host that opens a session closes it in effect cleanup.
 
 ### 7. Pickers and wires
 
@@ -763,26 +802,35 @@ On merged `main`, from the normal Studio entry point:
 - **Execution:** `pending` and `results` are separate fields, so running a
   graph can later become its own action and status.
 
-## Decisions needed
+## Approved decisions
 
-Provisional, pending owner approval. On 23 December 2026 the owner asked for
-work to continue overnight, so implementation follows each recommended
-answer below. None is approved yet. If the owner chooses differently, the
-affected slices change before anything merges.
+The owner approved this spec on 24 December 2026, with one change to the
+draft: point 5.
 
-1. Approve approach A?
-   Recommended: yes.
-2. Approve the ten visible changes in the table?
-   Recommended: yes, all ten. Row 1 reverses a tested Bike behaviour, so it
-   deserves particular attention.
-3. Move Structured onto the shared project bar (slice 11)? Its Open and
-   Export would use the shared dialogs instead of acting immediately.
-   Recommended: yes, keeping its stricter storage protection.
-4. Leave Enso delete, insert, bypass and move out of this feature?
-   Recommended: yes. Track them under #50 as follow-up work.
-5. Keep Enter-only submission for Enso names and expressions?
-   Recommended: yes, tied to `consent`.
-6. Add the `STUDIO_ENSO_CLIENT` build and a second browser project to CI?
-   Recommended: yes. Otherwise Enso is not covered through the real menu.
-7. Track this as a new epic linked to #36 and #50?
-   Recommended: yes, with one sub-issue per slice.
+1. **Approach A.** Approved.
+2. **Visible changes.** Rows 1 to 10 of the table are approved as proposed.
+   Row 1 reverses a tested Bike behaviour.
+3. **Structured moves onto the shared project bar** (slice 11). Its Open and
+   Export use the shared dialogs instead of acting immediately. It keeps its
+   stricter storage protection.
+4. **Enso delete, insert, bypass and move stay out of this feature.** The
+   follow-up is #81.
+5. **Changed name and expression text commits on Enter and on blur on every
+   project, Enso included.** The draft kept Enter only for Enso. This is now
+   row 11 of the table, delivered in slice 6.
+6. **CI gains the `STUDIO_ENSO_CLIENT` build and a second browser project.**
+   Otherwise Enso is not covered through the real menu.
+7. **Tracking.** Epic #82, with sub-issues #83 (slice 1) to #94 (slice 12) in
+   order.
+
+Three contract rules were relaxed at the same time, so that a backend with its
+own session and execution state can implement this contract later. No current
+backend changes its behaviour.
+
+- A failed `discover` does not have to end the session (rule 3).
+- A Code conflict reported by a server may clear on discard, when the backend
+  can supply the newer document. The contract does not distinguish it from a
+  conflict caused in the page.
+- A backend may commit an edit whose evaluation failed, with diagnostics
+  (rule 4). A contract fixture declares which of the two its backend
+  does.
