@@ -45,11 +45,13 @@ function choice(label, value, parameters = []) {
 	return { label, value, parameters };
 }
 const tooMany = "Too many choices to list. Type a value instead.";
-// An argument with more choices than this cannot fit in a reply.
-const choiceLimit = 50_000;
+// Keeps every choice of a 1,000-column table in a method with 17 column pickers.
+const replyLimit = 2_000_000;
+// The JSON around the label and the value of one choice.
+const choiceOverhead = 42;
 /** Cards have no control for the others, so there is nothing to explain. */
 function shownOnCards(raw) {
-	switch (raw.constructor) {
+	switch (raw?.constructor) {
 		case "Single_Choice":
 		case "Column_Name":
 			return true;
@@ -60,36 +62,58 @@ function shownOnCards(raw) {
 			return (
 				raw.item_editor?.constructor === "Single_Choice" &&
 				Array.isArray(raw.item_editor.values) &&
-				raw.item_editor.values.some((c) => c?.parameters?.length)
+				raw.item_editor.values.some((c) => c?.parameters?.length > 0)
 			);
 	}
 	return false;
 }
-/** Newer replies name columns once, so a small reply can expand without limit. */
-function spend(context, count) {
-	context.spent.choices += count;
-	if (context.spent.choices > choiceLimit)
+/**
+ * Newer replies name columns once, so a small reply can expand without limit.
+ * Check the budget for the whole reply before building anything from them.
+ */
+function spend({ budget }, size) {
+	if (size > budget.reply || size > budget.work)
 		throw Object.assign(Error(tooMany), { tooMany: true });
+	budget.reply -= size;
+	budget.work -= size;
 }
 /** The columns of one table in a newer reply, or undefined if it sent none. */
 function columnsFrom(raw, context) {
-	const source = Object.hasOwn(context.columns, raw.from ?? "")
-		? context.columns[raw.from ?? ""]
-		: undefined;
-	if (
-		!Array.isArray(source?.names) ||
-		!source.names.every((n) => typeof n === "string")
-	)
-		return;
+	const from = raw.from ?? "";
+	const { tables } = context;
+	if (!tables.has(from)) {
+		const source = Object.hasOwn(context.columns, from)
+			? context.columns[from]
+			: undefined;
+		tables.set(
+			from,
+			Array.isArray(source?.names) &&
+				source.names.every((n) => typeof n === "string") && {
+					source,
+					byKinds: new Map(),
+				},
+		);
+	}
+	const table = tables.get(from);
+	if (!table) return;
+	const { source, byKinds } = table;
 	const kinds = Array.isArray(raw.kinds) ? raw.kinds : [];
-	return {
-		first: source.names[0],
+	const wanted = kinds.length
+		? [...columnKinds].filter((k) => kinds.includes(k))
+		: undefined;
+	const key = wanted?.join() ?? "all";
+	if (!byKinds.has(key)) {
+		context.budget.work -= source.names.length;
 		// Offer a column whose kind is unknown. Enso reports the mismatch.
-		names: source.names.filter((_, i) => {
+		const names = source.names.filter((_, i) => {
 			const kind = source.kinds?.[i];
-			return !kinds.length || !columnKinds.has(kind) || kinds.includes(kind);
-		}),
-	};
+			return !wanted || !columnKinds.has(kind) || wanted.includes(kind);
+		});
+		let size = source.names[0]?.length ?? 0;
+		for (const name of names) size += 2 * name.length + choiceOverhead;
+		byKinds.set(key, { first: source.names[0], names, size });
+	}
+	return byKinds.get(key);
 }
 const columnKinds = new Set([
 	"Numeric",
@@ -103,7 +127,7 @@ const reference = (name) => "(..Name " + quote(name) + ")";
 /** Newer engines name the table to choose columns from instead of listing them. */
 function columnEditor(raw, depth, context) {
 	const columns = columnsFrom(raw, context);
-	spend(context, columns?.names.length ?? 0);
+	spend(context, columns?.size ?? 0);
 	const names = (value = quote) =>
 		(columns?.names ?? []).map((name) => choice(name, value(name)));
 	const list = (item, itemDefault) => ({ kind: "list", itemDefault, item });
@@ -290,13 +314,24 @@ function argument(name, result, depth, context) {
 export function decodeWidgets(raw, types = new Map()) {
 	const legacy = Array.isArray(raw);
 	const entries = legacy ? raw : raw?.arguments;
-	const context = { legacy, columns: (!legacy && raw?.columns) || {} };
+	const budget = { reply: replyLimit, work: 10 * replyLimit };
+	const context = {
+		legacy,
+		columns: (!legacy && raw?.columns) || {},
+		tables: new Map(),
+		budget,
+	};
 	if (!Array.isArray(entries)) throw Error("Invalid widget response.");
-	return entries.filter(namedPair).map(([name, w]) => {
-		const arg = argument(name, legacy ? { widget: w } : w, 0, {
-			...context,
-			spent: { choices: 0 },
-		});
+	const named = entries
+		.filter(namedPair)
+		.map(([name, w]) => [name, legacy ? { widget: w } : w]);
+	const answer = [];
+	function decode(i) {
+		const [name, w] = named[i];
+		const before = budget.reply;
+		const arg = argument(name, w, 0, context);
+		// A refused argument leaves its share to the others.
+		if (!arg.editor) budget.reply = before;
 		// Older engines annotate a file-compatible union with Text_Input.
 		if (
 			legacy &&
@@ -310,8 +345,13 @@ export function decodeWidgets(raw, types = new Map()) {
 				)
 		)
 			arg.editor = { ...arg.editor, kind: "file", extensions: [] };
-		return arg;
-	});
+		answer[i] = arg;
+	}
+	// Controls that cards cannot show take what the others leave.
+	for (const shown of [true, false])
+		for (const [i, [, w]] of named.entries())
+			if (shownOnCards(w?.widget) === shown) decode(i);
+	return answer;
 }
 
 const queryModule = "Standard.Base.Metadata.Widget_Query";
@@ -379,8 +419,14 @@ export async function widgetRequest(
 	};
 }
 
-// Keeps every choice of a 1,000-column table in a method with 17 column pickers.
-const replyLimit = 2_000_000;
+/** Let edits and cancellations run between batches of parsed choices. */
+function pauses() {
+	let checked = 0;
+	return async () => {
+		if (++checked % 250 === 0)
+			await new Promise((resolve) => setImmediate(resolve));
+	};
+}
 function bounded(fields) {
 	const answer = [...fields];
 	let size = 0;
@@ -412,6 +458,7 @@ function bounded(fields) {
 // Pickers and conditions usually repeat the same columns, so check each value once.
 function choiceWriter(ast, bindings) {
 	const scopes = new Map();
+	const pause = pauses();
 	return (kind, feeds) => {
 		const scope = JSON.stringify([kind, feeds]);
 		if (!scopes.has(scope)) scopes.set(scope, new Map());
@@ -431,23 +478,28 @@ function choiceWriter(ast, bindings) {
 				// Leave out a choice that cannot be written back as this argument.
 			}
 		}
-		return (raw) => {
-			if (!known.has(raw)) known.set(raw, check(raw));
+		return async (raw) => {
+			if (!known.has(raw)) {
+				await pause();
+				known.set(raw, check(raw));
+			}
 			return known.get(raw);
 		};
 	};
 }
-function validateOptions(editor, writer, kind, feeds) {
+async function validateOptions(editor, writer, kind, feeds) {
 	const write = writer(kind, feeds);
-	editor.choices = editor.choices.flatMap((choice) => {
-		const value = write(choice.value);
-		if (value === undefined) return [];
+	const kept = [];
+	for (const choice of editor.choices) {
+		const value = await write(choice.value);
+		if (value === undefined) continue;
 		if (kind === "expression")
 			for (const { editor: nested } of choice.parameters)
 				if (nested?.kind === "single")
-					validateOptions(nested, writer, "expression", []);
-		return [{ ...choice, value }];
-	});
+					await validateOptions(nested, writer, "expression", []);
+		kept.push({ ...choice, value });
+	}
+	editor.choices = kept;
 }
 export async function decodeCallWidgets(raw, descriptor, bindings = new Set()) {
 	const fields = bounded(
@@ -469,7 +521,7 @@ export async function decodeCallWidgets(raw, descriptor, bindings = new Set()) {
 			field.editor.item?.kind === "single"
 		) {
 			await loadWriter();
-			validateOptions(field.editor.item, writer, "expression", []);
+			await validateOptions(field.editor.item, writer, "expression", []);
 		}
 		if (field.editor?.kind !== "single") continue;
 		if (arg.widget === "integer" || arg.widget === "float") {
@@ -482,7 +534,7 @@ export async function decodeCallWidgets(raw, descriptor, bindings = new Set()) {
 		}
 		if (arg.editor !== "text" && arg.editor !== "expression") continue;
 		await loadWriter();
-		validateOptions(field.editor, writer, arg.editor, arg.feeds);
+		await validateOptions(field.editor, writer, arg.editor, arg.feeds);
 	}
 	return fields;
 }

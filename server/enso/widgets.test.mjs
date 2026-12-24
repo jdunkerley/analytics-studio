@@ -715,7 +715,7 @@ test("a condition list too long to send explains itself on the card", async () =
 	assert.match(field.message, /too many choices/i);
 });
 
-test("columns repeated by a reply stop expanding at a limit for each argument", async () => {
+test("columns repeated by a reply stop expanding at the reply limit", async () => {
 	const { decodeCallWidgets } = await import("./widgets.mjs");
 	let expansions = 0;
 	class Columns extends Array {
@@ -821,4 +821,104 @@ test("only lists that become conditions explain too many choices", async () => {
 		assert.match(f.message, /too many choices/i);
 		assert.equal(f.retryable, false);
 	}
+});
+
+/** Column names that count how often a reply is expanded or searched. */
+function countedNames(length) {
+	const count = { map: 0, filter: 0, every: 0 };
+	class Names extends Array {
+		map(...args) {
+			count.map++;
+			return Array.from(this).map(...args);
+		}
+		filter(...args) {
+			count.filter++;
+			return super.filter(...args);
+		}
+		every(...args) {
+			count.every++;
+			return super.every(...args);
+		}
+	}
+	return { count, names: Names.from({ length }, (_, i) => "c" + i) };
+}
+test("many pickers over one table share a single reply limit", async () => {
+	const { decodeCallWidgets } = await import("./widgets.mjs");
+	const { names, count } = countedNames(30000);
+	const labels = Array.from({ length: 1000 }, (_, i) => "column" + i);
+	const fields = await decodeCallWidgets(
+		{
+			columns: { "": { names }, small: { names: ["Units"] } },
+			arguments: [
+				...labels.map((label) => [
+					label,
+					{ widget: { constructor: "Column_Name" } },
+				]),
+				["last", { widget: { constructor: "Column_Name", from: "small" } }],
+			],
+		},
+		{ arguments: labels.map((label) => ({ label, editor: "other" })) },
+	);
+	assert.equal(fields[0].editor.choices.length, 30000);
+	assert.equal(count.map, 1);
+	assert.equal(fields[1].editor, null);
+	assert.equal(fields[1].retryable, false);
+	assert.match(fields[999].message, /too many choices/i);
+	// Refused pickers leave room for one that fits.
+	assert.equal(fields[1000].editor.choices.length, 1);
+});
+test("pickers that match no column search their table once", async () => {
+	const { decodeCallWidgets } = await import("./widgets.mjs");
+	const { names, count } = countedNames(20000);
+	const picker = { constructor: "Column_Name", kinds: ["Textual"] };
+	const [field] = await decodeCallWidgets(
+		{
+			columns: { "": { names, kinds: names.map(() => "Numeric") } },
+			arguments: [
+				[
+					"condition",
+					{
+						widget: {
+							constructor: "Single_Choice",
+							values: Array.from({ length: 2000 }, (_, i) => ({
+								label: "Option " + i,
+								value: "..Option_" + i,
+								parameters: [["to", picker]],
+							})),
+						},
+					},
+				],
+			],
+		},
+		{ arguments: [{ label: "condition", editor: "other" }] },
+	);
+	assert.equal(field.editor.choices.length, 2000);
+	assert.equal(count.filter, 1);
+	assert.equal(count.every, 1);
+});
+test("checking a wide table's choices lets other requests run", {
+	skip: !process.env.ENSO_IDE_ROOT,
+}, async () => {
+	const { decodeCallWidgets } = await import("./widgets.mjs");
+	const { loadTooling } = await import("./graph.mjs");
+	await loadTooling();
+	let turns = 0;
+	let waiting = true;
+	const turn = () => {
+		turns++;
+		if (waiting) setImmediate(turn);
+	};
+	setImmediate(turn);
+	const [field] = await decodeCallWidgets(
+		{
+			columns: {
+				"": { names: Array.from({ length: 3000 }, (_, i) => "Column " + i) },
+			},
+			arguments: [["column", { widget: { constructor: "Column_Name" } }]],
+		},
+		{ arguments: [{ label: "column", editor: "expression", feeds: [] }] },
+	);
+	waiting = false;
+	assert.equal(field.editor.choices.length, 3000);
+	assert.ok(turns >= 5, "Only " + turns + " turns ran.");
 });
