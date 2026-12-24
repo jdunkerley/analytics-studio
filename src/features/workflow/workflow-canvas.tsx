@@ -121,7 +121,7 @@ export function WorkflowCanvas({
 		session,
 		locked || !!form || status !== "applied",
 		focusAdded,
-		locked || status !== "applied",
+		!!form,
 	);
 	const nodes = calls.nodes;
 	const callStatus = calls.pending

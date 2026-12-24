@@ -619,7 +619,7 @@ result for each is below. Everything not listed stays as it is.
 | 9   | Structured has no Inspector.                                                                              | It has one, showing the card's type and inputs, and stating that the project has no results. Code and Logs stay hidden.                            |
 | 10  | Enso waits for text composition (IME input) to finish before submitting Code. Bike does not.              | Wait on both.                                                                                                                                      |
 | 11  | Changed name and expression text commits on Enter and on blur on Bike and Structured. Enso needs Enter.   | Commit on Enter and on blur.                                                                                                                       |
-| 12  | Names and expressions dim whenever they cannot be edited. Bike shows most of them as plain text.          | Full strength while the canvas accepts no edits. They still dim while another field is open.                                                       |
+| 12  | Names and expressions dim whenever they cannot be edited. Bike shows most of them as plain text.          | Full strength while the canvas accepts no edits. They dim only while another field is open.                                                        |
 | 13  | Switching window or tab commits an open field: arguments on all, names on Bike and Structured.            | Commit nothing. The field stays open and commits on Enter or when it is left in Studio.                                                            |
 
 Row 11 in detail:
@@ -634,16 +634,23 @@ Slice 6 delivered it, and rows 12 and 13, which the owner approved on 24 Decembe
 trying it. An empty field is refused by the browser, which explains it and
 returns the focus once. After that the user can leave it like any refused value.
 
-Row 12 in detail: the button stays disabled, on every project. It keeps its full strength
-while an edit or history step runs, while Code is a draft or broken, while a file loads or a
-dialog applies an edit, and after the connection is lost. On Enso this means that cards no
-longer fade in those states. The stale marking and, for a lost connection, the banner carry
-that information instead. While another field or a condition is open, names and expressions
-fade as before.
+Row 12 in detail: the button stays disabled, on every project. As long as no field is open,
+it keeps its full strength while an argument edit, a wire edit or a history step runs, while
+Code is a draft or broken, while a file loads or a dialog applies an edit, and after the
+connection is lost. On Enso this means that cards no longer fade in those states. The stale
+marking and, for a lost connection, the banner carry that information instead.
+
+While a name, expression or condition is open for editing, the others fade as before, and
+they stay faded until it closes. That includes the time when its own edit runs, after a
+refusal, and a connection that is lost meanwhile. Otherwise they would brighten and fade
+again with every edit.
 
 Row 13 in detail: it holds for names, expressions and arguments, and for the name of a call
 that waits for its input. The browser gives the field its focus back with the window. On
 Enso a window switch can therefore neither run code nor open the consent prompt.
+The rule relies on `document.hasFocus()` being false when the browser tells the field that it
+lost the focus. Unit tests check it with that answer supplied, so it needs the manual check in
+each supported browser. If a browser still reports the focus, the field commits as before.
 
 Slice 6 also changed what the user sees in ways that this table does not list. Its
 [decisions](#6-cards-history-and-deletion) describe them: a conflict that only Enso's
@@ -1197,8 +1204,8 @@ Decisions made in this slice:
   That closed the menu which the user had just opened (#95).
 - **Names and expressions stay buttons, at full strength, while they cannot be edited**
   (row 12). The button is disabled in one way on every project. `StepEdit` marks it with
-  `data-paused` while the canvas accepts no edits, and one rule in `styles.css` keeps the
-  text readable then. Before this slice Bike showed most of them as plain text and Enso
+  `data-paused` while the canvas accepts no edits and no field is open, and one rule in
+  `styles.css` keeps the text readable then. Before this slice Bike showed most of them as plain text and Enso
   faded them. Rejected: never fading them, which would also change what the user sees while
   a field is open, and read-only text instead of a button, which would lose the focus when
   an edit ends. This was an open question that the owner decided on 24 December 2026.

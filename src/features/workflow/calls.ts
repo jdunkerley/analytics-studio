@@ -11,14 +11,13 @@ import type { CanvasNode } from "./workflow-canvas";
 
 /** The cards of a session, and what the canvas adds while the user works on them.
  * `locked` says that something on the canvas must not be interrupted. `focus` hears of a
- * call that waits for its input. `busy` says that the canvas accepts no edits for a reason
- * that the session does not show. */
+ * call that waits for its input. `fieldOpen` says that a name or expression is open. */
 export function useCalls(
 	confirmed: readonly CanvasNode[],
 	session: StudioSession,
 	locked: boolean,
 	focus: (id: string) => void,
-	busy = false,
+	fieldOpen = false,
 ) {
 	const state = useStudio(session);
 	const { graph } = state;
@@ -33,9 +32,9 @@ export function useCalls(
 	const [inlineEdits, trackInline] = useState(0);
 	const [wirePending, setWirePending] = useState(false);
 	const pending = pendingId !== undefined;
-	/** The canvas accepts no edits at all. An open field only keeps others from opening. */
-	const paused = busy || pending || wirePending || !canEdit(state);
-	const blocked = locked || paused;
+	const blocked = locked || pending || wirePending || !canEdit(state);
+	/** The canvas accepts no edits, and not just because the user is making one. */
+	const paused = blocked && !fieldOpen && editingCondition === undefined;
 	// A queued edit would interrupt a condition that is still being built.
 	const held = locked || wirePending || editingCondition !== undefined;
 	useLayoutEffect(() => {

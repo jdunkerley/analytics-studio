@@ -113,7 +113,7 @@ export function StepEdit({
 			<button
 				type="button"
 				ref={trigger}
-				className="cursor-text max-w-full text-left whitespace-pre-wrap [overflow-wrap:anywhere] hover:bg-white/5 rounded"
+				className="cursor-text max-w-full text-left whitespace-pre-wrap [overflow-wrap:anywhere] enabled:hover:bg-white/5 rounded"
 				aria-label={
 					(field === "name" ? "Rename " : "Change expression for ") + step.name
 				}

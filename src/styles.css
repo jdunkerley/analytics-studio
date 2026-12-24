@@ -97,7 +97,7 @@ button:disabled {
 	opacity: 0.45;
 	cursor: default;
 }
-/* A name or expression that is only waiting for the canvas to accept edits again. */
+/* A name or expression while the canvas accepts no edits and no field is open. */
 button[data-paused]:disabled {
 	opacity: 1;
 }
