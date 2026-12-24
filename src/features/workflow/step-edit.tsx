@@ -5,6 +5,7 @@ import {
 	type StudioSession,
 } from "@analytics-studio/sdk";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
+import { Calls } from "./calls";
 import { CardForm } from "./card-form";
 import { useStudio } from "./studio";
 import { reference, tokens, tone } from "./syntax";
@@ -30,6 +31,7 @@ export function StepEdit({
 	const { step, field } = edit;
 	const pending = !!useStudio(session).pending;
 	const card = useContext(CardForm);
+	const paused = useContext(Calls)?.paused;
 	const [open, setOpen] = useState(false);
 	const [error, setError] = useState("");
 	const openedAt = useRef({ graphId: "", revision: 0 });
@@ -116,6 +118,8 @@ export function StepEdit({
 					(field === "name" ? "Rename " : "Change expression for ") + step.name
 				}
 				disabled={card.open}
+				// The text stays readable while nothing can be edited. See styles.css.
+				data-paused={paused || undefined}
 				onClick={() => {
 					cancelling.current = false;
 					refused.current = undefined;

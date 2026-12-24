@@ -337,38 +337,48 @@ it.each(["commit", "undo"] as const)(
 		expect((await session.undo()).status).toBe("committed");
 	},
 );
-it("does not call the server busy when Code lands before an undo is answered", async () => {
-	await open();
-	const { providers } = await import("./projects");
-	const { connectEnso } = await import("./enso-session");
-	if (!providers.enso) throw Error("Missing local provider");
-	const server = ensoDouble();
-	let pass = () => {};
-	const passed = new Promise<void>((done) => {
-		pass = done;
-	});
-	vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-		if (url.endsWith("/undo")) await passed;
-		return server.fetch(url, init);
-	});
-	const { project, open: start } = connectEnso(providers.enso);
-	const session = await start();
-	onTestFinished(async () => {
-		session.close();
-		await server.stop();
-	});
-	await session.commit(request(session, rename("orders")));
-	const { release } = server.hold();
-	const running = project.applySource(changed, 1);
-	const undo = session.undo();
-	release();
-	await running;
-	pass();
-	// Nothing runs any more. The undo was for the revision before the Code.
-	expect(await undo).toEqual({ status: "conflict", revision: 2 });
-	expect(session.read().connection).toBe("open");
-	expect((await session.undo()).status).toBe("committed");
-});
+it.each(["undo", "redo"] as const)(
+	"does not call the server busy when Code lands before a step is answered (%s)",
+	async (action) => {
+		await open();
+		const { providers } = await import("./projects");
+		const { connectEnso } = await import("./enso-session");
+		if (!providers.enso) throw Error("Missing local provider");
+		const server = ensoDouble();
+		let pass = () => {};
+		const passed = new Promise<void>((done) => {
+			pass = done;
+		});
+		vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+			if (url.endsWith("/" + action)) await passed;
+			return server.fetch(url, init);
+		});
+		const { project, open: start } = connectEnso(providers.enso);
+		const session = await start();
+		onTestFinished(async () => {
+			session.close();
+			await server.stop();
+		});
+		await session.commit(request(session, rename("orders")));
+		if (action === "redo") {
+			await session.undo();
+		}
+		const { revision } = session.read().graph;
+		const { release } = server.hold();
+		const running = project.applySource(changed, revision);
+		const step = session[action]();
+		release();
+		await running;
+		pass();
+		// Nothing runs any more. The step was for the revision before the Code.
+		expect(await step).toEqual({
+			status: "conflict",
+			revision: revision + 1,
+		});
+		expect(session.read().connection).toBe("open");
+		expect((await session.undo()).status).toBe("committed");
+	},
+);
 it("reports a conflict in Code that only the server can see and keeps the text", async () => {
 	const { session, code, server } = await openCode();
 	await session.commit(request(session, rename("orders")));

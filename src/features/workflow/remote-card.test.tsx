@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from "@testing-library/react";
 import { createRef } from "react";
 import { expect, it, vi } from "vitest";
 import { LeaveGuard } from "@/features/shell/shell";
@@ -811,4 +817,41 @@ it("does not resubmit unchanged rejected text on another Enter", async () => {
 	expect(write).toHaveBeenCalledOnce();
 	enter("4");
 	await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+});
+
+it("fades a name only while a field is open for editing", async () => {
+	const { writer, view, rerender } = setup();
+	const fades = (name = "count") => {
+		const { disabled, dataset } = button("Rename " + name);
+		return [disabled, dataset.paused === undefined];
+	};
+	expect(fades()).toEqual([false, true]);
+	fireEvent.click(button("Rename trips"));
+	expect(fades()).toEqual([true, true]);
+	// Its edit runs, so the canvas accepts no others.
+	let answer = () => {};
+	writer.commitGraphEdit.mockImplementationOnce(
+		() =>
+			new Promise((resolve) => {
+				answer = () =>
+					resolve({
+						status: "committed",
+						description: "Change",
+						affected: ["a"],
+						revision: 3,
+					});
+			}),
+	);
+	const input = screen.getByLabelText<HTMLInputElement>("Name");
+	fireEvent.change(input, { target: { value: "rides" } });
+	fireEvent.submit(input.form as HTMLFormElement);
+	expect(fades()).toEqual([true, false]);
+	await act(async () => answer());
+	expect(fades()).toEqual([false, true]);
+	// Enso's Code draft reaches the canvas beside the session until slice 9.
+	rerender(view(false, 2, "draft"));
+	expect(fades()).toEqual([true, false]);
+	rerender(view(true));
+	expect(fades()).toEqual([true, false]);
+	expect(button("Change expression for count").dataset.paused).toBeDefined();
 });

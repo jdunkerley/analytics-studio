@@ -242,7 +242,8 @@ export function StructuredProject({ active }: { active: boolean }) {
 			show(undefined);
 			report("");
 		} catch (error) {
-			report(error instanceof Error ? error.message : "Edit failed.");
+			const reason = error instanceof Error && error.message.trim();
+			report(reason || "Edit failed.");
 		} finally {
 			setBusy(false);
 		}

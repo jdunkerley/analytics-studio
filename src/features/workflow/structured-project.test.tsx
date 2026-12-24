@@ -57,6 +57,25 @@ it.each(["Delete", "Bypass"])("sends %s to the session", async (name) => {
 	expect(commit).toHaveBeenCalledOnce();
 	expect(screen.queryByRole("article", { name: "filter" })).toBeNull();
 });
+it("keeps names readable while a dialog applies an edit", async () => {
+	openMenu("filter");
+	let fail = () => {};
+	commit.mockImplementationOnce(
+		() =>
+			new Promise((_, reject) => {
+				fail = () => reject(Error(""));
+			}),
+	);
+	await press("Delete");
+	const name = screen.getByRole<HTMLButtonElement>("button", {
+		name: "Rename table",
+	});
+	expect([name.disabled, name.dataset.paused]).toEqual([true, "true"]);
+	await act(async () => fail());
+	expect([name.disabled, name.dataset.paused]).toEqual([false, undefined]);
+	// An error without a reason still says that something went wrong.
+	expect(screen.getByRole("alert").textContent).toBe("Edit failed.");
+});
 it("stays usable when an edit fails without an answer", async () => {
 	openMenu("filter");
 	commit.mockRejectedValueOnce(Error("Out of memory."));
