@@ -800,6 +800,21 @@ test("only lists that become conditions explain too many choices", async () => {
 				{ label: "Equals", value: "..Equals", parameters: [["left", column]] },
 			],
 		}),
+		grouped: list({
+			constructor: "Single_Choice",
+			values: [
+				{
+					label: "Comparison",
+					value: [
+						{
+							label: "Equals",
+							value: "..Equals",
+							parameters: [["left", column]],
+						},
+					],
+				},
+			],
+		}),
 		order: { constructor: "Order_By" },
 		plain: list(column),
 		names: { constructor: "Order_By", name_only: true },
@@ -815,9 +830,9 @@ test("only lists that become conditions explain too many choices", async () => {
 	assert.ok(fields.every((f) => f.editor === null));
 	assert.deepEqual(
 		fields.filter((f) => f.message).map((f) => f.name),
-		["conditions", "order"],
+		["conditions", "grouped", "order"],
 	);
-	for (const f of fields.slice(0, 2)) {
+	for (const f of fields.slice(0, 3)) {
 		assert.match(f.message, /too many choices/i);
 		assert.equal(f.retryable, false);
 	}
