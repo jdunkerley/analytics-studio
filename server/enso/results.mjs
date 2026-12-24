@@ -1,6 +1,10 @@
 import { tablePreview } from "../../sdk/src/table.ts";
 import { withTooling } from "./graph.mjs";
-import { decodeWidgets, widgetProtocol, widgetRequest } from "./widgets.mjs";
+import {
+	decodeCallWidgets,
+	widgetProtocol,
+	widgetRequest,
+} from "./widgets.mjs";
 
 const isTable = (type) => type === "Standard.Table.Table.Table";
 function preprocessor(type) {
@@ -117,13 +121,16 @@ export async function openResults(session) {
 					request: request(node),
 				});
 			}
-			const initial = previews && reattachable;
+			// Only the first previews reattach. Every control query may, once,
+			// within the shorter deadline its caller sets.
+			const reattach = previews ? reattachable && 10000 : 5000;
+			const kind = previews ? "initial previews" : "argument controls";
 			if (previews) reattachable = false;
 			initialized = true;
 			for (const node of nodes) ids.push(attachSlot(node));
 			// The initial subdocument can synchronize without every slot receiving
 			// a response. Reattach once with fresh IDs under the original deadline.
-			if (initial) {
+			if (reattach) {
 				retry = setTimeout(() => {
 					if (
 						closed ||
@@ -136,8 +143,8 @@ export async function openResults(session) {
 					try {
 						console.warn(
 							ids.some((id) => vis.getSlot(id)?.status === "ready")
-								? "Studio reattaching partial initial previews"
-								: "Studio reattaching pending initial previews",
+								? "Studio reattaching partial " + kind
+								: "Studio reattaching pending " + kind,
 						);
 						doc.transact(() => {
 							// Keep ready responses and replace pending subscriptions in graph order.
@@ -150,7 +157,7 @@ export async function openResults(session) {
 					} catch (error) {
 						pending.reject(error);
 					}
-				}, 10000);
+				}, reattach);
 			}
 			vis.slots.observeDeep(check);
 			check();
@@ -217,10 +224,7 @@ export async function openResults(session) {
 			() => request,
 			(_, value) => value,
 		);
-		return decodeWidgets(
-			raw,
-			new Map(descriptor.arguments.map((a) => [a.label, a.type])),
-		);
+		return decodeCallWidgets(raw, descriptor, options.bindings);
 	}
 	return {
 		read,

@@ -1,5 +1,12 @@
 import { methodPointer } from "./discovery.mjs";
-import { loadTooling } from "./graph.mjs";
+import {
+	argumentCode,
+	checkedText,
+	loadTooling,
+	textArgument,
+	validateChoice,
+} from "./graph.mjs";
+import { displayValue } from "./literals.mjs";
 
 function text(value) {
 	if (typeof value !== "string") throw Error("Invalid widget text.");
@@ -329,4 +336,71 @@ export async function widgetRequest(
 		},
 		positionalArgumentsExpressions: args,
 	};
+}
+
+// Keeps every choice of a 1,000-column table in a method with 17 column pickers.
+const replyLimit = 2_000_000;
+function bounded(fields) {
+	let size = 0;
+	return fields.map((field) => {
+		const length = JSON.stringify(field).length;
+		if (size + length <= replyLimit) {
+			size += length;
+			return field;
+		}
+		return {
+			...field,
+			editor: null,
+			message: "Too many choices to list. Type a value instead.",
+		};
+	});
+}
+export async function decodeCallWidgets(raw, descriptor, bindings = new Set()) {
+	const fields = bounded(
+		decodeWidgets(
+			raw,
+			new Map(descriptor.arguments.map((a) => [a.label, a.type])),
+		),
+	);
+	// Several pickers usually list the same columns, so check each value once.
+	const checked = new Map();
+	for (const field of fields) {
+		const arg = descriptor.arguments.find((a) => a.label === field.name);
+		if (!arg || field.editor?.kind !== "single") continue;
+		if (arg.widget === "integer" || arg.widget === "float") {
+			field.editor.choices = field.editor.choices.flatMap((choice) => {
+				const numeric = { ...arg, feeds: [] };
+				const value = displayValue(numeric, choice.value);
+				return numeric.widget === arg.widget ? [{ ...choice, value }] : [];
+			});
+			continue;
+		}
+		if (arg.editor !== "text" && arg.editor !== "expression") continue;
+		const { ast } = await loadTooling();
+		const scope = JSON.stringify([arg.editor, arg.feeds]);
+		if (!checked.has(scope)) checked.set(scope, new Map());
+		const known = checked.get(scope);
+		function writable(raw) {
+			try {
+				const token = arg.editor === "expression" ? checkedText(raw) : raw;
+				const value = ast.parseExpression(token);
+				if (value?.code() !== token) return;
+				if (arg.editor === "expression") {
+					validateChoice(ast, value, bindings, arg.feeds);
+					return argumentCode(ast, value, token);
+				}
+				const literal = textArgument(ast, value);
+				if (literal) return JSON.stringify(literal.text);
+			} catch {
+				// Leave out a choice that cannot be written back as this argument.
+			}
+		}
+		field.editor.choices = field.editor.choices.flatMap((choice) => {
+			if (!known.has(choice.value))
+				known.set(choice.value, writable(choice.value));
+			const value = known.get(choice.value);
+			return value === undefined ? [] : [{ ...choice, value }];
+		});
+	}
+	return fields;
 }

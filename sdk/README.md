@@ -88,6 +88,22 @@ Supply source, append or insert context to list compatible components.
 Each descriptor key identifies the operation in that context. Pass the
 producer or target alongside the key when constructing an edit.
 
+Live argument choices are optional. Implement `GraphDiscovery.controls` only
+where the backend permits execution. Resolve the component key, receiver
+and feed IDs against the confirmed graph. Ordinary discovery must never run
+a control request. Ask for consent before execution and enable
+`automaticControls` only while that consent applies. Studio offers Load
+choices on existing cards and refreshes newly created cards automatically
+when authorized.
+
+Return `controls` with per-argument editors or messages, `unavailable` with
+recovery advice, or `conflict` for a stale request. Set `retryable` to false when
+the user must take another action before trying again. Retry keeps successful
+sibling choices for the same request. Honor the optional abort signal when a
+card is discarded or its inputs change. Publish a new `controlUpdates`
+snapshot string when metadata changes independently of graph edits.
+Studio discards outdated choices and refreshes authorized cards.
+
 Use `qualifiedName` to distinguish similar labels and `documentation` for
 plain text help. A component with an `unavailable` explanation is visible
 but cannot be submitted. An argument's `type` and `defaultExpression` are

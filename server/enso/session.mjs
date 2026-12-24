@@ -579,6 +579,14 @@ export function liveSuggestions(
 				(!!queued || (!index.invalid && Date.now() < rebuildingUntil))
 			);
 		},
+		get controlVersion() {
+			const state = this.refreshing
+				? "loading"
+				: this.snapshot
+					? "ready"
+					: "failed";
+			return state + ":" + suggestionVersion;
+		},
 		get suggestionVersion() {
 			return suggestionVersion;
 		},
@@ -843,6 +851,9 @@ export async function openSession({
 			get suggestionVersion() {
 				// Either change can reorder search results.
 				return live.suggestionVersion + groups.version;
+			},
+			get controlVersion() {
+				return live.controlVersion;
 			},
 			get snapshot() {
 				const snapshot = live.snapshot;

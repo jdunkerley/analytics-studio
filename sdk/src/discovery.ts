@@ -99,6 +99,7 @@ export interface ComponentSearch {
 	readonly limit?: number;
 }
 export interface DiscoveryRequest {
+	readonly controls?: never;
 	readonly search?: ComponentSearch;
 	readonly graphId: string;
 	readonly revision: number;
@@ -126,7 +127,45 @@ export type DiscoveryResult =
 	  }
 	| { readonly kind: "targets"; readonly choices: readonly TargetChoice[] };
 
+export interface ControlRequest {
+	readonly graphId: string;
+	readonly revision: number;
+	readonly context: Extract<ComponentContext, { kind: "append" }>;
+	readonly controls: {
+		/** Reserve this pending binding when checking possible references. */
+		readonly draftName?: string;
+		readonly key: string;
+		readonly feeds: readonly {
+			readonly name: string;
+			readonly nodeId: string;
+		}[];
+	};
+}
+export type ControlResult =
+	| Extract<DiscoveryResult, { kind: "conflict" }>
+	| (Extract<DiscoveryResult, { kind: "unavailable" }> & {
+			readonly retryable?: boolean;
+	  })
+	| {
+			readonly kind: "controls";
+			readonly arguments: readonly ArgumentControl[];
+	  };
 export interface GraphDiscovery {
+	/** Call from a user action unless automatic resolution is already authorized. */
+	readonly automaticControls?: boolean;
+	controls?(
+		request: ControlRequest,
+		signal?: {
+			readonly aborted: boolean;
+			addEventListener(type: "abort", listener: () => void): void;
+			removeEventListener(type: "abort", listener: () => void): void;
+		},
+	): Promise<ControlResult>;
+	/** Changes invalidate settled and pending controls independently of graph edits. */
+	readonly controlUpdates?: {
+		read(): string;
+		subscribe(listener: () => void): () => void;
+	};
 	discover(
 		request: DiscoveryRequest,
 	): DiscoveryResult | Promise<DiscoveryResult>;

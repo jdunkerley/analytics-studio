@@ -168,10 +168,14 @@ test("an authoritative snapshot already includes same-version argument insertion
 		session.initialSuggestions({ currentVersion: 1, entries: [] }, []),
 		() => gate.promise,
 	);
+	const before = db.controlVersion;
 	const pending = db.receive({ currentVersion: 3, updates: [] });
+	assert.match(db.controlVersion, /^loading:/);
 	await db.receive(batch);
 	gate.resolve(fresh);
 	await pending;
+	assert.match(db.controlVersion, /^ready:/);
+	assert.notEqual(db.controlVersion, before);
 	assert.deepEqual(db.snapshot, fresh);
 	assert.deepEqual(
 		[...session.initialSuggestions(fresh, [batch]).entries.values()],

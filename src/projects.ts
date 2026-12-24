@@ -67,6 +67,7 @@ function localProject(onLost?: () => void): Project {
 			| "undo"
 			| "redo",
 		body: unknown = {},
+		signal?: AbortSignal,
 	) {
 		const json = JSON.stringify(body);
 		if (
@@ -93,7 +94,7 @@ function localProject(onLost?: () => void): Project {
 					? AbortSignal.timeout(5000)
 					: method === "close" || method === "open"
 						? undefined
-						: activeRequests.signal,
+						: (signal ?? activeRequests.signal),
 		});
 		// A different owner means this token no longer holds the project.
 		if (method === "close" && response.status === 409) return;
@@ -118,14 +119,16 @@ function localProject(onLost?: () => void): Project {
 	async function send(
 		method: Parameters<typeof request>[0],
 		body: unknown = {},
+		signal?: AbortSignal,
 	) {
 		if (method === "close" || method === "open") return request(method, body);
 		if (closed || stale) throw Error("Project disconnected.");
 		try {
-			const data = await request(method, body);
+			const data = await request(method, body, signal);
 			if (stale || closed) throw Error("Project disconnected.");
 			return data;
 		} catch (error) {
+			if (method === "discover" && signal?.aborted) throw error;
 			// Fetch may fail before headers or while reading the response body.
 			if (
 				method === "discover" &&
@@ -145,11 +148,18 @@ function localProject(onLost?: () => void): Project {
 			);
 		}
 	}
+	let controlVersion = "";
+	const controlListeners = new Set<() => void>();
 	function monitor() {
 		if (!closed && !stale && onLost)
 			timer = setTimeout(() => {
 				void send("status", { revision: graph.revision }).then(
 					(data) => {
+						const version = data.controlVersion;
+						if (typeof version === "string" && version !== controlVersion) {
+							controlVersion = version;
+							for (const notify of controlListeners) notify();
+						}
 						const next = data.graph;
 						if (
 							next &&
@@ -165,6 +175,16 @@ function localProject(onLost?: () => void): Project {
 					() => {},
 				);
 			}, 5000);
+	}
+	// Leave browser connections available for status and edits while Enso serializes reads.
+	const waiting = new Set<() => void>();
+	let activeControls = 0;
+	function dispatchControls() {
+		for (const start of waiting) {
+			if (activeControls >= 2) break;
+			waiting.delete(start);
+			start();
+		}
 	}
 	let closed = false,
 		opening = false;
@@ -240,6 +260,69 @@ function localProject(onLost?: () => void): Project {
 			);
 		return trusted;
 	}
+	const controls: NonNullable<GraphDiscovery["controls"]> = async (
+		query,
+		signal,
+	) => {
+		if (
+			signal?.aborted ||
+			query.graphId !== graph.graphId ||
+			query.revision !== graph.revision
+		)
+			return { kind: "conflict" };
+		if (!graph.capabilities.editSource || !authorize())
+			return {
+				kind: "unavailable",
+				message: "Live controls require permission to run the project.",
+			};
+
+		const controller = new AbortController();
+		const cancel = () => controller.abort();
+		const deadline = Date.now() + 10000;
+		const timer = setTimeout(cancel, 10000);
+		activeRequests.signal.addEventListener("abort", cancel);
+		signal?.addEventListener("abort", cancel);
+		let acquired = false;
+		try {
+			await new Promise<void>((done) => {
+				function start() {
+					activeControls++;
+					acquired = true;
+					done();
+				}
+				controller.signal.addEventListener(
+					"abort",
+					() => {
+						waiting.delete(start);
+						done();
+					},
+					{ once: true },
+				);
+				waiting.add(start);
+				dispatchControls();
+			});
+			if (
+				signal?.aborted ||
+				closed ||
+				stale ||
+				query.graphId !== graph.graphId ||
+				query.revision !== graph.revision
+			)
+				return { kind: "conflict" };
+			if (controller.signal.aborted || Date.now() >= deadline)
+				return {
+					kind: "unavailable",
+					message: "Choices timed out. Try again.",
+				};
+			return await send("discover", query, controller.signal);
+		} finally {
+			clearTimeout(timer);
+			activeRequests.signal.removeEventListener("abort", cancel);
+			signal?.removeEventListener("abort", cancel);
+			if (acquired) activeControls--;
+			dispatchControls();
+		}
+	};
 	async function commit(edit: unknown) {
 		// Check the size first so an edit that cannot run never asks for permission.
 		if (
@@ -329,7 +412,7 @@ function localProject(onLost?: () => void): Project {
 		},
 		async readWorkflow() {
 			await closing;
-			let data: Parameters<typeof update>[0];
+			let data: Parameters<typeof update>[0] & { controlVersion?: string };
 			try {
 				if (!closed && retryClose) await retryClose();
 				if (closed) throw Error("Project closed.");
@@ -343,6 +426,7 @@ function localProject(onLost?: () => void): Project {
 			}
 			// A newer connection may already hold later Code.
 			if (closed) throw Error("Project closed.");
+			controlVersion = data.controlVersion ?? "";
 			update(data);
 			monitor();
 			return snapshot;
@@ -457,7 +541,27 @@ function localProject(onLost?: () => void): Project {
 		},
 		commitGraphEdit: commit,
 		discovery: {
+			controlUpdates: {
+				read: () => controlVersion,
+				subscribe(listener) {
+					controlListeners.add(listener);
+					return () => {
+						controlListeners.delete(listener);
+					};
+				},
+			},
+			get automaticControls() {
+				return trusted;
+			},
+			get controls() {
+				return graph?.capabilities.editSource ? controls : undefined;
+			},
 			async discover(query) {
+				if ("controls" in query)
+					return {
+						kind: "unavailable",
+						message: "Use the authorized controls request.",
+					};
 				// Search pages are browse-only. Keep them out of the menus used to edit.
 				if (query.search) return searchComponents(query, query.search);
 				const key =

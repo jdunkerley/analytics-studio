@@ -486,3 +486,121 @@ test("only an explicit Open or confirmed legacy existing file can prompt for a f
 		);
 	}
 });
+
+test("text widget options use the writer's JSON tokens and exclude expressions", {
+	skip: !process.env.ENSO_IDE_ROOT,
+}, async () => {
+	const { decodeCallWidgets } = await import("./widgets.mjs");
+	const values = [
+		"'SKU'",
+		'"A B"',
+		"'a\\nb'",
+		"''",
+		"'a" + String.fromCharCode(96) + "x" + String.fromCharCode(96) + "'",
+		"other",
+	].map((value) => ({ value, label: value, parameters: [] }));
+	const [field] = await decodeCallWidgets(
+		[
+			[
+				"key",
+				{
+					constructor: "Single_Choice",
+					display: { constructor: "Always" },
+					values,
+				},
+			],
+		],
+		{ arguments: [{ label: "key", editor: "text", widget: "string" }] },
+	);
+	assert.deepEqual(
+		field.editor.choices.map((o) => o.value),
+		["SKU", "A B", "a\nb", ""].map((v) => JSON.stringify(v)),
+	);
+});
+
+test("numeric choices round trip through validation and source generation", async () => {
+	const { decodeCallWidgets } = await import("./widgets.mjs");
+	const { literalCode, displayValue } = await import("./literals.mjs");
+	for (const widget of ["integer", "float"]) {
+		const arg = { label: "limit", widget, feeds: [] };
+		const values = ["(-1)", "2", "(-1.5)", "..Other", "(Math.foo 2)"].map(
+			(value) => ({ value, label: value, parameters: [] }),
+		);
+		const [field] = await decodeCallWidgets(
+			[
+				[
+					"limit",
+					{
+						constructor: "Single_Choice",
+						display: { constructor: "Always" },
+						values,
+					},
+				],
+			],
+			{ arguments: [arg] },
+		);
+		const tokens = field.editor.choices.map((o) => o.value);
+		assert.deepEqual(
+			tokens,
+			widget === "integer" ? ["-1", "2"] : ["-1", "2", "-1.5"],
+		);
+		for (const token of tokens)
+			assert.equal(displayValue(arg, literalCode(arg, token)), token);
+	}
+});
+
+test("filters unwritable expression choices without losing valid neighbours", {
+	skip: !process.env.ENSO_IDE_ROOT,
+}, async () => {
+	const { decodeCallWidgets } = await import("./widgets.mjs");
+	const values = [
+		'"""\n        first\n        second',
+		"[1] 2",
+		"..Greater 10",
+		"..Equal",
+	].map((value) => ({ value, label: value, parameters: [] }));
+	const [field] = await decodeCallWidgets(
+		[
+			[
+				"condition",
+				{
+					constructor: "Single_Choice",
+					display: { constructor: "Always" },
+					values,
+				},
+			],
+		],
+		{ arguments: [{ label: "condition", editor: "expression" }] },
+	);
+	assert.deepEqual(
+		field.editor.choices.map((o) => o.value),
+		["(..Greater 10)", "..Equal"],
+	);
+});
+
+test("very wide tables cannot produce an unbounded reply", async () => {
+	const { decodeCallWidgets } = await import("./widgets.mjs");
+	const names = Array.from({ length: 5000 }, (_, i) => "Column number " + i);
+	const labels = Array.from({ length: 17 }, (_, i) => "column" + i);
+	const read = (names) =>
+		decodeCallWidgets(
+			{
+				columns: { "": { names } },
+				arguments: labels.map((label) => [
+					label,
+					{ widget: { constructor: "Column_Name" } },
+				]),
+			},
+			{ arguments: labels.map((label) => ({ label, editor: "other" })) },
+		);
+	const wide = await read(names);
+	assert.ok(JSON.stringify(wide).length < 2_100_000);
+	assert.equal(wide[0].editor.choices.length, 5000);
+	const last = wide.at(-1);
+	assert.equal(last.name, "column16");
+	assert.equal(last.editor, null);
+	assert.match(last.message, /too many choices/i);
+	// A thousand columns still offer every choice.
+	const usual = await read(names.slice(0, 1000));
+	assert.ok(usual.every((a) => a.editor.choices.length === 1000));
+});
