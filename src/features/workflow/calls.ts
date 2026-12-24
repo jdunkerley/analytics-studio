@@ -237,7 +237,7 @@ export function useCalls(
 								)
 							: await submit(writer, edit);
 					const createdId = !c.existing && result?.affected[0];
-					if (createdId && discovery?.automaticControls)
+					if (createdId)
 						setCreated((old) => new Map(old).set(createdId, c.liveChoices));
 					changed?.();
 					if (!c.existing && result?.affected[0] && !local)

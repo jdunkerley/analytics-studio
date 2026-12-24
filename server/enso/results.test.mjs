@@ -235,6 +235,28 @@ test(
 	},
 );
 test(
+	"an oversized control reply is refused before it is parsed",
+	upstream,
+	async (t) => {
+		const { methodPointer } = await import("./discovery.mjs");
+		const { view, nodes, vis } = await createView(t);
+		const parse = t.mock.method(JSON, "parse");
+		const controls = view.widgets(nodes[0].id, {
+			name: "filter",
+			arguments: [],
+			[methodPointer]: { module: "M", definedOnType: "M.T" },
+		});
+		while (!vis.slots.size)
+			await new Promise((resolve) => setImmediate(resolve));
+		const before = parse.mock.callCount();
+		vis.recordResponse([...vis.slots.keys()][0], new Uint8Array(8_000_001));
+		await assert.rejects(controls, { tooLarge: true });
+		assert.equal(parse.mock.callCount(), before);
+		assert.equal(vis.slots.size, 0);
+		assert.equal(view.closed, false);
+	},
+);
+test(
 	"argument controls and previews load together and release their slots",
 	upstream,
 	async (t) => {
