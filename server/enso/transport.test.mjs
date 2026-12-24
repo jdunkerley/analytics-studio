@@ -63,6 +63,11 @@ test("local project routes isolate owners, cap bodies and never forward client p
 		(await send("open", {}, { origin: "https://example.org" })).status,
 		403,
 	);
+	assert.equal((await send("open", { blank: "yes" })).status, 400);
+	assert.equal(
+		(await send("open", { blank: true, path: "unexpected" })).status,
+		400,
+	);
 	assert.equal((await send("open", { path: "unexpected" })).status, 400);
 	assert.equal((await send("open", { text: "x".repeat(70000) })).status, 413);
 	assert.equal(opened, 0);
@@ -873,6 +878,40 @@ test("CSV commit keeps ownership and separate byte and edit limits", async (t) =
 	assert.equal(await post(csv, { name: "x".repeat(70000) }), 413);
 	assert.equal(await post(Buffer.alloc(5 * 1024 * 1024 + 1)), 413);
 	assert.equal(commits.length, 1);
+});
+
+test("blank opens reach temporary projects only when editing is enabled", async (t) => {
+	const { temporaryProjects } = await import("./project.mjs");
+	for (const editable of [false, true]) {
+		const received = [];
+		const routes = projectRoutes(
+			temporaryProjects(async (_signal, _saved, _save, blank) => {
+				received.push(blank);
+				return { read: () => ({}), close: async () => {} };
+			}),
+			undefined,
+			editable,
+		);
+		const server = createServer(routes);
+		server.listen(0, "127.0.0.1");
+		await once(server, "listening");
+		t.after(async () => {
+			server.close();
+			await routes.close();
+		});
+		const origin = `http://127.0.0.1:${server.address().port}`;
+		const response = await fetch(origin + "/open", {
+			method: "POST",
+			headers: {
+				origin,
+				"content-type": "application/json",
+				"x-studio-session": randomUUID(),
+			},
+			body: JSON.stringify({ blank: true }),
+		});
+		assert.equal(response.status, editable ? 200 : 400);
+		assert.deepEqual(received, editable ? [true] : []);
+	}
 });
 
 test("an engine lost during a control query releases the project", async (t) => {

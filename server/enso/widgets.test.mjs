@@ -608,33 +608,111 @@ test("very wide tables cannot produce an unbounded reply", async () => {
 	assert.ok(usual.every((a) => a.editor.choices.length === 1000));
 });
 
-test("controls a card cannot show yet never displace its single choices", async () => {
-	const { decodeCallWidgets } = await import("./widgets.mjs");
-	const names = Array.from({ length: 9000 }, (_, i) => "Column number " + i);
-	const lists = Array.from({ length: 17 }, (_, i) => "list" + i);
-	const labels = [...lists, "column"];
-	const fields = await decodeCallWidgets(
-		{
-			columns: { "": { names } },
-			arguments: labels.map((label) => [
-				label,
+for (const hidden of ["Column_Names", "Column_Vector"])
+	test(
+		"a card cannot show " +
+			hidden +
+			" yet, so it never displaces single choices",
+		async () => {
+			const { decodeCallWidgets } = await import("./widgets.mjs");
+			const names = Array.from(
+				{ length: 9000 },
+				(_, i) => "Column number " + i,
+			);
+			const lists = Array.from({ length: 17 }, (_, i) => "list" + i);
+			const labels = [...lists, "column"];
+			const fields = await decodeCallWidgets(
 				{
-					widget: {
-						constructor: label === "column" ? "Column_Name" : "Column_Names",
-					},
+					columns: { "": { names } },
+					arguments: labels.map((label) => [
+						label,
+						{
+							widget: {
+								constructor: label === "column" ? "Column_Name" : hidden,
+							},
+						},
+					]),
 				},
-			]),
+				{ arguments: labels.map((label) => ({ label, editor: "other" })) },
+			);
+			assert.deepEqual(
+				fields.map((f) => f.name),
+				labels,
+			);
+			assert.equal(fields.at(-1).editor.choices.length, 9000);
+			assert.equal(fields[16].editor, null);
+			// Studio shows no control for these, so there is nothing to explain.
+			assert.equal(fields[16].message, undefined);
 		},
-		{ arguments: labels.map((label) => ({ label, editor: "other" })) },
 	);
-	assert.deepEqual(
-		fields.map((f) => f.name),
-		labels,
+
+test("nested operands reject hidden references and invalid syntax before offering a choice", {
+	skip: !process.env.ENSO_IDE_ROOT,
+}, async () => {
+	const { decodeCallWidgets } = await import("./widgets.mjs");
+	const options = {
+		constructor: "Single_Choice",
+		values: ["'SKU'", "orders", "[1] 2", "..Name 'Units'", "x -> x"].map(
+			(value) => ({ label: value, value, parameters: [] }),
+		),
+	};
+	const item = {
+		constructor: "Single_Choice",
+		values: [
+			{
+				label: "Equals",
+				value: "..Equals",
+				parameters: [
+					["left", options],
+					["right", options],
+				],
+			},
+		],
+	};
+	const [field] = await decodeCallWidgets(
+		[
+			[
+				"on",
+				{ constructor: "Vector_Editor", item_default: "", item_editor: item },
+			],
+		],
+		{ arguments: [{ label: "on", editor: "expression", feeds: ["orders"] }] },
+		new Set(["orders"]),
 	);
-	assert.equal(fields.at(-1).editor.choices.length, 9000);
-	assert.equal(fields[16].editor, null);
-	// Studio shows no control for these, so there is nothing to explain.
-	assert.equal(fields[16].message, undefined);
+	for (const p of field.editor.item.choices[0].parameters)
+		assert.deepEqual(
+			p.editor.choices.map((o) => o.value),
+			["'SKU'", "(..Name 'Units')"],
+		);
+});
+
+test("a condition list too long to send explains itself on the card", async () => {
+	const { decodeCallWidgets } = await import("./widgets.mjs");
+	const columns = {
+		constructor: "Single_Choice",
+		values: Array.from({ length: 40000 }, (_, i) => ({
+			label: "Column number " + i,
+			value: "'Column number " + i + "'",
+			parameters: [],
+		})),
+	};
+	const item = {
+		constructor: "Single_Choice",
+		values: [
+			{ label: "Equals", value: "..Equals", parameters: [["left", columns]] },
+		],
+	};
+	const [field] = await decodeCallWidgets(
+		[
+			[
+				"on",
+				{ constructor: "Vector_Editor", item_default: "", item_editor: item },
+			],
+		],
+		{ arguments: [{ label: "on", editor: "other" }] },
+	);
+	assert.equal(field.editor, null);
+	assert.match(field.message, /too many choices/i);
 });
 
 test("columns repeated by a reply stop expanding at the reply limit", async () => {
@@ -704,6 +782,60 @@ test("a control cards never show says nothing when it has too many choices", asy
 	assert.equal(hidden.editor, null);
 	assert.equal(hidden.message, undefined);
 	assert.match(shown.message, /too many choices/i);
+});
+
+test("only lists that become conditions explain too many choices", async () => {
+	const { decodeCallWidgets } = await import("./widgets.mjs");
+	const names = Array.from({ length: 50001 }, (_, i) => "c" + i);
+	const column = { constructor: "Column_Name" };
+	const list = (item_editor) => ({
+		constructor: "Vector_Editor",
+		item_default: "",
+		item_editor,
+	});
+	const widgets = {
+		conditions: list({
+			constructor: "Single_Choice",
+			values: [
+				{ label: "Equals", value: "..Equals", parameters: [["left", column]] },
+			],
+		}),
+		grouped: list({
+			constructor: "Single_Choice",
+			values: [
+				{
+					label: "Comparison",
+					value: [
+						{
+							label: "Equals",
+							value: "..Equals",
+							parameters: [["left", column]],
+						},
+					],
+				},
+			],
+		}),
+		order: { constructor: "Order_By" },
+		plain: list(column),
+		names: { constructor: "Order_By", name_only: true },
+	};
+	const labels = Object.keys(widgets);
+	const fields = await decodeCallWidgets(
+		{
+			columns: { "": { names } },
+			arguments: labels.map((label) => [label, { widget: widgets[label] }]),
+		},
+		{ arguments: labels.map((label) => ({ label, editor: "other" })) },
+	);
+	assert.ok(fields.every((f) => f.editor === null));
+	assert.deepEqual(
+		fields.filter((f) => f.message).map((f) => f.name),
+		["conditions", "grouped", "order"],
+	);
+	for (const f of fields.slice(0, 3)) {
+		assert.match(f.message, /too many choices/i);
+		assert.equal(f.retryable, false);
+	}
 });
 
 /** Column names that count how often a reply is expanded or searched. */

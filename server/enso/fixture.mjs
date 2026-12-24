@@ -13,7 +13,13 @@ export function reportRetained(dir) {
 	);
 }
 
-export async function createFixture(engine, signal, saved, remove = rm) {
+export async function createFixture(
+	engine,
+	signal,
+	saved,
+	remove = rm,
+	blank = false,
+) {
 	const dir = await mkdtemp(join(tmpdir(), "studio-project-"));
 	const project = join(dir, "Studio");
 	let child, exited;
@@ -63,14 +69,23 @@ export async function createFixture(engine, signal, saved, remove = rm) {
 			join(project, "src", "Main.enso"),
 			saved?.content ??
 				saved ??
-				(await trackSource(`from Standard.Base import all
+				(await trackSource(
+					blank
+						? `from Standard.Base import all
+from Standard.Table import all
+
+main =
+    Nothing
+`
+						: `from Standard.Base import all
 from Standard.Table import all
 
 main =
     trips = Table.new [["Trips", [384, 212, 161, 98]], ["Station", ["North", "East", "West", "South"]]]
     count = trips.row_count
     count + 0
-`)),
+`,
+				)),
 		);
 		const files = await projectData(project, saved?.files);
 		return { project, close, files };

@@ -1177,6 +1177,78 @@ it("does not read a selected file before consent or for a stale edit", async () 
 	}
 });
 
+it("keeps the blank project separate from Enso tables across reopen", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	vi.stubEnv("STUDIO_BLANK", "1");
+	const bodies: unknown[] = [];
+	const keys: string[] = [];
+	vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
+		if (url.endsWith("/open")) {
+			bodies.push(JSON.parse(String(options.body)));
+			keys.push(new Headers(options.headers).get("X-Studio-Project") ?? "");
+		}
+		return Response.json({
+			graph: { graphId: "demo", revision: 0, capabilities: {} },
+			snapshot: { source: "", logs: [], steps: [] },
+		});
+	});
+	try {
+		const { providers } = await import("./projects");
+		for (const provider of [providers.blank, providers.enso, providers.blank]) {
+			if (!provider) throw Error("Missing project");
+			const p = provider.connect();
+			try {
+				await p.readWorkflow();
+			} finally {
+				p.close();
+			}
+		}
+		expect(bodies).toEqual([{ blank: true }, {}, { blank: true }]);
+		expect(keys).toHaveLength(3);
+		expect(keys[0]).not.toBe(keys[1]);
+		expect(keys[0]).toBe(keys[2]);
+	} finally {
+		vi.unstubAllEnvs();
+		vi.unstubAllGlobals();
+	}
+});
+
+it("keeps last saved Code and recovery advice separate for each project", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	vi.stubEnv("STUDIO_BLANK", "1");
+	let failing = false;
+	vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
+		if (failing && url.endsWith("/undo")) throw Error("offline");
+		const { blank } = JSON.parse(String(options.body));
+		return Response.json({
+			graph: { graphId: "g", revision: 0, capabilities: { editSource: true } },
+			snapshot: { source: blank ? "blank" : "tables", logs: [], steps: [] },
+		});
+	});
+	try {
+		const { providers } = await import("./projects");
+		const { blank, enso } = providers;
+		if (!blank || !enso) throw Error("Missing project");
+		const first = blank.connect(() => {});
+		await first.readWorkflow();
+		expect(blank.lastConfirmed?.()?.source).toBe("blank");
+		expect(enso.lastConfirmed?.()).toBeUndefined();
+		failing = true;
+		await expect(first.history("undo")).rejects.toThrow(
+			"reopen Blank Enso project from File",
+		);
+		first.close();
+		const second = enso.connect();
+		await second.readWorkflow();
+		second.close();
+		expect(enso.lastConfirmed?.()?.source).toBe("tables");
+		expect(blank.lastConfirmed?.()?.source).toBe("blank");
+	} finally {
+		vi.unstubAllEnvs();
+		vi.unstubAllGlobals();
+	}
+});
+
 it("explains a selected file that can no longer be read", async () => {
 	vi.stubEnv("STUDIO_LOCAL", "1");
 	const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
@@ -1211,6 +1283,52 @@ it("explains a selected file that can no longer be read", async () => {
 	} finally {
 		confirm.mockRestore();
 		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	}
+});
+
+it("asks before reopening only the project whose Code may have been saved", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	vi.stubEnv("STUDIO_BLANK", "1");
+	const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+	vi.stubGlobal("fetch", async () =>
+		Response.json({
+			status: "unchanged",
+			graph: { graphId: "g", revision: 0, capabilities: { editSource: true } },
+			snapshot: { source: "", logs: [], steps: [] },
+		}),
+	);
+	try {
+		const { providers } = await import("./projects");
+		const { blank, enso } = providers;
+		if (!blank || !enso) throw Error("Missing project");
+		const edited = blank.connect();
+		await edited.readWorkflow();
+		await edited.applySource("main = 1", 0);
+		edited.close();
+		confirm.mockClear();
+		const untouched = enso.connect();
+		await untouched.readWorkflow();
+		untouched.close();
+		expect(confirm).not.toHaveBeenCalled();
+		const reopened = blank.connect();
+		await reopened.readWorkflow();
+		reopened.close();
+		expect(confirm).toHaveBeenCalledOnce();
+	} finally {
+		confirm.mockRestore();
+		vi.unstubAllEnvs();
+		vi.unstubAllGlobals();
+	}
+});
+
+it("offers the blank project only when the server allows editing", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	vi.stubEnv("STUDIO_BLANK", "");
+	try {
+		const { providers } = await import("./projects");
+		expect(Object.keys(providers)).toEqual(["enso"]);
+	} finally {
 		vi.unstubAllEnvs();
 	}
 });

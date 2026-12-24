@@ -338,6 +338,7 @@ test(
 	async (t) => {
 		const { view, nodes, vis } = await createView(t);
 		t.mock.timers.enable({ apis: ["setTimeout"] });
+		assert.deepEqual(await view.read({ nodes: [] }), []);
 		const read = view.read({ nodes });
 		const first = [...vis.entries()];
 		t.mock.timers.tick(10000);
