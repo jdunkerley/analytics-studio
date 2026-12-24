@@ -627,6 +627,9 @@ Row 11 in detail:
   tries again.
 - If the user has not yet agreed to run code, a blur asks for consent in the
   same way as an argument edit. Declining sends nothing and keeps the text.
+- Switching to another window or tab also takes the focus away, so it commits an open
+  name, expression or argument field. On Enso that can run code or open the consent prompt.
+  Whether it should is an open decision for the owner, as is the dimming below.
 
 Slice 6 delivered it. An empty field is refused by the browser, which explains it and
 returns the focus once. After that the user can leave it like any refused value.
@@ -634,8 +637,10 @@ returns the focus once. After that the user can leave it like any refused value.
 Slice 6 also changed what the user sees in ways that this table does not list. Its
 [decisions](#6-cards-history-and-deletion) describe them: a conflict that only Enso's
 server can see asks the user to reopen the project, an unknown outcome says that the change
-may have been saved, a refused name or expression no longer calls the user back, and names
-and expressions dim in more states. The last one is open until the owner decides.
+may have been saved, a refused name or expression no longer calls the user back, Bike
+switches to another project from a refused name without asking, card controls are disabled in
+more states, and names and expressions dim in more states. The dimming is open until the
+owner decides.
 
 ## Reused components
 
@@ -1154,7 +1159,16 @@ Decisions made in this slice:
   history step is `rejected` with the reopen message, because nothing was saved. The user
   sees the existing banner and stale results, and entered text stays. A server that
   is only busy is still at the revision shown here and says so in its reply, so that is an
-  ordinary refusal and the session stays open. Rejected: leaving the
+  ordinary refusal and the session stays open.
+
+  One gap is left while Code still goes to the client directly. After an edit, the server
+  shows the new revision for a moment before it stops being busy, and Code can also finish
+  there just before an undo, redo or commit arrives. The reply then carries the new
+  revision. If it reaches the page before the reply to the Code, the session ends although
+  the page was about to follow. The canvas offers none of these while Code runs, and slice 9
+  closes the gap by sending Code through the session.
+
+  Rejected: leaving the
   session open, which invites the user to start again in vain. Also rejected: a new state
   for it, because the only remedy is the same as for a lost connection, and fetching the
   newer project, which the server does not offer. A conflict reported for **Code** keeps
@@ -1180,11 +1194,14 @@ Decisions made in this slice:
   whenever `canEdit` is false, and also while a call waits for its answer after its graph is
   already shown. Until slice 9 a Code draft on Enso reaches the canvas through `status`
   instead of `state.draft`, which disables them too.
-- **Leaving a project never runs anything.** A canvas ends its hold with `resume: false`
+- **Leaving a project never runs what was queued.** A canvas ends its hold with `resume: false`
   when it goes, because its cleanup can run while the session is still open and the user
   may just have agreed to discard the queued call. A canvas that stays, or a new one on the
   same session, runs what is queued. Hosts close their sessions in layout effect cleanup,
   so that none stays open after its canvas has gone.
+  Bike is the exception, as before this work. It stays loaded behind another project, so
+  its incomplete or refused cards are still there on return, although the user agreed to
+  discard them. Its discovery answers at once, so in practice it has no queued call to run.
 - **The focus follows a new card in the commit that draws it.** The canvas compares the
   graph before and after a call that creates something. Waiting for the promise of
   `calls.start` is too late, because the user's next key can arrive first. That promise only
@@ -1295,6 +1312,7 @@ Depends on 8 and 9. Every File entry is a provider that opens a session.
 - [ ] Bike and Structured keep their undo history when switching. Enso
       still closes. Read-only Edit never shows another project's Undo.
 - [ ] Leaving a refused name asks on every project, and cancelling keeps the text.
+- [ ] Agreeing to discard card edits discards them on Bike too.
 
 Slice 6 ended the focus trap on Bike (#95). Until then each blur submitted a refused name
 again, and the refusal closed the File menu before a click on it could land. Now every
