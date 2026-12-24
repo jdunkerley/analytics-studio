@@ -101,7 +101,7 @@ function sourceOwners(snapshot, modules, bindings = []) {
 		modules
 			.filter((m) =>
 				bindings.length
-					? stars.some((b) => b.from === m)
+					? stars.some((b) => b.from === m && !b.hidden.length)
 					: m.split(".").length === 2,
 			)
 			.flatMap((m) => [m, m + ".Main"]),

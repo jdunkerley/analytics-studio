@@ -222,6 +222,8 @@ export function ComponentBrowser({
 
 	const [active, highlight] = useState<string>();
 	const touch = useRef<string | undefined>(undefined);
+	// Help identifies a component without choosing it for a later search.
+	const helped = useRef<string | undefined>(undefined);
 	const key = (item: Entry) => item.component?.key ?? item.id;
 	const category = (item: Entry) => item.component?.category ?? "Other";
 	const group = (item: Entry) =>
@@ -511,7 +513,8 @@ export function ComponentBrowser({
 									touch.current =
 										e.pointerType === "touch" &&
 										ambiguous.has(name) &&
-										active !== item.id
+										active !== item.id &&
+										helped.current !== item.id
 											? item.id
 											: undefined;
 								}}
@@ -561,7 +564,9 @@ export function ComponentBrowser({
 										container={list}
 										disabled={disabled}
 										ambiguous={ambiguous.has(name)}
-										onOpen={focusItem}
+										onOpen={() => {
+											helped.current = item.id;
+										}}
 									/>
 								)}
 								<button

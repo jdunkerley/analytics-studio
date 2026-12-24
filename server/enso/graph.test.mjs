@@ -730,6 +730,26 @@ test(
 				},
 			].map((suggestion, id) => ({ id, suggestion })),
 		};
+		// Naming the library does not bring back what its wildcard hides.
+		for (const [imports, offered] of [
+			["from Standard.Base import all", true],
+			[
+				"import Standard.Base\nfrom Standard.Base import all hiding Data",
+				false,
+			],
+			["import Standard.Base", false],
+		]) {
+			const g = await projectGraph(
+				await trackSource(imports + "\n" + code),
+				identity,
+			);
+			g.capabilities = { editSource: true, createSource: true };
+			const { components } = discoverMethods({ snapshot }, g, {
+				...identity,
+				context: { kind: "source" },
+			});
+			assert.equal(components.length === 1, offered, imports);
+		}
 		for (const [extra, collision] of [
 			["import Other.Tools as Data", true],
 			["from Other.Library import Table, Data", true],
