@@ -423,8 +423,8 @@ The contract suite checks each rule against every adapter.
    were. It may advance the revision, and then reports `restored`. A backend
    may instead commit an edit whose evaluation failed. The new document then
    has diagnostics and no result for the failed steps. Steps that the failure
-   does not affect keep their results at the new revision, so `results` is
-   absent under rule 7 only when there are none to keep.
+   does not affect keep their results at the new revision, so a well-formed
+   result set is absent only when there are none to keep.
 5. **One publication.** Graph, document, results, diagnostics and history
    change together in one notification.
 6. **History.** One committed edit is one undo step, however many commands
@@ -783,20 +783,23 @@ in between. The message for a lost connection names the project that was opened,
 because there is now a blank Enso project beside Enso tables.
 
 The test double (`src/test/enso-double.ts`) uses the server's own code for
-routing, request limits, ownership, `plan`, discovery, argument controls and
-literals. Everything else is its own:
+routing, request limits, ownership, `plan`, discovery and argument literals, and
+the module that Enso tables opens with. Everything else is its own:
 
 - Evaluation is simulated on a source with one binding per line, alone or in a
   main block. Since slice 4 it can apply every command that the server accepts,
   and evaluates `Table.new`, `take`, `drop`, `row_count` and `zip`. A swap must
   stay within one card.
-- The busy flag, history stacks, reply shapes, history conflicts and status
-  refresh are a hand copy of `openProject` in `server/enso/project.mjs`. They
-  can drift from it without a test failing.
+- The busy flag, history stacks, reply shapes, history conflicts, status refresh
+  and the loop that attaches arguments and compatible sources to cards are a hand
+  copy of `openProject` in `server/enso/project.mjs`. They can drift from it
+  without a test failing. Its control version never changes.
 - It rejects an edit that carries a file, after the server's own code has read
   the upload. It opens the blank project with the same sample, and answers a
   query for live argument choices with none.
-- It offers only those five methods, with a short copy of their real signatures.
+- It offers those five methods and two more to browse, with hand copies of their
+  real signatures and groups. Like the engine it ranks some, so the picker opens
+  on **Suggested**.
 - It does not simulate a rollback that fails and ends the session (HTTP 503).
 - It answers Code that is identical to the current text with `unchanged`.
   Reading the server suggests that it never does, because it gives submitted
@@ -896,18 +899,20 @@ Skips and known differences are lists at the top of `e2e/session.spec.ts`. The
 suite checks today's behaviour of each listed difference and that the approved
 one does not hold yet, so the slice that changes it has to remove the entry.
 
-| Interaction | Project          | Difference today                             | Row | Slice |
-| ----------- | ---------------- | -------------------------------------------- | --- | ----- |
-| 1, 2        | Bike             | A **+** button has the focus after adding    | 1   | 7     |
-| 4, 10       | Enso             | Results look current during an edit and undo | 6   | 6     |
-| 7           | Enso             | Inputs are not highlighted during a drag     | 5   | 7     |
-| 9           | Enso             | A name needs Enter                           | 11  | 6     |
-| 12          | Bike             | **Remove** with a dialog, not **Bypass**     | 2   | 8     |
-| 12          | Bike, Structured | The wire's button has its old name           | 3   | 8     |
-| 12          | Structured       | The card menu is a dialog                    | 4   | 8     |
-| 13          | Bike             | Live status is in the header                 | 7   | 9     |
-| 13          | Bike, Enso       | The Inspector does not label stale results   | 8   | 9     |
-| 14          | Structured       | There is no Inspector                        | 9   | 10    |
+| Interaction | Project          | Difference today                              | Row | Slice |
+| ----------- | ---------------- | --------------------------------------------- | --- | ----- |
+| 1, 2        | Bike             | A **+** button has the focus after adding     | 1   | 7     |
+| 4, 10       | Enso             | Results look current during an edit and undo  | 6   | 6     |
+| 7           | Enso             | Inputs are not highlighted during a drag      | 5   | 7     |
+| 7           | Enso             | Search takes the focus when components arrive | –   | 7     |
+| 9           | Enso             | A name needs Enter                            | 11  | 6     |
+| 12          | Bike             | **Remove** with a dialog, not **Bypass**      | 2   | 8     |
+| 12          | Bike, Structured | The wire's button has its old name            | 3   | 8     |
+| 12          | Structured       | The card menu is a dialog                     | 4   | 8     |
+| 13          | Bike             | Live status is in the header                  | 7   | 9     |
+| 13          | Bike, Enso       | The Inspector does not label stale results    | 8   | 9     |
+| 14          | Structured       | There is no Inspector                         | 9   | 10    |
+| 15          | Bike, Structured | A refused name is left without a question     | –   | 10    |
 
 What today's UI showed that the list of interactions did not say:
 
@@ -916,12 +921,12 @@ What today's UI showed that the list of interactions did not say:
 - No interaction covers row 10, or the expression half of row 11. Slices 9 and 6
   add those checks when they change the behaviour.
 - Interaction 15 leaves a rejected value on a card, because that asks before
-  switching on every project. Other unsaved work does not. A refused name on
-  Structured is dropped without a question. On Bike the first attempt to switch
-  away from one does nothing. A broken Code draft on Bike does not ask either, but
-  it survives, because Bike stays loaded behind the other project, and
-  `e2e/filter.spec.ts` expects that. Slice 10 must decide what "one guard" in
-  [Failure handling](#failure-handling) changes here.
+  switching on every project. Other unsaved work does not. Structured switches at
+  once from a refused name and loses the text. On Bike, choosing another project
+  does nothing while a refused name is open. A broken Code draft on Bike does not
+  ask either, but it survives, because Bike stays loaded behind the other project,
+  and `e2e/filter.spec.ts` expects that. Slice 10 must decide what "one guard" in
+  [Failure handling](#failure-handling) changes for that draft.
 - On Enso the picker opens before its components arrive, and then moves the focus
   to search. An Enter meant for **Connect to an input…** can add a component
   instead. Slice 7 must keep the focus where the user put it.
@@ -937,6 +942,20 @@ it stays well within its 15-minute limit.
 - [ ] Each failing interaction is recorded as a known difference that maps
       to a row in the table above or to a later slice.
 - [ ] The ordinary build has no Enso entry.
+
+Real engine, 24 December 2026, 2026.1.1-dev on Windows, with the editing switch
+that the owner authorised:
+
+| Command                                                   | Result                             |
+| --------------------------------------------------------- | ---------------------------------- |
+| `pnpm exec playwright test e2e/session.spec.ts -g "Enso"` | 13 passed, 2 listed skips, 3.5 min |
+| `pnpm exec playwright test e2e/enso.spec.ts`              | 6 passed, 4.2 min                  |
+
+The first run of the suite failed twelve interactions. The double had shown every
+component at once, while the engine's picker opens on **Suggested**, so the suite
+has to search as a user does. The test that waited for one then timed out before
+it closed its project, and the server refused every later one. Projects are now
+closed in a fixture that also runs after a timeout.
 
 ### 5. Incomplete calls in the session
 
@@ -1000,6 +1019,8 @@ Decide here what discovery answers while `canEdit` is false. Bike returns
 - [ ] One query serves a whole drag, and an early drop still completes.
 - [ ] Bike's canvas picker still lists "Filter · from stations".
 - [ ] Rows 1 and 5 hold on all three.
+- [ ] Components that arrive late do not move the focus from **Connect to an
+      input…**, where an Enter would add a component and run it.
 
 ### 8. Card and input menus
 
@@ -1052,6 +1073,7 @@ Depends on 8 and 9. Every File entry is a provider that opens a session.
       Structured keeps its own file controls until slice 11.
 - [ ] Bike and Structured keep their undo history when switching. Enso
       still closes. Read-only Edit never shows another project's Undo.
+- [ ] Leaving a refused name asks on every project, and cancelling keeps the text.
 
 ### 11. One project bar
 

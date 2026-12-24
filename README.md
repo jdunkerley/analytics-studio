@@ -142,13 +142,13 @@ the server tests in Node's test runner and the production build.
 `pnpm e2e` builds from the current source, starts temporary previews on
 ports 4173 and 4175 and closes them after the test. The second one is built
 with `STUDIO_ENSO_CLIENT=1`, which lists **Enso tables** without a server so
-that a test double can answer for it. Never set that variable for a real build. With `ENSO_BIN`, `ENSO_IDE_ROOT`
-and `STUDIO_ENSO_EDIT=1` all set, it uses the development server on
-127.0.0.1 instead so the Enso editing scenarios and the shared interactions
-can run against the engine. The restricted
-Enso scenarios need `ENSO_BIN` and `ENSO_IDE_ROOT` with the editing
-switch unset. Tests that need an engine or the IDE checkout report skips when their
-variables are missing, including in CI.
+that a test double can answer for it. Other output folders refuse that variable.
+With `ENSO_BIN`, `ENSO_IDE_ROOT` and `STUDIO_ENSO_EDIT=1` all set, it uses the
+development server on 127.0.0.1 instead, one test at a time, so the Enso editing
+scenarios and the shared interactions run against the engine. The restricted
+Enso scenario needs `ENSO_BIN` and `ENSO_IDE_ROOT` with the editing switch unset.
+Tests that need an engine or the IDE checkout report skips when their variables
+are missing, including in CI.
 After editing, use `pnpm format` to apply Biome's formatting and safe
 fixes.
 
