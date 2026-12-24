@@ -1206,9 +1206,10 @@ What the hosts still pass beside the session, and which slice removes it:
   for an engine without `graphControls` is dead, because no such engine can be opened. The
   same branch in `pickerOptions` goes in 7. Structured's dialogs already use the session.
 - `editing` and `sourceEditor` on `Workflow`, and `status` on the canvas, for Code and results
-  (9). `pendingStepId` on the canvas, which keeps Bike's menus on the card that is being
-  edited (8). On Enso
-  the editor keeps its own draft until then, so `state.draft` stays empty in the app.
+  (9). On Enso the editor keeps its own draft until then, so `state.draft` stays empty in
+  the app.
+- `pendingStepId` on the canvas, which keeps Bike's menus on the card that is being edited
+  (8).
 - `connectEnso`, which gives the host the client beside its session (9).
 
 Real engine, 24 December 2026, 2026.1.1-dev on Windows. The session suite and
