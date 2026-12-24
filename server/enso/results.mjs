@@ -237,7 +237,7 @@ export async function openResults(session) {
 			(_, value) => value,
 			{ limit: 8_000_000 },
 		);
-		return decodeCallWidgets(raw, descriptor, options.bindings);
+		return decodeCallWidgets(raw, descriptor, options.bindings, signal);
 	}
 	return {
 		read,
