@@ -64,14 +64,14 @@ export function createStudioSession(core: SessionCore): StudioSession {
 					affected: [],
 				};
 		}
-		let landed = false;
+		let landed: number | undefined;
 		try {
 			const result = await confirm();
-			landed = result.status === "committed";
+			if (result.status === "committed") landed = result.revision;
 			return result;
 		} finally {
-			// Steps can overlap, so this must not cancel what another one asked for.
-			if (!landed) calls.cancelRedo(request);
+			// Another edit can land while this waits, so name the step that was this one.
+			if (action === "redo") calls.endRedo(request, landed);
 		}
 	}
 	return {

@@ -570,7 +570,7 @@ it("restores one refused argument and lets the others be sent again", async () =
 	expect(calls.cancelArgument("first", 0)).toBeUndefined();
 });
 it("takes back waiting calls and wire edits in the order they were made", async () => {
-	const { calls, advance, only } = open();
+	const { calls, advance, graph, only } = open();
 	const first = await calls.start(choose(take));
 	advance();
 	await vi.waitFor(() => expect(only().revision).toBe(1));
@@ -585,8 +585,10 @@ it("takes back waiting calls and wire edits in the order they were made", async 
 	expect(drafts()).toEqual([]);
 	expect(calls.redo({})).toBe(true);
 	expect(drafts()).toEqual([first]);
-	expect(calls.redo({})).toBe(false);
+	const redo = {};
+	expect(calls.redo(redo)).toBe(false);
 	advance(1);
+	calls.endRedo(redo, graph().revision);
 	expect(calls.redo({})).toBe(true);
 	expect(drafts()).toEqual([first, second]);
 });

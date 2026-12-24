@@ -62,8 +62,11 @@ export class CallSession {
 	// history cursor so refreshing a draft never changes its undo order.
 	private positions = new Map<string, number>();
 	private position: number;
-	/** Whoever asked for a confirmed redo that has neither landed nor failed yet. */
+	/** Whoever asked for a confirmed redo and has not said how it ended. */
 	private readonly redoRequests = new Set<object>();
+	/** Steps forward since then, by revision, with the calls that each takes from Redo if
+	 * it turns out to be a new edit. */
+	private readonly unexplained = new Map<number, readonly CallDraft[]>();
 	// Counts changes of revision, position or project, but not of metadata alone.
 	private moves = 0;
 	constructor(graph?: GraphSnapshot, position = 0) {
@@ -95,13 +98,14 @@ export class CallSession {
 			return;
 		}
 		this.moves++;
-		const branched = position > this.position && !this.redoRequests.size;
+		const { removed } = this.state;
+		const forward = position > this.position && removed.length > 0;
+		// Only the redo that is running can say whether this step is its own.
+		const branched = forward && !this.redoRequests.size;
+		if (forward && !branched && graph)
+			this.unexplained.set(graph.revision, removed);
 		this.position = position;
-		this.redoRequests.clear();
-		this.publish({
-			graph,
-			...(branched && this.state.removed.length ? { removed: [] } : {}),
-		});
+		this.publish({ graph, ...(branched && { removed: [] }) });
 	}
 	refresh(target: GraphSnapshot, before: CallDraft, after: CallDraft) {
 		const { drafts, pending, graph } = this.state;
@@ -179,17 +183,29 @@ export class CallSession {
 		this.discard(card);
 		return true;
 	};
-	/** Withdraw one request. Others that overlap it still wait for their redo. */
-	cancelRedo = (request: object) => {
+	/** Say how the confirmed Redo of this request ended: the revision where it landed, or
+	 * none if it did not happen. Steps that no Redo explains were new edits. */
+	endRedo = (request: object, landed?: number) => {
 		this.redoRequests.delete(request);
+		if (landed !== undefined) this.unexplained.delete(landed);
+		if (this.redoRequests.size || !this.unexplained.size) return;
+		const replaced = new Set([...this.unexplained.values()].flat());
+		this.unexplained.clear();
+		this.publish({
+			removed: this.state.removed.filter((c) => !replaced.has(c)),
+		});
 	};
-	/** A later draft becomes eligible after its preceding confirmed Redo. `request` marks
-	 * that Redo as this caller's until it lands or the caller withdraws it. */
+	/** A later draft becomes eligible after its preceding confirmed Redo. When this returns
+	 * false, that Redo is `request` until `endRedo` says how it ended. */
 	restore = (request: object) => {
 		const { drafts, removed, pending } = this.state;
 		const card = removed.at(-1);
-		if (!card) return false;
-		if ((this.positions.get(card.id) ?? this.position) > this.position) {
+		if (
+			!card ||
+			// A new edit may just have replaced it.
+			this.unexplained.size ||
+			(this.positions.get(card.id) ?? this.position) > this.position
+		) {
 			this.redoRequests.add(request);
 			return false;
 		}

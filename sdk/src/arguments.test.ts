@@ -150,11 +150,15 @@ it("orders draft undo and redo around confirmed wire edits despite rediscovery",
 	expect(session.read().drafts).toEqual([refreshed]);
 	expect(session.undo()).toBe(false);
 	session.sync({ ...graph, revision: 3 }, 2);
-	expect(session.restore({})).toBe(false);
+	const refused = {};
+	expect(session.restore(refused)).toBe(false);
+	session.endRedo(refused);
 	expect(session.undo()).toBe(true);
 	expect(session.restore({})).toBe(true);
-	expect(session.restore({})).toBe(false);
+	const redo = {};
+	expect(session.restore(redo)).toBe(false);
 	session.sync({ ...graph, revision: 4 }, 3);
+	session.endRedo(redo, 4);
 	expect(session.restore({})).toBe(true);
 	expect(session.read().drafts).toEqual([refreshed, last]);
 	expect(session.undo()).toBe(true);

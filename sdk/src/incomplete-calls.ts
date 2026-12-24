@@ -466,8 +466,8 @@ export class IncompleteCalls implements CallActions {
 	redo(request: object) {
 		return this.store.restore(request);
 	}
-	/** The confirmed redo did not happen, so the next edit is a new one. */
-	cancelRedo(request: object) {
-		this.store.cancelRedo(request);
+	/** Say where that step landed, or nothing if it did not happen. */
+	endRedo(request: object, landed?: number) {
+		this.store.endRedo(request, landed);
 	}
 }

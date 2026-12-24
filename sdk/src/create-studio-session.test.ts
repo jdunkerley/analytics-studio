@@ -273,6 +273,78 @@ it("keeps an undone call when two redos overlap on a backend that is slow to sho
 	expect((await session.redo()).status).toBe("committed");
 	expect(session.read().calls.drafts).toHaveLength(1);
 });
+it("drops an undone call when a new edit lands before a redo is refused", async () => {
+	const answers: (() => void)[] = [];
+	const { session, add } = open(() => ({
+		async redo() {
+			await new Promise<void>((done) => {
+				answers.push(done);
+			});
+			return { status: "rejected", message: "Engine busy." };
+		},
+	}));
+	const kept = await session.calls.start(choice);
+	await add();
+	await session.calls.start(choice);
+	await session.undo();
+	await session.undo();
+	const redo = session.redo();
+	await add();
+	// Nothing may bring back a call that the edit may have replaced.
+	const again = session.redo();
+	expect(session.read().calls.drafts.map((c) => c.id)).toEqual([kept]);
+	// Taken away after the edit landed, so the edit did not replace it.
+	session.calls.discard(kept);
+	for (const answer of answers) answer();
+	expect((await redo).status).toBe("rejected");
+	expect((await again).status).toBe("rejected");
+	expect(session.read().calls.removed.map((c) => c.id)).toEqual([kept]);
+	expect(session.read().graph.nodes).toHaveLength(1);
+});
+it("keeps an undone call when two redos before it overlap and both land", async () => {
+	const answers: (() => void)[] = [];
+	const { session, add } = open((core) => ({
+		async redo() {
+			await new Promise<void>((done) => {
+				answers.push(done);
+			});
+			return core.redo();
+		},
+	}));
+	await add();
+	await add();
+	await session.calls.start(choice);
+	for (let i = 0; i < 3; i++) await session.undo();
+	const redos = [session.redo(), session.redo()];
+	for (const answer of answers) answer();
+	for (const redo of redos) expect((await redo).status).toBe("committed");
+	expect(session.read().graph.nodes).toHaveLength(2);
+	expect(session.read().calls.removed).toHaveLength(1);
+	expect((await session.redo()).status).toBe("committed");
+	expect(session.read().calls.drafts).toHaveLength(1);
+});
+it("keeps an undone call when the first of two redos lands alone", async () => {
+	const answers: (() => void)[] = [];
+	const { session, add } = open((core) => ({
+		async redo() {
+			const first = !answers.length;
+			await new Promise<void>((done) => {
+				answers.push(done);
+			});
+			return first ? core.redo() : { status: "conflict", revision: 0 };
+		},
+	}));
+	await add();
+	await session.calls.start(choice);
+	await session.undo();
+	await session.undo();
+	const [first, second] = [session.redo(), session.redo()];
+	answers[1]?.();
+	expect((await second).status).toBe("conflict");
+	answers[0]?.();
+	expect((await first).status).toBe("committed");
+	expect(session.read().calls.removed).toHaveLength(1);
+});
 it("forgets a redo that failed without an answer", async () => {
 	let fail = true;
 	const { session, add } = open((core) => ({
