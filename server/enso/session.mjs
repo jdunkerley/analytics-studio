@@ -97,14 +97,12 @@ export async function sendRpc(
 	startup,
 	execution,
 	onReply,
-	deadline,
 ) {
 	const id = randomUUID();
-	const optionalGroups = method === "runtime/getComponentGroups";
 	const response = Promise.withResolvers();
 	const timer = setTimeout(
 		() => response.reject(Error(`Enso request timed out: ${method}`)),
-		optionalGroups ? 1000 : 30000,
+		30000,
 	);
 	pending.set(id, {
 		...response,
@@ -115,27 +113,34 @@ export async function sendRpc(
 	});
 	try {
 		ws.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
-		// Degrade only an optional RPC failure. Execution and startup cancellation
-		// must still reach the session cleanup path.
-		const reply = optionalGroups
-			? response.promise.catch((error) => {
-					startup?.throwIfAborted();
-					console.warn("Enso component groups unavailable", error.name);
-					return { componentGroups: [] };
-				})
-			: response.promise;
 		return startup
-			? await duringStartup(reply, startup, execution)
-			: await reply;
-	} catch (error) {
-		// Only the optional metadata request can use an already-ready project at the deadline.
-		if (optionalGroups && deadline?.aborted && error === deadline.reason)
-			return { componentGroups: [] };
-		throw error;
+			? await duringStartup(response.promise, startup, execution)
+			: await response.promise;
 	} finally {
 		clearTimeout(timer);
 		pending.delete(id);
 	}
+}
+/** Groups only organise the picker. Wait briefly, then accept a late reply. */
+export function componentGroups(request, limit = 1000) {
+	let current = [];
+	const loaded = request("runtime/getComponentGroups").then(
+		(result) => {
+			if (Array.isArray(result?.componentGroups))
+				current = result.componentGroups;
+		},
+		(error) => console.warn("Enso component groups unavailable", error.name),
+	);
+	let timer;
+	const waited = new Promise((resolve) => {
+		timer = setTimeout(resolve, limit);
+	});
+	return {
+		ready: Promise.race([loaded, waited]).finally(() => clearTimeout(timer)),
+		get current() {
+			return current;
+		},
+	};
 }
 function patchFields(source, changes) {
 	const result = { ...source };
@@ -676,8 +681,7 @@ export async function openSession({
 		...(signal ? [signal] : []),
 		controller.signal,
 	]);
-	const deadline = AbortSignal.timeout(100000);
-	const startup = AbortSignal.any([cancellation, deadline]);
+	const startup = AbortSignal.any([cancellation, AbortSignal.timeout(100000)]);
 	let ws,
 		provider,
 		indexDoc,
@@ -717,7 +721,6 @@ export async function openSession({
 			starting ? startup : undefined,
 			execution,
 			onReply,
-			starting ? deadline : undefined,
 		);
 	}
 	try {
@@ -817,12 +820,9 @@ export async function openSession({
 			() => nodes.every((n) => types.has(n.id)),
 			startupDeadline,
 		);
-		// The project is ready. Groups are optional and have their own short limit.
-		const result = await request("runtime/getComponentGroups");
+		const groups = componentGroups(request);
+		await groups.ready;
 		cancellation.throwIfAborted();
-		const groups = Array.isArray(result?.componentGroups)
-			? result.componentGroups
-			: [];
 		return {
 			pid: child.pid,
 			get closed() {
@@ -840,7 +840,7 @@ export async function openSession({
 			},
 			get snapshot() {
 				const snapshot = live.snapshot;
-				return snapshot && { ...snapshot, groups };
+				return snapshot && { ...snapshot, groups: groups.current };
 			},
 			rootId,
 			clientId,

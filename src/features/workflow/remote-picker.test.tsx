@@ -1271,6 +1271,113 @@ it("pages additional suggestions and ignores answers to a previous search", asyn
 	expect(screen.queryByText("Extra")).toBeNull();
 });
 
+function searchPicker() {
+	const entry = (name: string) => ({
+		name,
+		key: name,
+		label: name,
+		category: "",
+		result: "Text",
+		aliases: [],
+		arguments: [],
+		defaults: [],
+		qualifiedName: "Other." + name,
+		unavailable: "Import required.",
+	});
+	const state = { version: 7 };
+	const discover = vi.fn<RemotePicker["discovery"]["discover"]>(
+		async ({ search }) => ({
+			kind: "components",
+			version: state.version,
+			next: search && !search.offset ? 1 : undefined,
+			components: search
+				? [entry(search.offset ? "find_more" : "find")]
+				: [{ ...entry("near"), unavailable: undefined }],
+		}),
+	);
+	const discovery = { discover };
+	const trigger = createRef<HTMLButtonElement>();
+	const view = (revision: number) => (
+		<AddStep
+			trigger={trigger}
+			session={{
+				graph: {
+					graphId: "g",
+					revision,
+					nodes: [],
+					capabilities: { source: true, execution: true, history: false },
+				},
+				discovery,
+			}}
+			disabled={false}
+		/>
+	);
+	const { rerender } = render(view(1));
+	const dialog = document.querySelector("dialog");
+	if (!dialog) throw Error("Missing dialog");
+	dialog.showModal = () => {
+		dialog.open = true;
+	};
+	fireEvent.click(screen.getByRole("button", { name: "Add source" }));
+	const searches = () =>
+		discover.mock.calls.filter(([request]) => request.search).length;
+	const initial = () => discover.mock.calls.length - searches();
+	return {
+		state,
+		searches,
+		async refresh(revision = 1) {
+			const before = initial();
+			rerender(view(revision));
+			await vi.waitFor(() => expect(initial()).toBe(before + 1));
+			// Effects run as each act ends. Allow the menu, then any repeated
+			// search after its delay, then its results.
+			for (let i = 0; i < 3; i++)
+				await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+		},
+	};
+}
+it("keeps search pages and open details while controls refresh at one suggestion version", async () => {
+	const { state, searches, refresh } = searchPicker();
+	fireEvent.change(await screen.findByRole("searchbox"), {
+		target: { value: "find" },
+	});
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Show more results" }),
+	);
+	const row = await screen.findByRole("button", { name: "find_more" });
+	row.focus();
+	expect(searches()).toBe(2);
+	await refresh();
+	expect(screen.getAllByRole("button", { name: "find_more" })).toEqual([row]);
+	expect(document.activeElement).toBe(row);
+	expect(searches()).toBe(2);
+	fireEvent.click(row);
+	expect(screen.getByRole("button", { name: "Back" })).toBeTruthy();
+	await refresh();
+	expect(screen.getByRole("button", { name: "Back" })).toBeTruthy();
+	// New suggestions can remove the component, so start the search again.
+	state.version++;
+	await refresh();
+	expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+	expect(screen.queryByRole("button", { name: "find_more" })).toBeNull();
+	expect(await screen.findByRole("button", { name: "find" })).toBeTruthy();
+	expect(searches()).toBe(3);
+});
+
+it("clears the search when the workflow changes under an open picker", async () => {
+	const { searches, refresh } = searchPicker();
+	fireEvent.change(await screen.findByRole("searchbox"), {
+		target: { value: "find" },
+	});
+	await screen.findByRole("button", { name: "find" });
+	await refresh(2);
+	const field = (await screen.findByRole("searchbox")) as HTMLInputElement;
+	expect(field.value).toBe("");
+	expect(screen.queryByRole("button", { name: "find" })).toBeNull();
+	expect(screen.getByRole("button", { name: "near" })).toBeTruthy();
+	expect(searches()).toBe(1);
+});
+
 it.each(["conflict", "unavailable", "initial"] as const)(
 	"search recovery for %s",
 	async (kind) => {

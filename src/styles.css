@@ -802,6 +802,9 @@ dialog :is(input, select),
 	gap: 6px;
 	height: clamp(100px, calc(var(--picker-room, 100dvh) - 170px), 302px);
 }
+.connect-input ~ .catalogue .component-layout {
+	height: clamp(100px, calc(var(--picker-room, 100dvh) - 228px), 302px);
+}
 .catalogue-groups,
 .component-results {
 	min-width: 0;

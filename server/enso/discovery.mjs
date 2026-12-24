@@ -31,15 +31,20 @@ function metadata(s) {
 	if (!raw) return {};
 	const cached = docs.get(s);
 	if (cached?.raw === raw) return cached.value;
+	const plain = () => {
+		const value = { documentation: raw };
+		docs.set(s, { raw, value });
+		return value;
+	};
 	const match = /^\s*---[ \t]*\r?\n([\s\S]*?)^[ \t]*---[ \t]*(?:\r?\n|$)/m.exec(
 		raw,
 	);
-	if (match?.index !== 0) return { documentation: raw };
+	if (match?.index !== 0) return plain();
 	let data;
 	try {
 		data = parse(match[1], { maxAliasCount: 0, logLevel: "silent" });
 	} catch {
-		return { documentation: raw };
+		return plain();
 	}
 	const value = {
 		documentation: raw.slice(match[0].length).trim(),
@@ -81,6 +86,7 @@ function* candidates(
 ) {
 	for (const { suggestion: s } of snapshot.entries) {
 		if (
+			typeof s.module !== "string" ||
 			!(s.type === "method" || (sources && s.type === "constructor")) ||
 			!!(s.isStatic || s.type === "constructor") !== sources ||
 			s.fromCatalogue ||
@@ -207,7 +213,8 @@ function editableChoices(components, graph, context, parents) {
 		counts.set(key, (counts.get(key) ?? 0) + 1);
 	}
 	for (const d of components) {
-		if (d.private) continue;
+		// Hide private methods from browsing, but keep controls on existing calls.
+		if (d.private && target === undefined) continue;
 		const callee = spelling(d);
 		if (counts.get(callee) > 1)
 			d.unavailable = "Ambiguous call. Qualify it in Code.";

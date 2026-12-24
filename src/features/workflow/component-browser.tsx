@@ -387,6 +387,7 @@ export function ComponentBrowser({
 				<input
 					disabled={disabled}
 					type="search"
+					maxLength={256}
 					aria-label="Search operations"
 					placeholder="Search by name or alias"
 					value={query}

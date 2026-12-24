@@ -299,61 +299,47 @@ test("a new project method enters discovery without reopening the project", {
 	}
 });
 
-test("optional groups expire within one second and release the RPC, but never swallow startup failures", async (t) => {
-	const { sendRpc } = await import("./session.mjs");
+test("component groups never hold up a project and still arrive late", async (t) => {
+	const { componentGroups } = await import("./session.mjs");
 	t.mock.timers.enable({ apis: ["setTimeout"] });
-	const pending = new Map();
-	const read = (signal, execution) =>
-		sendRpc(
-			{ send() {} },
-			pending,
-			"runtime/getComponentGroups",
-			{},
-			signal,
-			execution,
-		);
-	const abort = new AbortController();
-	const cancelled = read(abort.signal);
-	abort.abort(Error("closed"));
-	await assert.rejects(cancelled, /closed/);
-	await assert.rejects(
-		read(
-			new AbortController().signal,
-			Promise.reject(Error("execution failed")),
-		),
-		/execution failed/,
-	);
-	const missing = read(new AbortController().signal);
-	t.mock.timers.tick(1000);
-	assert.deepEqual(
-		await Promise.race([
-			missing,
-			new Promise((resolve) => setImmediate(() => resolve("still waiting"))),
-		]),
-		{ componentGroups: [] },
-	);
-	assert.equal(pending.size, 0);
+	const reply = Promise.withResolvers();
+	const methods = [];
+	const groups = componentGroups((method) => {
+		methods.push(method);
+		return reply.promise;
+	});
+	assert.deepEqual(methods, ["runtime/getComponentGroups"]);
+	let ready = false;
+	const waiting = groups.ready.then(() => {
+		ready = true;
+	});
+	t.mock.timers.tick(999);
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(ready, false);
+	t.mock.timers.tick(1);
+	await waiting;
+	assert.deepEqual(groups.current, []);
+	const found = [{ library: "Standard.Base", name: "Selections" }];
+	reply.resolve({ componentGroups: found });
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.deepEqual(groups.current, found);
 });
 
-test("optional groups fall back at the startup budget after main is ready", async (t) => {
-	const { sendRpc } = await import("./session.mjs");
-	t.mock.timers.enable({ apis: ["setTimeout"] });
-	const deadline = new AbortController(),
-		caller = new AbortController();
-	const pending = new Map();
-	setTimeout(() => deadline.abort(Error("startup timeout")), 100000);
-	t.mock.timers.tick(99500);
-	const read = sendRpc(
-		{ send() {} },
-		pending,
-		"runtime/getComponentGroups",
-		{},
-		AbortSignal.any([caller.signal, deadline.signal]),
-		Promise.resolve(),
-		undefined,
-		deadline.signal,
+test("missing or malformed component groups fall back to none", async (t) => {
+	const { componentGroups } = await import("./session.mjs");
+	const warn = t.mock.method(console, "warn", () => {});
+	for (const reply of [
+		Promise.reject(Error("private engine text")),
+		Promise.resolve(undefined),
+		Promise.resolve({ componentGroups: "none" }),
+	]) {
+		const groups = componentGroups(() => reply);
+		await groups.ready;
+		assert.deepEqual(groups.current, []);
+	}
+	assert.equal(warn.mock.callCount(), 1);
+	assert.doesNotMatch(
+		JSON.stringify(warn.mock.calls[0].arguments),
+		/private engine text/,
 	);
-	t.mock.timers.tick(500);
-	assert.deepEqual(await read, { componentGroups: [] });
-	assert.equal(pending.size, 0);
 });

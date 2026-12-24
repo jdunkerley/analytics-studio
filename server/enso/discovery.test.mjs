@@ -333,6 +333,70 @@ test("compact signatures abbreviate project types without rewriting default expr
 	);
 });
 
+test("search skips suggestions without a module", () => {
+	const session = {
+		snapshot: snapshot(
+			{ ...method, module: undefined, name: "choose_broken" },
+			{ ...method, module: "Other.Tools", name: "choose_far" },
+		),
+	};
+	const graph = {
+		graphId: "g",
+		revision: 1,
+		nodes: [{ id: "a", outputs: [{ id: "out", type: table }] }],
+	};
+	const result = discoverMethods(session, graph, {
+		graphId: "g",
+		revision: 1,
+		context: { kind: "append", producer: { nodeId: "a", portId: "out" } },
+		search: { text: "choose" },
+	});
+	assert.deepEqual(
+		result.components.map((d) => d.name),
+		["choose_far"],
+	);
+});
+
+test("an existing call to a private method keeps its controls but stays out of the picker", () => {
+	const graph = {
+		graphId: "g",
+		revision: 1,
+		imports: ["Demo.Tables"],
+		capabilities: { editSource: true },
+		nodes: [
+			{ id: "a", name: "a", outputs: [{ id: "out", type: table }] },
+			{
+				id: "b",
+				name: "b",
+				call: { callee: "a.choose", args: [] },
+				inputs: [],
+				outputs: [{ id: "out", type: table }],
+			},
+		],
+	};
+	const session = {
+		snapshot: snapshot({
+			...method,
+			documentation: "---\nprivate: true\n---\nInternal.",
+		}),
+	};
+	const choices = (configureNodeId) =>
+		discoverMethods(session, graph, {
+			graphId: "g",
+			revision: 1,
+			context: {
+				kind: "append",
+				producer: { nodeId: "a", portId: "out" },
+				configureNodeId,
+			},
+		}).components;
+	assert.deepEqual(choices(), []);
+	assert.deepEqual(
+		choices("b")?.map((d) => d.name),
+		["choose"],
+	);
+});
+
 test("ignores malformed optional group metadata", () => {
 	const db = snapshot({
 		...method,

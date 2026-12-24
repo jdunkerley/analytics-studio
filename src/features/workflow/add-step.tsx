@@ -12,6 +12,7 @@ import {
 	type RefObject,
 	useContext,
 	useEffect,
+	useEffectEvent,
 	useId,
 	useLayoutEffect,
 	useRef,
@@ -92,6 +93,27 @@ export function AddStep({
 	// Present when the backend can search beyond the initial menu.
 	const [version, setVersion] = useState<number>();
 
+	const [keys, setKeys] = useState<readonly string[]>();
+	const [text, setText] = useState("");
+	// A new object also retries the same page.
+	const [request, requestPage] = useState({ offset: 0 });
+	const { offset } = request;
+	const [extra, setExtra] = useState<{
+		version: number;
+		text: string;
+		options: readonly Choice[];
+		next?: number;
+		status?: string;
+		firstAdded?: string;
+	}>();
+	const page =
+		extra?.version === version && extra?.text === text ? extra : undefined;
+	function resetSearch() {
+		setKeys(undefined);
+		setText("");
+		requestPage({ offset: 0 });
+		setExtra(undefined);
+	}
 	function available(): readonly Choice[] | undefined {
 		if ("editor" in session && graph) {
 			const result = session.editor.discover({
@@ -115,9 +137,12 @@ export function AddStep({
 				producer?: string;
 				graph: GraphSnapshot;
 				discovery: GraphDiscovery;
+				version?: number;
+				menu: readonly Choice[];
 		  }
 		| undefined
 	>(undefined);
+	const clearSearch = useEffectEvent(resetSearch);
 	const [browsing, browse] = useState(false);
 	const [updating, setUpdating] = useState(false);
 	useEffect(() => {
@@ -151,27 +176,37 @@ export function AddStep({
 					return;
 				}
 				const next = choicesFor(result, id);
+				const nextVersion =
+					result.kind === "components" ? result.version : undefined;
+				const before = lastQuery.current;
+				// Search results stay valid until the suggestions change.
+				const sameSearch =
+					nextVersion !== undefined && before?.version === nextVersion;
 				lastQuery.current = {
 					opening: opening as number,
 					producer,
 					graph: target.graph,
 					discovery: target.discovery,
+					version: nextVersion,
+					menu: next,
 				};
 				report("");
 				if (next.length) browse(true);
 				setMenu(next);
-				setVersion(result.kind === "components" ? result.version : undefined);
-				requestPage({ offset: 0 });
-				choose(
-					(previous) =>
-						previous &&
-						next.find(
-							(o) =>
-								o.id === previous.id &&
-								(o.component?.unavailable ||
-									(!target.writer && !previous.component?.unavailable)),
-						),
-				);
+				setVersion(nextVersion);
+				if (!sameSearch) requestPage({ offset: 0 });
+				choose((previous) => {
+					if (!previous) return;
+					const found = next.find((o) => o.id === previous.id);
+					if (!found)
+						return sameSearch && !before?.menu.some((o) => o.id === previous.id)
+							? previous
+							: undefined;
+					return found.component?.unavailable ||
+						(!target.writer && !previous.component?.unavailable)
+						? found
+						: undefined;
+				});
 			} catch (reason) {
 				if (active) {
 					choose(undefined);
@@ -199,6 +234,8 @@ export function AddStep({
 			setMenu([]);
 			setVersion(undefined);
 			choose(undefined);
+			clearSearch();
+			lastQuery.current = undefined;
 		}
 		report("");
 		void load(remote, producer);
@@ -208,41 +245,24 @@ export function AddStep({
 			cursor.cancel();
 		};
 	}, [remote, opening, producer, editingCard]);
-	const [keys, setKeys] = useState<readonly string[]>();
-	const [text, setText] = useState("");
-	// A new object also retries the same page.
-	const [request, requestPage] = useState({ offset: 0 });
-	const { offset } = request;
-	const [extra, setExtra] = useState<{
-		menu: readonly Choice[];
-		text: string;
-		options: readonly Choice[];
-		next?: number;
-		status?: string;
-		firstAdded?: string;
-	}>();
-	const page = extra?.menu === menu && extra?.text === text ? extra : undefined;
-	function resetSearch() {
-		setKeys(undefined);
-		setText("");
-		requestPage({ offset: 0 });
-		setExtra(undefined);
-	}
+	// Refreshed controls replace the session without invalidating a search.
+	const currentRemote = useEffectEvent(() => remote);
 	useEffect(() => {
 		const { offset } = request;
 		if (
 			opening === undefined ||
-			!menu ||
 			(!text && !keys?.length) ||
 			version === undefined ||
-			!remote ||
 			disconnected
 		)
 			return;
-		const target = remote;
-		const cursor = new DiscoveryCursor(target.discovery, () => target.graph);
+		const searched = version;
+		let cursor: DiscoveryCursor | undefined;
 		let active = true;
 		async function load() {
+			const target = currentRemote();
+			if (!target) return;
+			cursor = new DiscoveryCursor(target.discovery, () => target.graph);
 			try {
 				const result = await cursor.query(
 					producer
@@ -253,10 +273,10 @@ export function AddStep({
 						: { kind: "source" },
 					{ text, offset, version, keys },
 				);
-				if (!active || !result || !menu) return;
+				if (!active || !result) return;
 				if (result.kind === "conflict") {
 					setExtra({
-						menu,
+						version: searched,
 						text,
 						options: [],
 						status: "Suggestions changed. Reopen the picker.",
@@ -265,16 +285,16 @@ export function AddStep({
 				}
 				const found = choicesFor(result, producer);
 				setExtra((previous) => ({
-					menu,
+					version: searched,
 					text,
 					options: [...(offset ? (previous?.options ?? []) : []), ...found],
 					next: result.kind === "components" ? result.next : undefined,
 					firstAdded: offset ? found[0]?.id : undefined,
 				}));
 			} catch (reason) {
-				if (active && menu)
+				if (active)
 					setExtra((previous) => ({
-						menu,
+						version: searched,
 						text,
 						options: offset ? (previous?.options ?? []) : [],
 						next: offset,
@@ -287,19 +307,9 @@ export function AddStep({
 		return () => {
 			active = false;
 			clearTimeout(timer);
-			cursor.cancel();
+			cursor?.cancel();
 		};
-	}, [
-		opening,
-		menu,
-		version,
-		remote,
-		producer,
-		disconnected,
-		text,
-		keys,
-		request,
-	]);
+	}, [opening, version, producer, disconnected, text, keys, request]);
 	const searchable = version !== undefined;
 	const browser = browsing || searchable;
 	useLayoutEffect(() => {

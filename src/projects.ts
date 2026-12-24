@@ -75,7 +75,7 @@ function localProject(onLost?: () => void): Project {
 		)
 			return {
 				kind: "unavailable",
-				message: "Too many saved components to look up at once.",
+				message: "That search is too large. Shorten it and try again.",
 			};
 		if (method === "commit" && graph.capabilities.editSource)
 			mayHaveSavedCode = true;
