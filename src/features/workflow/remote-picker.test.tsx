@@ -55,12 +55,22 @@ it("resolves remote operations in the shared picker and explains unsupported arg
 		/>,
 	);
 	const dialog = document.querySelector("dialog");
-	if (dialog)
-		dialog.showModal = () => {
-			dialog.open = true;
-		};
+	if (!dialog) throw Error("Missing dialog");
+	const trigger = screen.getByRole("button", { name: "Add step from table" });
+	vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue(
+		new DOMRect(innerWidth - 70, 100, 28, 28),
+	);
+	Object.defineProperty(dialog, "offsetWidth", {
+		get: () => (dialog.querySelector(".catalogue") ? 760 : 390),
+	});
+	dialog.showModal = () => {
+		dialog.open = true;
+	};
 	fireEvent.click(screen.getByRole("button", { name: "Add step from table" }));
 	expect(screen.getByText("Loading components…")).toBeDefined();
+	expect(
+		parseFloat(dialog.style.left) + dialog.offsetWidth,
+	).toBeLessThanOrEqual(innerWidth - 12);
 	expect(discover).toHaveBeenCalledWith({
 		graphId: "project",
 		revision: 4,
@@ -123,13 +133,41 @@ it("resolves remote operations in the shared picker and explains unsupported arg
 	);
 	expect(document.activeElement).toBe(search);
 	expect(search.value).toBe("cho");
-	expect(option.textContent).toContain("A.choose");
-	expect(option.textContent).toContain("Choose a column.");
+	expect(
+		parseFloat(dialog.style.left) + dialog.offsetWidth,
+	).toBeLessThanOrEqual(innerWidth - 12);
+	expect(
+		document.querySelector(".component-row[data-selected=true] [hidden]")
+			?.textContent,
+	).toContain("A.choose");
+	expect(screen.getByRole("button", { name: "Help for choose" })).toBeTruthy();
+	Object.defineProperty(dialog, "offsetHeight", {
+		get: () => (dialog.querySelector(".back") ? 900 : 330),
+	});
+	vi.stubGlobal("innerHeight", 390);
+	try {
+		vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue(
+			new DOMRect(400, 175, 28, 28),
+		);
+		fireEvent(window, new Event("resize"));
+		expect.soft(parseFloat(dialog.style.maxHeight)).toBeGreaterThanOrEqual(330);
+	} finally {
+		vi.unstubAllGlobals();
+	}
+	for (const y of [innerHeight - 60, innerHeight / 2 - 10]) {
+		vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue(
+			new DOMRect(20, y, 28, 28),
+		);
+		fireEvent(window, new Event("resize"));
+		expect
+			.soft(parseFloat(dialog.style.top) + parseFloat(dialog.style.maxHeight))
+			.toBeLessThanOrEqual(innerHeight - 12);
+	}
 	fireEvent.click(option);
 	expect(screen.getByText("Ascending, Descending, Natural")).toBeDefined();
 	expect(screen.queryByRole("combobox")).toBeNull();
 	expect(screen.getByRole("heading", { name: "Documentation" })).toBeTruthy();
-	expect(screen.getAllByText("Choose a column.")).toHaveLength(2);
+	expect(screen.getAllByText("Choose a column.")).toHaveLength(1);
 	expect(screen.getByText("Column editor unavailable.")).toBeDefined();
 	expect(screen.queryByLabelText("Step name")).toBeNull();
 	expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
@@ -261,15 +299,18 @@ it("drops a late response on project change and shows typed overloads before sel
 	expect(
 		screen.getAllByRole("button", { name: "choose · from table" }),
 	).toHaveLength(2);
-	expect(rows[0]?.textContent).toContain("value: Text = Zero");
+	const describe = (row?: HTMLElement) =>
+		document.getElementById(row?.getAttribute("aria-describedby") ?? "")
+			?.textContent;
+	expect(describe(rows[0])).toContain("value: Text = Zero");
 	const stars = screen.getAllByRole("button", {
 		name: "Favourite choose · from table",
 	});
 	expect(stars[0]?.getAttribute("aria-describedby")).toBe(
 		rows[0]?.getAttribute("aria-describedby"),
 	);
-	expect(rows[1]?.textContent).toContain("A.Integer");
-	expect(rows[1]?.textContent).toContain("value: Integer = Zero");
+	expect(describe(rows[1])).toContain("A.Integer");
+	expect(describe(rows[1])).toContain("value: Integer = Zero");
 });
 
 it("shows typed overloads and defaults from synchronous discovery", async () => {
@@ -311,8 +352,11 @@ it("shows typed overloads and defaults from synchronous discovery", async () => 
 	};
 	fireEvent.click(screen.getByRole("button"));
 	const rows = screen.getAllByRole("button", { name: "choose" });
-	expect(rows[0]?.textContent).toContain("value: Text = Zero");
-	expect(rows[1]?.textContent).toContain("value: Integer = Zero");
+	const describe = (row?: HTMLElement) =>
+		document.getElementById(row?.getAttribute("aria-describedby") ?? "")
+			?.textContent;
+	expect(describe(rows[0])).toContain("value: Text = Zero");
+	expect(describe(rows[1])).toContain("value: Integer = Zero");
 });
 
 it.each([409, 503])(
@@ -1134,5 +1178,183 @@ it.each([true, false])(
 		slot.hasPointerCapture = () => false;
 		fireEvent.pointerDown(slot, { button: 0, pointerId: 1, isPrimary: true });
 		expect(slot.setPointerCapture).not.toHaveBeenCalled();
+	},
+);
+
+it("pages additional suggestions and ignores answers to a previous search", async () => {
+	const entry = (name: string) => ({
+		name,
+		key: name,
+		label: name,
+		category: "",
+		result: "Text",
+		aliases: [],
+		arguments: [],
+		defaults: [],
+		qualifiedName: "Other." + name,
+		unavailable: "Import required.",
+	});
+	let finish!: (r: DiscoveryResult) => void;
+	const old = new Promise<DiscoveryResult>((resolve) => {
+		finish = resolve;
+	});
+	const discover = vi.fn<RemotePicker["discovery"]["discover"]>(
+		({ search }) => {
+			if (!search) return { kind: "components", components: [], version: 7 };
+			if (search.keys)
+				return {
+					kind: "components",
+					components: search.keys.includes("find")
+						? [{ ...entry("find"), category: "Extra" }]
+						: [],
+					version: 7,
+				};
+			if (search.text === "old") return old;
+			return {
+				kind: "components",
+				version: 7,
+				next: search.offset ? undefined : 1,
+				components: [entry(search.offset ? "find_more" : "find")],
+			};
+		},
+	);
+	render(
+		<AddStep
+			trigger={createRef()}
+			session={{
+				graph: {
+					graphId: "g",
+					revision: 1,
+					nodes: [],
+					capabilities: { source: true, execution: true, history: false },
+				},
+				discovery: { discover },
+			}}
+			disabled={false}
+		/>,
+	);
+	const dialog = document.querySelector("dialog");
+	if (!dialog) throw Error("Missing dialog");
+	dialog.showModal = () => {
+		dialog.open = true;
+	};
+	fireEvent.click(screen.getByRole("button", { name: "Add source" }));
+	const field = await screen.findByRole("searchbox");
+	fireEvent.change(field, { target: { value: "old" } });
+	await vi.waitFor(() => expect(discover).toHaveBeenCalledTimes(2));
+	fireEvent.change(field, { target: { value: "find" } });
+	const more = await screen.findByRole("button", { name: "Show more results" });
+	more.focus();
+	fireEvent.click(more);
+	expect(screen.getByText("Loading more…")).toBeTruthy();
+	const loaded = await screen.findByRole("button", { name: "find_more" });
+	expect(document.activeElement).toBe(loaded);
+	expect(discover.mock.calls.at(-1)?.[0].search).toMatchObject({
+		text: "find",
+		offset: 1,
+		version: 7,
+	});
+	await act(async () =>
+		finish({
+			kind: "components",
+			version: 7,
+			components: [entry("find_wrong")],
+		}),
+	);
+	expect(screen.queryByRole("button", { name: "find_wrong" })).toBeNull();
+	expect(screen.getByRole("button", { name: "find" })).toBeTruthy();
+	fireEvent.click(screen.getByRole("button", { name: "Favourite find" }));
+	fireEvent.change(field, { target: { value: "" } });
+	expect(screen.queryByRole("button", { name: "find" })).toBeNull();
+	fireEvent.click(screen.getByRole("button", { name: "Favourites" }));
+	expect(await screen.findByRole("button", { name: "find" })).toBeTruthy();
+	expect(screen.queryByText("Extra")).toBeNull();
+});
+
+it.each(["conflict", "unavailable", "initial"] as const)(
+	"search recovery for %s",
+	async (kind) => {
+		let attempts = 0;
+		const session: RemotePicker = {
+			graph: {
+				graphId: "g",
+				revision: 0,
+				nodes: [],
+				capabilities: { source: true, execution: true, history: false },
+			},
+			discovery: {
+				discover: ({ search }) =>
+					!search
+						? { kind: "components", version: 2, components: [] }
+						: kind === "initial" && ++attempts === 1
+							? { kind: "unavailable", message: "Search failed." }
+							: search.offset
+								? kind !== "initial" && ++attempts === 1
+									? { kind, message: "Search failed." }
+									: { kind: "components", version: 2, components: [] }
+								: {
+										kind: "components",
+										version: 2,
+										next: 1,
+										components: [
+											{
+												key: "foo",
+												label: "foo",
+												name: "foo",
+												category: "",
+												aliases: [],
+												result: "Text",
+												arguments: [],
+												defaults: [],
+												unavailable: "Browse only.",
+											},
+										],
+									},
+			},
+		};
+		const picker = (lost: boolean) => (
+			<Disconnected.Provider value={lost}>
+				<AddStep session={session} disabled={false} trigger={trigger} />
+			</Disconnected.Provider>
+		);
+		const trigger = createRef<HTMLButtonElement>();
+		const { rerender } = render(picker(false));
+		const dialog = document.querySelector("dialog");
+		if (!dialog) throw Error("Missing dialog");
+		dialog.showModal = () => {
+			dialog.open = true;
+		};
+		fireEvent.click(screen.getByRole("button", { name: "Add source" }));
+		const field = await screen.findByRole("searchbox");
+		expect(screen.getByText("Search for a component.")).toBeTruthy();
+		fireEvent.change(field, { target: { value: "foo" } });
+		if (kind === "initial") {
+			await screen.findByText("Search failed.");
+			rerender(picker(true));
+			expect.soft(screen.queryByText("Retry search")).toBeNull();
+			expect.soft(screen.queryByText(/Search disconnected/)).toBeTruthy();
+			rerender(picker(false));
+			fireEvent.click(screen.getByRole("button", { name: "Retry search" }));
+			await screen.findByRole("button", { name: "foo" });
+			return;
+		}
+		const more = await screen.findByText("Show more results");
+		more.focus();
+		fireEvent.click(more);
+		await screen.findByText(
+			kind === "conflict"
+				? "Suggestions changed. Reopen the picker."
+				: "Search failed.",
+		);
+		if (kind === "unavailable") {
+			expect
+				.soft(document.activeElement)
+				.toBe(screen.getByText("Retry search"));
+			fireEvent.click(screen.getByText("Retry search"));
+			await vi.waitFor(() => expect(attempts).toBe(2));
+		}
+		expect(!!screen.queryByRole("button", { name: "foo" })).toBe(
+			kind !== "conflict",
+		);
 	},
 );

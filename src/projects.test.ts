@@ -472,6 +472,64 @@ it("keeps a project open when an older server rejects the control revision", asy
 	}
 });
 
+it("keeps edit menus when a search returns browse-only components", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	const graph = {
+		graphId: "g",
+		revision: 1,
+		capabilities: { editSource: true, createSource: true },
+		nodes: [],
+	};
+	const entry = { key: "new", name: "new", arguments: [], defaults: [] };
+	vi.stubGlobal("fetch", async (url: string, options: RequestInit) =>
+		Response.json(
+			!url.endsWith("/discover")
+				? { graph, snapshot: { source: "", steps: [], logs: [] } }
+				: JSON.parse(String(options.body)).search
+					? {
+							kind: "components",
+							version: 1,
+							components: [
+								{ ...entry, key: "far", unavailable: "Browse only." },
+							],
+						}
+					: { kind: "components", version: 1, components: [entry] },
+		),
+	);
+	try {
+		const { providers } = await import("./projects");
+		const project = providers.enso?.connect();
+		if (!project) throw Error("Missing provider");
+		try {
+			await project.readWorkflow();
+			const query = {
+				graphId: "g",
+				revision: 1,
+				context: { kind: "source" as const },
+			};
+			await project.discovery.discover(query);
+			const found = await project.discovery.discover({
+				...query,
+				search: { text: "far", version: 1 },
+			});
+			expect(found).toMatchObject({ components: [{ key: "far" }] });
+			const preview = (operationId: string) =>
+				project.previewGraphEdit({
+					graphId: "g",
+					baseRevision: 1,
+					commands: [{ kind: "create", operationId, name: "x", values: [] }],
+				}).status;
+			expect(preview("new")).toBe("ready");
+			expect(preview("far")).toBe("rejected");
+		} finally {
+			project.close();
+		}
+	} finally {
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	}
+});
+
 it.each([
 	"first pending",
 	"second pending",
@@ -740,3 +798,110 @@ it("keeps the confirmed snapshot when saved Code matches and ignores a late save
 		vi.unstubAllEnvs();
 	}
 });
+
+it("pages exact saved keys across UTF-8 request limits", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	const sizes: number[] = [];
+	vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
+		if (!url.endsWith("/discover")) return Response.json({});
+		const json = String(options.body);
+		sizes.push(new TextEncoder().encode(json).length);
+		const { search } = JSON.parse(json);
+		expect(search.version).toBe(7);
+		return Response.json({
+			kind: "components",
+			version: 7,
+			components: search.keys.slice(0, 40).map((key: string) => ({ key })),
+		});
+	});
+	try {
+		const { providers } = await import("./projects");
+		const project = providers.enso?.connect();
+		if (!project) throw Error("Missing project");
+		const keys = Array.from({ length: 86 }, (_, i) => i + "é".repeat(800));
+		expect(
+			await project.discovery.discover({
+				graphId: "g",
+				revision: 1,
+				context: { kind: "source" },
+				search: { text: "", keys, offset: 1 },
+			}),
+		).toMatchObject({ kind: "unavailable" });
+		expect(sizes).toHaveLength(0);
+		const found: string[] = [];
+		let offset: number | undefined = 0;
+		do {
+			const result = await project.discovery.discover({
+				graphId: "g",
+				revision: 1,
+				context: { kind: "source" },
+				search: { text: "", version: 7, keys, offset },
+			});
+			if (result.kind !== "components") throw Error(result.kind);
+			found.push(...result.components.map((c) => c.key));
+			offset = result.next;
+		} while (offset !== undefined && sizes.length < 10);
+		expect(found).toEqual(keys);
+		expect(sizes.length).toBeGreaterThan(2);
+		expect(Math.max(...sizes)).toBeLessThanOrEqual(65536);
+		project.close();
+	} finally {
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	}
+});
+
+it.each(["headers", "body"])(
+	"retries a dropped search page at %s without losing the Enso session",
+	async (stage) => {
+		vi.stubEnv("STUDIO_LOCAL", "1");
+		const lost = vi.fn();
+		const fetch = vi
+			.fn()
+			.mockResolvedValueOnce(
+				Response.json({
+					kind: "components",
+					version: 7,
+					components: [],
+					next: 40,
+				}),
+			)
+			.mockImplementationOnce(async () => {
+				if (stage === "headers") throw new TypeError("Failed to fetch");
+				return {
+					ok: true,
+					json: async () => {
+						throw new TypeError("Body interrupted");
+					},
+				};
+			})
+			.mockResolvedValueOnce(
+				Response.json({ kind: "components", version: 7, components: [] }),
+			)
+			.mockResolvedValue(Response.json({}));
+		vi.stubGlobal("fetch", fetch);
+		try {
+			const { providers } = await import("./projects");
+			const project = providers.enso?.connect(lost);
+			if (!project) throw Error("Missing project");
+			try {
+				const page = (offset: number) =>
+					project.discovery.discover({
+						graphId: "g",
+						revision: 1,
+						context: { kind: "source" },
+						search: { text: "table", offset, version: 7 },
+					});
+				expect(await page(0)).toMatchObject({ next: 40 });
+				await expect(page(40)).rejects.toThrow(/try again/i);
+				expect(lost).not.toHaveBeenCalled();
+				expect(await page(40)).toMatchObject({ kind: "components" });
+			} finally {
+				project.close();
+			}
+		} finally {
+			vi.unstubAllGlobals();
+			vi.unstubAllEnvs();
+		}
+	},
+);

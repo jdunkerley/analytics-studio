@@ -723,58 +723,285 @@ dialog :is(input, select),
 		margin-bottom: 6px;
 	}
 }
-.catalogue {
+
+.component-panel:has(.catalogue) {
+	width: min(544px, calc(100vw - 24px));
+	padding: 16px;
+	border-radius: 13px;
+}
+.component-panel:has(.catalogue:not([hidden] *)) .picker-cancel {
+	position: absolute;
+	right: 12px;
+	top: 10px;
+	margin: 0;
+	width: 30px;
+	height: 30px;
 	display: grid;
-	gap: 8px;
-	margin-bottom: 12px;
-}
-.catalogue input {
-	width: 100%;
-	padding: 10px;
-	border: 1px solid var(--field-border);
-	border-radius: 9px;
-}
-.catalogue-groups {
-	display: flex;
-	gap: 4px;
-	flex-wrap: wrap;
-}
-.catalogue-groups .category-choice {
-	font-size: 12px;
-	padding: 5px 7px;
-	border: none;
-}
-.catalogue button[aria-pressed="true"] {
-	background: var(--selected);
-	color: var(--blue);
-}
-.component-row {
-	display: flex;
-	align-items: center;
-	border: 1px solid var(--divider);
-	border-radius: 10px;
-}
-.component-row :is(.component-choice, .component-star) {
-	border: 0;
+	place-content: center;
+	font-size: 20px;
 	background: transparent;
+	color: var(--subtle);
+	border: 0;
 }
-.component-row:is(:hover, :focus-within) {
-	background: var(--selected);
-}
-.component-row .component-choice {
-	flex: 1;
-	text-align: left;
-	padding: 10px;
+.component-panel:has(.catalogue) > .picker-heading {
+	padding-right: 32px;
+	font-size: 14px;
+	line-height: 20px;
+	margin: 0 0 14px;
 	overflow-wrap: anywhere;
 }
-.component-choice small {
-	display: block;
+.component-panel .picker-heading span {
+	font-weight: 400;
 	color: var(--subtle);
-	margin-top: 3px;
+}
+.component-panel h2 b {
+	font:
+		600 14px ui-monospace,
+		monospace;
+	color: var(--teal);
+}
+.catalogue {
+	display: grid;
+	gap: 12px;
+	container-type: inline-size;
+	font-size: 13px;
+}
+.catalogue-search {
+	display: flex;
+	gap: 9px;
+	align-items: center;
+	border: 1px solid var(--border);
+	border-radius: 9px;
+	background: var(--page);
+	padding: 9px 12px;
+	color: var(--subtle);
+}
+.catalogue-search:focus-within {
+	border-color: var(--teal);
+	box-shadow: 0 0 0 2px color-mix(in srgb, var(--teal) 10%, transparent);
+}
+.catalogue-search input {
+	flex: 1;
+	min-width: 0;
+	background: transparent;
+	outline: none;
+	border: 0;
+	padding: 0;
+	font: inherit;
+	color: var(--ink);
+}
+.catalogue-search small,
+.catalogue-footer {
+	color: var(--subtle);
+	font-size: 12px;
+}
+.component-layout {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-rows: auto minmax(0, 1fr);
+	gap: 6px;
+	height: clamp(100px, calc(var(--picker-room, 100dvh) - 170px), 302px);
+}
+.catalogue-groups,
+.component-results {
+	min-width: 0;
+	overflow: auto;
+	scrollbar-width: thin;
+	scrollbar-color: var(--border) transparent;
+	padding: 3px;
+}
+.category-strip {
+	display: grid;
+	grid-template-columns: 28px minmax(0, 1fr) 28px;
+	align-items: center;
+	gap: 4px;
+	border-bottom: 1px solid var(--divider);
+	padding-bottom: 9px;
+}
+.category-strip:not(:has(.category-arrow)) {
+	grid-template-columns: minmax(0, 1fr);
+}
+.category-strip .category-arrow {
+	display: grid;
+	place-items: center;
+	padding: 0;
+	width: 28px;
+	height: 30px;
+	background: transparent;
+	border: 0;
+	color: var(--subtle);
+}
+.category-strip .category-arrow:disabled,
+.category-strip .category-arrow[aria-disabled="true"] {
+	opacity: 0.28;
+}
+.category-strip .category-arrow:hover:enabled[aria-disabled="false"] {
+	background: var(--canvas);
+	color: var(--ink);
+}
+.category-strip:has(
+	.category-arrow:first-child:enabled[aria-disabled="false"]
+) {
+	--fade-start: 22px;
+}
+.category-strip:has(.category-arrow:last-child:enabled[aria-disabled="false"]) {
+	--fade-end: 22px;
+}
+.category-strip .catalogue-groups {
+	mask-image: linear-gradient(
+		to right,
+		transparent,
+		black var(--fade-start, 0px),
+		black calc(100% - var(--fade-end, 0px)),
+		transparent
+	);
+
+	display: flex;
+	align-items: center;
+	gap: 3px;
+	white-space: nowrap;
+	overflow-x: auto;
+	overflow-y: hidden;
+	scrollbar-width: none;
+	padding: 4px;
+	overscroll-behavior-x: contain;
+}
+.catalogue .category-choice,
+.component-row :is(.component-choice, .component-help, .component-star) {
+	background: transparent;
+	border: 0;
+	font: inherit;
+	min-height: 34px;
+	border-radius: 6px;
+	padding: 7px 8px;
+	overflow-wrap: anywhere;
+	text-align: left;
+}
+.catalogue .category-choice {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	flex-shrink: 0;
+}
+.catalogue .category-choice:is(:hover, [aria-pressed="true"]),
+:where(.component-row):hover {
+	background: var(--canvas);
+}
+.catalogue .category-choice[aria-pressed="true"] {
+	font-weight: 600;
+}
+.category-choice i {
+	width: 8px;
+	height: 8px;
+	flex: none;
+	border-radius: 50%;
+	background: var(--blue);
+}
+.category-choice:nth-child(4n) i {
+	background: var(--teal);
+}
+.category-choice:nth-child(4n + 1) i {
+	background: var(--purple);
+}
+.category-choice:nth-child(4n + 2) i {
+	background: var(--orange);
+}
+.catalogue-favourite::before {
+	content: "☆";
+	font-size: 16px;
+}
+.component-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 30px 30px;
+	align-items: center;
+	border-radius: 7px;
+}
+.component-row[data-selected="true"] {
+	background: color-mix(in srgb, var(--teal) 14%, transparent);
+}
+.component-row[data-selected="true"] .component-choice {
+	font-weight: 600;
+}
+.component-row button.component-choice:hover {
+	background: transparent;
+}
+.component-row :is(.component-star, .component-help) {
+	display: grid;
+	place-items: center;
+	color: var(--subtle);
+	padding: 0;
+	font-size: 18px;
 }
 .component-row .component-star {
-	font-size: 20px;
-	margin-right: 4px;
+	grid-column: 3;
+}
+.component-row .component-help span {
+	border: 1.4px solid;
+	border-radius: 50%;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 15px;
+	text-align: center;
+	width: 17px;
+	height: 17px;
+}
+.component-row .component-star[aria-pressed="true"] {
+	color: var(--orange);
+}
+.component-row :is(.component-star, .component-help):hover {
+	color: var(--teal);
+	background: var(--surface);
+}
+@media (hover: hover) {
+	.component-row:not(:hover, :focus-within, [data-selected="true"])
+		.component-star[aria-pressed="false"] {
+		opacity: 0;
+	}
+}
+.component-help-layer {
+	position: absolute;
+}
+.component-help-position {
+	z-index: 10;
+}
+.component-help-popup {
+	width: min(290px, calc(100vw - 36px));
+	max-height: min(210px, var(--available-height));
+	overflow: auto;
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	padding: 14px;
+	box-shadow: 0 8px 24px var(--shadow-color);
+	color: var(--ink);
+	overflow-wrap: anywhere;
+	font-size: 13px;
+	line-height: 1.5;
+}
+.component-help-title {
+	margin-bottom: 5px;
+}
+.component-help-popup code {
+	display: block;
+	color: var(--teal);
+	font-size: 12px;
+	margin-bottom: 6px;
+}
+.catalogue-footer {
+	display: flex;
+	justify-content: space-between;
+	gap: 8px;
+	flex-wrap: wrap;
+	border-top: 1px solid var(--divider);
+	padding-top: 11px;
+}
+@container (width < 430px) {
+	.catalogue-footer {
+		font-size: 11px;
+	}
+	.catalogue-footer span:last-child {
+		display: none;
+	}
 }
 button.output-slot,
 .outputs .output-add:enabled {

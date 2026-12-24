@@ -232,8 +232,15 @@ async function openProject(signal, saved, save, editable) {
 			},
 			discover(query) {
 				const result = discover(session, state.graph, query);
+				if (result.kind === "components" && !query.search)
+					result.version =
+						session.suggestionVersion ?? session.snapshot?.currentVersion;
 				for (const d of result.components ?? []) {
-					if (!editable && !supported(d, query.context.kind === "source"))
+					if (
+						!editable &&
+						!d.unavailable &&
+						!supported(d, query.context.kind === "source")
+					)
 						d.unavailable =
 							"This method can be inspected but cannot run in this project.";
 				}

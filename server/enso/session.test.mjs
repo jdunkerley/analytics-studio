@@ -298,3 +298,62 @@ test("a new project method enters discovery without reopening the project", {
 		off();
 	}
 });
+
+test("optional groups expire within one second and release the RPC, but never swallow startup failures", async (t) => {
+	const { sendRpc } = await import("./session.mjs");
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const pending = new Map();
+	const read = (signal, execution) =>
+		sendRpc(
+			{ send() {} },
+			pending,
+			"runtime/getComponentGroups",
+			{},
+			signal,
+			execution,
+		);
+	const abort = new AbortController();
+	const cancelled = read(abort.signal);
+	abort.abort(Error("closed"));
+	await assert.rejects(cancelled, /closed/);
+	await assert.rejects(
+		read(
+			new AbortController().signal,
+			Promise.reject(Error("execution failed")),
+		),
+		/execution failed/,
+	);
+	const missing = read(new AbortController().signal);
+	t.mock.timers.tick(1000);
+	assert.deepEqual(
+		await Promise.race([
+			missing,
+			new Promise((resolve) => setImmediate(() => resolve("still waiting"))),
+		]),
+		{ componentGroups: [] },
+	);
+	assert.equal(pending.size, 0);
+});
+
+test("optional groups fall back at the startup budget after main is ready", async (t) => {
+	const { sendRpc } = await import("./session.mjs");
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const deadline = new AbortController(),
+		caller = new AbortController();
+	const pending = new Map();
+	setTimeout(() => deadline.abort(Error("startup timeout")), 100000);
+	t.mock.timers.tick(99500);
+	const read = sendRpc(
+		{ send() {} },
+		pending,
+		"runtime/getComponentGroups",
+		{},
+		AbortSignal.any([caller.signal, deadline.signal]),
+		Promise.resolve(),
+		undefined,
+		deadline.signal,
+	);
+	t.mock.timers.tick(500);
+	assert.deepEqual(await read, { componentGroups: [] });
+	assert.equal(pending.size, 0);
+});

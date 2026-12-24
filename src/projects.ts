@@ -1,4 +1,6 @@
 import type {
+	ComponentSearch,
+	DiscoveryRequest,
 	DiscoveryResult,
 	GraphDiscovery,
 	GraphEditor,
@@ -67,6 +69,14 @@ function localProject(onLost?: () => void): Project {
 		body: unknown = {},
 	) {
 		const json = JSON.stringify(body);
+		if (
+			method === "discover" &&
+			new TextEncoder().encode(json).length > ensoRequestLimit
+		)
+			return {
+				kind: "unavailable",
+				message: "Too many saved components to look up at once.",
+			};
 		if (method === "commit" && graph.capabilities.editSource)
 			mayHaveSavedCode = true;
 		const response = await fetch("/api/studio/" + method, {
@@ -115,7 +125,15 @@ function localProject(onLost?: () => void): Project {
 			const data = await request(method, body);
 			if (stale || closed) throw Error("Project disconnected.");
 			return data;
-		} catch {
+		} catch (error) {
+			// Fetch may fail before headers or while reading the response body.
+			if (
+				method === "discover" &&
+				error instanceof TypeError &&
+				!closed &&
+				!stale
+			)
+				throw Error("Could not load components. Try again.");
 			if (!closed && !stale) {
 				stale = true;
 				activeRequests.abort();
@@ -233,6 +251,53 @@ function localProject(onLost?: () => void): Project {
 		const data = await send("commit", edit);
 		if (data.status === "committed") update(data);
 		return data;
+	}
+	async function searchComponents(
+		query: DiscoveryRequest,
+		search: ComponentSearch,
+	): Promise<DiscoveryResult> {
+		if (!search.keys?.length) return send("discover", query);
+		// For favourites the public cursor counts saved keys. The server resolves
+		// a single bounded batch in the same graph and suggestion generation.
+		const keys = [...new Set(search.keys)];
+		const limit = Math.min(40, search.limit ?? 40);
+		let cursor = search.offset ?? 0;
+		if (
+			!Number.isSafeInteger(cursor) ||
+			cursor < 0 ||
+			(cursor > 0 && search.version === undefined) ||
+			!Number.isSafeInteger(limit) ||
+			limit < 1
+		)
+			return { kind: "unavailable", message: "Invalid favourites page." };
+		const encoder = new TextEncoder();
+		const batch: string[] = [];
+		const request = {
+			...query,
+			search: { ...search, keys: batch, offset: 0 },
+		};
+		let size = encoder.encode(JSON.stringify(request)).length;
+		while (cursor < keys.length && batch.length < limit) {
+			const key = keys[cursor];
+			if (typeof key !== "string") {
+				cursor++;
+				continue;
+			}
+			const bytes =
+				encoder.encode(JSON.stringify(key)).length + (batch.length ? 1 : 0);
+			if (size + bytes > ensoRequestLimit) {
+				if (batch.length) break;
+				// An individually oversized identity cannot be transmitted. Other keys remain usable.
+				cursor++;
+				continue;
+			}
+			size += bytes;
+			batch.push(key);
+			cursor++;
+		}
+		const response: DiscoveryResult = await send("discover", request);
+		if (response.kind !== "components") return response;
+		return { ...response, next: cursor < keys.length ? cursor : undefined };
 	}
 	return {
 		read: () => state,
@@ -393,6 +458,8 @@ function localProject(onLost?: () => void): Project {
 		commitGraphEdit: commit,
 		discovery: {
 			async discover(query) {
+				// Search pages are browse-only. Keep them out of the menus used to edit.
+				if (query.search) return searchComponents(query, query.search);
 				const key =
 					"configureNodeId" in query.context &&
 					query.context.configureNodeId !== undefined

@@ -120,6 +120,24 @@ test("local project routes isolate owners, cap bodies and never forward client p
 		).status,
 		200,
 	);
+	assert.equal(
+		(
+			await send("discover", {
+				...query,
+				search: { text: "take", version: 1, offset: 0 },
+			})
+		).status,
+		200,
+	);
+	assert.equal(
+		(
+			await send("discover", {
+				...query,
+				search: { text: "take", path: "bad" },
+			})
+		).status,
+		400,
+	);
 	assert.deepEqual(await (await send("discover", query)).json(), {
 		kind: "components",
 		components: ["n"],

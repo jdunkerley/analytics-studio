@@ -198,3 +198,7 @@ Removal uses graph bypass for the connected primary source. Other
 advertised replacements go through the adapter’s patch hook after the
 revision check. An unchanged create, insert or bypass leaves the
 form open for retry.
+
+### Additional component search
+
+A components reply with `version` enables additional discovery in the same graph, revision and context. Send that version in `search` with `text`, or empty text and saved `keys` for favourites. Pass `next` as the next `offset` until omitted. The version identifies the ordered index and may change without a graph edit. On conflict, discard stale pages and reopen the picker to refresh discovery.

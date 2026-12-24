@@ -59,8 +59,11 @@ Moving the Code cursor into an expression selects its card.
 
 Open **+ Source**, a bottom **+** or a wire **+** to browse compatible
 components. Search by name or alias (try `where` or `total`), or choose a
-category. Each entry previews its arguments and result type. Stars save
-favourites in this browser. Suggested lists compatible favourites first.
+category. Scroll the category strip horizontally or use its side arrows.
+Use the arrow keys to browse. Select **?** beside the current
+operation for a short description. Escape closes help first. Stars save favourites in this browser. All puts compatible
+favourites first. Search looks across categories and accepts spaces for
+underscores.
 Back keeps the search and category. Use the arrow keys and Enter to select a
 component, or Escape to return without changing the workflow.
 
@@ -266,6 +269,9 @@ in the same page opens a new session with the last edits the server saved.
 The local server keeps up to eight recently edited examples in memory.
 Reloading the page, restarting Studio or eviction starts a fresh example.
 
+The picker uses Enso’s component groups and shows Suggested when the
+engine supplies ranked suggestions. All includes ungrouped operations.
+Tap a different same-name overload to inspect it, then tap again to select.
 Each time you open the picker, Studio reads Enso's latest suggestions for
 the receiver and its parent types within the fixture's imports. Reopen
 the picker to see methods added, changed or removed during the session.
@@ -374,6 +380,10 @@ normal build omits the menu entry and the engine tests report skips.
 Only enable this on a trusted local machine. The adapter requires a
 same-origin client on loopback, but the engine's own local ports are
 accessible to other processes on this machine.
+
+### Searching beyond imports
+
+In the Enso component browser, type a name, alias or qualified path to include public methods and constructors outside the current imports. Use **Show more results** for subsequent pages of up to 40 suggestions. These additional entries are available for inspection. Adding the import automatically is still pending. If suggestions change during a search, reopen the picker to refresh them.
 
 ## Project structure
 

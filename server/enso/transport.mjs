@@ -129,8 +129,16 @@ export function projectRoutes(open, readSaved = async () => undefined) {
 				Array.isArray(data) ||
 				(req.url === "/discover"
 					? Object.keys(data).some(
-							(key) => !["graphId", "revision", "context"].includes(key),
-						) || !["append", "source", "targets"].includes(data.context?.kind)
+							(key) =>
+								!["graphId", "revision", "context", "search"].includes(key),
+						) ||
+						!["append", "source", "targets"].includes(data.context?.kind) ||
+						("search" in data &&
+							(typeof data.search?.text !== "string" ||
+								Object.keys(data.search).some(
+									(k) =>
+										!["text", "offset", "limit", "version", "keys"].includes(k),
+								)))
 					: req.url === "/status"
 						? Object.keys(data).some((k) => k !== "revision") ||
 							("revision" in data && !Number.isSafeInteger(data.revision))

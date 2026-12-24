@@ -85,11 +85,12 @@ export function AddStep({
 	// A native close event can arrive after the same dialog has reopened.
 	const [opening, setOpening] = useState<number>();
 	const open = opening !== undefined;
-	useAnchor(dialog, trigger, open);
 	const [choice, choose] = useState<Choice>();
 	const [error, report] = useState("");
 	const [editingCard, setEditingCard] = useState(false);
 	const [menu, setMenu] = useState<readonly Choice[]>();
+	// Present when the backend can search beyond the initial menu.
+	const [version, setVersion] = useState<number>();
 
 	function available(): readonly Choice[] | undefined {
 		if ("editor" in session && graph) {
@@ -159,6 +160,8 @@ export function AddStep({
 				report("");
 				if (next.length) browse(true);
 				setMenu(next);
+				setVersion(result.kind === "components" ? result.version : undefined);
+				requestPage({ offset: 0 });
 				choose(
 					(previous) =>
 						previous &&
@@ -173,6 +176,7 @@ export function AddStep({
 				if (active) {
 					choose(undefined);
 					setMenu([]);
+					setVersion(undefined);
 				}
 				if (active)
 					report(
@@ -193,6 +197,7 @@ export function AddStep({
 			browse(false);
 			setLoading(true);
 			setMenu([]);
+			setVersion(undefined);
 			choose(undefined);
 		}
 		report("");
@@ -203,10 +208,104 @@ export function AddStep({
 			cursor.cancel();
 		};
 	}, [remote, opening, producer, editingCard]);
+	const [keys, setKeys] = useState<readonly string[]>();
+	const [text, setText] = useState("");
+	// A new object also retries the same page.
+	const [request, requestPage] = useState({ offset: 0 });
+	const { offset } = request;
+	const [extra, setExtra] = useState<{
+		menu: readonly Choice[];
+		text: string;
+		options: readonly Choice[];
+		next?: number;
+		status?: string;
+		firstAdded?: string;
+	}>();
+	const page = extra?.menu === menu && extra?.text === text ? extra : undefined;
+	function resetSearch() {
+		setKeys(undefined);
+		setText("");
+		requestPage({ offset: 0 });
+		setExtra(undefined);
+	}
+	useEffect(() => {
+		const { offset } = request;
+		if (
+			opening === undefined ||
+			!menu ||
+			(!text && !keys?.length) ||
+			version === undefined ||
+			!remote ||
+			disconnected
+		)
+			return;
+		const target = remote;
+		const cursor = new DiscoveryCursor(target.discovery, () => target.graph);
+		let active = true;
+		async function load() {
+			try {
+				const result = await cursor.query(
+					producer
+						? {
+								kind: "append",
+								producer: singleOutput(target.graph, producer),
+							}
+						: { kind: "source" },
+					{ text, offset, version, keys },
+				);
+				if (!active || !result || !menu) return;
+				if (result.kind === "conflict") {
+					setExtra({
+						menu,
+						text,
+						options: [],
+						status: "Suggestions changed. Reopen the picker.",
+					});
+					return;
+				}
+				const found = choicesFor(result, producer);
+				setExtra((previous) => ({
+					menu,
+					text,
+					options: [...(offset ? (previous?.options ?? []) : []), ...found],
+					next: result.kind === "components" ? result.next : undefined,
+					firstAdded: offset ? found[0]?.id : undefined,
+				}));
+			} catch (reason) {
+				if (active && menu)
+					setExtra((previous) => ({
+						menu,
+						text,
+						options: offset ? (previous?.options ?? []) : [],
+						next: offset,
+						status:
+							reason instanceof Error ? reason.message : "Search unavailable.",
+					}));
+			}
+		}
+		const timer = setTimeout(() => void load(), 150);
+		return () => {
+			active = false;
+			clearTimeout(timer);
+			cursor.cancel();
+		};
+	}, [
+		opening,
+		menu,
+		version,
+		remote,
+		producer,
+		disconnected,
+		text,
+		keys,
+		request,
+	]);
+	const searchable = version !== undefined;
+	const browser = browsing || searchable;
 	useLayoutEffect(() => {
 		if (
 			!updating &&
-			browsing &&
+			browser &&
 			!choice &&
 			dialog.current?.open &&
 			document.activeElement === document.body
@@ -214,10 +313,24 @@ export function AddStep({
 			dialog.current
 				.querySelector<HTMLInputElement>("input[type=search]")
 				?.focus();
-	}, [updating, browsing, choice]);
-	const options = open ? menu : native || remote ? [] : available();
-	const onlyConnections = !!connect && !options?.length && !browsing;
+	}, [updating, browser, choice]);
+	const options = open
+		? menu && [...menu, ...(page?.options ?? [])]
+		: native || remote
+			? []
+			: available();
+	// Discovery can widen an already open dialog. Re-anchor before painting results.
+	useAnchor(
+		dialog,
+		trigger,
+		open && ((options?.length || browser) && !editingCard ? "catalogue" : true),
+	);
+	const onlyConnections = !!connect && !options?.length && !browser;
 	const steps = graph?.nodes ?? state?.snapshot.steps ?? [];
+	const receiverType = graph?.nodes
+		.find((n) => n.id === producer)
+		?.outputs[0]?.type?.split(".")
+		.at(-1);
 	useLayoutEffect(() => {
 		if (open && !loading && dialog.current?.open)
 			dialog.current
@@ -293,6 +406,8 @@ export function AddStep({
 							?.querySelector(".step form:not(dialog form)"),
 					);
 					browse(false);
+					setVersion(undefined);
+					resetSearch();
 					lastQuery.current = undefined;
 					openedAt.current = revision;
 					setOpening((previous) => (previous ?? 0) + 1);
@@ -316,13 +431,23 @@ export function AddStep({
 				aria-describedby={editingCard ? hint : undefined}
 				className="component-panel"
 			>
-				<h2 className="mb-4 text-lg font-semibold">
+				<h2 className="picker-heading mb-4 text-lg font-semibold">
 					{choice?.label ??
-						(onlyConnections
-							? "Connect an output"
-							: steps.length
-								? "Add a step"
-								: "Choose a source")}
+						(onlyConnections ? (
+							"Connect an output"
+						) : steps.length ? (
+							producer ? (
+								<>
+									Add a step <span>from</span>{" "}
+									<b>{steps.find((s) => s.id === producer)?.name}</b>
+									{receiverType && <span> · {receiverType}</span>}
+								</>
+							) : (
+								"Add a step"
+							)
+						) : (
+							"Choose a source"
+						))}
 				</h2>
 				{editingCard ? (
 					<p id={hint}>Press Enter or Escape in the open field first.</p>
@@ -344,15 +469,46 @@ export function AddStep({
 						)}
 						{!choice && error && <p role="alert">{error}</p>}
 						{loading && <p role="status">Loading components…</p>}
-						{!loading && !error && !options.length && !connect && (
+						{!loading && !error && !browser && !options.length && !connect && (
 							<p role="alert">No compatible operations available.</p>
 						)}
-						{!onlyConnections && (options.length > 0 || browsing) && (
+						{!onlyConnections && (options.length > 0 || browser) && (
 							<ComponentBrowser
+								initialCount={menu?.length}
+								firstAdded={page?.firstAdded}
+								paging={!disconnected && !page?.status && page?.next === offset}
+								onSearch={(value, saved) => {
+									if (text === value && keys === saved) return;
+									setKeys(saved);
+									setText(value);
+									requestPage({ offset: 0 });
+									setExtra(undefined);
+								}}
+								searchStatus={
+									disconnected
+										? "Search disconnected. Reopen the project."
+										: searchable && (text || keys?.length)
+											? !page
+												? "Searching…"
+												: page.status
+											: undefined
+								}
+								more={
+									!disconnected && page?.next !== undefined
+										? () => {
+												setExtra({ ...page, status: undefined });
+												requestPage({ offset: page.next ?? 0 });
+											}
+										: undefined
+								}
 								entries={options.map((op) => {
 									const parent = steps.find((s) => s.id === op.producer)?.name;
 									return {
 										id: op.id,
+										name:
+											producer || !parent
+												? op.label
+												: op.label + " · from " + parent,
 										label: op.label + (parent ? " · from " + parent : ""),
 										component: op.component,
 										inputs: op.arguments
@@ -433,10 +589,13 @@ export function AddStep({
 				)}
 				<button
 					type="button"
-					className="disclosure mt-3"
+					aria-label="Cancel"
+					className="disclosure mt-3 picker-cancel"
 					onClick={() => dialog.current?.close()}
 				>
-					Cancel
+					{open && !choice && !editingCard && (options.length > 0 || browser)
+						? "×"
+						: "Cancel"}
 				</button>
 			</dialog>
 		</>

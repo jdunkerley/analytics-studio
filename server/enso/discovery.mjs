@@ -1,4 +1,6 @@
+import { parse } from "yaml";
 import { discoverGraph } from "../../sdk/src/discovery.ts";
+import { componentRank, normalizeSearch } from "../../sdk/src/search.ts";
 import { argumentPort } from "./graph.mjs";
 import { displayValue, widgetFor } from "./literals.mjs";
 
@@ -23,47 +25,135 @@ function argument({ name, reprType, hasDefault, defaultValue, tagValues }) {
 	};
 }
 
+const docs = new WeakMap();
+function metadata(s) {
+	const raw = s.documentation;
+	if (!raw) return {};
+	const cached = docs.get(s);
+	if (cached?.raw === raw) return cached.value;
+	const match = /^\s*---[ \t]*\r?\n([\s\S]*?)^[ \t]*---[ \t]*(?:\r?\n|$)/m.exec(
+		raw,
+	);
+	if (match?.index !== 0) return { documentation: raw };
+	let data;
+	try {
+		data = parse(match[1], { maxAliasCount: 0, logLevel: "silent" });
+	} catch {
+		return { documentation: raw };
+	}
+	const value = {
+		documentation: raw.slice(match[0].length).trim(),
+		group: typeof data?.group === "string" ? data.group : undefined,
+		private: data?.private === true || data?.internal === true,
+		aliases: Array.isArray(data?.aliases)
+			? data.aliases.filter((x) => typeof x === "string")
+			: [],
+		suggestedRank: Number.isFinite(data?.suggested)
+			? data.suggested
+			: undefined,
+	};
+	docs.set(s, { raw, value });
+	return value;
+}
+function compactSignature(args, result) {
+	const short = (type) =>
+		type?.replace(/\b(?:[a-zA-Z_]\w*\.)+([a-zA-Z_]\w*)/g, "$1");
+	const inputs = args
+		.map(
+			(a) =>
+				a.label +
+				(a.type ? ": " + short(a.type) : "") +
+				(a.defaultExpression ? " = " + a.defaultExpression : ""),
+		)
+		.join(", ");
+	return (inputs || "No arguments") + (result ? " → " + short(result) : "");
+}
 /** The scope comes from the active project and expression, never from the browser. */
-export function methods(snapshot, { receivers, modules, sources = false }) {
-	const choices = [];
-	const seen = new Set();
+function* candidates(
+	snapshot,
+	{
+		receivers,
+		modules,
+		sources = false,
+		includePrivate = false,
+		external = false,
+	},
+) {
 	for (const { suggestion: s } of snapshot.entries) {
 		if (
 			!(s.type === "method" || (sources && s.type === "constructor")) ||
 			!!(s.isStatic || s.type === "constructor") !== sources ||
 			s.fromCatalogue ||
 			(!sources && !receivers.includes(s.selfType)) ||
-			!(
-				modules.includes(s.module) ||
-				s.reexports?.some((m) => modules.includes(m)) ||
-				(s.reexport && modules.includes(s.reexport))
-			)
+			external ===
+				!!(
+					modules.includes(s.module) ||
+					s.reexports?.some((m) => modules.includes(m)) ||
+					(s.reexport && modules.includes(s.reexport))
+				)
 		)
 			continue;
-		const args = s.arguments
+		const info = metadata(s);
+		if ((s.isPrivate || s.isInternal || info.private) && !includePrivate)
+			continue;
+		const library = s.module.split(".").slice(0, 2).join(".");
+		const id = info.group?.includes(".")
+			? info.group
+			: library + "." + info.group;
+		const order = info.group
+			? snapshot.groups?.findIndex(
+					(g) =>
+						typeof g?.library === "string" &&
+						typeof g.name === "string" &&
+						g.library + "." + g.name === id,
+				)
+			: undefined;
+		const group = snapshot.groups?.[order];
+
+		const receiver = s.selfType ?? s.returnType ?? s.module;
+		yield {
+			s,
+			receiver,
+			summary: {
+				...(info.private || s.isPrivate || s.isInternal
+					? { private: true }
+					: {}),
+				receiverType: sources ? undefined : receiver,
+				qualifiedName: s.module + "." + s.name,
+				name: s.name,
+				label: sources ? receiver.split(".").at(-1) + "." + s.name : s.name,
+				category: group?.name ?? "",
+				...(group ? { groupOrder: order, groupId: id } : {}),
+				suggestedRank: info.suggestedRank,
+				aliases: [receiver, s.module, ...(info.aliases ?? [])],
+				result: s.returnType,
+				documentation: info.documentation,
+			},
+		};
+	}
+}
+function* descriptors(items) {
+	const seen = new Set();
+	for (const { s, receiver, summary } of items) {
+		const args = (s.arguments ?? [])
 			.filter((a, i) => i !== 0 || a.name !== "self")
 			.map(argument);
-		const receiver = s.selfType ?? s.returnType ?? s.module;
 		// Defaults and the ordering of suggested values can change independently of a signature.
 		const signature = args.map(({ label, type }) => [label, type]);
 		const key = JSON.stringify([s.module, receiver, s.name, signature]);
 		if (seen.has(key)) continue;
 		seen.add(key);
-		choices.push({
+		yield {
+			...summary,
 			key,
-			receiverType: sources ? undefined : receiver,
-			qualifiedName: `${s.module}.${s.name}`,
-			name: s.name,
-			label: sources ? receiver.split(".").at(-1) + "." + s.name : s.name,
-			category: s.module,
-			aliases: [receiver, s.module],
-			result: s.returnType,
-			documentation: s.documentation,
+			compactSignature: compactSignature(args, s.returnType),
 			arguments: args,
 			defaults: args.map(() => ""),
-		});
+		};
 	}
-	return choices;
+}
+export function methods(snapshot, scope) {
+	return [...descriptors(candidates(snapshot, scope))];
 }
 function typeParents(snapshot) {
 	const parents = new Map();
@@ -117,6 +207,7 @@ function editableChoices(components, graph, context, parents) {
 		counts.set(key, (counts.get(key) ?? 0) + 1);
 	}
 	for (const d of components) {
+		if (d.private) continue;
 		const callee = spelling(d);
 		if (counts.get(callee) > 1)
 			d.unavailable = "Ambiguous call. Qualify it in Code.";
@@ -210,8 +301,62 @@ function editableChoices(components, graph, context, parents) {
 	return { kind: "components", components: choices };
 }
 
-// The fixture imports Standard.Base and Standard.Table. Include the receiver's
-// defining module, local methods and extensions exported by those imports.
+// Rank lightweight metadata first. Resolve argument identities only up to the page boundary.
+function extensions(
+	snapshot,
+	scope,
+	search,
+	version = snapshot.currentVersion,
+) {
+	const { text, offset = 0, limit = 40 } = search;
+	if (search.version !== undefined && version !== search.version)
+		return { kind: "conflict" };
+	if (
+		typeof text !== "string" ||
+		text.length > 256 ||
+		(search.keys === undefined
+			? !normalizeSearch(text)
+			: text !== "" ||
+				!Array.isArray(search.keys) ||
+				!search.keys.every((k) => typeof k === "string")) ||
+		!Number.isSafeInteger(offset) ||
+		offset < 0 ||
+		!Number.isSafeInteger(limit) ||
+		limit < 1 ||
+		(offset > 0 && search.version === undefined)
+	)
+		return { kind: "unavailable", message: "Invalid component search." };
+	const term = normalizeSearch(text);
+	const keys = search.keys ? new Set(search.keys) : undefined;
+	const buckets = [];
+	for (const item of candidates(snapshot, { ...scope, external: true })) {
+		const rank = keys
+			? 0
+			: componentRank(item.summary.label, item.summary, term);
+		if (!Number.isFinite(rank)) continue;
+		buckets[rank] ??= [];
+		buckets[rank].push(item);
+	}
+	const components = [];
+	let index = 0;
+	for (const d of descriptors(buckets.flat())) {
+		if (keys && !keys.has(d.key)) continue;
+		if (index++ < offset) continue;
+		if (components.length >= Math.min(limit, 40))
+			return {
+				kind: "components",
+				version,
+				next: offset + components.length,
+				components,
+			};
+		components.push({
+			...d,
+			unavailable:
+				"Browse only. Studio cannot verify this component’s import scope. Check it in Code.",
+		});
+	}
+	return { kind: "components", version, components };
+}
 export function discoverMethods(session, graph, request) {
 	const validation = discoverGraph(graph, request, undefined, () => []);
 	if (validation.kind !== "components") return validation;
@@ -220,6 +365,14 @@ export function discoverMethods(session, graph, request) {
 	if (!source && request.context?.kind !== "append")
 		return { kind: "unavailable", message: "Output unavailable." };
 	const snapshot = session.snapshot;
+	if (
+		request.search &&
+		(!snapshot ||
+			(request.search.version !== undefined &&
+				request.search.version !==
+					(session.suggestionVersion ?? snapshot.currentVersion)))
+	)
+		return { kind: "conflict" };
 	if (!snapshot) {
 		return {
 			kind: "unavailable",
@@ -230,8 +383,16 @@ export function discoverMethods(session, graph, request) {
 		};
 	}
 	if (source) {
+		if (request.search)
+			return extensions(
+				snapshot,
+				{ sources: true, receivers: [], modules: graph.imports ?? [] },
+				request.search,
+				session.suggestionVersion,
+			);
 		const components = methods(snapshot, {
 			sources: true,
+			includePrivate: graph.capabilities.editSource,
 			receivers: [],
 			modules: graph.imports ?? [],
 		});
@@ -254,12 +415,20 @@ export function discoverMethods(session, graph, request) {
 		(n) => n.id === request.context.producer.nodeId,
 	);
 	const parents = typeParents(snapshot);
-	const components = receiverMethods(snapshot, graph, node, parents);
+	const components = receiverMethods(
+		snapshot,
+		graph,
+		node,
+		parents,
+		request.search,
+		session.suggestionVersion,
+	);
+	if (request.search) return components;
 	if (!graph.capabilities?.editSource)
 		return { kind: "components", components };
 	return editableChoices(components, graph, request.context, parents);
 }
-function receiverMethods(snapshot, graph, node, parents) {
+function receiverMethods(snapshot, graph, node, parents, search, version) {
 	const types = outputTypes(node, parents);
 	const receivers = [...types];
 	const modules = [
@@ -270,7 +439,13 @@ function receiverMethods(snapshot, graph, node, parents) {
 		]),
 		...receivers.map((t) => t.slice(0, t.lastIndexOf("."))),
 	];
-	const components = methods(snapshot, { receivers, modules }).map((d) => ({
+	if (search)
+		return extensions(snapshot, { receivers, modules }, search, version);
+	const components = methods(snapshot, {
+		receivers,
+		modules,
+		includePrivate: graph.capabilities?.editSource,
+	}).map((d) => ({
 		...d,
 		arguments: d.arguments.map((a) => ({
 			...a,
@@ -336,6 +511,7 @@ export function wireSources(snapshot, graph) {
 	const competingSources = (callee) =>
 		methods(snapshot, {
 			sources: true,
+			includePrivate: true,
 			receivers: [],
 			modules: graph.imports ?? [],
 		}).filter((d) => d.label === callee).length > 1;

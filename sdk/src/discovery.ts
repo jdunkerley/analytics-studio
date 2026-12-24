@@ -55,7 +55,16 @@ export type DiscoveryContext =
 			readonly producer: PortRef;
 			readonly from?: PortRef;
 	  };
+/** Search beyond the initial menu. Send its version with every page. */
+export interface ComponentSearch {
+	readonly text: string;
+	/** Resolve saved identities in the current context, with empty search text. */ readonly keys?: readonly string[];
+	readonly offset?: number;
+	readonly version?: number;
+	readonly limit?: number;
+}
 export interface DiscoveryRequest {
+	readonly search?: ComponentSearch;
 	readonly graphId: string;
 	readonly revision: number;
 	readonly context: DiscoveryContext;
@@ -75,6 +84,9 @@ export type DiscoveryResult =
 	  }
 	| {
 			readonly kind: "components";
+			/** Present when additional components are searchable. next is the next offset. */
+			readonly version?: number;
+			readonly next?: number;
 			readonly components: readonly ComponentDescriptor[];
 	  }
 	| { readonly kind: "targets"; readonly choices: readonly TargetChoice[] };
@@ -167,6 +179,7 @@ export class DiscoveryCursor {
 	}
 	async query(
 		context: DiscoveryContext,
+		search?: ComponentSearch,
 	): Promise<
 		| (Pick<DiscoveryRequest, "graphId" | "revision"> & DiscoveryResult)
 		| undefined
@@ -188,6 +201,7 @@ export class DiscoveryCursor {
 				graphId,
 				revision,
 				context,
+				...(search ? { search } : {}),
 			});
 			if (current()) return { ...result, graphId, revision };
 		} catch (error) {

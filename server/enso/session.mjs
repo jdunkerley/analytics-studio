@@ -97,12 +97,14 @@ export async function sendRpc(
 	startup,
 	execution,
 	onReply,
+	deadline,
 ) {
 	const id = randomUUID();
+	const optionalGroups = method === "runtime/getComponentGroups";
 	const response = Promise.withResolvers();
 	const timer = setTimeout(
 		() => response.reject(Error(`Enso request timed out: ${method}`)),
-		30000,
+		optionalGroups ? 1000 : 30000,
 	);
 	pending.set(id, {
 		...response,
@@ -113,9 +115,23 @@ export async function sendRpc(
 	});
 	try {
 		ws.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+		// Degrade only an optional RPC failure. Execution and startup cancellation
+		// must still reach the session cleanup path.
+		const reply = optionalGroups
+			? response.promise.catch((error) => {
+					startup?.throwIfAborted();
+					console.warn("Enso component groups unavailable", error.name);
+					return { componentGroups: [] };
+				})
+			: response.promise;
 		return startup
-			? await duringStartup(response.promise, startup, execution)
-			: await response.promise;
+			? await duringStartup(reply, startup, execution)
+			: await reply;
+	} catch (error) {
+		// Only the optional metadata request can use an already-ready project at the deadline.
+		if (optionalGroups && deadline?.aborted && error === deadline.reason)
+			return { componentGroups: [] };
+		throw error;
 	} finally {
 		clearTimeout(timer);
 		pending.delete(id);
@@ -433,6 +449,8 @@ export function liveSuggestions(
 		);
 		timer.unref?.();
 	}
+	// Equal engine versions may still change the ordered result set.
+	let suggestionVersion = 0;
 	let queued,
 		failed = false;
 	async function receive(batch) {
@@ -462,6 +480,7 @@ export function liveSuggestions(
 			const expired = Date.now() >= rebuildingUntil;
 			const minimum = Math.max(index.pendingVersion ?? 0, batch.currentVersion);
 			index.merge(batch, true);
+			suggestionVersion++;
 			if (index.invalid) {
 				if (retried) {
 					failed = true;
@@ -475,6 +494,8 @@ export function liveSuggestions(
 			return;
 		}
 		if (!index.hasGap(batch)) {
+			if (batch.currentVersion >= index.currentVersion && batch.updates.length)
+				suggestionVersion++;
 			index.merge(batch);
 			if (!index.invalid) return;
 			if (
@@ -511,6 +532,7 @@ export function liveSuggestions(
 					continue;
 				}
 				index = candidate;
+				suggestionVersion++;
 
 				settleAt = 0;
 				rebuildingUntil =
@@ -546,6 +568,9 @@ export function liveSuggestions(
 				!failed &&
 				(!!queued || (!index.invalid && Date.now() < rebuildingUntil))
 			);
+		},
+		get suggestionVersion() {
+			return suggestionVersion;
 		},
 		get snapshot() {
 			checkImports();
@@ -647,11 +672,12 @@ export async function openSession({
 	);
 	const controller = new AbortController();
 	const startupDeadline = Date.now() + 100000;
-	const startup = AbortSignal.any([
+	const cancellation = AbortSignal.any([
 		...(signal ? [signal] : []),
 		controller.signal,
-		AbortSignal.timeout(100000),
 	]);
+	const deadline = AbortSignal.timeout(100000);
+	const startup = AbortSignal.any([cancellation, deadline]);
 	let ws,
 		provider,
 		indexDoc,
@@ -691,6 +717,7 @@ export async function openSession({
 			starting ? startup : undefined,
 			execution,
 			onReply,
+			starting ? deadline : undefined,
 		);
 	}
 	try {
@@ -789,6 +816,12 @@ export async function openSession({
 			() => nodes.every((n) => types.has(n.id)),
 			startupDeadline,
 		);
+		// The project is ready. Groups are optional and have their own short limit.
+		const result = await request("runtime/getComponentGroups");
+		cancellation.throwIfAborted();
+		const groups = Array.isArray(result?.componentGroups)
+			? result.componentGroups
+			: [];
 		return {
 			pid: child.pid,
 			get closed() {
@@ -801,8 +834,12 @@ export async function openSession({
 				return live.refreshing;
 			},
 			refreshSuggestions: live.refresh,
+			get suggestionVersion() {
+				return live.suggestionVersion;
+			},
 			get snapshot() {
-				return live.snapshot;
+				const snapshot = live.snapshot;
+				return snapshot && { ...snapshot, groups };
 			},
 			rootId,
 			clientId,

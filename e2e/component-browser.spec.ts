@@ -22,7 +22,12 @@ test("browse compatible components and share favourites with wire insertion", as
 	await expect(search).toBeFocused();
 	await expect(panel).toBeInViewport({ ratio: 1 });
 	const anchor = await add.boundingBox();
-	expect((await panel.boundingBox())?.x).toBeCloseTo(anchor?.x ?? -1, 0);
+	if (!anchor) throw Error("Missing trigger");
+	// When vertical space is limited, the full-height browser opens beside the output.
+	expect((await panel.boundingBox())?.x).toBeCloseTo(
+		anchor.x + anchor.width + 10,
+		0,
+	);
 	await expect(button("Number")).toHaveCount(0);
 	if (process.env.CAPTURE_BROWSER)
 		await page.screenshot({ path: ".playwright/components.png" });

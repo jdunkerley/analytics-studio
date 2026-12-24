@@ -84,6 +84,37 @@ test("a live gap hides stale methods until a fresh snapshot and queued updates r
 	await refresh;
 	assert.deepEqual(index.snapshot, { currentVersion: 4, entries: [entry(3)] });
 });
+test("search versions change with every batch that rebuilds the index", async () => {
+	const entry = (id, name) => ({
+		id,
+		suggestion: {
+			type: "method",
+			module: "Demo.Tables",
+			name,
+			selfType: "Demo.Tables.Table",
+			arguments: [],
+		},
+	});
+	const live = session.liveSuggestions(
+		session.initialSuggestions(
+			{ currentVersion: 1, entries: [entry(1, "first")] },
+			[],
+		),
+		async () => ({ currentVersion: 0, entries: [] }),
+		() => false,
+	);
+	const before = live.suggestionVersion;
+	await live.receive({ currentVersion: 5, updates: [] });
+	const reset = live.suggestionVersion;
+	assert.notEqual(reset, before);
+	await live.receive({
+		currentVersion: 6,
+		updates: [{ type: "Add", ...entry(2, "second") }],
+	});
+	assert.notEqual(live.suggestionVersion, reset);
+	live.stop();
+});
+
 test("failed suggestion refresh never publishes a partial index", async () => {
 	for (const load of [
 		async () => {
