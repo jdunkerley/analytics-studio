@@ -256,15 +256,26 @@ export function pickerOptions(
 	});
 }
 
-/** What confirms a wire. A remote project's writer goes through its session. */
+/** What pickers and wires still need beside the session. A remote project's writer goes
+ * through its session. */
 export function callAdapter(
 	session?: WorkflowSession | CanvasEditor,
 	remote?: RemotePicker,
-): { graph?: GraphSnapshot; writer?: GraphEditor } {
+): {
+	graph?: GraphSnapshot;
+	writer?: GraphEditor;
+	local?: WorkflowSession;
+	locked?: boolean;
+} {
 	if (!session) return { graph: remote?.graph, writer: remote?.writer };
 	if ("editor" in session)
-		return { graph: session.editor.readGraph(), writer: session.editor };
+		return {
+			graph: session.editor.readGraph(),
+			writer: session.editor,
+			locked: session.locked,
+		};
 	return {
+		local: session,
 		graph: session.readGraph(),
 		writer: session.graphControls ? session : undefined,
 	};

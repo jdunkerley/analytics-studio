@@ -23,7 +23,7 @@ import { AddStep, AsyncComponents, Disconnected } from "./add-step";
 import { Calls, useCalls } from "./calls";
 import { CardForm } from "./card-form";
 import { Graph, streamLayout } from "./graph";
-import { type CanvasEditor, request } from "./graph-edit";
+import { type CanvasEditor, callAdapter, request } from "./graph-edit";
 import { StepView } from "./step-view";
 import { useStudio } from "./studio";
 
@@ -81,8 +81,7 @@ export function WorkflowCanvas({
 	const [form, register] = useState<HTMLFormElement | null>(null);
 	const canvas = useRef<HTMLElement>(null);
 	const remote = useContext(AsyncComponents);
-	const local = legacy && "read" in legacy ? legacy : undefined;
-	const locked = !!legacy && "locked" in legacy && legacy.locked;
+	const { local, locked = false } = callAdapter(legacy);
 	const [active, activate] = useState<string>();
 	const [error, report] = useState("");
 	const deleting = useRef(false);
