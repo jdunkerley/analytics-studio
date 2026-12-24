@@ -989,3 +989,60 @@ test("a default that cannot fit is refused before it is written", async (t) => {
 	// No column matches, so this list has nothing long to offer.
 	assert.equal(vector.editor.itemDefault, "''");
 });
+
+test("long messages count towards the reply and are not repeated by a refusal", async () => {
+	const { decodeCallWidgets } = await import("./widgets.mjs");
+	const long = (size) => ({ error: { message: "m".repeat(size) } });
+	const fields = await decodeCallWidgets(
+		{
+			columns: { "": { names: ["Units"] } },
+			arguments: [
+				["first", long(1_500_000)],
+				["second", long(1_500_000)],
+				["next", { widget: { constructor: "Column_Name" } }],
+			],
+		},
+		{ arguments: [] },
+	);
+	assert.ok(JSON.stringify(fields).length <= 2_000_000);
+	assert.equal(fields[0].message.length, 1_500_000);
+	assert.deepEqual(fields[1], { name: "second", editor: null });
+	assert.equal(fields[2].editor.choices.length, 1);
+});
+test("expressions that grow when written back still fit the reply", {
+	skip: !process.env.ENSO_IDE_ROOT,
+}, async () => {
+	const { decodeCallWidgets } = await import("./widgets.mjs");
+	const option = { label: "a", value: "..Greater 10", parameters: [] };
+	const single = (count) => ({
+		widget: {
+			constructor: "Single_Choice",
+			values: Array.from({ length: count }, () => option),
+		},
+	});
+	// Fits as sent, but each choice gains a pair of parentheses.
+	const count = Math.floor(1_990_000 / (JSON.stringify(option).length + 1));
+	const labels = ["next", "wide"];
+	const fields = await decodeCallWidgets(
+		{
+			arguments: [
+				["next", single(3)],
+				["wide", single(count)],
+			],
+		},
+		{
+			arguments: labels.map((label) => ({
+				label,
+				editor: "expression",
+				feeds: [],
+			})),
+		},
+	);
+	assert.ok(JSON.stringify(fields).length <= 2_000_000);
+	assert.deepEqual(
+		fields[0].editor.choices.map((c) => c.value),
+		Array(3).fill("(..Greater 10)"),
+	);
+	assert.equal(fields[1].editor, null);
+	assert.match(fields[1].message, /too many choices/i);
+});
