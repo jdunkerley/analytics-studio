@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { trackSource } from "./graph.mjs";
+import { projectData } from "./project-data.mjs";
 import { duringStartup, forceAndWait } from "./session.mjs";
 
 export function reportRetained(dir) {
@@ -60,7 +61,8 @@ export async function createFixture(engine, signal, saved, remove = rm) {
 		if (code !== 0) throw new Error("Enso project creation failed.");
 		await writeFile(
 			join(project, "src", "Main.enso"),
-			saved ??
+			saved?.content ??
+				saved ??
 				(await trackSource(`from Standard.Base import all
 from Standard.Table import all
 
@@ -70,7 +72,8 @@ main =
     count + 0
 `)),
 		);
-		return { project, close };
+		const files = await projectData(project, saved?.files);
+		return { project, close, files };
 	} catch (error) {
 		await close();
 		throw error;

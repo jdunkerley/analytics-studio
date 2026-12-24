@@ -70,6 +70,7 @@ export interface ComponentDescriptor extends ComponentInfo {
 		readonly outputChoicePrefix?: string;
 		readonly choices: readonly string[];
 		readonly literal?: boolean;
+		readonly file?: { readonly accept: string; readonly name?: string };
 		/** Live argument editor. Text values use JSON strings to distinguish empty from omitted. */
 		readonly editor?: "text" | "feed" | "expression";
 		/** Blank text leaves this argument unbound. */

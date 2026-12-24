@@ -118,6 +118,10 @@ async function openProject(signal, saved, save, editable) {
 							choices?.find((d) => supported(d) && d.name === "take"),
 						);
 				projectSources?.(node, descriptor);
+				descriptor?.arguments.forEach((arg, i) => {
+					if (arg.file)
+						arg.file.name = fixture.files.label(descriptor.defaults[i]);
+				});
 				if (descriptor?.arguments.length && !descriptor.unavailable)
 					node.parameters = descriptor;
 			}
@@ -188,9 +192,20 @@ async function openProject(signal, saved, save, editable) {
 				async () => {
 					candidate = await project(state.graph.revision + 1, content);
 				},
-				save,
+				(content) => save({ content, files: fixture.files.snapshot(content) }),
 			);
 			state = candidate;
+		}
+		async function restoreHistory() {
+			if (!fixture.files.needsRestore) return;
+			try {
+				await fixture.files.prune([session.file.content, ...past, ...future]);
+			} catch {
+				return {
+					status: "rejected",
+					message: "Cannot restore CSV history. Free space and try again.",
+				};
+			}
 		}
 		function history() {
 			return {
@@ -227,6 +242,8 @@ async function openProject(signal, saved, save, editable) {
 				try {
 					await live.cancel();
 					const previous = session.file.content;
+					const failure = await restoreHistory();
+					if (failure) return failure;
 					await apply(await executionSource(from.at(-1)));
 					from.pop();
 					to.push(previous);
@@ -263,7 +280,7 @@ async function openProject(signal, saved, save, editable) {
 				}
 				return result;
 			},
-			async commit(edit) {
+			async commit(edit, upload) {
 				if (busy)
 					return { status: "rejected", message: "An edit is in progress." };
 				const check = plan(session, state.graph, edit);
@@ -271,7 +288,38 @@ async function openProject(signal, saved, save, editable) {
 				busy = true;
 				try {
 					await live.cancel();
-					const command = edit.commands[0];
+					const failure = await restoreHistory();
+					if (failure) return failure;
+					let command = edit.commands[0];
+					if (upload) {
+						const { index, name, bytes } = upload;
+						if (
+							!editable ||
+							!["create", "configure"].includes(command.kind) ||
+							!check.descriptor?.arguments[index]?.file ||
+							command.values[index] !== "Selected CSV"
+						)
+							return {
+								status: "rejected",
+								message: "Choose a supported file argument.",
+							};
+						const values = [...command.values];
+						try {
+							values[index] = await fixture.files.add(name, bytes, [
+								...past,
+								session.file.content,
+								...values,
+							]);
+						} catch (error) {
+							return {
+								status: "rejected",
+								message: error.code
+									? "Could not copy the CSV into this project."
+									: error.message,
+							};
+						}
+						command = { ...command, values };
+					}
 					const previous = session.file.content;
 					const { name } = command;
 					const prepared = await prepareEdit(
@@ -295,6 +343,11 @@ async function openProject(signal, saved, save, editable) {
 						...state,
 					};
 				} finally {
+					await fixture.files
+						.prune([session.file.content, ...past, ...future])
+						.catch(() =>
+							console.warn("Could not remove an unused project file."),
+						);
 					busy = false;
 				}
 			},
@@ -330,10 +383,10 @@ export function routes(editable = false) {
 		openProject(signal, saved, save, editable),
 	);
 	return projectRoutes(projects, async (key) => {
-		const content = projects.saved(key);
-		if (content === undefined) return;
+		const saved = projects.saved(key);
+		if (saved === undefined) return;
 		const { file } = await loadTooling();
-		return file.splitFileContents(content).code;
+		return file.splitFileContents(saved.content).code;
 	});
 }
 

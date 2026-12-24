@@ -633,6 +633,14 @@ export function CardArguments({ id }: { id: string }) {
 			pane;
 		target?.focus();
 	});
+	const fileFocus = useRef<HTMLInputElement | null>(null);
+	useLayoutEffect(() => {
+		const target = fileFocus.current;
+		if (!target || actions?.blocked) return;
+		fileFocus.current = null;
+		if (target.isConnected && document.activeElement === document.body)
+			target.focus();
+	});
 	if (!c || !actions) return null;
 	const args = c.op.arguments;
 	const hidden = (i: number) =>
@@ -652,7 +660,49 @@ export function CardArguments({ id }: { id: string }) {
 				const previous = controls.previous?.find(
 					(item) => item.name === a.label,
 				);
-				return hidden(i) ? null : (
+				if (hidden(i)) return null;
+				const fileName =
+					c.attachment?.index === i
+						? c.attachment.file.name
+						: c.values[i] === c.op.defaults?.[i]
+							? a.file?.name
+							: undefined;
+				const hasCopy = !!a.file?.name || c.attachment?.index === i;
+				const argument = (
+					<ArgumentWidget
+						createdChoice={actions.created.get(id)?.get(a.label)}
+						key={id}
+						labels={
+							labels ??
+							(controls.items && !control?.message ? noLiveChoices : undefined)
+						}
+						refreshing={controls.loading}
+						waitingForOptions={!!choiceLabels(a, previous?.editor)?.size}
+						argument={
+							labels?.size
+								? {
+										...a,
+										choices: mergeChoices(a.choices, labels),
+									}
+								: a
+						}
+						consumer={id}
+						choiceGraph={c.choiceGraph}
+						rejected={!!c.error}
+						existing={c.existing}
+						value={c.values[i] ?? ""}
+						disabled={disabled}
+						cancel={() => {
+							const restored = actions.cancelArgument(c, i);
+							if (a.optional && !(restored ? restored.value : c.values[i])) {
+								focus.current = -1;
+								hide(i);
+							}
+						}}
+						commit={(v) => actions.change(c, i, v, labels?.has(v))}
+					/>
+				);
+				return (
 					<div
 						key={a.label}
 						data-index={i}
@@ -662,40 +712,62 @@ export function CardArguments({ id }: { id: string }) {
 						className="flex flex-wrap items-center gap-1 max-w-full"
 					>
 						<span>{a.label}</span>
-						<ArgumentWidget
-							createdChoice={actions.created.get(id)?.get(a.label)}
-							key={id}
-							labels={
-								labels ??
-								(controls.items && !control?.message
-									? noLiveChoices
-									: undefined)
-							}
-							refreshing={controls.loading}
-							waitingForOptions={!!choiceLabels(a, previous?.editor)?.size}
-							argument={
-								labels?.size
-									? {
-											...a,
-											choices: mergeChoices(a.choices, labels),
+						{a.file && (
+							<>
+								<label className="csv-picker">
+									<input
+										type="file"
+										className="sr-only"
+										aria-label={
+											(fileName ? "Replace CSV for " : "Choose CSV for ") +
+											a.label
 										}
-									: a
-							}
-							consumer={id}
-							choiceGraph={c.choiceGraph}
-							rejected={!!c.error}
-							existing={c.existing}
-							value={c.values[i] ?? ""}
-							disabled={disabled}
-							cancel={() => {
-								const restored = actions.cancelArgument(c, i);
-								if (a.optional && !(restored ? restored.value : c.values[i])) {
-									focus.current = -1;
-									hide(i);
-								}
-							}}
-							commit={(v) => actions.change(c, i, v, labels?.has(v))}
-						/>
+										accept={a.file.accept}
+										onKeyDown={(e) => {
+											if (
+												e.key === "Escape" &&
+												c.existing &&
+												c.error &&
+												c.attachment?.index === i
+											) {
+												e.stopPropagation();
+												actions.cancelArgument(c, i);
+											}
+										}}
+										disabled={
+											disabled || (!!c.attachment && c.attachment.index !== i)
+										}
+										onChange={(e) => {
+											const file = e.currentTarget.files?.[0];
+											e.currentTarget.value = "";
+											if (file) {
+												if (c.existing) fileFocus.current = e.currentTarget;
+												actions.change(c, i, "Selected CSV", false, file);
+											}
+										}}
+									/>
+									{fileName ? "Replace CSV" : "Choose CSV"}
+								</label>
+								{fileName && (
+									<span className="truncate max-w-48" title={fileName}>
+										{fileName}
+									</span>
+								)}
+							</>
+						)}
+						{a.file ? (
+							<details open={!hasCopy}>
+								<summary
+									hidden={!hasCopy}
+									className={hasCopy ? "disclosure" : undefined}
+								>
+									Expression
+								</summary>
+								{argument}
+							</details>
+						) : (
+							argument
+						)}
 						{control?.message && (
 							<span role="alert">
 								{a.label} · {control.message}

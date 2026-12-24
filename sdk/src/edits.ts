@@ -50,7 +50,17 @@ export type GraphCommand =
 			readonly target: PortRef;
 	  };
 
+export interface ArgumentFile {
+	readonly index: number;
+	readonly file: {
+		readonly name: string;
+		readonly size: number;
+		arrayBuffer(): Promise<ArrayBuffer>;
+	};
+}
 export interface GraphEdit {
+	/** Selected file for a supported call argument. Transfer only with the edit. */
+	readonly attachment?: ArgumentFile;
 	readonly graphId: string;
 	readonly baseRevision: number;
 	readonly commands: readonly GraphCommand[];
@@ -98,6 +108,12 @@ export function validateEditNumbers(request: GraphEdit) {
 }
 
 export function serializeGraphEdit(request: GraphEdit): string {
-	validateEditNumbers(request);
+	validatePlainEdit(request);
 	return JSON.stringify(request);
+}
+
+export function validatePlainEdit(request: GraphEdit) {
+	if (request.attachment !== undefined)
+		throw Error("File attachments require an upload-capable editor.");
+	validateEditNumbers(request);
 }

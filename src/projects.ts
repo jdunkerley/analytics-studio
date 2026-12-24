@@ -15,6 +15,7 @@ import { SourceConflict } from "@analytics-studio/sdk";
 import { ensoInteger, validateAppend } from "./enso-append";
 import { ensoRequestLimit } from "./enso-transport";
 import { planWire } from "./enso-wires";
+import { inputLimit } from "./import-table";
 export interface Project
 	extends WorkflowClient,
 		GraphEditor,
@@ -69,7 +70,9 @@ function localProject(onLost?: () => void): Project {
 		body: unknown = {},
 		signal?: AbortSignal,
 	) {
-		const json = JSON.stringify(body);
+		const fileBody =
+			method === "commit" && body instanceof Blob ? body : undefined;
+		const json = fileBody ? "" : JSON.stringify(body);
 		if (
 			method === "discover" &&
 			new TextEncoder().encode(json).length > ensoRequestLimit
@@ -83,11 +86,13 @@ function localProject(onLost?: () => void): Project {
 		const response = await fetch("/api/studio/" + method, {
 			method: "POST",
 			headers: {
-				"Content-Type": "application/json",
+				"Content-Type": fileBody
+					? "application/octet-stream"
+					: "application/json",
 				"X-Studio-Session": token,
 				"X-Studio-Project": key,
 			},
-			body: json,
+			body: fileBody ?? json,
 			keepalive: method === "close",
 			signal:
 				method === "status" || method === "source"
@@ -546,7 +551,37 @@ function localProject(onLost?: () => void): Project {
 				affected: [],
 			};
 		},
-		commitGraphEdit: commit,
+		async commitGraphEdit(edit) {
+			if (!edit.attachment) return commit(edit);
+			if (
+				edit.graphId !== graph.graphId ||
+				edit.baseRevision !== graph.revision
+			)
+				return { status: "conflict", revision: graph.revision };
+			if (!graph.capabilities.editSource)
+				return { status: "rejected", message: "File selection unavailable." };
+			const {
+				attachment: { index, file },
+				...command
+			} = edit;
+			const header = JSON.stringify({ edit: command, index, name: file.name });
+			if (new TextEncoder().encode(header).length > ensoRequestLimit)
+				return oversized;
+			if (file.size > inputLimit)
+				return {
+					status: "rejected",
+					message: "Choose a CSV file up to 5 MiB.",
+				};
+			if (!authorize())
+				return { status: "rejected", message: "Execution cancelled." };
+			const bytes = await file.arrayBuffer();
+			if (
+				edit.graphId !== graph.graphId ||
+				edit.baseRevision !== graph.revision
+			)
+				return { status: "conflict", revision: graph.revision };
+			return commit(new Blob([header + "\n", bytes]));
+		},
 		discovery: {
 			controlUpdates: {
 				read: () => controlVersion,

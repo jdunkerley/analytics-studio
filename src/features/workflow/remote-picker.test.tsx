@@ -2387,3 +2387,131 @@ it("drops earlier live choices when a retry says there are too many", async () =
 	await screen.findByText(/Too many choices/);
 	expect(screen.queryByRole("combobox", { name: "count" })).toBeNull();
 });
+
+it("commits only a selected CSV from the shared argument editor", async () => {
+	const { session, p } = choiceSession();
+	const a = p.graph.nodes[0]?.parameters?.arguments[0];
+	if (!a) throw Error("Missing argument");
+	Object.assign(a, {
+		file: { accept: ".csv", name: "old.csv" },
+		editor: "expression",
+		widget: "expression",
+	});
+	canvas(session);
+	const input = screen.getByLabelText("Replace CSV for count");
+	expect(input.getAttribute("accept")).toBe(".csv");
+	expect(screen.getByText("old.csv")).toBeTruthy();
+	expect(screen.getByText("Replace CSV")).toBeTruthy();
+	expect(screen.getByLabelText("count").closest("details")?.open).toBe(false);
+	fireEvent.change(input, { target: { files: [] } });
+	expect(p.writer.commitGraphEdit).not.toHaveBeenCalled();
+	const file = new File(["SKU,Units\nA,12"], "orders.csv");
+	await act(async () => fireEvent.change(input, { target: { files: [file] } }));
+	expect(p.writer.commitGraphEdit).toHaveBeenCalledWith(
+		expect.objectContaining({ attachment: { index: 0, file } }),
+	);
+});
+
+it("a rejected file expression does not display the old filename", async () => {
+	const { session, p } = choiceSession();
+	const a = p.graph.nodes[0]?.parameters?.arguments[0];
+	if (!a) throw Error("Missing argument");
+	Object.assign(a, {
+		file: { accept: ".csv", name: "old.csv" },
+		editor: "expression",
+		widget: "expression",
+		literal: true,
+	});
+	p.writer.commitGraphEdit.mockRejectedValueOnce(Error("Bad expression"));
+	canvas(session);
+	fireEvent.click(screen.getByText("Expression"));
+	const input = screen.getByLabelText("count");
+	fireEvent.change(input, { target: { value: "other" } });
+	fireEvent.blur(input);
+	await screen.findByText("Bad expression");
+	expect(screen.getByLabelText("count")).toBe(input);
+	expect(screen.queryByText("old.csv")).toBeNull();
+});
+
+it("Escape cancels a rejected CSV replacement from the chooser", async () => {
+	const { session, p } = choiceSession();
+	const a = p.graph.nodes[0]?.parameters?.arguments[0];
+	if (!a) throw Error("Missing argument");
+	Object.assign(a, {
+		file: { accept: ".csv", name: "old.csv" },
+		editor: "expression",
+		widget: "expression",
+	});
+	p.writer.commitGraphEdit.mockRejectedValueOnce(Error("Bad CSV"));
+	canvas(session);
+	const input = screen.getByLabelText("Replace CSV for count");
+	fireEvent.change(input, {
+		target: { files: [new File(["bad"], "broken.csv")] },
+	});
+	await screen.findByText("Bad CSV");
+	expect(screen.getByText("broken.csv")).toBeTruthy();
+	fireEvent.keyDown(input, { key: "Escape" });
+	expect(screen.queryByText("Bad CSV")).toBeNull();
+	expect(screen.getByText("old.csv")).toBeTruthy();
+	expect(p.writer.commitGraphEdit).toHaveBeenCalledTimes(1);
+});
+
+it("the file editor stays focused when a confirmed expression replaces a copy", () => {
+	const { session, p } = choiceSession();
+	const a = p.graph.nodes[0]?.parameters?.arguments[0];
+	if (!a) throw Error("Missing argument");
+	Object.assign(a, {
+		file: { accept: ".csv", name: "old.csv" },
+		editor: "expression",
+		widget: "expression",
+		literal: true,
+	});
+	const update = canvas(session);
+	fireEvent.click(screen.getByText("Expression"));
+	const input = screen.getByLabelText("count");
+	act(() => input.focus());
+	Object.assign(a, { file: { accept: ".csv" } });
+	update({
+		...session,
+		graph: { ...session.graph, revision: session.graph.revision + 1 },
+	});
+	expect(screen.queryByText("old.csv")).toBeNull();
+	expect(document.activeElement === screen.getByLabelText("count")).toBe(true);
+});
+
+it("Escape preserves a pending sibling edit when cancelling the rejected CSV", async () => {
+	const { session, p } = choiceSession();
+	const op = p.graph.nodes[0]?.parameters;
+	const a = op?.arguments[0];
+	if (!a || !op) throw Error("Missing argument");
+	op.arguments.push({ ...a, label: "limit" });
+	op.defaults.push("5");
+	Object.assign(a, {
+		file: { accept: ".csv", name: "old.csv" },
+		editor: "expression",
+		widget: "expression",
+	});
+	p.writer.commitGraphEdit
+		.mockRejectedValueOnce(Error("Invalid limit"))
+		.mockRejectedValueOnce(Error("Bad CSV"));
+	canvas(session);
+	const limit = screen.getByLabelText("limit");
+	fireEvent.change(limit, { target: { value: "17" } });
+	fireEvent.blur(limit);
+	await screen.findByText("Invalid limit");
+	const input = screen.getByLabelText("Replace CSV for count");
+	fireEvent.change(input, {
+		target: { files: [new File(["bad"], "broken.csv")] },
+	});
+	await screen.findByText("Bad CSV");
+	fireEvent.keyDown(input, { key: "Escape" });
+	expect(screen.queryByText("Bad CSV")).toBeNull();
+	expect(screen.getByText("old.csv")).toBeTruthy();
+	expect((screen.getByLabelText("limit") as HTMLInputElement).value).toBe("17");
+	expect(
+		screen.getByText("Other argument changes have not been applied."),
+	).toBeTruthy();
+	fireEvent.keyDown(screen.getByLabelText("limit"), { key: "Escape" });
+	expect((screen.getByLabelText("limit") as HTMLInputElement).value).toBe("5");
+	expect(p.writer.commitGraphEdit).toHaveBeenCalledTimes(2);
+});

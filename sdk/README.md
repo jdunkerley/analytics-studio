@@ -220,3 +220,7 @@ form open for retry.
 ### Additional component search
 
 A components reply with `version` enables additional discovery in the same graph, revision and context. Send that version in `search` with `text`, or empty text and saved `keys` for favourites. Pass `next` as the next `offset` until omitted. The version identifies the ordered index and may change without a graph edit. On conflict, discard stale pages and reopen the picker to refresh discovery.
+
+### Project CSV arguments
+
+An argument with `file.accept` set to `.csv` offers a file chooser. Its optional `file.name` is the display name of the confirmed copy. Studio keeps one selected file on the draft and passes it as `GraphEdit.attachment` with the argument index at submission. The corresponding value is the placeholder `Selected CSV`. The adapter must check consent, revision and argument support and replace the placeholder with its project reference. Never interpret display names as paths. The current Enso adapter offers this for static source arguments accepting both Text and File. Live control queries use the optional `draftName` to exclude references to the pending binding.

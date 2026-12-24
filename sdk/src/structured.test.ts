@@ -575,3 +575,21 @@ it("edits the required Number literal on the card through history", async () => 
 	session.redo();
 	expect(card()?.defaults).toEqual(["0"]);
 });
+
+it("rejects unsupported attachments without applying the command", async () => {
+	const session = StructuredGraph.create("demo");
+	const edit = {
+		...request(session, create("table", "orders")),
+		attachment: {
+			index: 0,
+			file: {
+				name: "test.csv",
+				size: 1,
+				arrayBuffer: async () => new ArrayBuffer(1),
+			},
+		},
+	};
+	expect(session.previewGraphEdit(edit).status).toBe("rejected");
+	expect((await session.commitGraphEdit(edit)).status).toBe("rejected");
+	expect(session.readGraph().nodes).toHaveLength(0);
+});

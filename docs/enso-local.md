@@ -88,6 +88,17 @@ re-exported types, such as **File.new**, need the wildcard import
 when that name is the module that defines them, as with **Data**. Hiding any
 name from a wildcard leaves out all of that library's sources.
 A File card shows its path.
+
+To load your own data, choose **Add source → Data.read → Choose CSV**. Studio
+copies the file into the temporary project when the card is submitted.
+**Replace CSV** keeps the previous copy for Undo. **Expression** still accepts
+a typed path, which Enso reads in place. The picker accepts UTF-8 files with
+unique headers, up to 5 MiB, 50 columns and 10,000 data rows. A project holds
+up to 64 copies or 20 MiB, including undo history. The copies go only to the
+local Studio server, and any code in the project can read them. Reopening
+through **File** in the same tab restores them while that server runs. They
+are lost when the server restarts or the tab closes, so keep your originals.
+
 Choose **zip** from the output **+** on **trips**. Its card appears
 with the receiver connected and **right** empty. Add **drop** from **trips**,
 then drag the output **+** on **drop** onto **right** or choose it from

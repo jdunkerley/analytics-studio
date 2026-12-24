@@ -1112,3 +1112,67 @@ it("reserves HTTP capacity for status while controls stall and cancels queued re
 		vi.useRealTimers();
 	}
 });
+
+it("does not read a selected file before consent or for a stale edit", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+	const fetch = vi.fn(async () =>
+		Response.json({
+			graph: { graphId: "g", revision: 2, capabilities: { editSource: true } },
+			snapshot: { source: "", steps: [], logs: [] },
+		}),
+	);
+	vi.stubGlobal("fetch", fetch);
+	const { providers } = await import("./projects");
+	const p = providers.enso?.connect();
+	if (!p) throw Error("Missing provider");
+	try {
+		await p.readWorkflow();
+		const file = {
+			name: "orders.csv",
+			size: 2,
+			arrayBuffer: vi.fn(async () => new ArrayBuffer(2)),
+		};
+		const edit = {
+			graphId: "g",
+			baseRevision: 2,
+			commands: [
+				{
+					kind: "create" as const,
+					name: "orders",
+					operationId: "read",
+					values: ["Selected CSV"],
+				},
+			],
+			attachment: { index: 0, file },
+		};
+		expect((await p.commitGraphEdit(edit)).status).toBe("rejected");
+		confirm.mockReturnValue(true);
+		expect((await p.commitGraphEdit({ ...edit, baseRevision: 1 })).status).toBe(
+			"conflict",
+		);
+		expect(file.arrayBuffer).not.toHaveBeenCalled();
+		expect(fetch).toHaveBeenCalledOnce();
+		fetch.mockResolvedValueOnce(
+			Response.json({
+				graph: {
+					graphId: "g",
+					revision: 3,
+					capabilities: { editSource: true },
+				},
+				snapshot: { source: "", steps: [], logs: [] },
+			}),
+		);
+		file.arrayBuffer.mockImplementationOnce(async () => {
+			await p.readWorkflow();
+			return new ArrayBuffer(2);
+		});
+		expect((await p.commitGraphEdit(edit)).status).toBe("conflict");
+		expect(fetch).toHaveBeenCalledTimes(2);
+	} finally {
+		p.close();
+		confirm.mockRestore();
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	}
+});

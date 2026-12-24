@@ -1017,6 +1017,12 @@ async function addExportedSources(page: Page) {
 		const name = page.getByLabel(/^Name for /);
 		await name.fill(id);
 		await name.blur();
+		if (label === "Data.read") {
+			await page
+				.getByLabel("Choose CSV for path")
+				.setInputFiles(file, { timeout: 5000 });
+			return;
+		}
 		await path.fill(JSON.stringify(file.replaceAll("\\", "/")));
 		await path.press("Enter");
 	}
@@ -1025,6 +1031,9 @@ async function addExportedSources(page: Page) {
 		.getByRole("article", { name: "orders", exact: true })
 		.getByRole("table");
 	await expect(table).toContainText("101", { timeout: 35000 });
+	await expect(
+		page.getByText("order sample.csv", { exact: true }),
+	).toBeVisible();
 	await editAction(page, "Undo");
 	await expect(table).toHaveCount(0, { timeout: 35000 });
 	await editAction(page, "Redo");
@@ -1079,6 +1088,78 @@ async function addExportedSources(page: Page) {
 	).toContainText("101", { timeout: 35000 });
 	await page.getByLabel("File", { exact: true }).click();
 	await button("Bike trips").click();
+	await expect(
+		page.getByRole("article", { name: "stations", exact: true }),
+	).toBeVisible();
+}
+
+test("live editing retains CSV copies across replacement, history and reopen", async ({
+	page,
+}) => {
+	test.skip(!editing);
+	test.setTimeout(190000);
+	await withEnsoCleanup(page, retainCsvCopies);
+});
+async function retainCsvCopies(page: Page) {
+	page.on("dialog", (d) => d.accept());
+	const button = (name: string) =>
+		page.getByRole("button", { name, exact: true });
+	const open = async (name: string) => {
+		await page.getByLabel("File", { exact: true }).click();
+		await button(name).click();
+	};
+	await page.goto("/");
+	await open("Enso tables");
+	await button("Add source").click({ timeout: 80000 });
+	await page.getByRole("searchbox").fill("Data.read");
+	await button("Data.read").click();
+
+	const name = 'my "orders".csv';
+	const choose = async (text: string, replace = false, filename = name) => {
+		const chooser = page.waitForEvent("filechooser", { timeout: 6000 });
+		await page
+			.getByText(replace ? "Replace CSV" : "Choose CSV", { exact: true })
+			.click({ timeout: 5000 });
+		await (await chooser).setFiles({
+			name: filename,
+			mimeType: "text/csv",
+			buffer: Buffer.from(text),
+		});
+	};
+	const label = page.getByLabel(/^Name for /);
+	await label.fill("orders");
+	await label.blur();
+	const card = page.getByRole("article", { name: "orders", exact: true });
+	const table = card.getByRole("table");
+	await choose("SKU,Units\nCoffee,12\n");
+	await expect(table).toContainText("Coffee", { timeout: 35000 });
+	await expect(card.getByText(name, { exact: true })).toBeVisible();
+	await choose("SKU,Units\nCocoa\n", true, "broken.csv");
+	await expect(card.getByRole("alert")).toContainText("Row 2");
+	await expect(table).toContainText("Coffee");
+	await expect(card.getByText("broken.csv")).toBeVisible();
+	await expect(card.getByLabel("Replace CSV for path")).toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect(card.getByRole("alert")).toHaveCount(0);
+	await expect(card.getByText(name, { exact: true })).toBeVisible();
+	await choose("SKU,Units\nCocoa,18\n", true);
+	await expect(table).toContainText("Cocoa", { timeout: 35000 });
+	await expect(page.getByLabel("Replace CSV for path")).toBeFocused({
+		timeout: 3000,
+	});
+	await editAction(page, "Undo");
+	await expect(table).toContainText("Coffee", { timeout: 35000 });
+	await editAction(page, "Redo");
+	await expect(table).toContainText("Cocoa", { timeout: 35000 });
+	await open("Bike trips");
+	await expect(
+		page.getByRole("article", { name: "stations", exact: true }),
+	).toBeVisible();
+	await open("Enso tables");
+	await expect(table).toContainText("Cocoa", { timeout: 80000 });
+	await expect(card.getByText(name, { exact: true })).toBeVisible();
+	await page.screenshot({ path: test.info().outputPath("csv-reopened.png") });
+	await open("Bike trips");
 	await expect(
 		page.getByRole("article", { name: "stations", exact: true }),
 	).toBeVisible();

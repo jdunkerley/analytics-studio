@@ -211,12 +211,15 @@ export function useCalls(
 							: undefined,
 						values: c.values,
 					};
-					const edit = request(
-						graph,
-						c.existing
-							? { kind: "configure", nodeId: c.id, ...args }
-							: { kind: "create", name: c.name, ...args },
-					);
+					const edit = {
+						...request(
+							graph,
+							c.existing
+								? { kind: "configure", nodeId: c.id, ...args }
+								: { kind: "create", name: c.name, ...args },
+						),
+						...(c.attachment && { attachment: c.attachment }),
+					};
 					const preview = writer.previewGraphEdit(edit);
 					if (preview.status === "unchanged") {
 						return;
@@ -281,10 +284,16 @@ export function useCalls(
 			choiceGraph: graph,
 		});
 	}
-	function change(c: Call, index: number, v: string, live = false) {
+	function change(
+		c: Call,
+		index: number,
+		v: string,
+		live = false,
+		file?: File,
+	) {
 		if (c.stale) return;
 		const values = bindArgument(c.op, c.values, index, v, c.choiceGraph, c.id);
-		if (c.values[index] === values[index]) {
+		if (!file && c.values[index] === values[index]) {
 			if (c.error && graph && !blocked && canRetry(c, graph)) {
 				// Unchanged values run once more, not on every Enter.
 				retry.delete(c.values);
@@ -315,6 +324,11 @@ export function useCalls(
 		void update({
 			...c,
 			liveChoices,
+			attachment: file
+				? { file, index }
+				: c.attachment?.index === index
+					? undefined
+					: c.attachment,
 			error: undefined,
 			ports,
 			values,

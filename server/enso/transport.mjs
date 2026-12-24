@@ -1,4 +1,5 @@
 import { ensoRequestLimit } from "../../src/enso-transport.ts";
+import { inputLimit } from "../../src/import-table.ts";
 
 // Engine messages can contain source or values. Log only known failure categories.
 export function failureStage(error) {
@@ -67,6 +68,7 @@ export function projectRoutes(open, readSaved = async () => undefined) {
 		return cleaning;
 	}
 	// A pagehide keepalive can overtake an earlier open on another socket.
+	let ownerKey;
 	const cancelled = new Set();
 	function close() {
 		clearTimeout(timer);
@@ -106,6 +108,9 @@ export function projectRoutes(open, readSaved = async () => undefined) {
 			res.end(JSON.stringify(data));
 		}
 		const host = `127.0.0.1:${req.socket.localPort}`;
+		const upload =
+			req.url === "/commit" &&
+			req.headers["content-type"] === "application/octet-stream";
 		const token = req.headers["x-studio-session"];
 		const key = req.headers["x-studio-project"] ?? token;
 		if (
@@ -115,7 +120,7 @@ export function projectRoutes(open, readSaved = async () => undefined) {
 			req.headers.host !== host ||
 			req.headers.origin !== `http://${host}` ||
 			req.method !== "POST" ||
-			req.headers["content-type"] !== "application/json" ||
+			(!upload && req.headers["content-type"] !== "application/json") ||
 			typeof token !== "string" ||
 			!/^[a-f0-9-]{36}$/.test(token)
 		)
@@ -134,16 +139,38 @@ export function projectRoutes(open, readSaved = async () => undefined) {
 			].includes(req.url)
 		)
 			return send(404);
-		let data;
+		let data, file;
+		if (upload && (owner !== token || ownerKey !== key)) return send(409);
 		let size = 0;
 		const chunks = [];
 		try {
 			for await (const chunk of req) {
 				size += chunk.length;
-				if (size > ensoRequestLimit) return send(413);
+				if (size > ensoRequestLimit + (upload ? 1 + inputLimit : 0))
+					return send(413);
 				chunks.push(chunk);
 			}
-			data = JSON.parse(Buffer.concat(chunks).toString());
+			const body = Buffer.concat(chunks);
+			if (upload) {
+				const split = body.indexOf(10);
+				if (split < 0) return send(400);
+				if (split > ensoRequestLimit || body.length - split - 1 > inputLimit)
+					return send(413);
+				const header = JSON.parse(body.toString("utf8", 0, split));
+				if (
+					!Number.isSafeInteger(header.index) ||
+					header.index < 0 ||
+					typeof header.name !== "string" ||
+					Object.keys(header).length !== 3
+				)
+					return send(400);
+				data = header.edit;
+				file = {
+					name: header.name,
+					index: header.index,
+					bytes: body.subarray(split + 1),
+				};
+			} else data = JSON.parse(body.toString());
 			if (
 				data === null ||
 				typeof data !== "object" ||
@@ -211,6 +238,7 @@ export function projectRoutes(open, readSaved = async () => undefined) {
 			if (!opening) {
 				if (req.url !== "/open") return send(409);
 				owner = token;
+				ownerKey = key;
 				controller = new AbortController();
 				const { signal } = controller;
 				opening = finishCleanup().then(() => {
@@ -263,7 +291,7 @@ export function projectRoutes(open, readSaved = async () => undefined) {
 				req.url === "/discover"
 					? await project.discover(data)
 					: req.url === "/commit"
-						? await project.commit(data)
+						? await project.commit(data, file)
 						: req.url === "/undo" || req.url === "/redo"
 							? await project.history(req.url.slice(1), data)
 							: await project.read();

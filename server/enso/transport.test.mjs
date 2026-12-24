@@ -803,3 +803,74 @@ test("status reports the current control generation", async (t) => {
 		"ready:7",
 	);
 });
+test("CSV commit keeps ownership and separate byte and edit limits", async (t) => {
+	const token = randomUUID(),
+		key = randomUUID();
+	const commits = [];
+	const routes = projectRoutes(async () => ({
+		read: () => ({}),
+		close: async () => {},
+		commit: (edit, file) => {
+			commits.push({ edit, file });
+			return { status: "committed" };
+		},
+	}));
+	const server = createServer(routes);
+	server.listen(0, "127.0.0.1");
+	await once(server, "listening");
+	t.after(async () => {
+		await routes.close();
+		server.close();
+	});
+	const origin = "http://127.0.0.1:" + server.address().port;
+	const headers = {
+		origin,
+		"x-studio-session": token,
+		"x-studio-project": key,
+	};
+	const edit = {
+		graphId: "g",
+		baseRevision: 0,
+		commands: [{ kind: "create", values: ["selected.csv"] }],
+	};
+	const csv = Buffer.from("SKU,Name\n" + "1,Bean\n".repeat(9800));
+	async function post(bytes, meta = {}, extra = {}) {
+		const line = JSON.stringify({
+			edit,
+			index: 0,
+			name: "selected.csv",
+			...meta,
+		});
+		return (
+			await fetch(origin + "/commit", {
+				method: "POST",
+				headers: {
+					...headers,
+					"content-type": "application/octet-stream",
+					...extra,
+				},
+				body: Buffer.concat([Buffer.from(line + "\n"), bytes]),
+			})
+		).status;
+	}
+	assert.equal(
+		(
+			await fetch(origin + "/open", {
+				method: "POST",
+				headers: { ...headers, "content-type": "application/json" },
+				body: "{}",
+			})
+		).status,
+		200,
+	);
+	assert.equal(await post(csv), 200);
+	assert.deepEqual(commits, [
+		{ edit, file: { index: 0, name: "selected.csv", bytes: csv } },
+	]);
+	assert.equal(await post(csv, {}, { "x-studio-session": randomUUID() }), 409);
+	assert.equal(await post(csv, {}, { "x-studio-project": randomUUID() }), 409);
+	assert.equal(await post(csv, { index: -1 }), 400);
+	assert.equal(await post(csv, { name: "x".repeat(70000) }), 413);
+	assert.equal(await post(Buffer.alloc(5 * 1024 * 1024 + 1)), 413);
+	assert.equal(commits.length, 1);
+});
