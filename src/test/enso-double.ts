@@ -8,7 +8,6 @@ import {
 	type GraphSnapshot,
 	type Preview,
 	type Step,
-	type TablePreview,
 	tablePreview,
 	type WorkflowSnapshot,
 } from "@analytics-studio/sdk";
@@ -249,11 +248,22 @@ function analyse(expression: string, earlier: readonly Binding[]) {
 		args,
 	};
 }
-const scalar = (value: string | number): Preview => ({ kind: "scalar", value });
-function table(
-	columns: readonly [string, readonly (string | number | null)[]][],
-) {
-	const length = Math.max(0, ...columns.map(([, cells]) => cells.length));
+type Column = readonly [string, readonly (string | number | null)[]];
+/** A whole result. A preview keeps only the first hundred rows of a table. */
+type Value =
+	| Extract<Preview, { kind: "scalar" }>
+	| { readonly kind: "table"; readonly columns: readonly Column[] };
+const scalar = (value: string | number): Value => ({ kind: "scalar", value });
+const table = (columns: readonly Column[]): Value => ({
+	kind: "table",
+	columns,
+});
+const rowCount = (columns: readonly Column[]) =>
+	Math.max(0, ...columns.map(([, cells]) => cells.length));
+function preview(value: Value): Preview {
+	if (value.kind === "scalar") return value;
+	const { columns } = value;
+	const length = rowCount(columns);
 	return tablePreview(
 		columns.map(([label], i) => ({ id: "c" + i, label })),
 		Array.from({ length }, (_, row) => ({
@@ -262,19 +272,13 @@ function table(
 		})),
 	);
 }
-function columnsOf({ columns, rows }: TablePreview) {
-	return columns.map(({ label }, i): [string, (string | number | null)[]] => [
-		label,
-		rows.map((row) => row.cells[i] ?? null),
-	]);
-}
 /** Run a handful of calls. Everything else is refused in the way that the server
  * refuses what Enso cannot evaluate, even where Enso could. */
 function evaluateStep(
 	{ expression }: Binding,
 	earlier: readonly Binding[],
-	values: ReadonlyMap<string, Preview>,
-): Preview {
+	values: ReadonlyMap<string, Value>,
+): Value {
 	if (expression === "table") return table([["Trips", [384, 212]]]);
 	if (/^-?\d+$/.test(expression)) return scalar(Number(expression));
 	const { callee, method, receiver, args } = analyse(expression, earlier);
@@ -294,12 +298,12 @@ function evaluateStep(
 	const count = argument("range", 0) ?? "1";
 	switch (method) {
 		case "row_count":
-			return scalar(self.rowCount);
+			return scalar(rowCount(self.columns));
 		case "take":
 		case "drop":
 			if (!/^\d+$/.test(count)) throw reverted();
 			return table(
-				columnsOf(self).map(([label, cells]) => [
+				self.columns.map(([label, cells]) => [
 					label,
 					method === "take" ? cells.slice(0, +count) : cells.slice(+count),
 				]),
@@ -309,11 +313,11 @@ function evaluateStep(
 			const right = from && values.get(from.id);
 			if (right?.kind !== "table") throw reverted();
 			const prefix = JSON.parse(argument("right_prefix", 1) ?? '"Right "');
-			const left = columnsOf(self);
+			const left = self.columns;
 			return table([
 				...left,
-				...columnsOf(right).map(
-					([label, cells]): [string, (string | number | null)[]] => [
+				...right.columns.map(
+					([label, cells]): Column => [
 						left.some(([l]) => l === label) ? prefix + label : label,
 						cells,
 					],
@@ -428,7 +432,7 @@ function openProject(
 		bindings: readonly Binding[],
 		revision: number,
 	) {
-		const values = new Map<string, Preview>();
+		const values = new Map<string, Value>();
 		const nodes: (GraphNode & { call?: object })[] = [];
 		const steps: Step[] = [];
 		for (const [index, b] of bindings.entries()) {
@@ -477,7 +481,7 @@ function openProject(
 						call: b.expression.slice(receiver.name.length + 1),
 					},
 				}),
-				result,
+				result: preview(result),
 				bindings: inputs.map(({ id: argument, offset = 0, binding }) => ({
 					argument,
 					offset,

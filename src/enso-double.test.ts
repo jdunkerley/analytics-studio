@@ -275,6 +275,21 @@ it("reads a module whose result is followed by a comment", async () => {
 	expect((await read()).snapshot.source).toBe(source);
 	expect((await step("count")).result).toEqual({ kind: "scalar", value: 4 });
 });
+it("evaluates every row, although a card shows only the first hundred", async () => {
+	const { commit, add, step } = await openTrips();
+	const numbers = Array.from({ length: 101 }, (_, i) => i);
+	await commit({
+		kind: "setExpression",
+		nodeId: (await step("trips")).id,
+		expression: "Table.new " + JSON.stringify([["Row", numbers]]),
+	});
+	expect((await step("count")).result).toEqual({ kind: "scalar", value: 101 });
+	await add("last", "trips", "drop", ["100"]);
+	expect((await step("last")).result).toMatchObject({
+		rowCount: 1,
+		rows: [{ cells: [100] }],
+	});
+});
 it("answers a query for live choices with none, and stops when the client leaves", async () => {
 	const { server, choose, send } = await openTrips();
 	const { graph, producer, component } = await choose("trips", "take");
