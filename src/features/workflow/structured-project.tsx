@@ -5,6 +5,7 @@ import {
 	type GraphNode,
 	type PortRef,
 	StructuredGraph,
+	singleOutput,
 	type TargetChoice,
 } from "@analytics-studio/sdk";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
@@ -12,7 +13,7 @@ import { createPortal } from "react-dom";
 import { FileSlot, LeaveGuard } from "@/features/shell/shell";
 import { projectLimit } from "@/import-table";
 import { ComponentBrowser } from "./component-browser";
-import { request, singleOutput, submit } from "./graph-edit";
+import { request, submit } from "./graph-edit";
 import { WorkflowCanvas } from "./workflow-canvas";
 
 type InsertContext = Extract<ComponentContext, { kind: "insert" }>;

@@ -33,6 +33,8 @@ export type CallBackend = Pick<
 	};
 };
 
+const operationId = ({ op }: CallDraft) => op.component?.key ?? op.id;
+
 /** Present every confirmed node with arguments as a card. */
 function confirmedCards(graph: GraphSnapshot): readonly CallDraft[] {
 	return graph.nodes.flatMap((node) => {
@@ -184,6 +186,7 @@ export class IncompleteCalls implements CallActions {
 		// Refreshing one card can start another run before the loop reaches the next.
 		if (this.refreshing !== run) return;
 		const { graph } = run;
+		const key = operationId(card);
 		try {
 			if (card.existing && card.error && this.canRetry(card, graph))
 				return this.store.refresh(graph, card, {
@@ -216,7 +219,7 @@ export class IncompleteCalls implements CallActions {
 			}
 			const component =
 				result.kind === "components"
-					? result.components.find((c) => c.key === card.op.component?.key)
+					? result.components.find((c) => c.key === key)
 					: undefined;
 			if (
 				!component ||
@@ -288,7 +291,7 @@ export class IncompleteCalls implements CallActions {
 			async ({ show, created }) => {
 				const { op, values, attachment } = card;
 				const call = {
-					operationId: op.component?.key ?? op.id,
+					operationId: operationId(card),
 					producer: op.producer ? singleOutput(graph, op.producer) : undefined,
 					values,
 				};
