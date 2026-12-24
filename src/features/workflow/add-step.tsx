@@ -16,6 +16,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { Calls } from "./calls";
 import { ComponentBrowser, useAnchor } from "./component-browser";
 import { useStudio } from "./studio";
@@ -123,69 +124,75 @@ export function AddStep({
 		if (preserve && last.graph === graph) return;
 		let retry: ReturnType<typeof setTimeout> | undefined;
 		const cursor = new DiscoveryCursor(session, () => session.read().graph);
+		// Whether the browser has not drawn anything since the picker opened.
+		let unseen = false;
 		async function load() {
+			let result: Awaited<ReturnType<typeof cursor.query>>;
+			let failure: string | undefined;
 			try {
-				const result = await cursor.query(contextFor(graph, producer));
-				if (!result || !active) return;
-				if (result.kind === "unavailable" && result.retryable) {
+				result = await cursor.query(contextFor(graph, producer));
+				if (result?.kind === "unavailable" && result.retryable && active) {
 					retry = setTimeout(() => {
 						retry = undefined;
 						if (active) void load();
 					}, 1000);
 					return;
 				}
-				const next = choicesFor(result);
-				const nextVersion =
-					result.kind === "components" ? result.version : undefined;
-				const before = lastQuery.current;
-				// Search results stay valid until the suggestions change.
-				const sameSearch =
-					nextVersion !== undefined && before?.version === nextVersion;
-				lastQuery.current = {
-					opening: opening as number,
-					producer,
-					graph,
-					session,
-					version: nextVersion,
-					menu: next,
-				};
-				report("");
-				if (next.length || nextVersion !== undefined) browse(true);
-				setMenu(next);
-				setVersion(nextVersion);
-				if (!sameSearch) requestPage({ offset: 0 });
-				choose((previous) => {
-					if (!previous) return;
-					const same = (o: ComponentDescriptor) => idOf(o) === idOf(previous);
-					const found = next.find(same);
-					if (!found)
-						return sameSearch && !before?.menu.some(same)
-							? previous
-							: undefined;
-					return found.unavailable ? found : undefined;
-				});
+				if (result) choicesFor(result);
 			} catch (reason) {
-				if (active) {
-					choose(undefined);
-					setMenu([]);
-					setVersion(undefined);
-					// The next successful refresh repeats the search from its start.
-					requestPage({ offset: 0 });
-					setExtra(undefined);
-				}
-				if (active)
-					report(
-						reason instanceof Error
-							? reason.message
-							: "Components unavailable.",
-					);
-			} finally {
-				if (!retry) clearTimeout(shown);
-				if (active && !retry) {
-					setLoading(false);
-					setUpdating(false);
-				}
+				failure =
+					reason instanceof Error ? reason.message : "Components unavailable.";
 			}
+			clearTimeout(shown);
+			if (!active) return;
+			const settle = () => {
+				if (failure !== undefined) fail(failure);
+				else if (result) adopt(result);
+				setLoading(false);
+				setUpdating(false);
+			};
+			// Outside a user's event React would draw the picker without its components first.
+			if (unseen) flushSync(settle);
+			else settle();
+		}
+		function adopt(result: DiscoveryResult) {
+			const next = choicesFor(result);
+			const nextVersion =
+				result.kind === "components" ? result.version : undefined;
+			const before = lastQuery.current;
+			// Search results stay valid until the suggestions change.
+			const sameSearch =
+				nextVersion !== undefined && before?.version === nextVersion;
+			lastQuery.current = {
+				opening: opening as number,
+				producer,
+				graph,
+				session,
+				version: nextVersion,
+				menu: next,
+			};
+			report("");
+			if (next.length || nextVersion !== undefined) browse(true);
+			setMenu(next);
+			setVersion(nextVersion);
+			if (!sameSearch) requestPage({ offset: 0 });
+			choose((previous) => {
+				if (!previous) return;
+				const same = (o: ComponentDescriptor) => idOf(o) === idOf(previous);
+				const found = next.find(same);
+				if (!found)
+					return sameSearch && !before?.menu.some(same) ? previous : undefined;
+				return found.unavailable ? found : undefined;
+			});
+		}
+		function fail(message: string) {
+			choose(undefined);
+			setMenu([]);
+			setVersion(undefined);
+			// The next successful refresh repeats the search from its start.
+			requestPage({ offset: 0 });
+			setExtra(undefined);
+			report(message);
 		}
 		let active = true;
 		setUpdating(true);
@@ -197,6 +204,7 @@ export function AddStep({
 			choose(undefined);
 			clearSearch();
 			lastQuery.current = undefined;
+			unseen = true;
 		}
 		report("");
 		// Components that are here before the browser can deliver another key need no waiting.
@@ -204,6 +212,7 @@ export function AddStep({
 		const shown = preserve
 			? undefined
 			: setTimeout(() => {
+					unseen = false;
 					const button =
 						dialog.current?.querySelector<HTMLElement>(".connect-input");
 					if (!button || waited.current) return;

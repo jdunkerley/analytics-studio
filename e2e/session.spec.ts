@@ -240,8 +240,14 @@ const interactions: readonly Interaction[] = [
 			await expect(desk.card(first.card)).toBeVisible();
 			await focusesCard(context, first.card);
 
+			const showedLoading = await desk.watchLoading();
 			await desk.drag(output, { x: 90, y: 38 });
 			await desk.page.mouse.up();
+			await expect(
+				desk.dialog.locator(".component-choice").first(),
+			).toBeVisible();
+			// Only a project with a server has something to wait for.
+			if (!desk.served) expect(await showedLoading()).toBe(false);
 			await desk.choose(second, table);
 			const wired = studio.components.map(({ card, input }) =>
 				wire(table, { card, input: input ?? "table" }),

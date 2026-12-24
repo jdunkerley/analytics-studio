@@ -247,6 +247,34 @@ export class Desk {
 			await toggle.click();
 		await this.expect(toggle).toHaveAttribute("aria-expanded", String(shown));
 	}
+	/** Note whether any frame from now on shows the picker without its components. */
+	async watchLoading() {
+		await this.page.evaluate(() => {
+			const seen = { loading: false };
+			Object.assign(window, { loadingFrames: seen });
+			const probe = document.body.appendChild(document.createElement("div"));
+			probe.style.cssText = "position:fixed;width:1px;height:1px";
+			// An observer of sizes runs after layout and before paint. An animation frame runs
+			// too early to see what its own frame shows.
+			new ResizeObserver(() => {
+				const text = document.querySelector("dialog[open]")?.textContent;
+				if (text?.includes("Loading components")) seen.loading = true;
+			}).observe(probe);
+			let width = 1;
+			const next = () => {
+				width = 3 - width;
+				probe.style.width = `${width}px`;
+				requestAnimationFrame(next);
+			};
+			next();
+		});
+		return () =>
+			this.page.evaluate(
+				() =>
+					(window as unknown as { loadingFrames: { loading: boolean } })
+						.loadingFrames.loading,
+			);
+	}
 	/** Note whether results are marked stale at any time from now on. */
 	async watchStale() {
 		await this.page.evaluate(() => {
