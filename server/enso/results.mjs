@@ -37,6 +37,7 @@ export async function openResults(session) {
 	const active = new Set();
 	let reading = false;
 	let initialized = false;
+	let reattachable = true;
 	function disconnected() {
 		if (initialized) invalidate();
 	}
@@ -56,7 +57,7 @@ export async function openResults(session) {
 	}
 	const unsubscribe = session.on("closed", invalidate);
 	provider.on("connection-close", disconnected);
-	async function visualize(nodes, signal, request, decode) {
+	async function visualize(nodes, signal, request, decode, previews = false) {
 		signal?.throwIfAborted();
 		if (closed || project.visualizationsDoc !== doc)
 			throw Error("Enso visualization session closed.");
@@ -116,7 +117,8 @@ export async function openResults(session) {
 					request: request(node),
 				});
 			}
-			const initial = !initialized;
+			const initial = previews && reattachable;
+			if (previews) reattachable = false;
 			initialized = true;
 			for (const node of nodes) ids.push(attachSlot(node));
 			// The initial subdocument can synchronize without every slot receiving
@@ -200,6 +202,7 @@ export async function openResults(session) {
 					throw Error("Unsupported Enso preview.");
 				return { output: { nodeId: node.id, portId: port.id }, preview };
 			},
+			true,
 		);
 	}
 	const modern = widgetProtocol(session);

@@ -153,6 +153,32 @@ test(
 	},
 );
 test(
+	"asking for argument controls first leaves the previews their one reattach",
+	upstream,
+	async (t) => {
+		const { methodPointer } = await import("./discovery.mjs");
+		const { view, nodes, vis } = await createView(t);
+		const controls = view.widgets(nodes[0].id, {
+			name: "filter",
+			arguments: [],
+			[methodPointer]: { module: "M", definedOnType: "M.T" },
+		});
+		while (!vis.slots.size)
+			await new Promise((resolve) => setImmediate(resolve));
+		const encode = (value) => new TextEncoder().encode(JSON.stringify(value));
+		vis.recordResponse([...vis.slots.keys()][0], encode([]));
+		assert.deepEqual(await controls, []);
+		t.mock.timers.enable({ apis: ["setTimeout"] });
+		const read = view.read({ nodes });
+		const first = [...vis.slots.keys()];
+		t.mock.timers.tick(10000);
+		const second = [...vis.slots.keys()];
+		assert.ok(second.every((id) => !first.includes(id)));
+		for (const id of second) vis.recordResponse(id, encode(42));
+		assert.equal((await read).length, 2);
+	},
+);
+test(
 	"argument controls and previews load together and release their slots",
 	upstream,
 	async (t) => {
@@ -181,6 +207,7 @@ test(
 		assert.equal(slot.request.expression.name, "get_widget_json");
 		// A slow query for controls must not reject the previews an edit needs.
 		const previews = await added(() => view.read({ nodes }));
+		await assert.rejects(view.read({ nodes }), /read in progress/);
 		for (const id of previews.ids) answer(id, 42);
 		assert.equal((await previews.result).length, 2);
 		answer(controls.ids[0], [["column", { constructor: "Text_Input" }]]);

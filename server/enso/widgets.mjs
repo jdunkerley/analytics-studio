@@ -77,7 +77,7 @@ function columnEditor(raw, depth, context) {
 		: { kind: "text" };
 	switch (raw.constructor) {
 		case "Column_Name": {
-			const extra = choices(raw.extra ?? [], depth, context);
+			const extra = validChoices(raw.extra ?? [], depth, context);
 			if (!columns)
 				return extra.length ? { kind: "single", choices: extra } : plain;
 			if (raw.expression && columns.first !== undefined)
@@ -124,6 +124,13 @@ function columnEditor(raw, depth, context) {
 		}
 	}
 }
+/** Skip broken choices, but report an argument that loses all of them. */
+function validChoices(values, depth, context) {
+	const broken = [];
+	const offered = choices(values, depth, { ...context, broken });
+	if (broken.length && !offered.length) throw broken[0];
+	return offered;
+}
 function choices(values, depth, context, groups = []) {
 	if (depth > 12) throw Error("Too many choice groups.");
 	return values.flatMap((c) => {
@@ -142,8 +149,9 @@ function choices(values, depth, context, groups = []) {
 								),
 						},
 					];
-		} catch {
+		} catch (error) {
 			// One broken choice must not hide the others.
+			context.broken.push(error);
 			return [];
 		}
 	});
@@ -164,12 +172,19 @@ function editor(raw, depth, context) {
 	const { legacy } = context;
 	switch (raw.constructor) {
 		case "File_Browse":
-			if (raw.action === "Save") return null;
-			if (
-				raw.action !== "Open" &&
-				!(legacy && !Object.hasOwn(raw, "action") && raw.existing_only === true)
-			)
-				throw Error("Unsupported file action.");
+			// Older engines send only whether the file must already exist.
+			switch (
+				legacy && !Object.hasOwn(raw, "action")
+					? { true: "Open", false: "Save" }[JSON.stringify(raw.existing_only)]
+					: raw.action
+			) {
+				case "Open":
+					break;
+				case "Save":
+					return null;
+				default:
+					throw Error("Unsupported file action.");
+			}
 			return {
 				...props,
 				kind: "file",
@@ -190,12 +205,10 @@ function editor(raw, depth, context) {
 			};
 		case "Single_Choice":
 		case "Multiple_Choice": {
-			const offered = choices(raw.values, depth, context);
-			if (raw.values.length && !offered.length) throw Error("No valid choice.");
 			return {
 				...props,
 				kind: raw.constructor === "Single_Choice" ? "single" : "multiple",
-				choices: offered,
+				choices: validChoices(raw.values, depth, context),
 			};
 		}
 		case "Column_Name":

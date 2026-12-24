@@ -129,6 +129,48 @@ test("a control Studio lacks keeps the basic editor without an error", () => {
 	assert.ok(broken.message);
 });
 
+test("newer column names honour ordering, special characters and their own choices", () => {
+	const pick = (
+		columns,
+		extra = [{ value: "1", label: "One", parameters: [] }],
+	) =>
+		decodeWidgets({
+			arguments: [
+				[
+					"a",
+					{
+						widget: {
+							constructor: "Column_Name",
+							kinds: [],
+							from: null,
+							expression: true,
+							columns_first: true,
+							extra,
+						},
+					},
+				],
+			],
+			columns,
+		})[0];
+	assert.deepEqual(values(pick({ "": { names: ["a]b"] } }).editor), [
+		"'a]b'",
+		"1",
+		"(expr '[a]]b]')",
+	]);
+	assert.deepEqual(values(pick({}).editor), ["1"]);
+	assert.ok(pick({}, [{ label: "broken" }]).message);
+});
+
+test("an empty group is a valid list with nothing to choose", () => {
+	const widget = {
+		constructor: "Single_Choice",
+		values: [{ label: "Group", value: [] }],
+	};
+	assert.deepEqual(decodeWidgets([["a", widget]]), [
+		{ name: "a", editor: { kind: "single", choices: [] } },
+	]);
+});
+
 test("one broken choice leaves the others", () => {
 	const widget = {
 		constructor: "Single_Choice",
@@ -406,7 +448,7 @@ test("installed Metadata.enso omits action, while newer serializers use Open or 
 		display: "modified",
 		extensions: ["*"],
 	});
-	assert.equal(save.editor, null);
+	assert.deepEqual(save, { name: "out", editor: null });
 });
 
 test("only an explicit Open or confirmed legacy existing file can prompt for a file", () => {
