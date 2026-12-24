@@ -13,10 +13,11 @@ page as a description, not a stable contract.
 ## Transport
 
 - Every request is a `POST` with a JSON object body. `Content-Type` must
-  be exactly `application/json`, with no charset suffix.
+  be exactly `application/json`, with no charset suffix. A `/commit` that
+  carries a file is the [one exception](#file-uploads).
 - Requests must come from `127.0.0.1` with matching `Host` and `Origin`
   headers. `localhost` and `::1` are refused.
-- Request bodies are limited to 64 KiB.
+- JSON bodies are limited to 64 KiB.
 - The server never pushes. The client polls `/status` every five seconds.
 
 ### Headers
@@ -32,7 +33,7 @@ page as a description, not a stable contract.
 | ----------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `/open`     | `{}`                                      | [Project state](#project-state). If the project key has saved source, opening runs that source again, including its external effects. |
 | `/read`     | `{}`                                      | Project state. The client does not call this today.                                                                                   |
-| `/status`   | `{ revision? }`                           | Empty, or `{ graph }` when argument metadata changed for that revision.                                                               |
+| `/status`   | `{ revision? }`                           | `{ controlVersion?, graph? }`. `graph` appears when argument metadata changed for that revision.                                      |
 | `/source`   | `{}`                                      | `{ source }`, or `{}` before any edit is saved. The last saved source for the project key. Never starts, runs or closes a session.    |
 | `/discover` | `{ graphId, revision, context, search? }` | A `DiscoveryResult` from the SDK.                                                                                                     |
 | `/commit`   | `{ graphId, baseRevision, commands }`     | An [edit result](#edit-results). See [commands](#commands) for what is accepted.                                                      |
@@ -47,6 +48,31 @@ Unknown keys in a request body return 400. Both header values must be
 [discovery.ts](../sdk/src/discovery.ts) for the shapes. `search` pages
 through components beyond the initial menu. Send the `version` from the
 previous result with every later page.
+
+### Live argument choices
+
+`/discover` also accepts `controls` with an `append` context, and then no
+`search`. It holds the component `key`, the `feeds` already connected as
+`{ name, nodeId }` and an optional `draftName`. The answer is a
+`ControlResult` from [discovery.ts](../sdk/src/discovery.ts). The engine
+evaluates code to answer, so the client asks for consent first. Closing the
+request cancels it. An edit cancels every running one.
+
+`controlVersion` in `/open`, `/status` and edit replies changes whenever
+earlier choices may be out of date.
+
+### File uploads
+
+A `/commit` with `Content-Type: application/octet-stream` adds one file to
+an edit. The body is one line of JSON, a newline and the file's bytes. The
+line is `{ edit, index, name }`: the usual commit body, the position of the
+argument in the command's `values` and a display name. The value at that
+position must be the SDK's `selectedFile` placeholder. The server never uses
+the name as a path.
+
+The line is limited to 64 KiB and the file to 5 MiB. Larger bodies return
+413. Only the current owner can upload. Anyone else gets 409 before the
+body is read.
 
 ### Project state
 

@@ -14,6 +14,7 @@ import {
 	loadTooling,
 	projectGraph,
 } from "./graph.mjs";
+import { attachFile } from "./project-data.mjs";
 import { openResults } from "./results.mjs";
 import { failStartup, openSession } from "./session.mjs";
 import { projectRoutes } from "./transport.mjs";
@@ -292,33 +293,20 @@ async function openProject(signal, saved, save, editable) {
 					if (failure) return failure;
 					let command = edit.commands[0];
 					if (upload) {
-						const { index, name, bytes } = upload;
-						if (
-							!editable ||
-							!["create", "configure"].includes(command.kind) ||
-							!check.descriptor?.arguments[index]?.file ||
-							command.values[index] !== "Selected CSV"
-						)
+						if (!editable)
 							return {
 								status: "rejected",
-								message: "Choose a supported file argument.",
+								message: "File selection unavailable.",
 							};
-						const values = [...command.values];
-						try {
-							values[index] = await fixture.files.add(name, bytes, [
-								...past,
-								session.file.content,
-								...values,
-							]);
-						} catch (error) {
-							return {
-								status: "rejected",
-								message: error.code
-									? "Could not copy the CSV into this project."
-									: error.message,
-							};
-						}
-						command = { ...command, values };
+						const attached = await attachFile({
+							command,
+							upload,
+							descriptor: check.descriptor,
+							files: fixture.files,
+							history: [...past, session.file.content],
+						});
+						if (attached.failure) return attached.failure;
+						command = attached.command;
 					}
 					const previous = session.file.content;
 					const { name } = command;

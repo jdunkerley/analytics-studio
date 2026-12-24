@@ -352,6 +352,8 @@ function editableChoices(components, graph, context, parents) {
 				widget: widgetFor(a),
 				...(!receiver &&
 					a.widget !== "password" &&
+					// A folder argument has the same types as a file argument.
+					a.label !== "directory" &&
 					types.includes("Standard.Base.System.File.File") &&
 					types.includes("Standard.Base.Data.Text.Text") && {
 						file: { accept: ".csv" },

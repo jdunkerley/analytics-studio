@@ -714,6 +714,11 @@ test("source discovery follows imported public modules and types to their own st
 	);
 	assert.ok(pick().every((d) => !d.unavailable));
 	assert.equal(pick()[0].arguments[0]?.file?.accept, ".csv");
+	// The same types can mean a folder, which a chosen file can never be.
+	const label = read.arguments[0].name;
+	read.arguments[0].name = "directory";
+	assert.equal(pick()[0].arguments[0]?.file, undefined);
+	read.arguments[0].name = label;
 	assert.deepEqual(
 		pick({ text: "File.new" }).filter((d) => d.label === "File.new"),
 		[],

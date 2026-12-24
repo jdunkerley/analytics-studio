@@ -96,8 +96,11 @@ a typed path, which Enso reads in place. The picker accepts UTF-8 files with
 unique headers, up to 5 MiB, 50 columns and 10,000 data rows. A project holds
 up to 64 copies or 20 MiB, including undo history. The copies go only to the
 local Studio server, and any code in the project can read them. Reopening
-through **File** in the same tab restores them while that server runs. They
-are lost when the server restarts or the tab closes, so keep your originals.
+through **File** in the same tab restores them while that server runs. You
+cannot get them back after the server restarts or the tab closes, so keep
+your originals. The server can hold them in memory until it stops, even
+after the tab closes. A chosen file needs the sample's wildcard
+`Standard.Base` import.
 
 To join and filter two CSVs, load each one as above and name the cards
 **orders** and **products**. Use the **+** on **orders** to add **join** and
