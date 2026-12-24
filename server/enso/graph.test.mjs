@@ -716,6 +716,11 @@ test(
 			entries: [
 				{ type: "module", module, reexport: "Standard.Base.Main" },
 				{
+					type: "module",
+					module: "Other.Library.Data",
+					reexport: "Other.Library",
+				},
+				{
 					type: "method",
 					module,
 					selfType: module,
@@ -731,6 +736,10 @@ test(
 			["import Other.Data", true],
 			["import Other.Data as OtherData", false],
 			["import Standard.Base.Data", false],
+			["from Other.Library import all", true],
+			["from Other.Library import all hiding Data", false],
+			["from Other.Library import all hiding Table, Data", false],
+			["from Other.Library import all hiding Table", true],
 		]) {
 			const g = await projectGraph(
 				await trackSource(

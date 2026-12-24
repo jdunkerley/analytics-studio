@@ -81,6 +81,7 @@ function sourceOwners(snapshot, modules, bindings = []) {
 	for (const { suggestion: s } of snapshot.entries) {
 		if (
 			s.type === "type" &&
+			typeof s.module === "string" &&
 			!s.fromCatalogue &&
 			s.module.endsWith("." + s.name)
 		)
@@ -95,13 +96,13 @@ function sourceOwners(snapshot, modules, bindings = []) {
 	}
 	const stars = bindings.filter((b) => b.from);
 
-	// Only supported library wildcards introduce their exports unqualified.
+	// Only wildcard imports introduce their exports unqualified.
 	const roots = new Set(
 		modules
-			.filter(
-				(m) =>
-					m.split(".").length === 2 &&
-					(!bindings.length || stars.some((b) => b.from === m)),
+			.filter((m) =>
+				bindings.length
+					? stars.some((b) => b.from === m)
+					: m.split(".").length === 2,
 			)
 			.flatMap((m) => [m, m + ".Main"]),
 	);
@@ -109,6 +110,7 @@ function sourceOwners(snapshot, modules, bindings = []) {
 	const named = new Map();
 	for (const { suggestion: s } of snapshot.entries) {
 		if (
+			typeof s.module !== "string" ||
 			(s.type !== "module" && s.type !== "type") ||
 			s.fromCatalogue ||
 			s.isInternal ||
@@ -615,21 +617,30 @@ export function wireSources(snapshot, graph) {
 		}
 		return cache.get(node.id);
 	}
-	const competingSources = (callee) =>
-		methods(snapshot, {
-			sources: true,
-			includePrivate: true,
-			receivers: [],
-			modules: graph.imports ?? [],
-			owners: sourceOwners(snapshot, graph.imports ?? [], graph.importBindings),
-		}).filter((d) => d.label === callee).length > 1;
+	let owners;
+	// The picker refuses these sources, so their arguments cannot be trusted.
+	function ambiguousSource(callee) {
+		const modules = graph.imports ?? [];
+		owners ??= sourceOwners(snapshot, modules, graph.importBindings);
+		return (
+			owners.ambiguous.has(callee.split(".")[0]) ||
+			methods(snapshot, {
+				sources: true,
+				includePrivate: true,
+				receivers: [],
+				modules,
+				owners,
+			}).filter((d) => d.label === callee).length > 1
+		);
+	}
 	return (node, descriptor) => {
+		const input = node.inputs.find((p) => p.id === "self");
+		const reject = () => {
+			for (const input of node.inputs) input.compatibleSources = [];
+		};
+		if (!input && node.inputs.length && ambiguousSource(node.call.callee))
+			return reject();
 		if (!descriptor) {
-			const input = node.inputs.find((p) => p.id === "self");
-			const reject = () => {
-				for (const input of node.inputs) input.compatibleSources = [];
-			};
-			if (!input && competingSources(node.call.callee)) reject();
 			const receiver = graph.nodes.find(
 				(n) => n.id === input?.binding?.source?.nodeId,
 			);

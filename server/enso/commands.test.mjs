@@ -802,6 +802,91 @@ test("competing descriptors reject wires on named inputs instead of comparing ty
 	}
 });
 
+test("wires on a source follow the picker when its short name is ambiguous", () => {
+	const module = (name, reexport = "Standard.Base.Main") => ({
+		suggestion: { type: "module", module: name, reexport },
+	});
+	const read = (name) => ({
+		suggestion: {
+			...suggestion,
+			module: name,
+			selfType: name,
+			name: "read",
+			isStatic: true,
+			arguments: [{ name: "path", reprType: type }],
+		},
+	});
+	const base = [module("Standard.Base.Data"), read("Standard.Base.Data")];
+	const star = { from: "Standard.Base", hidden: [] };
+	for (const [reason, entries, bindings, expected] of [
+		["one owner", base, [star], "ready"],
+		[
+			"an import alias takes the name",
+			base,
+			[star, { name: "Data", path: "Other.Tools" }],
+			"rejected",
+		],
+		[
+			"another exported owner lacks the method",
+			[...base, module("Other.Data", "Standard.Base")],
+			[star],
+			"rejected",
+		],
+		[
+			"another exported owner has the method",
+			[...base, module("Other.Data", "Standard.Base"), read("Other.Data")],
+			[star],
+			"rejected",
+		],
+	]) {
+		const db = { snapshot: { entries } };
+		const g = {
+			...graph,
+			imports: ["Standard.Base"],
+			importBindings: bindings,
+			capabilities: { editSource: true, createSource: true, connect: true },
+			nodes: [
+				...["left", "other"].map((id) => ({
+					id,
+					name: id,
+					inputs: [],
+					outputs: [{ id: "result", type }],
+				})),
+				{
+					id: "pair",
+					name: "pair",
+					call: { callee: "Data.read", args: [{ name: "path", code: "left" }] },
+					inputs: [
+						{
+							id: "path",
+							type,
+							binding: {
+								kind: "connection",
+								source: { nodeId: "left", portId: "result" },
+							},
+						},
+					],
+					outputs: [{ id: "result", type }],
+				},
+			],
+		};
+		const { status } = adapter.plan(db, g, {
+			...edit,
+			commands: [
+				{
+					kind: "setInput",
+					target: { nodeId: "pair", portId: "path" },
+					binding: {
+						kind: "connection",
+						source: { nodeId: "other", portId: "result" },
+					},
+				},
+			],
+		});
+		assert.equal(status, expected, reason);
+	}
+});
+
 test("positional and receiver wires accept sibling types but respect method overrides", () => {
 	const db = {
 		snapshot: {

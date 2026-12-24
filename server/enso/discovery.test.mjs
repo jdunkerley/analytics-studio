@@ -333,6 +333,41 @@ test("compact signatures abbreviate project types without rewriting default expr
 	);
 });
 
+test("sources follow a wildcard import of a deeper module and skip broken owners", () => {
+	const from = "Standard.Base.Errors.Common";
+	const session = {
+		snapshot: snapshot(
+			{ type: "type", name: "Broken" },
+			{ type: "module" },
+			{
+				...method,
+				module: "Standard.Base.Internal.Foo",
+				selfType: "Standard.Base.Internal.Foo.Foo",
+				isStatic: true,
+				name: "make",
+				arguments: [],
+				reexport: from,
+			},
+		),
+	};
+	const names = (importBindings, imports) =>
+		discoverMethods(
+			session,
+			{
+				graphId: "g",
+				revision: 1,
+				imports,
+				importBindings,
+				capabilities: { createSource: true, editSource: true },
+				nodes: [],
+			},
+			{ graphId: "g", revision: 1, context: { kind: "source" } },
+		).components.map((d) => d.name);
+	assert.deepEqual(names([{ from, hidden: [] }], [from]), ["make"]);
+	// Importing the module itself does not bring its exports into scope.
+	assert.deepEqual(names([{ name: "Common", path: from }], [from]), []);
+});
+
 test("search skips suggestions without a module", () => {
 	const session = {
 		snapshot: snapshot(

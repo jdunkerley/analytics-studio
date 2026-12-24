@@ -39,7 +39,8 @@ Favourites. Distinguish loading, empty, disconnected and failed discovery.
 Next search the full active project's suggestion index, including eligible
 public entries outside current imports. Keep source and receiver contexts
 distinct. Resolve inherited types, reexports, constructors, static methods,
-module navigation and scoped functions where valid. Exclude private,
+module navigation and scoped functions where valid. Preview a File value
+as its path, and only when the output type is File. Exclude private,
 internal and out-of-scope locals. Use bounded, ranked results with access
 to subsequent matches. Fetch detailed metadata for the highlighted entry
 as needed. Discard late results on query, context, project or revision

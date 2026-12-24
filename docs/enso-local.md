@@ -82,7 +82,10 @@ sample's supported tables, numbers, text and File paths. The picker uses live me
 **+ Source** also offers static methods on public modules and types that the
 sample's Standard.Base and Standard.Table imports re-export, such as
 **Data.read** and **File.new**. A source that shares its short name with
-another in scope is refused. Qualify it in Code.
+another in scope is refused. Qualify it in Code. These sources need the
+wildcard import, such as `from Standard.Base import all`. Importing one
+name, or hiding any name from a wildcard, leaves them out of the picker.
+A File card shows its path.
 Choose **zip** from the output **+** on **trips**. Its card appears
 with the receiver connected and **right** empty. Add **drop** from **trips**,
 then drag the output **+** on **drop** onto **right** or choose it from
