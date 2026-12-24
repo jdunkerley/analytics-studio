@@ -77,7 +77,12 @@ function columnEditor(raw, depth, context) {
 		: { kind: "text" };
 	switch (raw.constructor) {
 		case "Column_Name": {
-			const extra = validChoices(raw.extra ?? [], depth, context);
+			const extra = validChoices(
+				raw.extra ?? [],
+				depth,
+				context,
+				columns?.names.length,
+			);
 			if (!columns)
 				return extra.length ? { kind: "single", choices: extra } : plain;
 			if (raw.expression && columns.first !== undefined)
@@ -124,11 +129,11 @@ function columnEditor(raw, depth, context) {
 		}
 	}
 }
-/** Skip broken choices, but report an argument that loses all of them. */
-function validChoices(values, depth, context) {
+/** Skip broken choices, but report an argument left with nothing to offer. */
+function validChoices(values, depth, context, others = 0) {
 	const broken = [];
 	const offered = choices(values, depth, { ...context, broken });
-	if (broken.length && !offered.length) throw broken[0];
+	if (broken.length && !offered.length && !others) throw broken[0];
 	return offered;
 }
 function choices(values, depth, context, groups = []) {
