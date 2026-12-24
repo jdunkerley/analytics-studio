@@ -15,6 +15,7 @@ import { immutableGraph } from "./session";
 import {
 	editingContract,
 	expectFailure,
+	expectKept,
 	readingContract,
 } from "./session-contract";
 import { notifySubscribers } from "./subscribers";
@@ -262,6 +263,15 @@ function lenient() {
 readingContract("Lenient", () => lenient().session);
 editingContract("Lenient", lenient);
 
+it("treats absent and empty diagnostics alike after a refused write", () => {
+	const state = lenient().session.read();
+	const none = { ...state, diagnostics: undefined };
+	const empty = { ...state, diagnostics: [] };
+	expect(() => expectKept(empty, none)).not.toThrow();
+	expect(() => expectKept(none, empty)).not.toThrow();
+	const failed = [{ nodeId: "a", message: "Failed." }];
+	expect(() => expectKept({ ...state, diagnostics: failed }, none)).toThrow();
+});
 it("accepts kept results that are listed in another order", async () => {
 	const { session, hold } = lenient();
 	const before = session.read();

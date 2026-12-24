@@ -208,6 +208,14 @@ export function expectFailure(session: SessionCore, before: SessionState) {
 			.sort((a, b) => (a.key < b.key ? -1 : 1));
 	expect(kept(session.read())).toEqual(kept(before));
 }
+/** Check that a refused write left the document as it was. Exported for the suite's own
+ * tests. */
+export function expectKept(after: SessionState, before: SessionState) {
+	expect(after.graph.nodes).toEqual(before.graph.nodes);
+	expect(after.history).toEqual(before.history);
+	expect(after.results?.outputs).toEqual(before.results?.outputs);
+	expect(after.diagnostics ?? []).toEqual(before.diagnostics ?? []);
+}
 /** Follow one write whose evaluation fails on a backend that commits it anyway. */
 function followFailure(session: SessionCore) {
 	const before = session.read();
@@ -464,10 +472,7 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		expect(result.message.trim()).not.toBe("");
 		const after = session.read();
 		expect(after.pending).toBeUndefined();
-		expect(after.graph.nodes).toEqual(before.graph.nodes);
-		expect(after.history).toEqual(before.history);
-		expect(after.results?.outputs).toEqual(before.results?.outputs);
-		expect(after.diagnostics).toEqual(before.diagnostics);
+		expectKept(after, before);
 		// A revision that moved must be reported, so that a form can retry.
 		expect(result.restored ?? before.graph.revision).toBe(after.graph.revision);
 		// The same edit can be sent again against the revision that is readable now.
