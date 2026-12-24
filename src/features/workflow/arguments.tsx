@@ -1027,7 +1027,7 @@ export function CardArguments({ id }: { id: string }) {
 									!!controls.error ||
 									!!incompatible
 								}
-								replaces={!!value && !fresh?.selected}
+								replaces={!!value && !form.selected}
 								form={form}
 								label={a.label}
 								disabled={blocked || (!!pending && !staged)}

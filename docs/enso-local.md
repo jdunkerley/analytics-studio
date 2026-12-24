@@ -116,8 +116,8 @@ condition such as **Greater**. Apply or cancel a condition before editing
 another argument. Escape also cancels it. **Other choices and expression**
 keeps the plain field available. Comparing with typed text, a date or a
 true or false value still needs an expression, for example
-`..Equal "Coffee"`. So do several join keys and combined conditions. On cards that were already open, use
-**Load choices** first.
+`..Equal "Coffee"`. So do several join keys and combined conditions.
+On cards that were already open, use **Load choices** first.
 
 Choose **zip** from the output **+** on **trips**. Its card appears
 with the receiver connected and **right** empty. Add **drop** from **trips**,
