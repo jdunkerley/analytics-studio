@@ -5,6 +5,7 @@ import {
 	type ComponentDescriptor,
 	canEdit,
 	createStudioSession,
+	type EditResult,
 	type GraphCommand,
 	readOnlySession,
 	type SessionCore,
@@ -363,6 +364,100 @@ it("redoes a call between two edits in order when two redos overlap", async () =
 	expect(back()).toEqual([1, 1]);
 	expect((await session.redo()).status).toBe("committed");
 	expect(back()).toEqual([2, 1]);
+});
+it.each([
+	["redo redo undo undo", [0, 0]],
+	["redo redo undo", [1, 0]],
+	["redo redo redo undo undo", [1, 0]],
+	["redo undo redo redo undo redo", [1, 1]],
+	["redo redo redo undo redo", [2, 1]],
+] as const)("takes %s in the order of the calls", async (steps, expected) => {
+	async function take(wait: boolean) {
+		const { session, back } = await undoneAroundCall();
+		const taken: Promise<EditResult>[] = [];
+		for (const action of steps.split(" ") as ("undo" | "redo")[]) {
+			const step = session[action]();
+			taken.push(step);
+			if (wait) await step;
+		}
+		const results = await Promise.all(taken);
+		return { back: back(), results: results.map((r) => r.status) };
+	}
+	const alone = await take(true);
+	expect(alone.back).toEqual(expected);
+	expect(await take(false)).toEqual(alone);
+});
+it("waits for a step that has to wait, also when that one then runs", async () => {
+	let answer = () => {};
+	const { session, back } = await undoneAroundCall((core) => ({
+		async redo() {
+			const result = await core.redo();
+			await new Promise<void>((done) => {
+				answer = done;
+			});
+			return result;
+		},
+	}));
+	const steps = [session.redo(), session.redo(), session.redo()];
+	steps.push(session.undo());
+	await vi.waitFor(() => expect(back()).toEqual([1, 0]));
+	answer();
+	// The third step runs now. The undo after it stays behind it.
+	await vi.waitFor(() => expect(back()).toEqual([2, 1]));
+	answer();
+	for (const step of steps) expect((await step).status).toBe("committed");
+	expect(back()).toEqual([1, 1]);
+	expect((await session.undo()).status).toBe("committed");
+	expect(back()).toEqual([1, 0]);
+});
+it("keeps a redo waiting while another step forward is still unexplained", async () => {
+	const answers: (() => void)[] = [];
+	// This backend takes a second redo before the first has answered.
+	const { session, add } = open((core) => ({
+		async redo() {
+			await undefined;
+			const result = await core.redo();
+			await new Promise<void>((done) => answers.push(done));
+			return result;
+		},
+	}));
+	await add();
+	await add();
+	await session.calls.start(take);
+	for (let i = 0; i < 3; i++) await session.undo();
+	const running = [session.redo(), session.redo()];
+	await vi.waitFor(() => expect(answers).toHaveLength(2));
+	expect(session.read().graph.nodes).toHaveLength(2);
+	let settled = false;
+	const last = session.redo().then((result) => {
+		settled = true;
+		return result;
+	});
+	answers[0]?.();
+	await running[0];
+	for (let i = 0; i < 20; i++) await undefined;
+	expect(settled).toBe(false);
+	expect(session.read().calls.drafts).toEqual([]);
+	answers[1]?.();
+	expect((await last).status).toBe("committed");
+	expect(session.read().calls.drafts).toHaveLength(1);
+});
+it("refuses steps that wait when the session closes, without waiting for the answer", async () => {
+	const { session, back } = await undoneAroundCall((core) => ({
+		async redo() {
+			const result = await core.redo();
+			if (result.status !== "committed") return result;
+			return new Promise<never>(() => {});
+		},
+	}));
+	void session.redo();
+	await vi.waitFor(() => expect(back()).toEqual([1, 0]));
+	const waiting = [session.redo(), session.undo(), session.redo()];
+	session.close();
+	const { revision } = session.read().graph;
+	for (const step of waiting)
+		expect(await step).toEqual({ status: "conflict", revision });
+	expect(back()).toEqual([1, 0]);
 });
 it("keeps that order when a redo has landed and its answer comes later", async () => {
 	let answer = () => {};

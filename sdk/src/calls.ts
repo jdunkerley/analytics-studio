@@ -196,10 +196,13 @@ export class CallSession {
 				removed: this.state.removed.filter((c) => !replaced.has(c)),
 			});
 		}
-		if (this.unexplained.size) return;
+		if (!this.unexplained.size) this.release();
+	};
+	/** Let everyone who waits look again, because the answer is here or no longer matters. */
+	release() {
 		for (const resume of this.waiting) resume();
 		this.waiting.clear();
-	};
+	}
 	/** Wait until it is known which edits the last steps forward were, if it is not. */
 	explained(): Promise<void> | undefined {
 		if (!this.unexplained.size) return;

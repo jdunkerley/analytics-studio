@@ -129,6 +129,7 @@ export class IncompleteCalls implements CallActions {
 		this.leave();
 		this.closed = true;
 		this.listeners.clear();
+		this.store.release();
 		const { pending, drafts } = this.stored;
 		if (pending === undefined) return;
 		this.stored = {
