@@ -235,11 +235,17 @@ export function StructuredProject({ active }: { active: boolean }) {
 	async function commit(command: GraphCommand) {
 		if (locked || !session) return;
 		setBusy(true);
-		const problem = editProblem(await session.commit(request(graph, command)));
-		setBusy(false);
-		if (problem) return report(problem);
-		show(undefined);
-		report("");
+		try {
+			const result = await session.commit(request(graph, command));
+			const problem = editProblem(result);
+			if (problem) return report(problem);
+			show(undefined);
+			report("");
+		} catch (error) {
+			report(error instanceof Error ? error.message : "Edit failed.");
+		} finally {
+			setBusy(false);
+		}
 	}
 	function action(
 		title: string,
