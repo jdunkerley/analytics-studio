@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, open, unlink } from "node:fs/promises";
 import { join } from "node:path";
+import { selectedFile } from "../../sdk/src/edits.ts";
 import { inputLimit, parseRecords, readCsv } from "../../src/import-table.ts";
 
 export async function projectData(project, saved = []) {
@@ -137,4 +138,32 @@ export async function projectData(project, saved = []) {
 			if (failure) throw failure;
 		},
 	};
+}
+
+/** Copy a selected file and put its project reference into the edit. */
+export async function attachFile({
+	command,
+	upload,
+	descriptor,
+	files,
+	history,
+}) {
+	const { index, name, bytes } = upload;
+	const failure = (message) => ({ failure: { status: "rejected", message } });
+	if (
+		!["create", "configure"].includes(command.kind) ||
+		!descriptor?.arguments[index]?.file ||
+		command.values[index] !== selectedFile
+	)
+		return failure("Choose a supported file argument.");
+	const values = [...command.values];
+	try {
+		values[index] = await files.add(name, bytes, [...history, ...values]);
+	} catch (error) {
+		// File system messages can contain local paths.
+		return failure(
+			error.code ? "Could not copy the CSV into this project." : error.message,
+		);
+	}
+	return { command: { ...command, values } };
 }

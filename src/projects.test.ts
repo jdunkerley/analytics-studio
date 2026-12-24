@@ -1176,3 +1176,41 @@ it("does not read a selected file before consent or for a stale edit", async () 
 		vi.unstubAllEnvs();
 	}
 });
+
+it("explains a selected file that can no longer be read", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+	const fetch = vi.fn(async (_url: string) =>
+		Response.json({
+			graph: { graphId: "g", revision: 0, capabilities: { editSource: true } },
+			snapshot: { source: "", steps: [], logs: [] },
+		}),
+	);
+	vi.stubGlobal("fetch", fetch);
+	try {
+		const { providers } = await import("./projects");
+		const p = providers.enso?.connect();
+		if (!p) throw Error("Missing provider");
+		await p.readWorkflow();
+		const file = new File(["A"], "moved.csv");
+		file.arrayBuffer = () => Promise.reject(Error("NotFoundError"));
+		const result = await p.commitGraphEdit({
+			graphId: "g",
+			baseRevision: 0,
+			commands: [],
+			attachment: { index: 0, file },
+		});
+		expect(result).toEqual({
+			status: "rejected",
+			message: "Could not read that file. Choose it again.",
+		});
+		expect(fetch.mock.calls.some(([url]) => url.endsWith("/commit"))).toBe(
+			false,
+		);
+		p.close();
+	} finally {
+		confirm.mockRestore();
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	}
+});
