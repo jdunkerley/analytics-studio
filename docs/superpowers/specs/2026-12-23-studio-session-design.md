@@ -1211,13 +1211,14 @@ Decisions made in this slice:
   control that the user chose has the focus, so the check waits for that. Before this slice
   Bike and Structured took the focus back, and Bike sent the value again on every blur.
   That closed the menu which the user had just opened (#95).
-- **Names and expressions stay buttons, at full strength, while they cannot be edited**
-  (row 12). The button is disabled in one way on every project. `StepEdit` marks it with
+- **Names and expressions stay buttons, at full strength, while they cannot be edited** (row
+  12). The button is disabled in one way on every project. `StepEdit` marks it with
   `data-paused` while the canvas accepts no edits and no field is open, and one rule in
-  `styles.css` keeps the text readable then. Before this slice Bike showed most of them as plain text and Enso
-  faded them. Rejected: never fading them, which would also change what the user sees while
-  a field is open, and read-only text instead of a button, which would lose the focus when
-  an edit ends. This was an open question that the owner decided on 24 December 2026.
+  `styles.css` keeps the text readable then. Before this slice Bike showed most of them as
+  plain text and Enso faded them. Rejected: never fading them, which would also change what
+  the user sees while a field is open, and read-only text instead of a button, which would
+  lose the focus when an edit ends. This was an open question that the owner decided on 24
+  December 2026.
 - **A window or tab switch commits nothing** (row 13). `windowLeft` in `window-focus.ts` asks
   whether the whole document lost the focus. The three fields that commit on blur use it:
   `StepEdit`, the typed value of an argument and the name of a waiting call. Selects,
