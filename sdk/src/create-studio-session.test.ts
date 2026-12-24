@@ -228,6 +228,34 @@ it("keeps an undone call when a subscriber redoes as soon as a redo is refused",
 	expect(session.read().calls.removed).toHaveLength(1);
 	expect(session.read().history.canRedo).toBe(true);
 });
+it("keeps an undone call when two redos overlap on a backend that is slow to show the first", async () => {
+	let arrive = () => {};
+	let running = false;
+	const { session, add } = open((core) => ({
+		async redo() {
+			// It answers for itself before anything in its state shows the step.
+			if (running) return { status: "conflict", revision: 0 };
+			running = true;
+			await new Promise<void>((done) => {
+				arrive = done;
+			});
+			running = false;
+			return core.redo();
+		},
+	}));
+	await add();
+	await session.calls.start(choice);
+	await session.undo();
+	await session.undo();
+	const first = session.redo();
+	expect(session.read().pending).toBeUndefined();
+	expect((await session.redo()).status).toBe("conflict");
+	arrive();
+	expect((await first).status).toBe("committed");
+	expect(session.read().calls.removed).toHaveLength(1);
+	expect((await session.redo()).status).toBe("committed");
+	expect(session.read().calls.drafts).toHaveLength(1);
+});
 it("leaves calls alone when the session does not accept edits", async () => {
 	let blocked = false;
 	const { session } = open((core) => {
