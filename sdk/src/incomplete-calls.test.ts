@@ -1,7 +1,6 @@
 import { expect, it, onTestFinished, vi } from "vitest";
 import { type CallBackend, IncompleteCalls } from "./incomplete-calls";
 import {
-	type CallChoice,
 	type ComponentDescriptor,
 	type DiscoveryRequest,
 	type DiscoveryResult,
@@ -159,12 +158,9 @@ function open({
 		},
 	};
 }
-const choose = (component: ComponentDescriptor): CallChoice => ({
+const choose = (component: ComponentDescriptor): ComponentDescriptor => ({
 	...component,
-	id: component.key,
-	producer: "trips",
-	component,
-	validate: () => undefined,
+	producer: { nodeId: "trips", portId: "out" },
 });
 function fakeTime() {
 	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

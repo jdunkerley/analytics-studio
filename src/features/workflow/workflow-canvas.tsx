@@ -19,13 +19,14 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { EditSlot } from "@/features/shell/shell";
-import { AddStep, AsyncComponents, Disconnected } from "./add-step";
+import { AddStep } from "./add-step";
 import { Calls, useCalls } from "./calls";
 import { CardForm } from "./card-form";
 import { Graph, streamLayout } from "./graph";
-import { type CanvasEditor, callAdapter, request } from "./graph-edit";
+import { request } from "./graph-edit";
 import { StepView } from "./step-view";
 import { useStudio } from "./studio";
+import { nothingFocused } from "./window-focus";
 
 export type CanvasNode = Pick<Step, "id" | "name" | "bindings"> & {
 	source?: Step;
@@ -40,13 +41,17 @@ export type CanvasNode = Pick<Step, "id" | "name" | "bindings"> & {
 type Props = {
 	nodes: readonly CanvasNode[];
 	session: StudioSession;
-	/** What pickers, wires and menus still use beside the session, until slices 7 and 8 of
+	/** For Bike's insert and remove menus, until slice 8 of
 	 * docs/superpowers/specs/2026-12-23-studio-session-design.md. */
-	legacy?: WorkflowSession | CanvasEditor;
+	engine?: WorkflowSession;
+	/** A dialog applies an edit or a file loads. Structured has both until slices 8 and 11. */
+	locked?: boolean;
 	/** False while another project covers this one. */
 	active?: boolean;
 	/** How Code differs from the document. The session reports everything else. */
 	status?: EvaluationState["status"];
+	/** Code differs from the document whose results are shown. */
+	drafted?: boolean;
 	pendingStepId?: string;
 	selected?: string;
 	onInspect?: (id?: string) => void;
@@ -60,9 +65,11 @@ type Props = {
 export function WorkflowCanvas({
 	nodes: confirmed,
 	session,
-	legacy,
+	engine,
+	locked = false,
 	active: shown = true,
 	status = "applied",
+	drafted = false,
 	pendingStepId,
 	selected,
 	onInspect,
@@ -80,8 +87,6 @@ export function WorkflowCanvas({
 	const editSlot = useContext(EditSlot);
 	const [form, register] = useState<HTMLFormElement | null>(null);
 	const canvas = useRef<HTMLElement>(null);
-	const remote = useContext(AsyncComponents);
-	const { local, locked = false } = callAdapter(legacy);
 	const [active, activate] = useState<string>();
 	const [error, report] = useState("");
 	const deleting = useRef(false);
@@ -141,33 +146,22 @@ export function WorkflowCanvas({
 	const stale =
 		lost ||
 		!!state.pending ||
-		(!!remote && status === "draft") ||
+		drafted ||
 		status === "invalid" ||
 		status === "pending";
 	const count = nodes.length;
 	const lastAppliedCount = useRef(count);
-	const wasAdding = useRef(false);
 	// The name of the card that a running call creates. A backend that applies it at once
 	// never shows such a call.
 	const adding = calls.drafts.find(
 		(c) => c.id === calls.pendingId && !c.existing,
 	)?.name;
 	useLayoutEffect(() => {
-		if (calls.pending) {
-			wasAdding.current = adding !== undefined;
-			return;
-		}
-		if (status !== "applied") return;
-		const finished = wasAdding.current;
-		wasAdding.current = false;
+		if (calls.pending || status !== "applied") return;
 		const previous = lastAppliedCount.current;
 		lastAppliedCount.current = count;
-		if (
-			(!count || !previous || (local && finished)) &&
-			document.activeElement === document.body
-		)
-			addTrigger.current?.focus();
-	}, [status, count, addTrigger, calls.pending, adding, local]);
+		if ((!count || !previous) && nothingFocused()) addTrigger.current?.focus();
+	}, [status, count, addTrigger, calls.pending]);
 	useLayoutEffect(() => {
 		onForm?.(form);
 		return () => onForm?.(null);
@@ -188,28 +182,23 @@ export function WorkflowCanvas({
 			added.find((n) => created.has(n.id) || n.name === adding) ?? added[0];
 		// Redo also brings cards back, which leaves the focus alone.
 		const ended = created !== before.created && created.has(card?.id ?? "");
-		// Bike keeps the focus on Add source until row 1 of the spec's table holds.
-		if (card && !local && (creating || ended)) focusAdded(card.id);
-	}, [graph, created, pendingId, adding, local]);
+		if (card && (creating || ended)) focusAdded(card.id);
+	}, [graph, created, pendingId, adding]);
 	useLayoutEffect(() => {
 		if (!added) return;
 		focusAdded(undefined);
-		if (local && !addTrigger.current?.disabled) return;
 		// Move focus in the commit that renders the new card. A later frame
 		// could interrupt the user's next keyboard activation.
 		canvas.current
 			?.querySelector<HTMLElement>('[data-node="' + CSS.escape(added) + '"]')
 			?.focus();
-	}, [added, local, addTrigger]);
-	const source = legacy ?? (capabilities.createSource && remote);
-	const add = source && (
-		<AddStep
-			trigger={addTrigger}
-			session={source}
-			disabled={
-				locked || !accepts || (!local && !!form) || !!calls.editingCondition
-			}
-		/>
+	}, [added]);
+	// Bike's pickers open beside an open field and ask to finish it there first, until
+	// slice 8 decides which of the two every project does.
+	const paused =
+		locked || !accepts || (!engine && !!form) || !!calls.editingCondition;
+	const add = capabilities.createSource && (
+		<AddStep trigger={addTrigger} session={session} disabled={paused} />
 	);
 	async function step(action: "undo" | "redo") {
 		report("");
@@ -239,128 +228,122 @@ export function WorkflowCanvas({
 			</button>
 		));
 	return (
-		<Disconnected.Provider value={lost}>
-			<Calls.Provider value={calls}>
-				<CardForm.Provider
-					value={{
-						open:
-							locked ||
-							!!form ||
-							!accepts ||
-							calls.pending ||
-							!!calls.editingCondition,
-						register,
-					}}
-				>
-					{editSlot ? createPortal(commands, editSlot) : commands}
-					{tools && <div className="history-tools">{tools}</div>}
-					<div className="flex min-h-0 flex-1 gap-3">
-						<section
-							ref={canvas}
-							aria-label="Workflow"
-							inert={locked}
-							aria-busy={status === "pending" || !!state.pending}
-							data-stale={stale}
-							className={
-								"canvas min-h-0 flex-1 overflow-auto " +
-								(capabilities.code === "read" ? "read-only" : "")
-							}
-							onKeyDown={(e) => {
+		<Calls.Provider value={calls}>
+			<CardForm.Provider
+				value={{
+					open:
+						locked ||
+						!!form ||
+						!accepts ||
+						calls.pending ||
+						!!calls.editingCondition,
+					adding: !paused && !calls.pending,
+					register,
+				}}
+			>
+				{editSlot ? createPortal(commands, editSlot) : commands}
+				{tools && <div className="history-tools">{tools}</div>}
+				<div className="flex min-h-0 flex-1 gap-3">
+					<section
+						ref={canvas}
+						aria-label="Workflow"
+						inert={locked}
+						aria-busy={status === "pending" || !!state.pending}
+						data-stale={stale}
+						className={
+							"canvas min-h-0 flex-1 overflow-auto " +
+							(capabilities.code === "read" ? "read-only" : "")
+						}
+						onKeyDown={(e) => {
+							if (
+								!active ||
+								!canRemove(active) ||
+								e.key !== "Delete" ||
+								e.repeat ||
+								e.defaultPrevented ||
+								e.ctrlKey ||
+								e.altKey ||
+								e.metaKey ||
+								e.shiftKey ||
+								!(e.target instanceof HTMLElement) ||
+								!e.currentTarget.contains(e.target) ||
+								e.target.closest(
+									"input,textarea,select,dialog,[contenteditable],form",
+								) ||
+								e.target.closest<HTMLElement>("[data-node]")?.dataset.node !==
+									active
+							)
+								return;
+							e.preventDefault();
+							void remove(active);
+						}}
+						onPointerDownCapture={(e) => {
+							if (
+								e.target instanceof Element &&
+								!e.target.closest("[data-node],dialog")
+							)
+								activate(undefined);
+						}}
+						onBlurCapture={(e) => {
+							if (
+								e.relatedTarget instanceof Element &&
+								!e.currentTarget.contains(e.relatedTarget)
+							)
+								activate(undefined);
+						}}
+						onFocusCapture={(e) => {
+							const node = e.target.closest<HTMLElement>("[data-node]");
+							if (node) {
 								if (
-									!active ||
-									!canRemove(active) ||
-									e.key !== "Delete" ||
-									e.repeat ||
-									e.defaultPrevented ||
-									e.ctrlKey ||
-									e.altKey ||
-									e.metaKey ||
-									e.shiftKey ||
-									!(e.target instanceof HTMLElement) ||
-									!e.currentTarget.contains(e.target) ||
-									e.target.closest(
-										"input,textarea,select,dialog,[contenteditable],form",
-									) ||
-									e.target.closest<HTMLElement>("[data-node]")?.dataset.node !==
-										active
+									editable ||
+									calls.drafts.some((c) => c.id === node.dataset.node)
 								)
-									return;
-								e.preventDefault();
-								void remove(active);
-							}}
-							onPointerDownCapture={(e) => {
-								if (
-									e.target instanceof Element &&
-									!e.target.closest("[data-node],dialog")
-								)
-									activate(undefined);
-							}}
-							onBlurCapture={(e) => {
-								if (
-									e.relatedTarget instanceof Element &&
-									!e.currentTarget.contains(e.relatedTarget)
-								)
-									activate(undefined);
-							}}
-							onFocusCapture={(e) => {
-								const node = e.target.closest<HTMLElement>("[data-node]");
-								if (node) {
-									if (
-										editable ||
-										calls.drafts.some((c) => c.id === node.dataset.node)
-									)
-										activate(node.dataset.node);
-									onInspect?.(node.dataset.node);
-								} else if (!e.target.closest("dialog")) activate(undefined);
-							}}
-						>
-							{error && <p role="alert">{error}</p>}
-							{source && !count ? (
-								<div className="mx-auto mt-16 max-w-md rounded-xl border border-line bg-white p-8 text-center shadow-sm">
-									<h2 className="text-lg font-semibold">Start a workflow</h2>
-									<p className="my-3 text-sm text-muted">
-										Choose a table or number, then add steps to work with it.
-									</p>
-									{add}
-								</div>
-							) : (
-								<Graph steps={nodes} addSource={add}>
-									{nodes.map((node) => (
-										<StepView
-											key={node.id}
-											node={node}
-											nodes={nodes}
-											steps={sourceSteps}
-											session={session}
-											legacy={legacy}
-											focusAdded={focusAdded}
-											position={positions.get(node.id)}
-											stale={stale}
-											selected={(active ?? selected) === node.id}
-											remove={
-												active === node.id && canRemove(node.id)
-													? () => void remove(node.id)
-													: undefined
-											}
-											engine={
-												status === "applied" || pendingStepId === node.id
-													? local
-													: undefined
-											}
-											select={
-												node.source?.range && status === "applied" && onSelect
-													? () => onSelect(node.id)
-													: undefined
-											}
-										/>
-									))}
-								</Graph>
-							)}
-						</section>
-						{inspector}
-					</div>
-				</CardForm.Provider>
-			</Calls.Provider>
-		</Disconnected.Provider>
+									activate(node.dataset.node);
+								onInspect?.(node.dataset.node);
+							} else if (!e.target.closest("dialog")) activate(undefined);
+						}}
+					>
+						{error && <p role="alert">{error}</p>}
+						{add && !count ? (
+							<div className="mx-auto mt-16 max-w-md rounded-xl border border-line bg-white p-8 text-center shadow-sm">
+								<h2 className="text-lg font-semibold">Start a workflow</h2>
+								<p className="my-3 text-sm text-muted">
+									Choose a table or number, then add steps to work with it.
+								</p>
+								{add}
+							</div>
+						) : (
+							<Graph steps={nodes} addSource={add}>
+								{nodes.map((node) => (
+									<StepView
+										key={node.id}
+										node={node}
+										nodes={nodes}
+										steps={sourceSteps}
+										session={session}
+										engine={engine}
+										menus={status === "applied" || pendingStepId === node.id}
+										position={positions.get(node.id)}
+										stale={stale}
+										selected={(active ?? selected) === node.id}
+										remove={
+											active === node.id && canRemove(node.id)
+												? () => void remove(node.id)
+												: undefined
+										}
+										select={
+											node.source?.range && status === "applied" && onSelect
+												? () => onSelect(node.id)
+												: undefined
+										}
+									/>
+								))}
+							</Graph>
+						)}
+					</section>
+					{inspector}
+				</div>
+			</CardForm.Provider>
+		</Calls.Provider>
 	);
 }

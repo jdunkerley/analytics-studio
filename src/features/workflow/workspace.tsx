@@ -24,14 +24,13 @@ import {
 	StructuredExample,
 } from "@/features/shell/shell";
 import type { Project, Provider } from "@/projects";
-import { AsyncComponents, type RemotePicker } from "./add-step";
 import { ProjectBar } from "./project-bar";
 import { StructuredProject } from "./structured-project";
 import { useOpenSession, useStudio } from "./studio";
 import { ReadOnlyCode, Workflow } from "./workflow";
 
-/** A Bike project. The engine still serves Code, files, pickers, wires and menus beside
- * its session. Closing the session closes the engine. */
+/** A Bike project. The engine still serves Code, files and menus beside its session.
+ * Closing the session closes the engine. */
 export interface BikeProject {
 	readonly engine: WorkflowSession;
 	readonly session: StudioSession;
@@ -79,18 +78,6 @@ function Connected({
 	const state = useSyncExternalStore(project.subscribe, project.read);
 	const lost = useStudio(session).connection === "lost";
 	const graph = project.readGraph();
-	const picker = useMemo<RemotePicker>(
-		() => ({
-			graph,
-			discovery: project.discovery,
-			// A wire confirmed here counts as this session's edit while it runs.
-			writer: {
-				previewGraphEdit: (edit) => project.previewGraphEdit(edit),
-				commitGraphEdit: (edit) => session.commit(edit),
-			},
-		}),
-		[project, session, graph],
-	);
 	const code = useMemo(
 		() => ({
 			applySource: project.applySource,
@@ -112,14 +99,12 @@ function Connected({
 					{label} to reconnect.
 				</p>
 			)}
-			<AsyncComponents.Provider value={picker}>
-				<Workflow
-					session={session}
-					snapshot={state.snapshot}
-					sourceEditor={graph.capabilities.editSource ? code : undefined}
-					sourceRevision={state.revision}
-				/>
-			</AsyncComponents.Provider>
+			<Workflow
+				session={session}
+				snapshot={state.snapshot}
+				sourceEditor={graph.capabilities.editSource ? code : undefined}
+				sourceRevision={state.revision}
+			/>
 		</>
 	);
 }

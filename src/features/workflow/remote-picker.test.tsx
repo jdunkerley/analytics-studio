@@ -1,4 +1,10 @@
-import type { DiscoveryResult } from "@analytics-studio/sdk";
+import {
+	createStudioSession,
+	type DiscoveryResult,
+	StructuredGraph,
+	type StudioSession,
+	structuredSession,
+} from "@analytics-studio/sdk";
 import {
 	act,
 	fireEvent,
@@ -6,25 +12,35 @@ import {
 	renderHook,
 	screen,
 } from "@testing-library/react";
-import { createRef } from "react";
-import { expect, it, vi } from "vitest";
+import { type ComponentProps, createRef, useEffect } from "react";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { conditions } from "@/enso-conditions";
 import {
 	type Remote,
 	RemoteStudio,
 	useRemoteSession,
 } from "@/test/remote-session";
-import {
-	AddStep,
-	AsyncComponents,
-	Disconnected,
-	type RemotePicker,
-} from "./add-step";
+import { AddStep } from "./add-step";
 import { ArgumentWidget, CardArguments } from "./arguments";
 import { Calls, useCalls } from "./calls";
 import { Outputs } from "./outputs";
 import { WorkflowCanvas } from "./workflow-canvas";
 
+/** The picker over a session that answers with these props. */
+function Picker({
+	remote,
+	lost,
+	opened,
+	...props
+}: {
+	remote: Remote;
+	lost?: boolean;
+	opened?: (session: StudioSession) => void;
+} & Omit<ComponentProps<typeof AddStep>, "session">) {
+	const session = useRemoteSession(remote, lost);
+	useEffect(() => opened?.(session), [opened, session]);
+	return <AddStep {...props} session={session} />;
+}
 it("resolves remote operations in the shared picker and explains unsupported arguments", async () => {
 	let answer: (d: DiscoveryResult) => void = () => {
 		throw Error("Missing request");
@@ -52,10 +68,10 @@ it("resolves remote operations in the shared picker and explains unsupported arg
 		},
 	};
 	const picker = render(
-		<AddStep
+		<Picker
 			trigger={createRef()}
 			producer="a"
-			session={session}
+			remote={session}
 			disabled={false}
 		/>,
 	);
@@ -113,10 +129,10 @@ it("resolves remote operations in the shared picker and explains unsupported arg
 	search.focus();
 	fireEvent.change(search, { target: { value: "cho" } });
 	picker.rerender(
-		<AddStep
+		<Picker
 			trigger={createRef()}
 			producer="a"
-			session={{ ...session, graph: { ...session.graph } }}
+			remote={{ ...session, graph: { ...session.graph } }}
 			disabled={false}
 		/>,
 	);
@@ -178,10 +194,10 @@ it("resolves remote operations in the shared picker and explains unsupported arg
 	expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
 	const refresh = async (result: DiscoveryResult) => {
 		picker.rerender(
-			<AddStep
+			<Picker
 				trigger={createRef()}
 				producer="a"
-				session={{ ...session, graph: { ...session.graph } }}
+				remote={{ ...session, graph: { ...session.graph } }}
 				disabled={false}
 			/>,
 		);
@@ -216,10 +232,10 @@ it("resolves remote operations in the shared picker and explains unsupported arg
 		initial,
 	]) {
 		picker.rerender(
-			<AddStep
+			<Picker
 				trigger={createRef()}
 				producer="a"
-				session={{ ...session, graph: { ...session.graph } }}
+				remote={{ ...session, graph: { ...session.graph } }}
 				disabled={false}
 			/>,
 		);
@@ -253,15 +269,14 @@ it("drops a late response on project change and shows typed overloads before sel
 		trigger: createRef<HTMLButtonElement>(),
 		producer: "a",
 		disabled: false,
-		focusAdded: () => {},
 	};
 	const picker = (
 		graphId: string,
 		discover: () => Promise<DiscoveryResult>,
 	) => (
-		<AddStep
+		<Picker
 			{...props}
-			session={{ graph: { ...graph, graphId }, discovery: { discover } }}
+			remote={{ graph: { ...graph, graphId }, discovery: { discover } }}
 		/>
 	);
 	const { rerender } = render(picker("old", () => pending));
@@ -319,7 +334,6 @@ it("drops a late response on project change and shows typed overloads before sel
 });
 
 it("shows typed overloads and defaults from synchronous discovery", async () => {
-	const { StructuredGraph } = await import("@analytics-studio/sdk");
 	const editor = StructuredGraph.create("project");
 	const discover = () => ({
 		kind: "components" as const,
@@ -346,7 +360,7 @@ it("shows typed overloads and defaults from synchronous discovery", async () => 
 	render(
 		<AddStep
 			trigger={createRef()}
-			session={{ editor, locked: false }}
+			session={createStudioSession(structuredSession(editor))}
 			disabled={false}
 		/>,
 	);
@@ -356,7 +370,7 @@ it("shows typed overloads and defaults from synchronous discovery", async () => 
 		dialog.open = true;
 	};
 	fireEvent.click(screen.getByRole("button"));
-	const rows = screen.getAllByRole("button", { name: "choose" });
+	const rows = await screen.findAllByRole("button", { name: "choose" });
 	const describe = (row?: HTMLElement) =>
 		document.getElementById(row?.getAttribute("aria-describedby") ?? "")
 			?.textContent;
@@ -418,8 +432,8 @@ it("starts fresh discovery when reopened before the queued close event", async (
 		],
 	};
 	render(
-		<AddStep
-			session={{ graph, discovery: { discover } }}
+		<Picker
+			remote={{ graph, discovery: { discover } }}
 			producer="a"
 			disabled={false}
 			trigger={createRef()}
@@ -892,7 +906,7 @@ it.each([
 		},
 	};
 	const hook = renderHook(
-		(r: RemotePicker) =>
+		(r: Remote) =>
 			useCalls(
 				r.graph.nodes.map((n) => ({
 					id: n.id,
@@ -907,14 +921,7 @@ it.each([
 		{ initialProps: remote },
 	);
 	const calls = () => hook.result.current;
-	act(() =>
-		calls().start({
-			...component,
-			id: "combine",
-			component,
-			validate: () => undefined,
-		}),
-	);
+	act(() => calls().start(component));
 	function set(i: number, v: string) {
 		const c = calls().drafts[0];
 		if (!c) throw Error();
@@ -1132,50 +1139,49 @@ it.each(["revision", "disconnect"])("blocks wire on %s", async (change) => {
 	});
 	const nodes = [a, b, use("c", "a"), use("d", "b")];
 	const renderAt = (revision: number, lost = false) => (
-		<Disconnected.Provider value={lost}>
-			<AsyncComponents.Provider
-				value={{
-					graph: {
-						graphId: "g",
-						revision,
-						nodes,
-						capabilities: {
-							history: true,
-							source: true,
-							execution: true,
-							connect: true,
-						},
+		<RemoteStudio
+			lost={lost}
+			remote={{
+				graph: {
+					graphId: "g",
+					revision,
+					nodes,
+					capabilities: {
+						history: true,
+						source: true,
+						execution: true,
+						connect: true,
 					},
-					discovery: {
-						discover: async () => ({
-							kind: "targets",
-							choices: [
-								{
-									name: "d.self",
-									target: { nodeId: "d", portId: "self" },
-									command: {
-										kind: "swapInputs",
-										first: { nodeId: "c", portId: "self" },
-										second: { nodeId: "d", portId: "self" },
-									},
-									preview: {
-										status: "ready",
-										description: "swap c and d",
-										affected: ["c", "d"],
-									},
+				},
+				discovery: {
+					discover: async () => ({
+						kind: "targets",
+						choices: [
+							{
+								name: "d.self",
+								target: { nodeId: "d", portId: "self" },
+								command: {
+									kind: "swapInputs",
+									first: { nodeId: "c", portId: "self" },
+									second: { nodeId: "d", portId: "self" },
 								},
-							],
-						}),
-					},
-					writer: {
-						commitGraphEdit,
-						previewGraphEdit: () => ({ status: "unchanged" }),
-					},
-				}}
-			>
-				<Outputs step={a} steps={nodes} />
-			</AsyncComponents.Provider>
-		</Disconnected.Provider>
+								preview: {
+									status: "ready",
+									description: "swap c and d",
+									affected: ["c", "d"],
+								},
+							},
+						],
+					}),
+				},
+				writer: {
+					commitGraphEdit,
+					previewGraphEdit: () => ({ status: "unchanged" }),
+				},
+			}}
+		>
+			{(session) => <Outputs step={a} steps={nodes} session={session} />}
+		</RemoteStudio>
 	);
 	const show = HTMLDialogElement.prototype.showModal;
 	HTMLDialogElement.prototype.showModal = function () {
@@ -1224,8 +1230,8 @@ it.each([true, false])(
 			bindings: [{ stepId: "a", argument: "self", kind: "table" as const }],
 		};
 		const { container } = render(
-			<AsyncComponents.Provider
-				value={{
+			<RemoteStudio
+				remote={{
 					graph: {
 						graphId: "g",
 						revision: 1,
@@ -1241,10 +1247,12 @@ it.each([true, false])(
 					writer: { commitGraphEdit: vi.fn(), previewGraphEdit: vi.fn() },
 				}}
 			>
-				<div className="canvas">
-					<Outputs step={step} steps={[step, draft]} />
-				</div>
-			</AsyncComponents.Provider>,
+				{(session) => (
+					<div className="canvas">
+						<Outputs step={step} steps={[step, draft]} session={session} />
+					</div>
+				)}
+			</RemoteStudio>,
 		);
 		const slot = container.querySelector<HTMLElement>("span.output-slot");
 		if (!slot) throw Error("Missing draft dot");
@@ -1275,30 +1283,28 @@ it("pages additional suggestions and ignores answers to a previous search", asyn
 	const old = new Promise<DiscoveryResult>((resolve) => {
 		finish = resolve;
 	});
-	const discover = vi.fn<RemotePicker["discovery"]["discover"]>(
-		({ search }) => {
-			if (!search) return { kind: "components", components: [], version: 7 };
-			if (search.keys)
-				return {
-					kind: "components",
-					components: search.keys.includes("find")
-						? [{ ...entry("find"), category: "Extra" }]
-						: [],
-					version: 7,
-				};
-			if (search.text === "old") return old;
+	const discover = vi.fn<Remote["discovery"]["discover"]>(({ search }) => {
+		if (!search) return { kind: "components", components: [], version: 7 };
+		if (search.keys)
 			return {
 				kind: "components",
+				components: search.keys.includes("find")
+					? [{ ...entry("find"), category: "Extra" }]
+					: [],
 				version: 7,
-				next: search.offset ? undefined : 1,
-				components: [entry(search.offset ? "find_more" : "find")],
 			};
-		},
-	);
+		if (search.text === "old") return old;
+		return {
+			kind: "components",
+			version: 7,
+			next: search.offset ? undefined : 1,
+			components: [entry(search.offset ? "find_more" : "find")],
+		};
+	});
 	render(
-		<AddStep
+		<Picker
 			trigger={createRef()}
-			session={{
+			remote={{
 				graph: {
 					graphId: "g",
 					revision: 1,
@@ -1362,7 +1368,7 @@ function searchPicker(menu = ["near"], paged = true) {
 		unavailable: "Import required.",
 	});
 	const state = { version: 7, fail: false };
-	const discover = vi.fn<RemotePicker["discovery"]["discover"]>(
+	const discover = vi.fn<Remote["discovery"]["discover"]>(
 		async ({ search }) => {
 			if (state.fail) throw Error("Could not load components. Try again.");
 			return {
@@ -1377,10 +1383,27 @@ function searchPicker(menu = ["near"], paged = true) {
 	);
 	const discovery = { discover };
 	const trigger = createRef<HTMLButtonElement>();
+	let session!: StudioSession;
+	const opened = (next: StudioSession) => {
+		session = next;
+	};
+	let refuse!: () => void;
+	const writer = {
+		previewGraphEdit: () => ({
+			status: "ready" as const,
+			description: "Edit",
+			affected: [],
+		}),
+		commitGraphEdit: () =>
+			new Promise<never>((_, reject) => {
+				refuse = () => reject(Error("Not now."));
+			}),
+	};
 	const view = (revision: number) => (
-		<AddStep
+		<Picker
+			opened={opened}
 			trigger={trigger}
-			session={{
+			remote={{
 				graph: {
 					graphId: "g",
 					revision,
@@ -1388,6 +1411,7 @@ function searchPicker(menu = ["near"], paged = true) {
 					capabilities: { source: true, execution: true, history: false },
 				},
 				discovery,
+				writer,
 			}}
 			disabled={false}
 		/>
@@ -1404,6 +1428,14 @@ function searchPicker(menu = ["near"], paged = true) {
 	const initial = () => discover.mock.calls.length - searches();
 	return {
 		view: (revision: number) => rerender(view(revision)),
+		discover,
+		/** Start an edit that waits until it is refused. */
+		edit() {
+			act(() => {
+				void session.commit({ graphId: "g", baseRevision: 1, commands: [] });
+			});
+			return { session, refuse: () => refuse() };
+		},
 		state,
 		searches,
 		async refresh(revision = 1) {
@@ -1443,6 +1475,61 @@ it("keeps search pages and open details while controls refresh at one suggestion
 	expect(screen.queryByRole("button", { name: "find_more" })).toBeNull();
 	expect(await screen.findByRole("button", { name: "find" })).toBeTruthy();
 	expect(searches()).toBe(3);
+});
+
+it("asks nothing while an edit runs, and keeps the menu and its pages when it is refused", async () => {
+	const { discover, edit } = searchPicker();
+	fireEvent.change(await screen.findByRole("searchbox"), {
+		target: { value: "find" },
+	});
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Show more results" }),
+	);
+	await screen.findByRole("button", { name: "find_more" });
+	const asked = discover.mock.calls.length;
+	const wait = () =>
+		act(() => new Promise<void>((resolve) => setTimeout(resolve, 200)));
+	const { session, refuse } = edit();
+	await wait();
+	expect(session.read().pending).toBeDefined();
+	refuse();
+	await wait();
+	expect(session.read().pending).toBeUndefined();
+	expect(discover).toHaveBeenCalledTimes(asked);
+	expect(screen.getAllByRole("button", { name: "find_more" })).toHaveLength(1);
+});
+
+it("explains a card without an output, without disturbing React", async () => {
+	const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+	onTestFinished(() => logged.mockRestore());
+	const discover = vi.fn();
+	const { graph } = writableProject("g");
+	render(
+		<Picker
+			trigger={createRef()}
+			producer="a"
+			remote={{
+				graph: {
+					...graph,
+					nodes: graph.nodes.map((node) => ({ ...node, outputs: [] })),
+				},
+				discovery: { discover },
+			}}
+			disabled={false}
+		/>,
+	);
+	const dialog = document.querySelector("dialog");
+	if (!dialog) throw Error("Missing dialog");
+	dialog.showModal = () => {
+		dialog.open = true;
+	};
+	fireEvent.click(screen.getByRole("button", { name: "Add step from table" }));
+	expect((await screen.findByRole("alert")).textContent).toBe(
+		"Choose one output.",
+	);
+	expect(screen.queryByText("Loading components…")).toBeNull();
+	expect(discover).not.toHaveBeenCalled();
+	expect(logged).not.toHaveBeenCalled();
 });
 
 it("still says when a search finds nothing after an unrelated warning", async () => {
@@ -1519,7 +1606,7 @@ it.each(["conflict", "unavailable", "initial"] as const)(
 	"search recovery for %s",
 	async (kind) => {
 		let attempts = 0;
-		const session: RemotePicker = {
+		const session: Remote = {
 			graph: {
 				graphId: "g",
 				revision: 0,
@@ -1557,9 +1644,7 @@ it.each(["conflict", "unavailable", "initial"] as const)(
 			},
 		};
 		const picker = (lost: boolean) => (
-			<Disconnected.Provider value={lost}>
-				<AddStep session={session} disabled={false} trigger={trigger} />
-			</Disconnected.Provider>
+			<Picker remote={session} lost={lost} disabled={false} trigger={trigger} />
 		);
 		const trigger = createRef<HTMLButtonElement>();
 		const { rerender } = render(picker(false));
@@ -1618,7 +1703,7 @@ function choiceSession() {
 		],
 	}));
 	if (!p.graph.nodes[0]) throw Error("Missing source");
-	const session: RemotePicker = {
+	const session: Remote = {
 		...p,
 		discovery: { ...p.discovery, controls },
 		graph: {

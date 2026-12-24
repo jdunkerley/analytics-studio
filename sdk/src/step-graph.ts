@@ -27,7 +27,7 @@ export function stepGraph(
 				name: step.name,
 				expression: step.expression,
 				parameters: parameters?.(step),
-				outputs: [{ id: "result", type: step.result.kind }],
+				outputs: [{ id: "result", type: step.result.kind, typeName: "" }],
 				inputs: (step.bindings ?? []).map((input) => ({
 					id: input.argument,
 					type: input.kind,

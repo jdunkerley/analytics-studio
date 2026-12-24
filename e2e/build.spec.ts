@@ -53,7 +53,7 @@ test("build, inspect and reopen a workflow by keyboard", async ({
 	await pick("bike", "Bike trips");
 
 	await expect(card("stations")).toContainText("Riverside");
-	await expect(b("Add source")).toBeFocused();
+	await expect(card("stations")).toBeFocused();
 	const slot = p.locator(".canvas .source-slot");
 	await expect(slot).toContainText("+ Source");
 	await expect(slot).toHaveCSS("grid-column-start", "2");
@@ -102,7 +102,7 @@ test("build, inspect and reopen a workflow by keyboard", async ({
 	await pick("sum", "Sum · from busy");
 
 	await expect(card("total")).toContainText("596");
-	await expect(b("Add source")).toBeFocused();
+	await expect(card("total")).toBeFocused();
 	await enter("Profile for busy");
 	await expect(card("busy")).toContainText("298");
 	await p.getByLabel("File", { exact: true }).press("Enter");

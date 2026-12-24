@@ -303,9 +303,22 @@ export class StructuredGraph implements GraphEditor, GraphDiscovery {
 				kind: "unavailable" as const,
 				message: "Node ID limit reached.",
 			};
-		return discoverGraph(this.graph, request, this, (context) =>
+		const result = discoverGraph(this.graph, request, this, (context) =>
 			components(this.doc, context),
 		);
+		if (result.kind !== "targets") return result;
+		return {
+			...result,
+			// The commands have no source text to show, so name the input instead.
+			choices: result.choices.map((choice) =>
+				choice.preview.status === "ready"
+					? {
+							...choice,
+							preview: { ...choice.preview, description: choice.name },
+						}
+					: choice,
+			),
+		};
 	}
 	private view() {
 		const { graph, canAdvance, past, future } = this;

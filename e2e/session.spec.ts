@@ -58,37 +58,6 @@ const skips: readonly Skip[] = [
 ];
 const differences: readonly Difference[] = [
 	{
-		id: "focus the new card",
-		studio: "Bike",
-		interaction: 1,
-		today: "Add source or the output's + has the focus.",
-		row: 1,
-		slice: 7,
-	},
-	{
-		id: "focus the new card",
-		studio: "Bike",
-		interaction: 2,
-		today: "Add source or the output's + has the focus.",
-		row: 1,
-		slice: 7,
-	},
-	{
-		id: "keep the focus while components load",
-		studio: "Enso",
-		interaction: 7,
-		today: "Search takes the focus when the components arrive.",
-		slice: 7,
-	},
-	{
-		id: "highlight eligible inputs",
-		studio: "Enso",
-		interaction: 7,
-		today: "Inputs are checked only after the drop.",
-		row: 5,
-		slice: 7,
-	},
-	{
 		id: "name the wire's button",
 		studio: "Bike",
 		interaction: 12,
@@ -194,31 +163,23 @@ async function goesStale(
 	expect(await wentStale()).toBe(true);
 }
 /** Row 1: a card that was just added takes the focus. */
-function focusesCard({ desk, behaves }: Context, card: string) {
-	return behaves("focus the new card", {
-		approved: (expect) => expect(desk.card(card)).toBeFocused(),
-		// Focus stays on the output that was used, or falls back to the source button.
-		today: (expect) =>
-			expect(desk.page.locator("button:focus")).toHaveAccessibleName(
-				/^Add (source|step from .+)$/,
-			),
-	});
-}
+const focusesCard = ({ desk, expect }: Context, card: string) =>
+	expect(desk.card(card)).toBeFocused();
 /** Open the menu that connects an output, by keyboard. */
-async function connectMenu({ desk, behaves }: Context, from: string) {
+async function connectMenu({ desk }: Context, from: string) {
 	const connect = desk.button(`Connect ${from} to an input…`);
+	const loading = desk.dialog.getByText("Loading components…");
 	const release = await desk.holdDiscovery();
 	await desk.button(`Add step from ${from}`).press("Enter");
+	await desk.expect(connect).toBeVisible();
+	if (desk.served) await desk.expect(loading).toBeVisible();
 	await desk.expect(connect).toBeFocused();
 	release();
-	await desk
-		.expect(desk.dialog.getByText("Loading components…"))
-		.toHaveCount(0);
-	// An Enter meant for this button adds a component if search takes the focus first.
-	await behaves("keep the focus while components load", {
-		approved: (check) => check(connect).toBeFocused(),
-		today: (check) => check(desk.page.getByRole("searchbox")).toBeFocused(),
-	});
+	await desk.expect(loading).toHaveCount(0);
+	// On Enso an Enter meant for this button would add a component if search took the focus.
+	// Bike and Structured offer no components for these cards, only connections, so their
+	// picker has no search to start in.
+	await desk.expect(connect).toBeFocused();
 	await connect.press("Enter");
 }
 const connectTo = ({ card, input }: Input) =>
@@ -263,13 +224,32 @@ const interactions: readonly Interaction[] = [
 			const [first, second] = studio.components;
 			const { table } = studio;
 			const output = desk.button(`Add step from ${table}`);
+			// The picker starts in search if the project answers at once. Otherwise it starts
+			// on Connect, which the answer leaves alone.
+			await output.press("Enter");
+			await expect(
+				desk.dialog.locator(".component-choice").first(),
+			).toBeVisible();
+			await expect(
+				desk.served
+					? desk.button(`Connect ${table} to an input…`)
+					: desk.page.getByRole("searchbox"),
+			).toBeFocused();
+			await desk.page.keyboard.press("Escape");
+			await expect(output).toBeFocused();
 			await output.click();
 			await desk.choose(first, table);
 			await expect(desk.card(first.card)).toBeVisible();
 			await focusesCard(context, first.card);
 
+			const showedLoading = await desk.watchLoading();
 			await desk.drag(output, { x: 90, y: 38 });
 			await desk.page.mouse.up();
+			await expect(
+				desk.dialog.locator(".component-choice").first(),
+			).toBeVisible();
+			// Only a project with a server has something to wait for.
+			if (!desk.served) expect(await showedLoading()).toBe(false);
 			await desk.choose(second, table);
 			const wired = studio.components.map(({ card, input }) =>
 				wire(table, { card, input: input ?? "table" }),
@@ -433,7 +413,7 @@ const interactions: readonly Interaction[] = [
 		title:
 			"connect an output by dragging and by keyboard, and explain a refusal",
 		async run(context) {
-			const { desk, studio, expect, behaves } = context;
+			const { desk, studio, expect } = context;
 			await studio.open(desk, "full");
 			const { from, to, refused, reason } = studio.connect;
 			const before = await desk.graph();
@@ -441,29 +421,44 @@ const interactions: readonly Interaction[] = [
 			const input = desk.input(to);
 			const targetQueries = () =>
 				desk.sent.filter((s) => s.context === "targets").length;
-			const queried = targetQueries();
+			let queried = targetQueries();
 			await desk.drag(output, input);
-			await behaves("highlight eligible inputs", {
-				approved: (check) =>
-					check(input).toHaveAttribute("data-eligible", "true"),
-				// A highlight can only follow an answer, which may be slow. Nobody has asked.
-				today: async (check) => {
-					check(targetQueries()).toBe(queried);
-					await check(input).not.toHaveAttribute("data-eligible");
-				},
-			});
+			await expect(input).toHaveAttribute("data-eligible", "true");
 			await desk.page.mouse.up();
 			await desk.button(connectTo(to)).click();
 			await desk.wired(wire(from, to));
 			await expect(desk.dialog).toHaveCount(0);
+			// One query serves the whole drag. A project without a server sends none.
+			const once = desk.served ? 1 : 0;
+			expect(targetQueries() - queried).toBe(once);
 			await desk.history("Undo");
+			await desk.shows(before);
+
+			// Drop before the answer. The menu waits for the query that is on its way.
+			queried = targetQueries();
+			const release = await desk.holdDiscovery();
+			await desk.drag(output, input);
+			await desk.page.mouse.up();
+			await expect(desk.dialog).toBeVisible();
+			if (desk.served)
+				await expect(desk.dialog).toContainText("Checking connections…");
+			release();
+			await expect(desk.button(connectTo(to))).toBeFocused();
+			expect(targetQueries() - queried).toBe(once);
+			await desk.page.keyboard.press("Escape");
+			await expect(desk.dialog).toHaveCount(0);
 			await desk.shows(before);
 
 			await connectMenu(context, from);
 			const choice = desk.button(connectTo(to));
 			await expect(choice).toBeVisible();
+			await desk.page.keyboard.press("Escape");
+			await expect(output).toBeFocused();
+			await connectMenu(context, from);
 			await choice.press("Enter");
 			await desk.wired(wire(from, to));
+			await expect(desk.dialog).toHaveCount(0);
+			await expect(output).toBeFocused();
 			await desk.history("Undo");
 			await desk.shows(before);
 

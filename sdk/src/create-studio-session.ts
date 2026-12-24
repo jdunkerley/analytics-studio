@@ -42,14 +42,43 @@ export function createStudioSession(core: SessionCore): StudioSession {
 	calls.connect();
 	const closed = () => state.connection === "closed";
 
+	let stopWaiting = () => {};
+	const ended = new Promise<void>((done) => {
+		stopWaiting = done;
+	});
+	/** The end of the last step that had to wait. */
+	let turn: Promise<void> | undefined;
+	/** Take a step at once, unless an earlier one still waits. Steps that wait run one after
+	 * another, in the order of the calls. */
 	async function step(
 		action: "undo" | "redo",
 		confirm: () => Promise<EditResult>,
 	): Promise<EditResult> {
 		// While a step forward is not known to be a redo, neither is what comes next.
-		if (action === "redo")
-			for (let wait = calls.explained(); wait; wait = calls.explained())
-				await wait;
+		const unclear = () =>
+			action === "redo" && !closed() ? calls.explained() : undefined;
+		const before = turn;
+		let wait = before ? undefined : unclear();
+		if (!before && !wait) return take(action, confirm);
+		let end = () => {};
+		const mine = new Promise<void>((done) => {
+			end = done;
+		});
+		turn = mine;
+		try {
+			// The backend may never answer the step before, but closing ends every wait.
+			await Promise.race([before, ended]);
+			for (wait ??= unclear(); wait; wait = unclear()) await wait;
+			return await take(action, confirm);
+		} finally {
+			if (turn === mine) turn = undefined;
+			end();
+		}
+	}
+	async function take(
+		action: "undo" | "redo",
+		confirm: () => Promise<EditResult>,
+	): Promise<EditResult> {
 		const { revision } = state.graph;
 		// Marks the confirmed redo that this step asks for, if a removed call waits for it.
 		const request = {};
@@ -99,6 +128,7 @@ export function createStudioSession(core: SessionCore): StudioSession {
 		redo: () => step("redo", () => core.redo()),
 		close() {
 			if (closed()) return;
+			stopWaiting();
 			leave();
 			calls.close();
 			listeners.clear();

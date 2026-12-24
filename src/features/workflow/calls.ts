@@ -1,17 +1,19 @@
 import {
 	type CallDraft as Call,
-	type CallChoice as Choice,
+	type ComponentDescriptor,
 	canEdit,
 	type StudioSession,
 	singleOutput,
 } from "@analytics-studio/sdk";
 import { createContext, useLayoutEffect, useRef, useState } from "react";
 import { useStudio } from "./studio";
+import { nothingFocused } from "./window-focus";
 import type { CanvasNode } from "./workflow-canvas";
 
 /** The cards of a session, and what the canvas adds while the user works on them.
  * `locked` says that something on the canvas must not be interrupted. `focus` hears of a
- * call that waits for its input. `fieldOpen` says that a name or expression is open. */
+ * new card that waits for its input or was refused. `fieldOpen` says that a name, an
+ * expression or Bike's reconnect form is open. */
 export function useCalls(
 	confirmed: readonly CanvasNode[],
 	session: StudioSession,
@@ -44,12 +46,11 @@ export function useCalls(
 		// have agreed to discard what is queued, so only a canvas that stays runs it.
 		return () => release({ resume: false });
 	}, [session, held]);
-	function start(op: Choice) {
+	function start(component: ComponentDescriptor) {
 		if (blocked) return;
-		void session.calls.start(op).then((id) => {
+		void session.calls.start(component).then((id) => {
 			const card = session.read().calls.drafts.find((c) => c.id === id);
-			// A call that was refused leaves the focus where it is.
-			if (card && !card.error) focus(id);
+			if (card && (!card.error || nothingFocused())) focus(id);
 		});
 	}
 	function change(
@@ -129,11 +130,7 @@ export function useCalls(
 								? "Already connected."
 								: "Input unavailable.",
 				valid: preview.status === "ready",
-				revision: graph.revision,
-				connection: {
-					producer: id,
-					to: { stepId: target.nodeId, argument: target.portId },
-				},
+				target,
 				accept: () => {
 					if (preview.status !== "ready") return;
 					latestDrop.current(id, target.nodeId, target.portId, graph.revision);

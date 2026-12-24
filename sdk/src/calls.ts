@@ -1,8 +1,7 @@
 import { feedPort, missingArguments } from "./arguments";
 import type { GraphSnapshot, Operation, PortRef } from "./index";
 import { notifySubscribers } from "./subscribers";
-export type CallChoice = Omit<Operation, "append"> &
-	Partial<Pick<Operation, "append">>;
+export type CallChoice = Omit<Operation, "append" | "validate">;
 export type CallDraft = {
 	attachment?: import("./edits").ArgumentFile;
 	id: string;
@@ -197,10 +196,13 @@ export class CallSession {
 				removed: this.state.removed.filter((c) => !replaced.has(c)),
 			});
 		}
-		if (this.unexplained.size) return;
+		if (!this.unexplained.size) this.release();
+	};
+	/** Let everyone who waits look again, because the answer is here or no longer matters. */
+	release() {
 		for (const resume of this.waiting) resume();
 		this.waiting.clear();
-	};
+	}
 	/** Wait until it is known which edits the last steps forward were, if it is not. */
 	explained(): Promise<void> | undefined {
 		if (!this.unexplained.size) return;
@@ -215,7 +217,8 @@ export class CallSession {
 		const card = removed.at(-1);
 		if (
 			!card ||
-			// A new edit may just have replaced it.
+			// A new edit may just have replaced it. A session never asks then, because its steps
+			// wait until this is empty. It protects other callers of this class.
 			this.unexplained.size ||
 			(this.positions.get(card.id) ?? this.position) > this.position
 		) {

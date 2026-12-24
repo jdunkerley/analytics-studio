@@ -11,12 +11,7 @@ import { createElement, createRef } from "react";
 import { expect, it, vi } from "vitest";
 import { CardArguments } from "@/features/workflow/arguments";
 import { Calls, useCalls } from "@/features/workflow/calls";
-import {
-	changeStep,
-	graphChoices,
-	pickerOptions,
-	submit,
-} from "@/features/workflow/graph-edit";
+import { changeStep } from "@/features/workflow/graph-edit";
 import { Outputs } from "@/features/workflow/outputs";
 import { StreamAction } from "@/features/workflow/stream-action";
 import { bikeGraph } from "./bike-graph";
@@ -32,45 +27,48 @@ function setup(source?: string) {
 
 it("discovers one batch for a wire and commits its previewed command only at the original revision", async () => {
 	const { session, evaluate, discover } = setup();
-	const choices = graphChoices(session, { producer: "stations" });
+	const studio = createStudioSession(sourceSession(session));
+	const { graphId, revision } = studio.read().graph;
+	const producer = { nodeId: "stations", portId: "result" };
+	const found = await studio.discover({
+		graphId,
+		revision,
+		context: { kind: "targets", producer },
+	});
+	if (found.kind !== "targets") throw Error(found.kind);
 	expect(discover).toHaveBeenCalledTimes(1);
-	const sum = choices.find((c) => c.connection.to.stepId === "total");
-	if (!sum?.valid) throw Error("Expected a compatible sum");
-	expect(choices.some((c) => !c.valid && c.description)).toBe(true);
+	const sum = found.choices.find((c) => c.target.nodeId === "total");
+	if (sum?.preview.status !== "ready") throw Error("Expected a compatible sum");
+	expect(found.choices.some((c) => c.preview.status === "rejected")).toBe(true);
 	expect(evaluate).not.toHaveBeenCalled();
-	await submit(session, sum.edit);
+	const edit = { graphId, baseRevision: revision, commands: [sum.command] };
+	expect((await studio.commit(edit)).status).toBe("committed");
 	expect(session.read().source).toContain("sum(stations");
 	session.undo();
-	await expect(submit(session, sum.edit)).rejects.toThrow(/Workflow changed/);
+	expect((await studio.commit(edit)).status).toBe("conflict");
 	expect(evaluate).toHaveBeenCalledTimes(1);
 });
 
-it("uses source and append descriptors", async () => {
+it("offers sources and what extends a card in one answer", async () => {
 	const { session, discover } = setup("");
-	const source = pickerOptions(session, session.operations ?? []).find(
-		(op) => op.component?.key === "bike.trips",
-	);
+	const studio = createStudioSession(sourceSession(session));
+	async function offered() {
+		const { graphId, revision } = studio.read().graph;
+		const context = { kind: "source" } as const;
+		const found = await studio.discover({ graphId, revision, context });
+		if (found.kind !== "components") throw Error(found.kind);
+		return found.components;
+	}
+	const source = (await offered()).find((c) => c.key === "bike.trips");
 	if (!source) throw Error("Expected a source");
-	expect(discover).toHaveBeenCalledTimes(1);
-	await session.commitGraphEdit({
-		graphId: "bike",
-		baseRevision: 0,
-		commands: [
-			{
-				kind: "create",
-				operationId: "bike.trips",
-				name: source.name,
-				values: [],
-			},
-		],
-	});
+	await studio.calls.start(source);
 	discover.mockClear();
-	const operations = pickerOptions(session, session.operations ?? []);
-	expect(discover.mock.calls.map(([q]) => q.context.kind).sort()).toEqual([
-		"append",
-		"source",
+	expect((await offered()).map((c) => [c.key, c.producer?.nodeId])).toEqual([
+		["bike.number", undefined],
+		["bike.filter", "stations"],
+		["bike.sum", "stations"],
 	]);
-	expect(operations.map((op) => op.component?.key)).toContain("bike.sum");
+	expect(discover).toHaveBeenCalledTimes(1);
 });
 
 const threshold = (literal: string) => ({
@@ -124,6 +122,9 @@ it("accepts an unchanged reconnect without evaluation or history", async () => {
 HTMLDialogElement.prototype.showModal ??= function () {
 	this.open = true;
 };
+HTMLDialogElement.prototype.close ??= function () {
+	this.open = false;
+};
 it("requests one target batch for a pointer click on a connected output", async () => {
 	const { session, discover } = setup();
 	const steps = session.read().snapshot.steps;
@@ -133,7 +134,11 @@ it("requests one target batch for a pointer click on a connected output", async 
 		createElement(
 			"div",
 			{ className: "canvas" },
-			createElement(Outputs, { session, step, steps }),
+			createElement(Outputs, {
+				session: createStudioSession(sourceSession(session)),
+				step,
+				steps,
+			}),
 		),
 	);
 	const button = screen.getByRole("button", {
@@ -251,7 +256,8 @@ it("keeps the typed card value for an in-place retry after evaluation fails", as
 	);
 	await user.keyboard("{Enter}");
 	expect(input.disabled).toBe(true);
-	// jsdom keeps focus when Chrome would blur a disabled field.
+	// Browsers take the focus from a disabled field in their next frame, and so does jsdom.
+	// Do it here, so that the test does not depend on when that frame comes.
 	input.blur();
 	await act(async () => fail(Error("Query failed again")));
 	expect(document.activeElement).toBe(input);

@@ -1,20 +1,14 @@
 import {
 	type ComponentContext,
-	type Connection,
-	type DiscoveryCursor,
-	type DiscoveryResult,
 	editProblem,
 	type GraphCommand,
 	type GraphEdit,
 	type GraphEditor,
 	type GraphSnapshot,
-	type Operation,
 	type StepEdit,
-	type StructuredGraph,
 	singleOutput,
 	type WorkflowSession,
 } from "@analytics-studio/sdk";
-import type { RemotePicker } from "./add-step";
 
 // Preserve graph identity and revision from the gesture that produced the command.
 export function request(
@@ -131,83 +125,8 @@ export async function changeStep(
 	}
 }
 
-export type CanvasEditor = {
-	editor: StructuredGraph;
-	locked: boolean;
-};
-function targetQuery(
-	graph: GraphSnapshot,
-	start: Pick<Connection, "producer" | "from">,
-) {
-	const producer = singleOutput(graph, start.producer);
-	const from = start.from && {
-		nodeId: start.from.stepId,
-		portId: start.from.argument,
-	};
-	return {
-		graphId: graph.graphId,
-		revision: graph.revision,
-		context: { kind: "targets" as const, producer, from },
-	};
-}
-export async function remoteTargets(
-	cursor: DiscoveryCursor,
-	session: RemotePicker,
-	start: Pick<Connection, "producer" | "from">,
-) {
-	const result = await cursor.query(targetQuery(session.graph, start).context);
-	if (!result) return;
-	return targetChoices(session, session.graph, start, result);
-}
-export function graphChoices(
-	session: WorkflowSession | StructuredGraph,
-	start: Pick<Connection, "producer" | "from">,
-) {
-	const graph = session.readGraph();
-	if (!graph) throw Error("Workflow changed. Start the edit again.");
-	const query = targetQuery(graph, start);
-	return targetChoices(session, graph, start, session.discover(query));
-}
-function targetChoices(
-	session: WorkflowSession | StructuredGraph | RemotePicker,
-	graph: GraphSnapshot,
-	start: Pick<Connection, "producer" | "from">,
-	result: DiscoveryResult,
-) {
-	if (result.kind !== "targets")
-		throw Error(
-			result.kind === "unavailable"
-				? result.message
-				: "Workflow changed. Start the edit again.",
-		);
-	return result.choices.map(({ name, target, command, preview }) => {
-		const connection = {
-			...start,
-			to: { stepId: target.nodeId, argument: target.portId },
-		};
-		const description =
-			preview.status === "ready" &&
-			!("graphControls" in session) &&
-			"readGraph" in session
-				? name
-				: preview.status === "ready"
-					? preview.description
-					: preview.status === "rejected"
-						? preview.message
-						: "Input unavailable.";
-		return {
-			name,
-			connection,
-			revision: graph.revision,
-			description,
-			valid: preview.status === "ready",
-			edit: request(graph, command),
-		};
-	});
-}
-
 export function components(
-	session: WorkflowSession | StructuredGraph,
+	session: WorkflowSession,
 	graph: GraphSnapshot,
 	context: ComponentContext,
 ) {
@@ -217,66 +136,4 @@ export function components(
 		context,
 	});
 	return result.kind === "components" ? result.components : [];
-}
-
-// The canvas-wide picker combines source and append contexts. Preserve the
-// adapter's ordering, stable menu IDs and form validators during migration.
-export function pickerOptions(
-	session: WorkflowSession,
-	options: readonly Operation[],
-) {
-	if (!session.graphControls) return options;
-	const graph = session.readGraph();
-	if (!graph) return [];
-	const groups = new Map<string | undefined, ReturnType<typeof components>>();
-	return options.flatMap((op) => {
-		let group = groups.get(op.producer);
-		if (!group) {
-			group = components(
-				session,
-				graph,
-				op.producer
-					? { kind: "append", producer: singleOutput(graph, op.producer) }
-					: { kind: "source" },
-			);
-			groups.set(op.producer, group);
-		}
-		const descriptor = group.find((d) => d.key === op.component?.key);
-		if (!descriptor) return [];
-		return [
-			{
-				...op,
-				component: descriptor,
-				label: descriptor.label,
-				name: descriptor.name,
-				arguments: descriptor.arguments,
-				defaults: descriptor.defaults,
-			},
-		];
-	});
-}
-
-/** What pickers and wires still need beside the session. A remote project's writer goes
- * through its session. */
-export function callAdapter(
-	session?: WorkflowSession | CanvasEditor,
-	remote?: RemotePicker,
-): {
-	graph?: GraphSnapshot;
-	writer?: GraphEditor;
-	local?: WorkflowSession;
-	locked?: boolean;
-} {
-	if (!session) return { graph: remote?.graph, writer: remote?.writer };
-	if ("editor" in session)
-		return {
-			graph: session.editor.readGraph(),
-			writer: session.editor,
-			locked: session.locked,
-		};
-	return {
-		local: session,
-		graph: session.readGraph(),
-		writer: session.graphControls ? session : undefined,
-	};
 }

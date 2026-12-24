@@ -1,5 +1,6 @@
-import type { CallChoice, CallDraft } from "./calls";
+import type { CallDraft } from "./calls";
 import type {
+	ComponentDescriptor,
 	ControlRequest,
 	ControlResult,
 	DiscoveryRequest,
@@ -111,7 +112,10 @@ export interface SessionCore {
 	/** Returns the same object until something changes. */
 	read(): SessionState;
 	subscribe(listener: () => void): () => void;
-	/** May reject when the backend does not answer. The session publishes `lost` first only
+	/** Answers `conflict` for another revision, and while `canEdit` is false for a pending
+	 * write or a draft, because nothing could be done with the answer. After a lost
+	 * connection it answers `unavailable` with the reason. Ask again once `canEdit` is true.
+	 * May reject when the backend does not answer. The session publishes `lost` first only
 	 * if that ended it. Otherwise it stays open and the query can be sent again. */
 	discover(request: DiscoveryRequest): Promise<DiscoveryResult>;
 	preview(edit: GraphEdit): Promise<EditPreview>;
@@ -154,9 +158,10 @@ export interface CallState {
 /** Edit the arguments of a card, whether or not it is complete enough to run. An
  * action does nothing while `canEdit` is false or another call is running. */
 export interface CallActions {
-	/** Add a call. It runs at once if nothing is missing. Resolves with the card to
-	 * focus: the node that was created, or the call that still waits. */
-	start(choice: CallChoice): Promise<string>;
+	/** Add a call to the output that the component names, if any. It runs at once if nothing
+	 * is missing. Resolves with its card: the node that was created, or the call that still
+	 * waits or was refused. */
+	start(component: ComponentDescriptor): Promise<string>;
 	/** Set one argument, and run the call if it is complete. Pass a file for an argument
 	 * that takes one. `live` marks a value taken from choices that the backend looked up.
 	 * Resolves like `start`. The card explains a value that the argument does not offer. */

@@ -202,7 +202,6 @@ export function StructuredProject({ active }: { active: boolean }) {
 		}
 		void persist();
 	}
-	const controls = { editor, locked };
 	function open(next: Panel) {
 		if (next.kind !== "connect" || next.choices.length) report("");
 		show(next);
@@ -512,7 +511,7 @@ export function StructuredProject({ active }: { active: boolean }) {
 			{session && (
 				<WorkflowCanvas
 					session={session}
-					legacy={controls}
+					locked={locked}
 					addTrigger={trigger}
 					onForm={register}
 					onCalls={onCalls}

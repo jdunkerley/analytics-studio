@@ -120,7 +120,13 @@ export function immutableGraph(
 					),
 				),
 				outputs: Object.freeze(
-					Array.from(outputs, ({ id, type }) => Object.freeze({ id, type })),
+					Array.from(outputs, ({ id, type, typeName }) =>
+						Object.freeze({
+							id,
+							type,
+							...(typeName !== undefined && { typeName }),
+						}),
+					),
 				),
 			}),
 	);

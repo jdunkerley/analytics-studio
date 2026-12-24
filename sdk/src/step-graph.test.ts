@@ -37,7 +37,7 @@ it("projects one result per step and keeps literals as written", () => {
 		id: "b",
 		name: "busy",
 		expression: "orders.filter(200)",
-		outputs: [{ id: "result", type: "table" }],
+		outputs: [{ id: "result", type: "table", typeName: "" }],
 		inputs: [
 			{
 				id: "table",

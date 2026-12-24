@@ -200,7 +200,7 @@ function lenient() {
 			};
 		},
 		async discover(request) {
-			return connection === "open" &&
+			return canEdit(state) &&
 				request.graphId === state.graph.graphId &&
 				request.revision === revision
 				? { kind: "components", components: [] }

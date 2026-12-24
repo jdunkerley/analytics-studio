@@ -23,6 +23,9 @@ export interface GraphPort {
 	readonly id: string;
 	/** Type names and compatibility rules belong to the adapter. */
 	readonly type: string;
+	/** What to call the type on screen. Omit to show the last part of `type`. Empty when
+	 * `type` only names the kind of result. */
+	readonly typeName?: string;
 }
 
 export interface GraphInput extends GraphPort {
