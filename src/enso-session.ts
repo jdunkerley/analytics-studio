@@ -209,6 +209,9 @@ function present(
 			error instanceof LostReply ? ("unknown" as const) : ("rejected" as const);
 		return { status, message };
 	}
+	/** A subscriber can close the session on hearing that its write was saved. */
+	const mayHaveSaved = ({ status }: SourceResult) =>
+		status === "committed" || status === "unknown";
 	function refuse() {
 		if (connection === "lost") return { status: "rejected" as const, ...lost };
 		if (!canEdit(state)) return conflict();
@@ -220,7 +223,7 @@ function present(
 	async function settle(write: Promise<EditResult>) {
 		const mine = pending;
 		const result = await write.catch(failure);
-		if (closed()) return result.status === "unknown" ? result : conflict();
+		if (closed()) return mayHaveSaved(result) ? result : conflict();
 		// A confirmed write has already been announced without its pending state.
 		if (mine && pending === mine) {
 			pending = undefined;
@@ -265,8 +268,7 @@ function present(
 				outcome = result;
 			};
 			await drafts.apply();
-			if (!outcome || (closed() && outcome.status !== "unknown"))
-				return conflict();
+			if (!outcome || (closed() && !mayHaveSaved(outcome))) return conflict();
 			// Newer text replaced the Code that failed, so its reason no longer applies.
 			return outcome.status === "rejected" &&
 				connection === "open" &&

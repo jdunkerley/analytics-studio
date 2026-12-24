@@ -45,7 +45,7 @@ export function readingContract(name: string, create: Open<SessionCore>) {
 		])
 			expect(await session.discover(stale)).toEqual({ kind: "conflict" });
 	});
-	it(`${name}: refuses live choices against another revision and after closing`, async (test) => {
+	it(`${name}: refuses live choices against another graph or revision and after closing`, async (test) => {
 		const session = await open();
 		const { graph, authorized } = session.read();
 		const producer = graph.nodes.flatMap(({ id, outputs }) =>
@@ -53,15 +53,17 @@ export function readingContract(name: string, create: Open<SessionCore>) {
 		)[0];
 		if (!session.controls || !producer)
 			return test.skip("This backend looks up no live choices.");
-		const query = (revision: number) => ({
-			graphId: graph.graphId,
+		const query = (revision: number, graphId = graph.graphId) => ({
+			graphId,
 			revision,
 			context: { kind: "append" as const, producer },
 			controls: { key: "any", feeds: [] },
 		});
-		expect(await session.controls(query(graph.revision + 1))).toEqual({
-			kind: "conflict",
-		});
+		for (const stale of [
+			query(graph.revision + 1),
+			query(graph.revision, graph.graphId + "-other"),
+		])
+			expect(await session.controls(stale)).toEqual({ kind: "conflict" });
 		// Knowing that a query is stale must not lead to a question about running code.
 		expect(session.read().authorized).toBe(authorized);
 		session.close();
@@ -567,12 +569,38 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 			// Only a backend that abandons the write knows that nothing was saved.
 			expect(await write).toEqual(
 				lose
-					? { status: "unknown", message: expect.stringMatching(/S/) }
+					? { status: "unknown", message: expect.stringMatching(/\S/) }
 					: { status: "conflict", revision: graph.revision },
 			);
 			expect(session.read()).toBe(closed);
 			expect(closed.graph).toBe(graph);
 			expect(notified).toBe(0);
+		});
+	for (const write of ["commit", "undo", "Code"] as const)
+		it(`${name}: reports a write as saved when a subscriber closes on hearing of it (${write})`, async (test) => {
+			const { session, edit, code } = await open();
+			const { source } = session;
+			if (write === "Code" && (!source || !code))
+				return test.skip("This backend has no Code.");
+			await session.commit(edit());
+			const { graph } = session.read();
+			const change = edit();
+			if (write === "Code") source?.change(code?.()[0] ?? "");
+			session.subscribe(() => {
+				if (session.read().graph.revision > graph.revision) session.close();
+			});
+			const result =
+				write === "commit"
+					? await session.commit(change)
+					: write === "undo"
+						? await session.undo()
+						: await source?.submit();
+			expect(session.read().connection).toBe("closed");
+			// Nothing else can tell the caller that the project did change.
+			expect(result).toMatchObject({
+				status: "committed",
+				revision: session.read().graph.revision,
+			});
 		});
 	it(`${name}: releases its backend once`, async (test) => {
 		const { session, released } = await open();
