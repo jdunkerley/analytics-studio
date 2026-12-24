@@ -663,7 +663,13 @@ test("source discovery follows imported public modules and types to their own st
 		module: "Standard.Base.Data",
 		selfType: "Standard.Base.Data",
 		name: "read",
-		arguments: [],
+		arguments: [
+			{
+				name: "path",
+				reprType:
+					"Standard.Base.Data.Text.Text | Standard.Base.System.File.File",
+			},
+		],
 	};
 	const file = {
 		...read,
@@ -707,6 +713,12 @@ test("source discovery follows imported public modules and types to their own st
 		["Data.read", "File.new"],
 	);
 	assert.ok(pick().every((d) => !d.unavailable));
+	assert.equal(pick()[0].arguments[0]?.file?.accept, ".csv");
+	// The same types can mean a folder, which a chosen file can never be.
+	const label = read.arguments[0].name;
+	read.arguments[0].name = "directory";
+	assert.equal(pick()[0].arguments[0]?.file, undefined);
+	read.arguments[0].name = label;
 	assert.deepEqual(
 		pick({ text: "File.new" }).filter((d) => d.label === "File.new"),
 		[],

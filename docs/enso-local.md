@@ -88,6 +88,40 @@ re-exported types, such as **File.new**, need the wildcard import
 when that name is the module that defines them, as with **Data**. Hiding any
 name from a wildcard leaves out all of that library's sources.
 A File card shows its path.
+
+To load your own data, choose **Add source → Data.read → Choose CSV**. Studio
+copies the file into the temporary project when the card is submitted.
+**Replace CSV** keeps the previous copy for Undo. **Expression** still accepts
+a typed path, which Enso reads in place. The picker accepts UTF-8 files with
+unique headers, up to 5 MiB, 50 columns and 10,000 data rows. A project holds
+up to 64 copies or 20 MiB, including undo history. The copies go only to the
+local Studio server, and any code in the project can read them. Reopening
+through **File** in the same tab restores them while that server runs. You
+cannot get them back after the server restarts or the tab closes, so keep
+your originals. The server can hold them in memory until it stops, even
+after the tab closes. A chosen file needs the sample's wildcard
+`Standard.Base` import. Code that works out a path from `enso_project`
+keeps every copy in the project, because Studio cannot tell which it reads.
+Those copies count towards the limits until that code is removed and the
+project is reopened through **File**.
+
+To start without the sample, choose **File → Blank Enso project**. It opens
+with no cards and keeps its history and CSV copies separate from **Enso
+tables**. Switching away and back in the same tab restores confirmed work
+and starts a new undo history.
+
+To join and filter two CSVs, load each one as above and name the cards
+**orders** and **products**. Use the **+** on **orders** to add **join** and
+choose **products** for **right**. On the join card choose **+ → on**, select
+**Equals**, pick the key from each table and click **Apply**. Then add
+**filter** from the join, choose a column and use **+ → filter** to pick a
+condition such as **Greater**. Apply or cancel a condition before editing
+another argument. Escape also cancels it. **Other choices and expression**
+keeps the plain field available. Comparing with typed text, a date or a
+true or false value still needs an expression, for example
+`..Equal "Coffee"`. So do several join keys and combined conditions.
+On cards that were already open, use **Load choices** first.
+
 Choose **zip** from the output **+** on **trips**. Its card appears
 with the receiver connected and **right** empty. Add **drop** from **trips**,
 then drag the output **+** on **drop** onto **right** or choose it from
@@ -112,8 +146,9 @@ recomputes a slow saved module at startup. If that module no longer runs,
 Studio shows the last Code the server saved so you can copy it. This never
 runs it and includes an edit whose reply was lost. If the server cannot be
 reached, Studio shows the last Code this page received. Copy it before you
-retry, because a restarted server opens the sample instead. Reload the page
-to reset to the sample and lose the temporary edits.
+retry, because a restarted server opens the sample, or an empty blank
+project, instead. Reloading the page does the same and loses the temporary
+edits.
 Run the editing scenario with
 `pnpm exec playwright test e2e/enso.spec.ts -g "live editing"` with all
 three variables set. Unset `STUDIO_ENSO_EDIT` for the preview suite.

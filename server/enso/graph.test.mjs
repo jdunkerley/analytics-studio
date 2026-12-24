@@ -909,3 +909,27 @@ test(
 		}
 	},
 );
+
+test(
+	"blank project accepts the first source and preserves the result on replay",
+	real,
+	async () => {
+		const { executionSource } = await import("./graph.mjs");
+		const initial = await trackSource(
+			"from Standard.Base import all\nfrom Standard.Table import all\n\nmain =\n    Nothing\n",
+		);
+		const empty = await projectGraph(await executionSource(initial), identity);
+		assert.deepEqual(empty.nodes, []);
+		assert.ok(empty.resultId);
+		const added = await editSource(
+			initial,
+			{ kind: "create", name: "ages", values: ['[["Age", [21, 22]]]'] },
+			tablePlan,
+		);
+		assert.deepEqual(
+			(await projectGraph(added, identity)).nodes.map((n) => n.name),
+			["ages"],
+		);
+		assert.match(added, /ages = Table.new .*\n {4}Nothing/);
+	},
+);

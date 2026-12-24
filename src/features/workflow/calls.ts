@@ -52,6 +52,7 @@ export function useCalls(
 	const [created, setCreated] = useState<
 		ReadonlyMap<string, Call["liveChoices"]>
 	>(() => new Map());
+	const [editingCondition, setEditingCondition] = useState<string>();
 	const {
 		pending: pendingId,
 		drafts,
@@ -211,12 +212,15 @@ export function useCalls(
 							: undefined,
 						values: c.values,
 					};
-					const edit = request(
-						graph,
-						c.existing
-							? { kind: "configure", nodeId: c.id, ...args }
-							: { kind: "create", name: c.name, ...args },
-					);
+					const edit = {
+						...request(
+							graph,
+							c.existing
+								? { kind: "configure", nodeId: c.id, ...args }
+								: { kind: "create", name: c.name, ...args },
+						),
+						...(c.attachment && { attachment: c.attachment }),
+					};
 					const preview = writer.previewGraphEdit(edit);
 					if (preview.status === "unchanged") {
 						return;
@@ -253,7 +257,8 @@ export function useCalls(
 		void update({ ...c, submitAfterRefresh: false });
 	});
 	useEffect(() => {
-		if (!graph || blocked) return;
+		// A queued edit would interrupt a condition that is still being built.
+		if (!graph || blocked || editingCondition) return;
 		const ready = drafts.find(
 			(c) =>
 				c.submitAfterRefresh &&
@@ -263,7 +268,7 @@ export function useCalls(
 				(local || immediate || c.choiceGraph === graph),
 		);
 		if (ready) resume(ready);
-	}, [drafts, graph, blocked, local, immediate]);
+	}, [drafts, graph, blocked, editingCondition, local, immediate]);
 	function start(op: Choice) {
 		const id = crypto.randomUUID();
 		const { name, values } = startCall(
@@ -281,10 +286,16 @@ export function useCalls(
 			choiceGraph: graph,
 		});
 	}
-	function change(c: Call, index: number, v: string, live = false) {
+	function change(
+		c: Call,
+		index: number,
+		v: string,
+		live = false,
+		file?: File,
+	) {
 		if (c.stale) return;
 		const values = bindArgument(c.op, c.values, index, v, c.choiceGraph, c.id);
-		if (c.values[index] === values[index]) {
+		if (!file && c.values[index] === values[index]) {
 			if (c.error && graph && !blocked && canRetry(c, graph)) {
 				// Unchanged values run once more, not on every Enter.
 				retry.delete(c.values);
@@ -315,6 +326,11 @@ export function useCalls(
 		void update({
 			...c,
 			liveChoices,
+			attachment: file
+				? { file, index }
+				: c.attachment?.index === index
+					? undefined
+					: c.attachment,
 			error: undefined,
 			ports,
 			values,
@@ -407,6 +423,8 @@ export function useCalls(
 		setWirePending,
 		inlineEdits,
 		trackInline,
+		editingCondition,
+		setEditingCondition,
 		controlVersion,
 		created,
 		controlDiscovery: writer && graph ? discovery : undefined,

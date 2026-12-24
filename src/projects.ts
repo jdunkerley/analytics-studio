@@ -13,8 +13,10 @@ import type {
 } from "@analytics-studio/sdk";
 import { SourceConflict } from "@analytics-studio/sdk";
 import { ensoInteger, validateAppend } from "./enso-append";
+import { conditions } from "./enso-conditions";
 import { ensoRequestLimit } from "./enso-transport";
 import { planWire } from "./enso-wires";
+import { inputLimit } from "./import-table";
 export interface Project
 	extends WorkflowClient,
 		GraphEditor,
@@ -39,22 +41,26 @@ export interface Provider {
 // Project identity survives File switches, while each connection has its own owner.
 let closing: Promise<void> = Promise.resolve();
 let retryClose: (() => Promise<void>) | undefined;
-let projectKey: string | undefined;
-// A write can checkpoint code even if its response never reaches the page.
-let mayHaveSavedCode = false;
-// Keep edited code readable if the project cannot run again.
-let lastConfirmed: WorkflowSnapshot | undefined;
+const tables = {
+	label: "Enso tables",
+	key: undefined as string | undefined,
+	// A write can checkpoint code even if its response never reaches the page.
+	mayHaveSavedCode: false,
+	// Keep edited code readable if the project cannot run again.
+	lastConfirmed: undefined as WorkflowSnapshot | undefined,
+};
+const blank = { ...tables, label: "Blank Enso project" };
 const oversized = {
 	status: "rejected",
 	message:
 		"Edit too large. Shorten the edit and try again (64 KiB request limit).",
 };
-function localProject(onLost?: () => void): Project {
+function localProject(onLost?: () => void, project = tables): Project {
 	let stale = false;
 	const activeRequests = new AbortController();
 	let timer: ReturnType<typeof setTimeout> | undefined;
-	projectKey ??= crypto.randomUUID();
-	const key = projectKey;
+	project.key ??= crypto.randomUUID();
+	const key = project.key;
 	const token = crypto.randomUUID();
 	async function request(
 		method:
@@ -69,7 +75,9 @@ function localProject(onLost?: () => void): Project {
 		body: unknown = {},
 		signal?: AbortSignal,
 	) {
-		const json = JSON.stringify(body);
+		const fileBody =
+			method === "commit" && body instanceof Blob ? body : undefined;
+		const json = fileBody ? "" : JSON.stringify(body);
 		if (
 			method === "discover" &&
 			new TextEncoder().encode(json).length > ensoRequestLimit
@@ -79,15 +87,17 @@ function localProject(onLost?: () => void): Project {
 				message: "That search is too large. Shorten it and try again.",
 			};
 		if (method === "commit" && graph.capabilities.editSource)
-			mayHaveSavedCode = true;
+			project.mayHaveSavedCode = true;
 		const response = await fetch("/api/studio/" + method, {
 			method: "POST",
 			headers: {
-				"Content-Type": "application/json",
+				"Content-Type": fileBody
+					? "application/octet-stream"
+					: "application/json",
 				"X-Studio-Session": token,
 				"X-Studio-Project": key,
 			},
-			body: json,
+			body: fileBody ?? json,
 			keepalive: method === "close",
 			signal:
 				method === "status" || method === "source"
@@ -155,7 +165,9 @@ function localProject(onLost?: () => void): Project {
 				onLost?.();
 			}
 			throw Error(
-				"Connection lost. Switch projects and reopen Enso tables from File.",
+				"Connection lost. Switch projects and reopen " +
+					project.label +
+					" from File.",
 			);
 		}
 	}
@@ -239,7 +251,7 @@ function localProject(onLost?: () => void): Project {
 	}) {
 		menus.clear();
 		({ graph, snapshot, canUndo, canRedo, historyPosition = 0 } = data);
-		if (graph.capabilities.editSource) lastConfirmed = snapshot;
+		if (graph.capabilities.editSource) project.lastConfirmed = snapshot;
 		state = {
 			snapshot,
 			source: snapshot.source,
@@ -253,15 +265,15 @@ function localProject(onLost?: () => void): Project {
 	// The server can save an edit whose reply never arrived. Read its Code
 	// without running it so a failed reopen shows the newest saved version.
 	async function recoverSource() {
-		if (closed || !mayHaveSavedCode) return;
+		if (closed || !project.mayHaveSavedCode) return;
 		try {
 			const { source } = await request("source");
 			if (
 				!closed &&
 				typeof source === "string" &&
-				source !== lastConfirmed?.source
+				source !== project.lastConfirmed?.source
 			)
-				lastConfirmed = { source, steps: [], logs: [] };
+				project.lastConfirmed = { source, steps: [], logs: [] };
 		} catch {
 			// Keep the last Code confirmed in this page.
 		}
@@ -435,10 +447,10 @@ function localProject(onLost?: () => void): Project {
 			try {
 				if (!closed && retryClose) await retryClose();
 				if (closed) throw Error("Project closed.");
-				if (mayHaveSavedCode && !authorize())
+				if (project.mayHaveSavedCode && !authorize())
 					throw Error("Execution cancelled.");
 				opening = true;
-				data = await send("open");
+				data = await send("open", project === blank ? { blank: true } : {});
 			} catch (error) {
 				await recoverSource();
 				throw error;
@@ -557,7 +569,45 @@ function localProject(onLost?: () => void): Project {
 				affected: [],
 			};
 		},
-		commitGraphEdit: commit,
+		async commitGraphEdit(edit) {
+			if (!edit.attachment) return commit(edit);
+			if (
+				edit.graphId !== graph.graphId ||
+				edit.baseRevision !== graph.revision
+			)
+				return { status: "conflict", revision: graph.revision };
+			if (!graph.capabilities.editSource)
+				return { status: "rejected", message: "File selection unavailable." };
+			const {
+				attachment: { index, file },
+				...command
+			} = edit;
+			const header = JSON.stringify({ edit: command, index, name: file.name });
+			if (new TextEncoder().encode(header).length > ensoRequestLimit)
+				return oversized;
+			if (file.size > inputLimit)
+				return {
+					status: "rejected",
+					message: "Choose a CSV file up to 5 MiB.",
+				};
+			if (!authorize())
+				return { status: "rejected", message: "Execution cancelled." };
+			let bytes: ArrayBuffer;
+			try {
+				bytes = await file.arrayBuffer();
+			} catch {
+				return {
+					status: "rejected",
+					message: "Could not read that file. Choose it again.",
+				};
+			}
+			if (
+				edit.graphId !== graph.graphId ||
+				edit.baseRevision !== graph.revision
+			)
+				return { status: "conflict", revision: graph.revision };
+			return commit(new Blob([header + "\n", bytes]));
+		},
 		discovery: {
 			controlUpdates: {
 				read: () => controlVersion,
@@ -568,6 +618,7 @@ function localProject(onLost?: () => void): Project {
 					};
 				},
 			},
+			argumentForm: conditions,
 			get automaticControls() {
 				return trusted;
 			},
@@ -612,9 +663,18 @@ function localProject(onLost?: () => void): Project {
 export const providers: Record<string, Provider> = import.meta.env.STUDIO_LOCAL
 	? {
 			enso: {
-				label: "Enso tables",
-				connect: localProject,
-				lastConfirmed: () => lastConfirmed,
+				label: tables.label,
+				connect: (lost?: () => void) => localProject(lost, tables),
+				lastConfirmed: () => tables.lastConfirmed,
 			},
+			...(import.meta.env.STUDIO_BLANK
+				? {
+						blank: {
+							label: blank.label,
+							connect: (lost?: () => void) => localProject(lost, blank),
+							lastConfirmed: () => blank.lastConfirmed,
+						},
+					}
+				: {}),
 		}
 	: {};

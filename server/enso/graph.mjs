@@ -297,9 +297,10 @@ function editableBlock({ ast, root }) {
 	)
 		throw Error("Expected a single main block.");
 	const statements = [...main.body.statements()];
+	const result = statements.pop();
 	if (
-		!(statements.pop() instanceof ast.ExpressionStatement) ||
-		!statements.length
+		!(result instanceof ast.ExpressionStatement) ||
+		(!statements.length && result.expression.code() !== "Nothing")
 	)
 		throw Error("Expected bindings followed by a result.");
 	const bindings = new Map();

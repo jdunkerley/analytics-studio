@@ -146,3 +146,28 @@ test("project creation has no pipes for helpers to hold after launcher exit", as
 	assert.deepEqual(pipes, [false, false, false]);
 	assert.equal(error, deadline.signal.reason);
 });
+
+test("blank menu is available only for editable loopback development", () => {
+	const plugin = config.plugins.find((entry) => entry.name === "studio-local");
+	const previous = process.env.STUDIO_ENSO_EDIT;
+	try {
+		const enabled = (
+			host = "127.0.0.1",
+			command = "serve",
+			isPreview = false,
+		) =>
+			plugin.config({ server: { host } }, { command, isPreview }).define[
+				"import.meta.env.STUDIO_BLANK"
+			];
+		delete process.env.STUDIO_ENSO_EDIT;
+		assert.equal(enabled(), "false");
+		process.env.STUDIO_ENSO_EDIT = "1";
+		assert.equal(enabled(), "true");
+		assert.equal(enabled("localhost"), "false");
+		assert.equal(enabled(undefined, "build"), "false");
+		assert.equal(enabled(undefined, "serve", true), "false");
+	} finally {
+		if (previous === undefined) delete process.env.STUDIO_ENSO_EDIT;
+		else process.env.STUDIO_ENSO_EDIT = previous;
+	}
+});

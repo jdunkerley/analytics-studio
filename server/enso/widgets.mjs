@@ -49,8 +49,32 @@ const tooMany = "Too many choices to list. Type a value instead.";
 const replyLimit = 2_000_000;
 // The JSON around the label and the value of one choice.
 const choiceOverhead = 42;
-// Cards have no control for the others, so there is nothing to explain.
-const shownWidgets = new Set(["Single_Choice", "Column_Name"]);
+function takesParameters(values, depth = 0) {
+	return (
+		depth <= 12 &&
+		Array.isArray(values) &&
+		values.some(
+			(c) => c?.parameters?.length > 0 || takesParameters(c?.value, depth + 1),
+		)
+	);
+}
+/** Cards have no control for the others, so there is nothing to explain. */
+function shownOnCards(raw) {
+	switch (raw?.constructor) {
+		case "Single_Choice":
+		case "Column_Name":
+			return true;
+		case "Order_By":
+			return !raw.name_only;
+		case "Vector_Editor":
+			// A list becomes a condition when its choices take parameters.
+			return (
+				raw.item_editor?.constructor === "Single_Choice" &&
+				takesParameters(raw.item_editor.values)
+			);
+	}
+	return false;
+}
 /**
  * Newer replies name columns once, so a small reply can expand without limit.
  * Check the least they can take before building anything from them.
@@ -302,7 +326,7 @@ function argument(name, result, depth, context) {
 	} catch (error) {
 		if (depth && error.tooMany) throw error;
 		if (!error.tooMany) answer.message = "This argument editor is unavailable.";
-		else if (shownWidgets.has(result.widget.constructor)) {
+		else if (shownOnCards(result.widget)) {
 			answer.message = tooMany;
 			answer.retryable = false;
 		}
@@ -353,7 +377,7 @@ function decodeArguments(raw, types = new Map()) {
 	if (!Array.isArray(entries)) throw Error("Invalid widget response.");
 	const named = entries.filter(namedPair).map(([name, entry]) => {
 		const w = legacy ? { widget: entry } : entry;
-		return { name, w, shown: shownWidgets.has(w?.widget?.constructor) };
+		return { name, w, shown: shownOnCards(w?.widget) };
 	});
 	return chargeAll(named, budget, ({ name, w }) => {
 		const before = budget.reply;
@@ -451,6 +475,52 @@ function pauses(signal) {
 		signal?.throwIfAborted();
 	};
 }
+// Pickers and conditions usually repeat the same columns, so check each value once.
+function choiceWriter(ast, bindings, signal) {
+	const scopes = new Map();
+	const pause = pauses(signal);
+	return (kind, feeds) => {
+		const scope = JSON.stringify([kind, feeds]);
+		if (!scopes.has(scope)) scopes.set(scope, new Map());
+		const known = scopes.get(scope);
+		function check(raw) {
+			try {
+				const token = kind === "expression" ? checkedText(raw) : raw;
+				const value = ast.parseExpression(token);
+				if (value?.code() !== token) return;
+				if (kind === "expression") {
+					validateChoice(ast, value, bindings, feeds);
+					return argumentCode(ast, value, token);
+				}
+				const literal = textArgument(ast, value);
+				if (literal) return JSON.stringify(literal.text);
+			} catch {
+				// Leave out a choice that cannot be written back as this argument.
+			}
+		}
+		return async (raw) => {
+			if (!known.has(raw)) {
+				await pause();
+				known.set(raw, check(raw));
+			}
+			return known.get(raw);
+		};
+	};
+}
+async function validateOptions(editor, writer, kind, feeds) {
+	const write = writer(kind, feeds);
+	const kept = [];
+	for (const choice of editor.choices) {
+		const value = await write(choice.value);
+		if (value === undefined) continue;
+		if (kind === "expression")
+			for (const { editor: nested } of choice.parameters)
+				if (nested?.kind === "single")
+					await validateOptions(nested, writer, "expression", []);
+		kept.push({ ...choice, value });
+	}
+	editor.choices = kept;
+}
 export async function decodeCallWidgets(
 	raw,
 	descriptor,
@@ -461,12 +531,22 @@ export async function decodeCallWidgets(
 		raw,
 		new Map(descriptor.arguments.map((a) => [a.label, a.type])),
 	);
-	// Several pickers usually list the same columns, so check each value once.
-	const checked = new Map();
-	const pause = pauses(signal);
+	let writer;
+	const loadWriter = async () => {
+		writer ??= choiceWriter((await loadTooling()).ast, bindings, signal);
+	};
 	for (const { arg: field } of decoded) {
 		const arg = descriptor.arguments.find((a) => a.label === field.name);
-		if (!arg || field.editor?.kind !== "single") continue;
+		if (!arg) continue;
+		if (
+			arg.editor === "expression" &&
+			field.editor?.kind === "list" &&
+			field.editor.item?.kind === "single"
+		) {
+			await loadWriter();
+			await validateOptions(field.editor.item, writer, "expression", []);
+		}
+		if (field.editor?.kind !== "single") continue;
 		if (arg.widget === "integer" || arg.widget === "float") {
 			field.editor.choices = field.editor.choices.flatMap((choice) => {
 				const numeric = { ...arg, feeds: [] };
@@ -476,35 +556,8 @@ export async function decodeCallWidgets(
 			continue;
 		}
 		if (arg.editor !== "text" && arg.editor !== "expression") continue;
-		const { ast } = await loadTooling();
-		const scope = JSON.stringify([arg.editor, arg.feeds]);
-		if (!checked.has(scope)) checked.set(scope, new Map());
-		const known = checked.get(scope);
-		function writable(raw) {
-			try {
-				const token = arg.editor === "expression" ? checkedText(raw) : raw;
-				const value = ast.parseExpression(token);
-				if (value?.code() !== token) return;
-				if (arg.editor === "expression") {
-					validateChoice(ast, value, bindings, arg.feeds);
-					return argumentCode(ast, value, token);
-				}
-				const literal = textArgument(ast, value);
-				if (literal) return JSON.stringify(literal.text);
-			} catch {
-				// Leave out a choice that cannot be written back as this argument.
-			}
-		}
-		const kept = [];
-		for (const choice of field.editor.choices) {
-			if (!known.has(choice.value)) {
-				await pause();
-				known.set(choice.value, writable(choice.value));
-			}
-			const value = known.get(choice.value);
-			if (value !== undefined) kept.push({ ...choice, value });
-		}
-		field.editor.choices = kept;
+		await loadWriter();
+		await validateOptions(field.editor, writer, arg.editor, arg.feeds);
 	}
 	// Writing a choice back can add to it, such as with parentheses.
 	return chargeAll(decoded, { reply: replyLimit }, ({ arg }) => arg).map(
