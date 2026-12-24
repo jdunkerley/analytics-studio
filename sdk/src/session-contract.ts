@@ -45,6 +45,30 @@ export function readingContract(name: string, create: Open<SessionCore>) {
 		])
 			expect(await session.discover(stale)).toEqual({ kind: "conflict" });
 	});
+	it(`${name}: refuses live choices against another revision and after closing`, async (test) => {
+		const session = await open();
+		const { graph, authorized } = session.read();
+		const producer = graph.nodes.flatMap(({ id, outputs }) =>
+			outputs.map((port) => ({ nodeId: id, portId: port.id })),
+		)[0];
+		if (!session.controls || !producer)
+			return test.skip("This backend looks up no live choices.");
+		const query = (revision: number) => ({
+			graphId: graph.graphId,
+			revision,
+			context: { kind: "append" as const, producer },
+			controls: { key: "any", feeds: [] },
+		});
+		expect(await session.controls(query(graph.revision + 1))).toEqual({
+			kind: "conflict",
+		});
+		// Knowing that a query is stale must not lead to a question about running code.
+		expect(session.read().authorized).toBe(authorized);
+		session.close();
+		expect(await session.controls(query(graph.revision))).toEqual({
+			kind: "conflict",
+		});
+	});
 	it(`${name}: resolves discovery that is under way when the session closes`, async () => {
 		const session = await open();
 		const { graphId, revision } = session.read().graph;

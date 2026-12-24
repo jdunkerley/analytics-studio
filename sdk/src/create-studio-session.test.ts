@@ -169,6 +169,25 @@ it("refuses undo while a call is running", async () => {
 	expect(await id).toBe(session.read().graph.nodes[0]?.id);
 	expect(canEdit(session.read())).toBe(true);
 });
+it("offers the backend's live choices", async () => {
+	const form = { choices: [], encode: () => undefined };
+	const { session } = open(() => ({
+		controls: async () => ({ kind: "controls", arguments: [] }),
+		argumentForm: () => form,
+	}));
+	const query = {
+		graphId: "structured",
+		revision: 0,
+		context: { kind: "append", producer: { nodeId: "n", portId: "out" } },
+		controls: { key: "take", feeds: [] },
+	} as const;
+	expect(await session.controls?.(query)).toEqual({
+		kind: "controls",
+		arguments: [],
+	});
+	expect(session.argumentForm?.({ kind: "text" }, "")).toBe(form);
+	expect(open().session).not.toHaveProperty("controls");
+});
 it("changes nothing after closing, whatever the calls were waiting for", async () => {
 	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 	onTestFinished(() => {

@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import { EventEmitter } from "node:events";
 import {
+	type ArgumentControl,
 	type ComponentDescriptor,
 	type GraphEdit,
 	type GraphNode,
@@ -18,12 +19,15 @@ import {
 // stacks, reply shapes, history conflicts, status refresh and the loop that attaches
 // arguments and compatible sources to cards. The shape of a call is copied from
 // server/enso/graph.mjs, which needs the Enso parser.
-// It does not simulate a rollback that fails (HTTP 503), stored files or suggestions
-// that change. Its control version is therefore constant, and a query for live argument
-// choices is answered with none. Its logs are always empty, as the server's are, so
+// Live argument choices also go through the server's own code. Only the engine's answer
+// is simulated: none, unless a test offers some. A test that refreshes the suggestions
+// gets a new control version and the same suggestions.
+// It does not simulate a rollback that fails (HTTP 503) or stored files. Its logs are always empty, as the server's are, so
 // log assertions prove nothing here.
 // @ts-expect-error The server is plain JavaScript.
 import { discover, plan } from "../../server/enso/commands.mjs";
+// @ts-expect-error The server is plain JavaScript.
+import { controlQueries } from "../../server/enso/controls.mjs";
 // @ts-expect-error The server is plain JavaScript.
 import { callChoices, wireSources } from "../../server/enso/discovery.mjs";
 // @ts-expect-error The server is plain JavaScript.
@@ -413,11 +417,12 @@ function openProject(
 	editable: boolean,
 	initial: string,
 	evaluate: () => Promise<void>,
+	widgets: () => readonly ArgumentControl[],
 ) {
 	let count = 0;
 	const next = () => "node-" + ++count;
 	const graphId = crypto.randomUUID();
-	const session = { snapshot: suggestions };
+	const session = { snapshot: suggestions, controlVersion: "1" };
 	function project(
 		source: string,
 		bindings: readonly Binding[],
@@ -524,10 +529,15 @@ function openProject(
 	const future: (typeof state)[] = [];
 	let busy = false;
 	let refreshed = false;
+	const live = controlQueries(
+		session,
+		{ widgets: async () => widgets() },
+		() => state.graph,
+	);
 	const reply = () => ({
 		graph: state.graph,
 		snapshot: state.snapshot,
-		controlVersion: "1",
+		controlVersion: session.controlVersion,
 		historyPosition: past.length,
 		canUndo: past.length > 0,
 		canRedo: future.length > 0,
@@ -538,7 +548,9 @@ function openProject(
 	}
 	return {
 		disconnected: false,
-		controlVersion: "1",
+		get controlVersion() {
+			return session.controlVersion;
+		},
 		read: reply,
 		status({ revision }: { revision?: number }) {
 			if (!refreshed || busy || revision !== state.graph.revision) return;
@@ -548,12 +560,16 @@ function openProject(
 		},
 		refresh() {
 			refreshed = true;
+			session.controlVersion = String(Number(session.controlVersion) + 1);
 		},
-		discover(query: { controls?: unknown; search?: unknown }) {
+		discover(
+			query: { controls?: unknown; search?: unknown },
+			signal?: AbortSignal,
+		) {
 			if (query.controls)
 				return busy || !editable
 					? { kind: "unavailable", message: "Controls unavailable." }
-					: { kind: "controls", arguments: [] };
+					: live.read(query, signal);
 			const result = discover(session, state.graph, query);
 			if (result.kind === "components" && !query.search)
 				result.version = suggestions.currentVersion;
@@ -697,13 +713,19 @@ export function ensoDouble({ editable = true, source = opened } = {}) {
 		new Promise<never>((_, reject) => {
 			drop = () => reject(new TypeError("Failed to fetch"));
 		});
+	let offered: readonly ArgumentControl[] = [];
 	let project: ReturnType<typeof openProject> | undefined;
 	async function start() {
-		project = openProject(editable, source, async () => {
-			const wait = gate;
-			gate = undefined;
-			await wait;
-		});
+		project = openProject(
+			editable,
+			source,
+			async () => {
+				const wait = gate;
+				gate = undefined;
+				await wait;
+			},
+			() => offered,
+		);
 		return project;
 	}
 	// The blank project opens with the same sample as the other one.
@@ -754,6 +776,10 @@ export function ensoDouble({ editable = true, source = opened } = {}) {
 		/** The engine stops, so the server ends the session on the next request. */
 		disconnect() {
 			if (project) project.disconnected = true;
+		},
+		/** What the engine answers when asked for live argument choices from now on. */
+		offer(controls: readonly ArgumentControl[]) {
+			offered = controls;
 		},
 		/** Suggestions changed, so the next status check carries new controls. */
 		refresh: () => project?.refresh(),

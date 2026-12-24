@@ -1,7 +1,10 @@
 import type { CallChoice, CallDraft } from "./calls";
 import type {
+	ControlRequest,
+	ControlResult,
 	DiscoveryRequest,
 	DiscoveryResult,
+	GraphDiscovery,
 	TargetChoice,
 } from "./discovery";
 import type { ArgumentFile, EditPreview, EditResult, GraphEdit } from "./edits";
@@ -93,6 +96,9 @@ export interface SessionState {
 	readonly connection: "open" | "lost" | "closed";
 	/** Whether the user has agreed to run code. Present only when the session has consent. */
 	readonly authorized?: boolean;
+	/** Changes when live choices have to be asked for again. It can change without a new
+	 * revision. Present only when the session has `controls`. */
+	readonly controlVersion?: string;
 	readonly history: {
 		readonly position: number;
 		readonly canUndo: boolean;
@@ -109,6 +115,7 @@ export interface SessionCore {
 	 * if that ended it. Otherwise it stays open and the query can be sent again. */
 	discover(request: DiscoveryRequest): Promise<DiscoveryResult>;
 	preview(edit: GraphEdit): Promise<EditPreview>;
+	/** Refuses whatever `preview` refuses, for the same reason, and sends nothing. */
 	commit(edit: GraphEdit): Promise<EditResult>;
 	undo(): Promise<EditResult>;
 	redo(): Promise<EditResult>;
@@ -118,6 +125,15 @@ export interface SessionCore {
 		/** Ask the user unless they have already agreed. The answer appears in the state. */
 		authorize(): boolean;
 	};
+	/** Look up live choices for the arguments of a card. This can run the user's code, so
+	 * ask on a user action, or unprompted unless `read().authorized` is false. May reject
+	 * like `discover`, and when the caller aborts it. */
+	controls?(
+		request: ControlRequest,
+		signal?: Parameters<NonNullable<GraphDiscovery["controls"]>>[1],
+	): Promise<ControlResult>;
+	/** Map a nested editor from `controls` to a form. Runs nothing. */
+	argumentForm?: GraphDiscovery["argumentForm"];
 	close(): void;
 }
 

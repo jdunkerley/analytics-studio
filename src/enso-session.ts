@@ -154,7 +154,10 @@ function present(
 			draft: draft(),
 			pending: closed() ? undefined : pending,
 			connection,
-			...(editable && { authorized: project.consent?.authorized === true }),
+			...(editable && {
+				authorized: project.consent?.authorized === true,
+				controlVersion: project.discovery.controlUpdates?.read(),
+			}),
 		});
 	let state = snapshot();
 	const listeners = new Set<() => void>();
@@ -182,6 +185,9 @@ function present(
 		if (sameDraft(state.draft, draft())) return;
 		publish();
 	});
+	const leaveControls = editable
+		? project.discovery.controlUpdates?.subscribe(publish)
+		: undefined;
 	onLost(() => {
 		if (closed()) return;
 		connection = "lost";
@@ -272,7 +278,26 @@ function present(
 			if (!closed() && state.draft) drafts.discard();
 		},
 	};
+	const { controls } = project.discovery;
 	return {
+		...(editable &&
+			controls && {
+				async controls(request, signal) {
+					if (closed()) return { kind: "conflict" };
+					if (connection === "lost") return { kind: "unavailable", ...lost };
+					// Asking can also ask for consent.
+					const before = state.authorized;
+					const answer = controls(request, signal);
+					if (before !== (project.consent?.authorized === true)) publish();
+					try {
+						return await answer;
+					} catch (error) {
+						if (closed()) return { kind: "conflict" };
+						throw error;
+					}
+				},
+				argumentForm: project.discovery.argumentForm,
+			}),
 		...(editable && {
 			source,
 			consent: {
@@ -341,6 +366,7 @@ function present(
 			connection = "closed";
 			leaveProject();
 			leaveDrafts();
+			leaveControls?.();
 			listeners.clear();
 			state = snapshot();
 			project.close();

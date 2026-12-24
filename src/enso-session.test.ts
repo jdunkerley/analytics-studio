@@ -515,6 +515,79 @@ it("follows refreshed controls at the same revision", async () => {
 		{ method: "status", body: { revision: 0 } },
 	]);
 });
+/** A query for the live choices of a new `take` on the first table. */
+async function takeQuery(session: SessionCore) {
+	const { graphId, revision } = session.read().graph;
+	const producer = { nodeId: "node-1", portId: "result" };
+	const context = { kind: "append", producer } as const;
+	const found = await session.discover({ graphId, revision, context });
+	const take =
+		found.kind === "components" &&
+		found.components.find((c) => c.name === "take");
+	if (!take) throw Error("Expected take.");
+	const controls = { key: take.key, draftName: "take", feeds: [] };
+	return { graphId, revision, context, controls };
+}
+const one = {
+	name: "range",
+	editor: {
+		kind: "single",
+		choices: [{ label: "One", value: "1", parameters: [] }],
+	},
+} as const;
+it("looks up live choices once the user agrees to run code, and says that they did", async () => {
+	const { session, server, confirm } = await open();
+	server.offer([one]);
+	const query = await takeQuery(session);
+	const ask = () => session.controls?.(query);
+	confirm.mockReturnValueOnce(false);
+	expect(await ask()).toMatchObject({ kind: "unavailable" });
+	expect(session.read().authorized).toBe(false);
+	let notified = 0;
+	session.subscribe(() => notified++);
+	expect(await ask()).toEqual({ kind: "controls", arguments: [one] });
+	expect(session.read().authorized).toBe(true);
+	expect(notified).toBe(1);
+});
+it("offers no live choices in the restricted preview", async () => {
+	const { session } = await open({ editable: false });
+	expect(session.controls).toBeUndefined();
+	expect(session.argumentForm).toBeUndefined();
+	expect(session.read()).not.toHaveProperty("controlVersion");
+});
+it("announces when live choices must be asked for again", async () => {
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	onTestFinished(() => {
+		vi.useRealTimers();
+	});
+	const { session, server } = await open();
+	const { controlVersion } = session.read();
+	expect(controlVersion).toBeTruthy();
+	const seen: unknown[] = [];
+	session.subscribe(() => seen.push(session.read().controlVersion));
+	server.refresh();
+	await vi.advanceTimersByTimeAsync(5000);
+	await vi.waitFor(() =>
+		expect(session.read().controlVersion).not.toBe(controlVersion),
+	);
+	expect(seen).toContain(session.read().controlVersion);
+});
+it("drops live choices that are outstanding when the session closes", async () => {
+	const { session } = await open();
+	const answer = session.controls?.(await takeQuery(session));
+	session.close();
+	expect(await answer).toEqual({ kind: "conflict" });
+});
+it("explains live choices once the connection is lost", async () => {
+	const { session, server } = await open();
+	const query = await takeQuery(session);
+	server.disconnect();
+	await session.commit(request(session, rename("orders")));
+	expect(await session.controls?.(query)).toMatchObject({
+		kind: "unavailable",
+		message: expect.stringMatching(/^Connection lost/),
+	});
+});
 it("submits Code as one announced step with its draft", async () => {
 	const { session, code, server } = await openCode();
 	expect(code.submitDelay).toBe(400);

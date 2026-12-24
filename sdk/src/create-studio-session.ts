@@ -67,6 +67,8 @@ export function createStudioSession(core: SessionCore): StudioSession {
 		calls,
 		...(core.source && { source: core.source }),
 		...(core.consent && { consent: core.consent }),
+		...(core.controls && { controls: core.controls.bind(core) }),
+		...(core.argumentForm && { argumentForm: core.argumentForm.bind(core) }),
 		read: () => state,
 		subscribe(listener) {
 			if (closed()) return () => {};
