@@ -398,9 +398,9 @@ export class IncompleteCalls implements CallActions {
 			return id;
 		}
 		if (!file && card.values[index] === values[index]) {
-			if (this.store.settle(card)) return id;
 			const graph = this.editable();
-			if (!card.error || !graph || !this.canRetry(card, graph)) return id;
+			if (!graph || this.store.settle(card)) return id;
+			if (!card.error || !this.canRetry(card, graph)) return id;
 			// Unchanged values run once more, not on every Enter.
 			this.retry.delete(card.values);
 			return this.update({ ...card, error: undefined });

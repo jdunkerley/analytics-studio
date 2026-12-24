@@ -679,6 +679,21 @@ it("drops an explanation when the card's current value is chosen again", async (
 	expect(calls.read().removed).toEqual([]);
 	expect(edits).toEqual([]);
 });
+it.each<[string, Partial<SessionState>]>([
+	["the connection is lost", { connection: "lost" }],
+	["another write runs", { pending: { kind: "edit" } }],
+	[
+		"Code is a draft",
+		{ draft: { source: "", baseRevision: 0, status: "editing" } },
+	],
+])("keeps an explanation while %s", async (_, blocked) => {
+	const { calls, publish, only } = await explained();
+	publish(blocked);
+	const before = only();
+	await calls.change("other", 1, "inner");
+	expect(calls.cancelArgument("other", 0)).toBeUndefined();
+	expect(only()).toBe(before);
+});
 it("drops an explanation on Escape", async () => {
 	const { calls } = await explained();
 	expect(calls.cancelArgument("other", 0)).toBe("trips");

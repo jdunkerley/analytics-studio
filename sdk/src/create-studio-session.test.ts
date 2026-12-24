@@ -329,18 +329,30 @@ it("offers the backend's live choices", async () => {
 	expect(open().session).not.toHaveProperty("controls");
 });
 it("tells nobody about its calls after closing", async () => {
-	const { session } = open();
+	let answer = () => {};
+	const { session } = open(() => ({
+		commit: () =>
+			new Promise((resolve) => {
+				answer = () => resolve({ status: "rejected", message: "Too late." });
+			}),
+	}));
 	// The actions are the object that announces the calls, although their type hides it.
 	const calls = session.calls as IncompleteCalls;
 	let heard = 0;
 	calls.subscribe(() => heard++);
-	await session.calls.start(choice);
+	const running = session.calls.start({ ...choice, defaults: ["1"] });
 	expect(heard).toBeGreaterThan(0);
+	expect(session.read().calls.pending).toBeDefined();
 	session.close();
 	heard = 0;
 	calls.subscribe(() => heard++);
-	session.calls.discard(session.read().calls.drafts[0]?.id ?? "");
+	answer();
+	await running;
 	expect(heard).toBe(0);
+	expect(session.read().calls).toMatchObject({
+		pending: undefined,
+		drafts: [],
+	});
 });
 it("changes nothing after closing, whatever the calls were waiting for", async () => {
 	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
