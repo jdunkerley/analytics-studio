@@ -1,4 +1,4 @@
-import { StructuredGraph } from "@analytics-studio/sdk";
+import { StructuredGraph, WorkflowSession } from "@analytics-studio/sdk";
 import {
 	act,
 	fireEvent,
@@ -49,6 +49,23 @@ it("shows no recovery Code when the project has never opened", async () => {
 	open(() => undefined);
 	await screen.findByRole("alert");
 	expect(screen.queryByRole("region", { name: "Last saved Code" })).toBeNull();
+});
+it("closes a project that cannot be edited here and says so", async () => {
+	const close = vi.fn();
+	const evaluate = async () => snapshot("");
+	const openSession = async () =>
+		new WorkflowSession(snapshot(""), { evaluate, close });
+	render(
+		<Workspace
+			editable
+			original={snapshot("")}
+			client={{ readWorkflow: async () => snapshot(""), openSession }}
+		/>,
+	);
+	expect((await screen.findByRole("alert")).textContent).toContain(
+		"Could not open this project for editing.",
+	);
+	expect(close).toHaveBeenCalledOnce();
 });
 // jsdom has no layout. CodeMirror measures text ranges during animation frames.
 Object.assign(Range.prototype, {

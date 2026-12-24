@@ -36,10 +36,15 @@ export interface BikeProject {
 	readonly engine: WorkflowSession;
 	readonly session: StudioSession;
 }
-export const bikeProject = (engine: WorkflowSession): BikeProject => ({
-	engine,
-	session: createStudioSession(sourceSession(engine)),
-});
+export function bikeProject(engine: WorkflowSession): BikeProject {
+	try {
+		return { engine, session: createStudioSession(sourceSession(engine)) };
+	} catch (cause) {
+		// An engine without graph editing cannot be shown. Nobody else would close it.
+		engine.close();
+		throw Error("Could not open this project for editing.", { cause });
+	}
+}
 export function Live({
 	project: { engine, session },
 	active,
@@ -58,7 +63,7 @@ export function Live({
 	);
 }
 const example = (snapshot: WorkflowSnapshot) =>
-	readOnlySession("bike-trips", snapshot);
+	readOnlySession(crypto.randomUUID(), snapshot);
 
 interface Connection {
 	readonly project: Project;
@@ -219,7 +224,7 @@ export function Workspace({
 		setBike(next);
 		setGeneration((n) => n + 1);
 	}
-	const [failed, setFailed] = useState(false);
+	const [failure, setFailure] = useState<string>();
 	const [attempt, setAttempt] = useState(0);
 	useEffect(() => {
 		if (editable) setAttempt((current) => current || 1);
@@ -228,6 +233,7 @@ export function Workspace({
 		if (!attempt) return;
 		let disposed = false;
 		async function load() {
+			let reason = "Could not start DuckDB.";
 			try {
 				if (!client.openSession) throw new Error("Editing unavailable");
 				let first = await client.openSession();
@@ -251,14 +257,15 @@ export function Workspace({
 				}
 				if (disposed) first.close();
 				else {
+					reason = "Could not open this project for editing.";
 					active.current = bikeProject(first);
 					setBike(active.current);
 				}
 			} catch {
-				if (!disposed) setFailed(true);
+				if (!disposed) setFailure(reason);
 			}
 		}
-		setFailed(false);
+		setFailure(undefined);
 		void load();
 		return () => {
 			disposed = true;
@@ -307,9 +314,9 @@ export function Workspace({
 							</p>
 						)}
 					</div>
-				) : failed ? (
+				) : failure ? (
 					<div role="alert" className="p-5">
-						Could not start DuckDB.{" "}
+						{failure}{" "}
 						<button
 							type="button"
 							className="disclosure"
