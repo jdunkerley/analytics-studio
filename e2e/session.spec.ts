@@ -523,6 +523,9 @@ const interactions: readonly Interaction[] = [
 			await name.press("Enter");
 			await expect(desk.card("again").getByRole("alert")).toBeVisible();
 			await expect(name).toBeFocused();
+			// Row 12: only an open field fades the names that it keeps from opening.
+			await expect(desk.button(`Rename ${taken}`)).toBeDisabled();
+			await expect(desk.button(`Rename ${taken}`)).toHaveCSS("opacity", "0.45");
 			await name.press("Escape");
 			await desk.button("Rename again").click();
 			await name.fill(taken);
@@ -703,6 +706,13 @@ const interactions: readonly Interaction[] = [
 			await expect(drawer.getByRole("alert")).toBeVisible();
 			await expect(desk.canvas).toHaveAttribute("data-stale", "true");
 			expect(await desk.graph()).toEqual(before);
+			// Row 12: nothing can be edited until Code is fixed, but it can be read.
+			for (const text of await desk.canvas
+				.getByRole("button", { name: /^(Rename|Change expression for) / })
+				.all()) {
+				await expect(text).toBeDisabled();
+				await expect(text).toHaveCSS("opacity", "1");
+			}
 			const status = page
 				.getByRole("status")
 				.filter({ hasText: "Stale results · Esc to restore" });
