@@ -714,3 +714,53 @@ test("a condition list too long to send explains itself on the card", async () =
 	assert.equal(field.editor, null);
 	assert.match(field.message, /too many choices/i);
 });
+
+test("columns repeated by a reply stop expanding at a limit for each argument", async () => {
+	const { decodeCallWidgets } = await import("./widgets.mjs");
+	let expansions = 0;
+	class Columns extends Array {
+		map(...args) {
+			expansions++;
+			return Array.from(this).map(...args);
+		}
+	}
+	const names = Columns.from({ length: 30000 }, (_, i) => "c" + i);
+	const column = { constructor: "Column_Name" };
+	const fields = await decodeCallWidgets(
+		{
+			columns: { "": { names }, small: { names: ["Units"] } },
+			arguments: [
+				[
+					"condition",
+					{
+						widget: {
+							constructor: "Single_Choice",
+							values: Array.from({ length: 40 }, (_, i) => ({
+								label: "Option " + i,
+								value: "..Option_" + i,
+								parameters: [["to", column]],
+							})),
+						},
+					},
+				],
+				["column", { widget: { ...column, from: "small" } }],
+			],
+		},
+		{
+			arguments: ["condition", "column"].map((label) => ({
+				label,
+				editor: "other",
+			})),
+		},
+	);
+	// The second repeat is over the limit, so the other 38 never run.
+	assert.equal(expansions, 1);
+	// Offering only some of the options would hide the rest without a word.
+	assert.equal(fields[0].editor, null);
+	assert.match(fields[0].message, /too many choices/i);
+	assert.equal(fields[0].retryable, false);
+	assert.deepEqual(
+		fields[1].editor.choices.map((c) => c.value),
+		["'Units'"],
+	);
+});
