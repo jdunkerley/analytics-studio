@@ -49,6 +49,15 @@ const tooMany = "Too many choices to list. Type a value instead.";
 const replyLimit = 2_000_000;
 // The JSON around the label and the value of one choice.
 const choiceOverhead = 42;
+function takesParameters(values, depth = 0) {
+	return (
+		depth <= 12 &&
+		Array.isArray(values) &&
+		values.some(
+			(c) => c?.parameters?.length > 0 || takesParameters(c?.value, depth + 1),
+		)
+	);
+}
 /** Cards have no control for the others, so there is nothing to explain. */
 function shownOnCards(raw) {
 	switch (raw?.constructor) {
@@ -61,8 +70,7 @@ function shownOnCards(raw) {
 			// A list becomes a condition when its choices take parameters.
 			return (
 				raw.item_editor?.constructor === "Single_Choice" &&
-				Array.isArray(raw.item_editor.values) &&
-				raw.item_editor.values.some((c) => c?.parameters?.length > 0)
+				takesParameters(raw.item_editor.values)
 			);
 	}
 	return false;
