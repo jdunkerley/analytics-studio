@@ -41,7 +41,7 @@ it("projects steps, wires, Code and results from a snapshot", () => {
 	expect(state.graph.nodes.map((n) => [n.name, n.expression])).toEqual(
 		example.steps.map((s) => [s.name, s.expression]),
 	);
-	expect(state.document).toBe(example);
+	expect(state.document).toEqual(example);
 	expect(state.logs).toEqual(example.logs);
 	expect(resultFor(state.graph, state.results, output("total"))).toEqual({
 		kind: "scalar",
@@ -132,4 +132,20 @@ it("refuses to open a snapshot whose wires do not resolve", () => {
 	expect(() => open({ ...example, steps: [total] })).toThrow(
 		"Expected an existing output on an earlier node.",
 	);
+});
+it("keeps what it opened when the caller changes its snapshot afterwards", () => {
+	const snapshot: WorkflowSnapshot = JSON.parse(JSON.stringify(example));
+	const state = open(snapshot).read();
+	const [stations] = snapshot.steps;
+	if (stations?.result.kind !== "table") throw Error("Missing sample table");
+	Object.assign(snapshot, { source: "changed" });
+	Object.assign(stations, { name: "changed" });
+	Object.assign(stations.result, { rowCount: 0 });
+	(snapshot.steps as unknown[]).pop();
+	(snapshot.logs as string[]).push("changed");
+	expect(state.document).toEqual(example);
+	expect(state.logs).toEqual(example.logs);
+	// What the session shows cannot be changed through its state either.
+	expect(Object.isFrozen(state.logs)).toBe(true);
+	expect(Object.isFrozen(state.document?.steps[0]?.result)).toBe(true);
 });
