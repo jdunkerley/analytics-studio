@@ -176,7 +176,9 @@ async function connectMenu({ desk }: Context, from: string) {
 	await desk.expect(connect).toBeFocused();
 	release();
 	await desk.expect(loading).toHaveCount(0);
-	// An Enter meant for this button would add a component if search took the focus.
+	// On Enso an Enter meant for this button would add a component if search took the focus.
+	// Bike and Structured offer no components for these cards, only connections, so their
+	// picker has no search to start in.
 	await desk.expect(connect).toBeFocused();
 	await connect.press("Enter");
 }
