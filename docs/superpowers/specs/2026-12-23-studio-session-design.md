@@ -158,7 +158,14 @@ export function canEdit(state: SessionState): boolean {
 
 `diagnostics` is for a backend that commits an edit whose evaluation failed.
 See [rule 4](#contract-rules). No backend in this feature does, so they all
-omit it.
+omit it. [Slice 9](#9-code-results-and-inspector) shows it to the user.
+
+A diagnostic is not the same as a blocked step. `Step.blocked` means that a
+required input is missing here or upstream, so the step was never run and has
+nothing to report. A diagnostic belongs to a step that was run, or could not run
+because a step above it failed. `snapshotResults` leaves blocked steps out, so a
+backend may also mark a failed step `blocked` to withhold its result. If a step
+has both, its diagnostic is shown instead of the missing input message.
 
 The existing `SessionState` export in `session.ts` is renamed
 `EvaluationState` and becomes internal to the Bike engine.
@@ -529,6 +536,7 @@ is how Structured cards keep their current look on the shared card.
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Stale menu, form or gesture    | `conflict`. "Workflow changed. Start the edit again." Entered text is kept.                                                                                                                   |
 | Rejected edit                  | The message appears on the control. The value stays for correction. An unchanged argument retries only if `restored` is set. An unchanged name or expression retries on Enter, never on blur. |
+| A committed edit failed to run | The new document stays. The card and Inspector show the step's diagnostic in place of its result, and other steps keep theirs. Undo removes both. No current backend does this.               |
 | Evaluation fails on Bike       | The previous document returns at the next revision, with a log entry.                                                                                                                         |
 | Discovery not ready            | `unavailable` with `retryable` keeps today's retry timing.                                                                                                                                    |
 | Discovery gets no answer       | `discover` rejects and the menu offers a retry. The session stays open unless the backend publishes `lost`.                                                                                   |
@@ -713,6 +721,9 @@ Known limits, unchanged for now:
   typing something else in between, answers `superseded` to the newest call.
   The first call then commits that text, and its `confirmRenames` decides
   whether reused names need confirming.
+- `confirmRenames` approves whatever mapping the submitted text has, not the one
+  that the user was shown. Accepted for now. Slice 9 fixes it by making the
+  confirming call name the mapping.
 - A revision is announced once per backend change. If a subscriber of a
   Bike session itself commits during a notification, subscribers after it hear
   the newest state twice. `notifySubscribers` already behaved this way.
@@ -796,6 +807,10 @@ Known limit: for a few microtasks between a Code run landing and its draft
 settling, a `change()` made in a promise continuation announces the newer text
 as `conflict` at the old revision, and then corrects it to `editing`. Typing
 arrives as its own task, so it cannot fall into that gap.
+
+Accepted limit: an acknowledgement that is lost on the way is reported as
+`rejected` and the connection as `lost`, although the server may have saved the
+edit. Reopening the project shows what was saved. Slice 5 must tell the two apart.
 
 Losing the connection is announced once during a card edit or history step.
 During a Code run it is announced twice: first `lost` with the draft
@@ -885,11 +900,30 @@ Depends on 2 and 3. `createStudioSession`, `CallActions`, thin `useCalls`.
 - [ ] Refresh, retry, resume and undo order are tested without React.
 - [ ] `local` and `immediate` are gone from `calls.ts`.
 - [ ] Existing card and argument tests pass with their assertions unchanged.
+- [ ] A chosen file, its placeholder and live choices reach the session through
+      `CallActions`.
+- [ ] A lost acknowledgement is not reported as a rejection.
 
 `main` has gained live argument choices since this spec was written: `controls`,
 `automaticControls`, `controlUpdates` and `argumentForm` on `GraphDiscovery`.
 `SessionCore` does not carry them yet. Decide here how it should, because cards
 use them through the client today and must keep them.
+
+`main` also gained parts of incomplete calls that this slice must cover:
+
+- `CallDraft.attachment` holds a file chosen for an argument, and the argument's
+  value is a placeholder (`selectedFile`) until the server stores a copy.
+  `CallActions.change(id, argument, value: string)` cannot carry a file, so it
+  needs another parameter or its own action.
+- `CallDraft.liveChoices` records which values came from a live list, so that a
+  new card can say when a saved choice is no longer offered. It has to survive
+  until the committed card replaces the draft.
+
+Make the contract distinguish a confirmed rejection from an outcome that is
+unknown until the project is reopened. Today a write on Enso whose
+acknowledgement is lost is reported as `rejected`, although the server may have
+saved it. An edit interrupted by `close` returns `conflict` even when the server
+saved it. Nobody can act on that result, so it may stay, but the rule must say so.
 
 Decide here whether undo and redo should report `affected` nodes, which are
 empty until then, and whether sessions need a hook for subscriber errors.
@@ -956,6 +990,10 @@ whatever `state.draft` holds, with its diagnostic.
 - [ ] `SourceEditor` has one path for drafts, Escape and completions.
 - [ ] Cards and Inspector use the same results lookup on every project.
 - [ ] Mixed line endings, local undo and cursor tests pass unchanged.
+- [ ] `diagnostics` appear on the card and in the Inspector, proven with an
+      in-memory backend that commits failed evaluations.
+- [ ] The call that confirms reused names carries the mapping it approves, and a
+      different mapping asks again.
 - [ ] Rows 7, 8 and 10 hold.
 
 ### 10. One host
