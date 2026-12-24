@@ -783,19 +783,21 @@ in between. The message for a lost connection names the project that was opened,
 because there is now a blank Enso project beside Enso tables.
 
 The test double (`src/test/enso-double.ts`) uses the server's own code for
-routing, request limits, ownership, `plan` and `discover`. Everything else is
-its own:
+routing, request limits, ownership, `plan`, discovery, argument controls and
+literals. Everything else is its own:
 
-- Evaluation is simulated on a source with one binding per line. It can apply
-  `rename`, `setExpression`, a receiver `setInput` and `setSource`.
+- Evaluation is simulated on a source with one binding per line, alone or in a
+  main block. Since slice 4 it can apply every command that the server accepts,
+  and evaluates `Table.new`, `take`, `drop`, `row_count` and `zip`. A swap must
+  stay within one card.
 - The busy flag, history stacks, reply shapes, history conflicts and status
   refresh are a hand copy of `openProject` in `server/enso/project.mjs`. They
   can drift from it without a test failing.
 - It rejects an edit that carries a file, after the server's own code has read
-  the upload. It opens the blank project with the same sample, and has no live
-  argument choices.
-- It has no suggestions, and does not simulate a rollback that fails and ends
-  the session (HTTP 503).
+  the upload. It opens the blank project with the same sample, and answers a
+  query for live argument choices with none.
+- It offers only those five methods, with a short copy of their real signatures.
+- It does not simulate a rollback that fails and ends the session (HTTP 503).
 - It answers Code that is identical to the current text with `unchanged`.
   Reading the server suggests that it never does, because it gives submitted
   Code new expression identities and so always sees a different module. No run
