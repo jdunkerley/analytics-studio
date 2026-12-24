@@ -88,7 +88,7 @@ function arrow(
 	});
 	return { session, project: bikeProject(session) };
 }
-/** For tests of Code and menus alone, whose engine plans no graph edits. */
+/** For tests of Code alone, whose engine plans no graph edits. */
 const codeOnly = (engine: WorkflowSession) => ({
 	engine,
 	session: viewSession(engine.read().snapshot),
@@ -102,50 +102,6 @@ Object.assign(Range.prototype, {
 HTMLDialogElement.prototype.showModal ??= function () {
 	this.open = true;
 };
-it.each([undefined, "Decimal places"])(
-	"uses the menu for a literal input with parameter label %s",
-	async (parameterLabel) => {
-		const initial = snapshot("n <-  160");
-		const session = new WorkflowSession(
-			{
-				...initial,
-				steps: initial.steps.map((step) => ({
-					...step,
-					insert: {
-						argument: "value",
-						label: "Insert round",
-						defaultValue: "1",
-						...(parameterLabel && { parameterLabel }),
-					},
-					bindings: [{ kind: "scalar", argument: "value", literal: "160" }],
-				})),
-			},
-			{
-				patch: (source) => source,
-				evaluate: async (source) => snapshot(source),
-				close: () => {},
-			},
-		);
-		const { container } = render(<Live project={codeOnly(session)} />);
-		expect(container.querySelector("[data-insert]")).toBeNull();
-		const user = userEvent.setup();
-		await user.click(screen.getByRole("button", { name: "Actions for n" }));
-		await user.click(
-			screen.getByRole("button", { name: "Insert round before n" }),
-		);
-		const label = parameterLabel ?? "Parameter";
-		expect(
-			screen.getByRole("button", {
-				name: "Insert round",
-				description: `value · ${label}`,
-			}),
-		).toBeTruthy();
-		expect(
-			screen.getByRole<HTMLInputElement>("textbox", { name: label }).value,
-		).toBe("1");
-	},
-);
-
 it("selects and edits through an adapter using arrow syntax", async () => {
 	const { project } = arrow("n <-  160");
 	const user = userEvent.setup();

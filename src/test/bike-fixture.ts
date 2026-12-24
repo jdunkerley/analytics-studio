@@ -8,11 +8,7 @@ import { vi } from "vitest";
 import { bikeCapabilities } from "@/bike-capabilities";
 import { planBikeEdit } from "@/bike-edits";
 import { bikeGraph } from "@/bike-graph";
-import {
-	bikeComponents,
-	bikeOperations,
-	describeBikeComponents,
-} from "@/bike-operations";
+import { bikeOperations, describeBikeComponents } from "@/bike-operations";
 import { parseBikeSource } from "@/bike-source";
 import { bikeSteps } from "@/bike-steps";
 
@@ -27,16 +23,6 @@ export function bikeSnapshot(source: string): WorkflowSnapshot {
 		logs: ["Parsed " + source.length + " characters."],
 		steps: bikeSteps(parseBikeSource(source)).map((step) => ({
 			...step,
-			replacements: step.id === "busy" ? ["stations"] : undefined,
-			insert:
-				step.id === "total" && step.bindings[0]?.stepId === "stations"
-					? {
-							argument: "table",
-							label: "Insert filter",
-							defaultValue: "200",
-							component: bikeComponents.Filter,
-						}
-					: undefined,
 			result:
 				step.result.kind === "table"
 					? table

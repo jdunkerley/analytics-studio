@@ -12,11 +12,7 @@ import { bikeCapabilities } from "./bike-capabilities";
 import { planBikeConnection } from "./bike-connection";
 import { planBikeEdit } from "./bike-edits";
 import { bikeGraph } from "./bike-graph";
-import {
-	bikeComponents,
-	bikeOperations,
-	describeBikeComponents,
-} from "./bike-operations";
+import { bikeOperations, describeBikeComponents } from "./bike-operations";
 import { readBikeProject, serializeBike, type Table } from "./bike-project";
 import { declarations, parseBikeSource, patchBikeSource } from "./bike-source";
 import { bikeSteps } from "./bike-steps";
@@ -132,10 +128,10 @@ export async function openBikeSession(
 					...(direct ? ["All stations · total " + fullTotal] : []),
 				],
 				steps: bikeSteps(parsed).map((step) => {
-					const { id, expression, range } = step;
+					const { id, expression } = step;
 					switch (id) {
 						case "stations":
-							return { ...step, replacements: [], result: stations };
+							return { ...step, result: stations };
 						case "minimum":
 						case "alternate":
 							return {
@@ -156,7 +152,6 @@ export async function openBikeSession(
 									argument: "table",
 									call: expression.slice(expression.indexOf(".") + 1),
 								},
-								replacements: ["stations"],
 								result: preview,
 							};
 						default: {
@@ -173,22 +168,6 @@ export async function openBikeSession(
 									result: { kind: "scalar", value: "" },
 								};
 							return {
-								insert:
-									raw &&
-									!threshold &&
-									!steps.some(
-										(s) =>
-											(s.id === "minimum" || s.id === "alternate") &&
-											s.range.from > range.from,
-									)
-										? {
-												argument: "table",
-												label: "Insert filter",
-												parameterLabel: "Minimum trips",
-												component: bikeComponents.Filter,
-												defaultValue: "200",
-											}
-										: undefined,
 								...step,
 								result: { kind: "scalar", value },
 							};

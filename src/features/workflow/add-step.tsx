@@ -3,28 +3,34 @@ import {
 	DiscoveryCursor,
 	type DiscoveryResult,
 	type GraphSnapshot,
+	type PortRef,
 	type StudioSession,
 	singleOutput,
 } from "@analytics-studio/sdk";
 import {
+	type Ref,
 	type RefObject,
 	useContext,
 	useEffect,
 	useEffectEvent,
-	useId,
+	useImperativeHandle,
 	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
 import { flushSync } from "react-dom";
 import { Calls } from "./calls";
+import { CardForm } from "./card-form";
 import { ComponentBrowser, useAnchor } from "./component-browser";
+import type { CardEdits } from "./graph-edit";
+import { PlusButton } from "./plus-button";
+import { ProblemAlert, useProblem } from "./problem";
 import { useStudio } from "./studio";
 import { nothingFocused } from "./window-focus";
 
 /** A picker can offer one component for several outputs. */
 const idOf = ({ key, producer }: ComponentDescriptor) =>
-	JSON.stringify([key, producer?.nodeId]);
+	JSON.stringify([key, producer?.nodeId, producer?.portId]);
 function choicesFor(result: DiscoveryResult) {
 	if (result.kind === "components") return result.components;
 	throw Error(
@@ -33,11 +39,13 @@ function choicesFor(result: DiscoveryResult) {
 			: "Workflow changed. Try again.",
 	);
 }
-function contextFor(graph: GraphSnapshot, producer?: string) {
+function contextFor(graph: GraphSnapshot, producer?: string, target?: PortRef) {
+	if (target) return { kind: "insert" as const, target };
 	return producer
 		? { kind: "append" as const, producer: singleOutput(graph, producer) }
 		: { kind: "source" as const };
 }
+/** The button that adds a card, on its own or from an output, and its picker. */
 export function AddStep({
 	session,
 	trigger,
@@ -51,16 +59,81 @@ export function AddStep({
 	trigger: RefObject<HTMLButtonElement | null>;
 	disabled: boolean;
 }) {
-	const calls = useContext(Calls);
-	const { graph, capabilities, connection, pending, draft } =
-		useStudio(session);
-	const disconnected = connection !== "open";
-	// Nothing answers while a write or a draft blocks edits. The menu waits as it is.
-	const paused = !!pending || !!draft;
+	const { graph, capabilities, connection } = useStudio(session);
+	const unfinished = useContext(CardForm).reason;
+	const picker = useRef<PickerHandle>(null);
+	const { nodes } = graph;
 	const offer = producer ? capabilities.append : capabilities.createSource;
-	const reason =
-		connect || offer === true || !offer ? undefined : offer.unavailable;
-	const hint = useId();
+	return (
+		<>
+			<PlusButton
+				ref={trigger}
+				aria-label={
+					producer
+						? "Add step from " + nodes.find((n) => n.id === producer)?.name
+						: nodes.length
+							? "Add source"
+							: undefined
+				}
+				className={
+					producer
+						? "output-add"
+						: nodes.length
+							? "disclosure disabled:opacity-50"
+							: "rounded-lg bg-brand px-5 py-2 text-sm font-semibold text-white cursor-pointer disabled:opacity-50"
+				}
+				disabled={connection !== "open" || disabled}
+				reason={
+					unfinished ??
+					(connect || offer === true || !offer ? undefined : offer.unavailable)
+				}
+				title={connect && "Drag to an input or click to browse"}
+				onClick={() => {
+					if (trigger.current) picker.current?.(trigger.current);
+				}}
+			>
+				{producer ? "+" : nodes.length ? "+ Source" : "Add source"}
+			</PlusButton>
+			<ComponentPicker
+				ref={picker}
+				session={session}
+				producer={producer}
+				connect={connect}
+			/>
+		</>
+	);
+}
+/** Opens beside a button. A target asks for steps to insert on that input. */
+export type PickerHandle = (from: HTMLButtonElement, target?: PortRef) => void;
+
+/** Browse the components that fit a place, and add one there. */
+export function ComponentPicker({
+	ref,
+	session,
+	producer,
+	connect,
+	act,
+	inserted,
+}: {
+	ref: Ref<PickerHandle>;
+	session: StudioSession;
+	producer?: string;
+	connect?: () => void;
+	/** Commits an insertion. */
+	act?: CardEdits["act"];
+	/** Hears that a step was inserted into this graph. */
+	inserted?: (before: GraphSnapshot) => void;
+}) {
+	const calls = useContext(Calls);
+	const { graph, connection, pending, draft } = useStudio(session);
+	const disconnected = connection !== "open";
+	const anchor = useRef<HTMLButtonElement>(null);
+	const [target, aim] = useState<PortRef>();
+	// An insertion runs with the picker open, so that a refusal can be explained there.
+	const [inserting, setInserting] = useState(false);
+	const [refusal, refuse] = useProblem();
+	// Nothing answers while a write or a draft blocks edits. The menu waits as it is.
+	const paused = !!pending || !!draft || inserting;
 	const [loading, setLoading] = useState(false);
 	const { revision } = graph;
 	const openedAt = useRef(revision);
@@ -70,7 +143,6 @@ export function AddStep({
 	const open = opening !== undefined;
 	const [choice, choose] = useState<ComponentDescriptor>();
 	const [error, report] = useState("");
-	const [editingCard, setEditingCard] = useState(false);
 	const [menu, setMenu] = useState<readonly ComponentDescriptor[]>([]);
 	// Present when the backend can search beyond the initial menu.
 	const [version, setVersion] = useState<number>();
@@ -107,13 +179,15 @@ export function AddStep({
 		  }
 		| undefined
 	>(undefined);
+	/** What the last query was about, whether or not it was answered. */
+	const asked = useRef<readonly unknown[]>([]);
 	const clearSearch = useEffectEvent(resetSearch);
 	const [browsing, browse] = useState(false);
 	const [updating, setUpdating] = useState(false);
 	// The user could act on the picker before its components came.
 	const waited = useRef(false);
 	useEffect(() => {
-		if (opening === undefined || editingCard || paused) return;
+		if (opening === undefined || paused) return;
 		const last = lastQuery.current;
 		const preserve =
 			last?.opening === opening &&
@@ -123,6 +197,9 @@ export function AddStep({
 			last.graph.revision === graph.revision;
 		// An edit that was refused has changed nothing.
 		if (preserve && last.graph === graph) return;
+		const place = [session, opening, producer, graph.graphId, graph.revision];
+		const again = place.every((part, i) => part === asked.current[i]);
+		asked.current = place;
 		let retry: ReturnType<typeof setTimeout> | undefined;
 		const cursor = new DiscoveryCursor(session, () => session.read().graph);
 		// Whether the browser has not drawn anything since the picker opened.
@@ -131,7 +208,7 @@ export function AddStep({
 			let result: Awaited<ReturnType<typeof cursor.query>>;
 			let failure: string | undefined;
 			try {
-				result = await cursor.query(contextFor(graph, producer));
+				result = await cursor.query(contextFor(graph, producer, target));
 				if (result?.kind === "unavailable" && result.retryable && active) {
 					retry = setTimeout(() => {
 						retry = undefined;
@@ -196,6 +273,8 @@ export function AddStep({
 			// The next successful refresh repeats the search from its start.
 			requestPage({ offset: 0 });
 			setExtra(undefined);
+			// Without components the search field goes too, and what was typed in it.
+			if (!lastQuery.current) clearSearch();
 			report(message);
 		}
 		let active = true;
@@ -206,22 +285,22 @@ export function AddStep({
 			setMenu([]);
 			setVersion(undefined);
 			choose(undefined);
-			clearSearch();
+			// Text that was typed before the first answer is still in the search field.
+			if (!again) clearSearch();
 			lastQuery.current = undefined;
 			unseen = true;
 		}
 		report("");
 		// Components that are here before the browser can deliver another key need no waiting.
-		// Otherwise the user starts on Connect, and an Enter meant for it must reach it.
+		// Otherwise the user starts on Connect, and an Enter meant for it must reach it. A
+		// picker without Connect is in search already.
 		const shown = preserve
 			? undefined
 			: setTimeout(() => {
 					unseen = false;
-					const button =
-						dialog.current?.querySelector<HTMLElement>(".connect-input");
-					if (!button || waited.current) return;
+					if (waited.current) return;
 					waited.current = true;
-					button.focus();
+					dialog.current?.querySelector<HTMLElement>(".connect-input")?.focus();
 				});
 		void load();
 		return () => {
@@ -230,7 +309,7 @@ export function AddStep({
 			clearTimeout(shown);
 			cursor.cancel();
 		};
-	}, [session, graph, opening, producer, editingCard, paused]);
+	}, [session, graph, opening, producer, target, paused]);
 	/** The search that the results on show answer. */
 	const answered = useRef<readonly unknown[]>([]);
 	useEffect(() => {
@@ -253,12 +332,10 @@ export function AddStep({
 			const read = () => session.read().graph;
 			cursor = new DiscoveryCursor(session, read);
 			try {
-				const result = await cursor.query(contextFor(read(), producer), {
-					text,
-					offset,
-					version,
-					keys,
-				});
+				const result = await cursor.query(
+					contextFor(read(), producer, target),
+					{ text, offset, version, keys },
+				);
 				if (!active || !result) return;
 				if (result.kind === "conflict") {
 					setExtra({
@@ -301,6 +378,7 @@ export function AddStep({
 		opening,
 		version,
 		producer,
+		target,
 		disconnected,
 		paused,
 		text,
@@ -308,10 +386,14 @@ export function AddStep({
 		request,
 	]);
 	const searchable = version !== undefined;
-	const browser = browsing || searchable;
+	const connecting = !!connect;
+	// Without Connect there is only search to start in, so it is there from the start.
+	const awaiting = loading && !connecting;
+	const browser = browsing || searchable || awaiting;
 	useLayoutEffect(() => {
 		if (
 			!updating &&
+			!inserting &&
 			browser &&
 			!choice &&
 			dialog.current?.open &&
@@ -320,252 +402,270 @@ export function AddStep({
 			dialog.current
 				.querySelector<HTMLInputElement>("input[type=search]")
 				?.focus();
-	}, [updating, browser, choice]);
+	}, [updating, inserting, browser, choice]);
 	const options = open ? [...menu, ...(page?.options ?? [])] : [];
 	// Discovery can widen an already open dialog. Re-anchor before painting results.
 	useAnchor(
 		dialog,
-		trigger,
-		open && ((options.length || browser) && !editingCard ? "catalogue" : true),
+		anchor,
+		open && (options.length || browser ? "catalogue" : true),
 	);
-	const onlyConnections = !!connect && !options.length && !browser;
+	const onlyConnections = connecting && !options.length && !browser;
 	const steps = graph.nodes;
 	const receiver = steps.find((n) => n.id === producer);
 	const output = receiver?.outputs[0];
 	const receiverType = output?.typeName ?? output?.type.split(".").at(-1);
+	const consumer = steps.find((n) => n.id === target?.nodeId);
+	const wire = consumer?.inputs.find((p) => p.id === target?.portId)?.binding;
+	/** The step before the place of an insertion. */
+	const before =
+		wire?.kind === "connection"
+			? steps.find((n) => n.id === wire.source.nodeId)
+			: undefined;
+	const place =
+		target && `Insert between ${before?.name} and ${consumer?.name}`;
+	async function insert(component: ComponentDescriptor, target: PortRef) {
+		if (inserting || !act) return;
+		setInserting(true);
+		refuse();
+		const refused = await act(
+			{
+				kind: "insert",
+				target,
+				operationId: component.key,
+				values: component.defaults,
+			},
+			graph,
+			anchor.current,
+		);
+		if (refused) {
+			// The picker asks again if the graph has moved on, so that the user can try again.
+			openedAt.current = session.read().graph.revision;
+			refuse(refused);
+		} else {
+			dialog.current?.close();
+			inserted?.(graph);
+		}
+		setInserting(false);
+	}
+	useImperativeHandle(ref, () => (from, target) => {
+		anchor.current = from;
+		aim(target);
+		report("");
+		refuse();
+		setMenu([]);
+		setLoading(true);
+		waited.current = false;
+		browse(false);
+		setVersion(undefined);
+		resetSearch();
+		lastQuery.current = undefined;
+		openedAt.current = session.read().graph.revision;
+		setOpening((previous) => (previous ?? 0) + 1);
+		choose(undefined);
+		dialog.current?.showModal();
+	});
 	useLayoutEffect(() => {
+		const panel = dialog.current;
+		if (!open || !panel?.open || (loading && connecting)) return;
 		const { activeElement } = document;
 		// Late components leave the focus where the user has it.
 		if (
 			waited.current &&
 			!choice &&
-			dialog.current?.contains(activeElement) &&
-			activeElement !== dialog.current
+			panel.contains(activeElement) &&
+			activeElement !== panel
 		)
 			return;
-		if (open && !loading && dialog.current?.open)
-			dialog.current
-				.querySelector<HTMLElement>(
-					editingCard
-						? "button"
-						: choice
-							? ".back"
-							: onlyConnections
-								? ".connect-input"
-								: "input[type=search]",
-				)
-				?.focus();
-	}, [open, choice, editingCard, onlyConnections, loading]);
+		const start = panel.querySelector<HTMLElement>(
+			choice
+				? ".back"
+				: onlyConnections
+					? ".connect-input"
+					: "input[type=search]",
+		);
+		(start ?? panel.querySelector<HTMLElement>(".picker-cancel"))?.focus();
+	}, [open, choice, onlyConnections, loading, connecting]);
 	return (
-		<>
-			<button
-				ref={trigger}
-				aria-label={
-					producer
-						? "Add step from " + receiver?.name
-						: steps.length
-							? "Add source"
-							: undefined
-				}
-				className={
-					producer
-						? "output-add"
-						: steps.length
-							? "disclosure disabled:opacity-50"
-							: "rounded-lg bg-brand px-5 py-2 text-sm font-semibold text-white cursor-pointer disabled:opacity-50"
-				}
-				type="button"
-				disabled={disconnected || disabled || !!reason}
-				title={connect ? "Drag to an input or click to browse" : reason}
-				onClick={() => {
-					report("");
-					setMenu([]);
-					const editing = !!trigger.current
-						?.closest(".canvas")
-						?.querySelector(".step form:not(dialog form)");
-					setEditingCard(editing);
-					setLoading(!editing);
-					waited.current = false;
-					browse(false);
-					setVersion(undefined);
-					resetSearch();
-					lastQuery.current = undefined;
-					openedAt.current = revision;
-					setOpening((previous) => (previous ?? 0) + 1);
-					choose(undefined);
-					dialog.current?.showModal();
-				}}
-			>
-				{producer ? "+" : steps.length ? "+ Source" : "Add source"}
-			</button>
-			{reason && <span className="sr-only">{reason}</span>}
-			<dialog
-				ref={dialog}
-				aria-label="Add step"
-				onClose={(event) => {
-					if (event.currentTarget.open) return;
-					choose(undefined);
-					setOpening(undefined);
-				}}
-				aria-describedby={editingCard ? hint : undefined}
-				className="component-panel"
-			>
-				<h2 className="picker-heading mb-4 text-lg font-semibold">
-					{choice?.label ??
-						(onlyConnections ? (
-							"Connect an output"
-						) : steps.length ? (
-							producer ? (
-								<>
-									Add a step <span>from</span> <b>{receiver?.name}</b>
-									{receiverType && <span> · {receiverType}</span>}
-								</>
-							) : (
-								"Add a step"
-							)
+		<dialog
+			ref={dialog}
+			aria-label={place ?? "Add step"}
+			onCancel={(event) => {
+				if (inserting) event.preventDefault();
+			}}
+			onClose={(event) => {
+				if (event.currentTarget.open) return;
+				choose(undefined);
+				setOpening(undefined);
+			}}
+			className="component-panel"
+		>
+			<h2 className="picker-heading mb-4 text-lg font-semibold">
+				{choice?.label ??
+					place ??
+					(onlyConnections ? (
+						"Connect an output"
+					) : steps.length ? (
+						producer ? (
+							<>
+								Add a step <span>from</span> <b>{receiver?.name}</b>
+								{receiverType && <span> · {receiverType}</span>}
+							</>
 						) : (
-							"Choose a source"
-						))}
-				</h2>
-				{editingCard ? (
-					<p id={hint}>Press Enter or Escape in the open field first.</p>
-				) : null}
-				{open && !editingCard && (
-					<div hidden={!!choice}>
-						{connect && (
-							<button
-								type="button"
-								className="connect-input"
-								onClick={() => {
-									dialog.current?.close();
-									connect();
-								}}
-							>
-								Connect {receiver?.name} to an input…
-							</button>
-						)}
-						{!choice && error && <p role="alert">{error}</p>}
-						{loading && <p role="status">Loading components…</p>}
-						{!loading && !error && !browser && !options.length && !connect && (
-							<p role="alert">No compatible operations available.</p>
-						)}
-						{!onlyConnections && (options.length > 0 || browser) && (
-							<ComponentBrowser
-								failed={!!error && !searchable && !menu.length}
-								initialCount={menu.length}
-								firstAdded={page?.firstAdded}
-								paging={!disconnected && !page?.status && page?.next === offset}
-								onSearch={(value, saved) => {
-									if (text === value && keys === saved) return;
-									setKeys(saved);
-									setText(value);
-									requestPage({ offset: 0 });
-									setExtra(undefined);
-								}}
-								searchStatus={
-									disconnected
-										? "Search disconnected. Reopen the project."
-										: searchable && (text || keys?.length)
-											? !page
-												? "Searching…"
-												: page.status
-											: undefined
-								}
-								more={
-									!disconnected && page?.next !== undefined
-										? () => {
-												setExtra({ ...page, status: undefined });
-												requestPage({ offset: page.next ?? 0 });
-											}
+							"Add a step"
+						)
+					) : (
+						"Choose a source"
+					))}
+			</h2>
+			{open && (
+				<div hidden={!!choice}>
+					{connect && (
+						<button
+							type="button"
+							className="connect-input"
+							onClick={() => {
+								dialog.current?.close();
+								connect();
+							}}
+						>
+							Connect {receiver?.name} to an input…
+						</button>
+					)}
+					{!choice && error && <p role="alert">{error}</p>}
+					<ProblemAlert problem={refusal} />
+					{loading && !awaiting && <p role="status">Loading components…</p>}
+					{!loading && !error && !browser && !options.length && !connect && (
+						<p role="alert">No compatible operations available.</p>
+					)}
+					{!onlyConnections && (options.length > 0 || browser) && (
+						<ComponentBrowser
+							// Another graph starts another search.
+							key={revision}
+							loading={awaiting}
+							disabled={inserting}
+							failed={!!error && !searchable && !menu.length}
+							initialCount={menu.length}
+							firstAdded={page?.firstAdded}
+							paging={!disconnected && !page?.status && page?.next === offset}
+							onSearch={(value, saved) => {
+								if (text === value && keys === saved) return;
+								setKeys(saved);
+								setText(value);
+								requestPage({ offset: 0 });
+								setExtra(undefined);
+							}}
+							searchStatus={
+								disconnected
+									? "Search disconnected. Reopen the project."
+									: searchable && (text || keys?.length)
+										? !page
+											? "Searching…"
+											: page.status
 										: undefined
-								}
-								entries={options.map((op) => {
-									const parent = steps.find(
-										(s) => s.id === op.producer?.nodeId,
-									)?.name;
-									return {
-										id: idOf(op),
-										name:
-											producer || !parent
-												? op.label
-												: op.label + " · from " + parent,
-										label: op.label + (parent ? " · from " + parent : ""),
-										component: op,
-										inputs: op.arguments
+							}
+							more={
+								!disconnected && page?.next !== undefined
+									? () => {
+											setExtra({ ...page, status: undefined });
+											requestPage({ offset: page.next ?? 0 });
+										}
+									: undefined
+							}
+							entries={options.map((op) => {
+								const parent = steps.find(
+									(s) => s.id === op.producer?.nodeId,
+								)?.name;
+								return {
+									id: idOf(op),
+									name:
+										producer || !parent
+											? op.label
+											: op.label + " · from " + parent,
+									label: op.label + (parent ? " · from " + parent : ""),
+									component: op,
+									inputs: [
+										before?.name,
+										op.arguments
 											.map((a) =>
 												a.type
 													? `${a.label}: ${a.type}${a.defaultExpression ? ` = ${a.defaultExpression}` : ""}`
 													: a.label,
 											)
 											.join(", "),
-										select: () => {
-											if (updating) {
-												report("Refreshing components. Try again shortly.");
-												return;
-											}
-											if (
-												disconnected ||
-												openedAt.current !== revision ||
-												calls?.blocked
-											) {
-												report("Workflow changed. Choose again.");
-												return;
-											}
-											if (calls && !op.unavailable) {
-												dialog.current?.close();
-												calls.start(op);
-												return;
-											}
-											choose(op);
-										},
-									};
-								})}
-							/>
-						)}
-					</div>
-				)}
-				{choice && (
-					<div>
-						<p role="alert">{choice.unavailable}</p>
-						<p>
-							{choice.qualifiedName} → {choice.result}
+									]
+										.filter(Boolean)
+										.join(" · "),
+									select: () => {
+										if (updating) {
+											report("Refreshing components. Try again shortly.");
+											return;
+										}
+										if (
+											disconnected ||
+											openedAt.current !== revision ||
+											calls?.blocked
+										) {
+											report("Workflow changed. Choose again.");
+											return;
+										}
+										if (target && !op.unavailable) {
+											void insert(op, target);
+											return;
+										}
+										if (calls && !op.unavailable) {
+											dialog.current?.close();
+											calls.start(op);
+											return;
+										}
+										choose(op);
+									},
+								};
+							})}
+						/>
+					)}
+				</div>
+			)}
+			{choice && (
+				<div>
+					<p role="alert">{choice.unavailable}</p>
+					<p>
+						{choice.qualifiedName} → {choice.result}
+					</p>
+					{choice.receiverType && <p>On {choice.receiverType}</p>}
+					{choice.arguments.map((a) => (
+						<p key={a.label}>
+							{a.label} · {a.type}{" "}
+							{a.choices.length > 0 && <span>{a.choices.join(", ")}</span>}{" "}
+							{a.defaultExpression && (
+								<span>Default · {a.defaultExpression}</span>
+							)}
 						</p>
-						{choice.receiverType && <p>On {choice.receiverType}</p>}
-						{choice.arguments.map((a) => (
-							<p key={a.label}>
-								{a.label} · {a.type}{" "}
-								{a.choices.length > 0 && <span>{a.choices.join(", ")}</span>}{" "}
-								{a.defaultExpression && (
-									<span>Default · {a.defaultExpression}</span>
-								)}
-							</p>
-						))}
-						{choice.documentation && (
-							<>
-								<h3>Documentation</h3>
-								<p className="whitespace-pre-wrap">{choice.documentation}</p>
-							</>
-						)}
-						<button
-							type="button"
-							className="back disclosure"
-							onClick={() => choose(undefined)}
-						>
-							Back
-						</button>
-					</div>
-				)}
-				<button
-					type="button"
-					aria-label="Cancel"
-					className="disclosure mt-3 picker-cancel"
-					onClick={() => dialog.current?.close()}
-				>
-					{open && !choice && !editingCard && (options.length > 0 || browser)
-						? "×"
-						: "Cancel"}
-				</button>
-			</dialog>
-		</>
+					))}
+					{choice.documentation && (
+						<>
+							<h3>Documentation</h3>
+							<p className="whitespace-pre-wrap">{choice.documentation}</p>
+						</>
+					)}
+					<button
+						type="button"
+						className="back disclosure"
+						onClick={() => choose(undefined)}
+					>
+						Back
+					</button>
+				</div>
+			)}
+			<button
+				type="button"
+				aria-label="Cancel"
+				className="disclosure mt-3 picker-cancel"
+				disabled={inserting}
+				onClick={() => dialog.current?.close()}
+			>
+				{open && !choice && (options.length > 0 || browser) ? "×" : "Cancel"}
+			</button>
+		</dialog>
 	);
 }

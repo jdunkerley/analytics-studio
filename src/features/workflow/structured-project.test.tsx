@@ -18,7 +18,7 @@ vi.mock("@analytics-studio/sdk", async (original) => {
 });
 
 /** Open a saved graph of a table and a filter, and the menu of one of its cards. */
-function openMenu(card: string) {
+async function openMenu(card: string) {
 	localStorage.setItem(
 		"studio.structured",
 		JSON.stringify({
@@ -46,41 +46,26 @@ function openMenu(card: string) {
 		commit.mockClear();
 	});
 	render(<StructuredProject active />);
-	fireEvent.click(screen.getByRole("button", { name: "Actions for " + card }));
+	await press("Actions for " + card);
 }
 const press = (name: string) =>
 	act(async () => fireEvent.click(screen.getByRole("button", { name })));
 
 it.each(["Delete", "Bypass"])("sends %s to the session", async (name) => {
-	openMenu("filter");
+	await openMenu("filter");
 	await press(name);
 	expect(commit).toHaveBeenCalledOnce();
 	expect(screen.queryByRole("article", { name: "filter" })).toBeNull();
 });
-it("keeps names readable while a dialog applies an edit", async () => {
-	openMenu("filter");
-	let fail = () => {};
-	commit.mockImplementationOnce(
-		() =>
-			new Promise((_, reject) => {
-				fail = () => reject(Error(""));
-			}),
-	);
-	await press("Delete");
-	const name = screen.getByRole<HTMLButtonElement>("button", {
-		name: "Rename table",
-	});
-	expect([name.disabled, name.dataset.paused]).toEqual([true, "true"]);
-	await act(async () => fail());
-	expect([name.disabled, name.dataset.paused]).toEqual([false, undefined]);
-	// An error without a reason still says that something went wrong.
-	expect(screen.getByRole("alert").textContent).toBe("Edit failed.");
-});
 it("stays usable when an edit fails without an answer", async () => {
-	openMenu("filter");
+	await openMenu("filter");
 	commit.mockRejectedValueOnce(Error("Out of memory."));
 	await press("Delete");
 	expect(screen.getByRole("alert").textContent).toContain("Out of memory.");
+	// An error without a reason still says that something went wrong.
+	commit.mockRejectedValueOnce(Error(""));
+	await press("Delete");
+	expect(screen.getByRole("alert").textContent).toBe("Edit failed.");
 	expect(
 		screen.getByRole("region", { name: "Workflow" }).hasAttribute("inert"),
 	).toBe(false);

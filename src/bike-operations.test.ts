@@ -2,6 +2,7 @@ import { evaluateBikeTrips } from "@analytics-studio/sdk/example";
 import { expect, it } from "vitest";
 import { bikeOperations, describeBikeComponents } from "./bike-operations";
 import { parseBikeSource } from "./bike-source";
+import { bikeSteps } from "./bike-steps";
 
 it("checks names, arity and safe literals before adding a number", () => {
 	const number = bikeOperations({ source: "", steps: [], logs: [] }).find(
@@ -70,6 +71,32 @@ it("lists steps that extend a card beside sources, and names that card", () => {
 		["Sum", stations],
 	]);
 	expect(offered(false)).toEqual([["Number", undefined]]);
+});
+it("offers a filter only on a wire that it fits on", () => {
+	const source =
+		'stations = sample("Bike trips")\ntotal = sum(stations, column="Trips")';
+	const steps = bikeSteps(parseBikeSource(source)).map((s) => ({
+		...s,
+		result: { kind: "scalar" as const, value: 0 },
+	}));
+	const offered = (portId: string, numeric = true) =>
+		describeBikeComponents(
+			{ source, steps, logs: [] },
+			{ kind: "insert", target: { nodeId: "total", portId } },
+			numeric,
+		);
+	expect(offered("table")).toMatchObject([
+		{ key: "bike.filter", label: "Insert filter", defaults: ["200"] },
+	]);
+	expect(offered("other")).toEqual([]);
+	expect(offered("table", false)).toEqual([]);
+	expect(
+		describeBikeComponents(
+			evaluateBikeTrips(200),
+			{ kind: "insert", target: { nodeId: "total", portId: "table" } },
+			true,
+		),
+	).toEqual([]);
 });
 it("cannot remove a connected input and substitute a sample", () => {
 	expect(() => parseBikeSource("", true)).toThrow(/connected input/);

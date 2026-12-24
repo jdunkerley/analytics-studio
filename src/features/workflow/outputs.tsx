@@ -19,6 +19,7 @@ import { AddStep } from "./add-step";
 import { Calls } from "./calls";
 import { CardForm } from "./card-form";
 import { request } from "./graph-edit";
+import { ProblemAlert, useProblem } from "./problem";
 import { useStudio } from "./studio";
 import { nothingFocused } from "./window-focus";
 
@@ -164,7 +165,10 @@ export function Outputs({
 	// Whether the menu offers to swap two inputs or to connect one.
 	const [swapping, swap] = useState(false);
 	const [menu, show] = useState<Choice[]>();
-	const [error, report] = useState("");
+	/** A reason in the menu goes with it. One that nothing else shows is beside the output. */
+	const [problem, report] = useProblem();
+	const [aside, tell] = useProblem();
+	const refused = useRef<HTMLButtonElement>(null);
 	const [pending, setPending] = useState(false);
 	const { graph, capabilities, connection } = useStudio(session);
 	const { revision } = graph;
@@ -223,14 +227,18 @@ export function Outputs({
 			add.current?.focus();
 		done.current = undefined;
 	}, [menu]);
-	// The choice loses the focus while its edit runs. After a refusal the user goes on in the
-	// menu, at its first choice or at Cancel if there is none.
+	// The choice loses the focus while its edit runs. After a refusal the user goes on there,
+	// or at the first choice, or at Cancel if there is none.
 	useLayoutEffect(() => {
-		if (error && !pending && dialog.current?.open && nothingFocused())
-			dialog.current
-				.querySelector<HTMLButtonElement>("button:enabled")
-				?.focus();
-	}, [error, pending]);
+		if (!problem || pending || !dialog.current?.open || !nothingFocused())
+			return;
+		const choice = refused.current;
+		const back = choice?.isConnected && !choice.disabled;
+		(back
+			? choice
+			: dialog.current.querySelector<HTMLButtonElement>("button:enabled")
+		)?.focus();
+	}, [problem, pending]);
 	const closeMenu = useCallback(() => {
 		// The dialog says that it has closed in a later task. An answer can come before it.
 		asked.current?.cancel();
@@ -256,7 +264,9 @@ export function Outputs({
 		asked.current = cursor;
 		const matching = (choices: Choice[]) =>
 			drop ? choices.filter((c) => samePort(c.target, drop.target)) : choices;
-		report("");
+		report();
+		tell();
+		refused.current = null;
 		swap(!!from);
 		if (query.choices) return show(matching(query.choices));
 		check(true);
@@ -359,7 +369,7 @@ export function Outputs({
 					(button !== add.current && !canConnect)
 				)
 					return;
-				report("");
+				tell();
 				const slot = slots[Number(button.dataset.slot)];
 				gesture.current = {
 					button,
@@ -414,7 +424,7 @@ export function Outputs({
 				if (!g.dragged || !current()) return;
 				if (hit) {
 					if (hit.choice.valid) hit.choice.accept?.();
-					else report(hit.choice.description);
+					else tell(hit.choice.description);
 					return;
 				}
 				if (g.from) return;
@@ -479,7 +489,7 @@ export function Outputs({
 					}
 				/>
 			)}
-			{error && !menu && <span role="alert">{error}</span>}
+			<ProblemAlert problem={aside} />
 			{line &&
 				createPortal(
 					<div className="connection-drag">
@@ -535,7 +545,7 @@ export function Outputs({
 							</p>
 						)}
 						{checking && <p role="status">Checking connections…</p>}
-						{!checking && !error && !menu.length && (
+						{!checking && !problem && !menu.length && (
 							<p>No inputs available yet.</p>
 						)}
 						{menu.map((item) =>
@@ -545,7 +555,9 @@ export function Outputs({
 									className="connection-option"
 									disabled={pending || !enabled}
 									key={item.name}
-									onClick={async () => {
+									onClick={async (e) => {
+										refused.current = e.currentTarget;
+										report();
 										setPending(true);
 										submitting.current = true;
 										calls?.setWirePending(true);
@@ -561,11 +573,15 @@ export function Outputs({
 											done.current = swapping ? "swapped" : "connected";
 											closeMenu();
 										} catch (reason) {
-											report(
+											const text =
 												reason instanceof Error
 													? reason.message
-													: "Cannot connect.",
-											);
+													: "Cannot connect.";
+											const open =
+												dialog.current?.open &&
+												session.read().connection === "open";
+											if (open) report(text);
+											else tell(text);
 										} finally {
 											submitting.current = false;
 											setPending(false);
@@ -592,7 +608,7 @@ export function Outputs({
 								</p>
 							),
 						)}
-						{error && <p role="alert">{error}</p>}
+						<ProblemAlert problem={problem} />
 						<button type="button" disabled={pending} onClick={closeMenu}>
 							Cancel
 						</button>

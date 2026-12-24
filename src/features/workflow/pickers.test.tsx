@@ -1,9 +1,4 @@
-import type {
-	DiscoveryResult,
-	GraphCommand,
-	StudioSession,
-	WorkflowSession,
-} from "@analytics-studio/sdk";
+import type { GraphCommand, StudioSession } from "@analytics-studio/sdk";
 import {
 	act,
 	fireEvent,
@@ -11,17 +6,11 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { useRef } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { button, Canvas, card, gate, settle, stubDialogs } from "@/test/canvas";
 import { openBike, openEnso, openStructured } from "@/test/real-sessions";
-import { useStudio } from "./studio";
-import { WorkflowCanvas } from "./workflow-canvas";
 
-type Project = {
-	readonly session: StudioSession;
-	/** Bike's host still passes it, for the menus of slice 8. */
-	readonly engine?: WorkflowSession;
-};
+type Project = { readonly session: StudioSession };
 /** What each project offers. The names differ, the behaviour does not. */
 interface Case {
 	open(): Project | Promise<Project>;
@@ -103,67 +92,7 @@ async function commit(session: StudioSession, command: GraphCommand) {
 	expect(await session.commit(edit)).toMatchObject({ status: "committed" });
 }
 
-/** The canvas as its hosts mount it. */
-function Canvas({ session, engine }: Project) {
-	const { graph, document } = useStudio(session);
-	const trigger = useRef<HTMLButtonElement>(null);
-	return (
-		<WorkflowCanvas
-			session={session}
-			engine={engine}
-			addTrigger={trigger}
-			nodes={graph.nodes.map((node) => {
-				const source = document?.steps.find((s) => s.id === node.id);
-				return {
-					id: node.id,
-					name: node.name,
-					kind: source?.result.kind ?? "table",
-					source,
-					bindings:
-						source?.bindings ??
-						node.inputs.flatMap(({ id, binding }) =>
-							binding.kind === "connection"
-								? {
-										argument: id,
-										kind: "table" as const,
-										stepId: binding.source.nodeId,
-									}
-								: [],
-						),
-					...(!source && { inputs: node.inputs }),
-				};
-			})}
-		/>
-	);
-}
-// jsdom has neither dialogs, pointer capture nor layout.
-beforeEach(() => {
-	const { showModal, close } = HTMLDialogElement.prototype;
-	const before = new WeakMap<HTMLDialogElement, Element | null>();
-	Object.assign(HTMLDialogElement.prototype, {
-		showModal(this: HTMLDialogElement) {
-			before.set(this, document.activeElement);
-			this.open = true;
-			// Chrome focuses the first control that is there.
-			this.querySelector<HTMLElement>("button,input")?.focus();
-		},
-		close(this: HTMLDialogElement) {
-			if (!this.open) return;
-			this.open = false;
-			// The focus goes back at once, unless that control cannot take it any more.
-			(document.activeElement as HTMLElement).blur();
-			(before.get(this) as HTMLElement | null)?.focus();
-			// The event arrives later, as its own task. An answer can overtake it.
-			setTimeout(() => fireEvent(this, new Event("close")), 20);
-		},
-	});
-	onTestFinished(() => {
-		Object.assign(HTMLDialogElement.prototype, { showModal, close });
-	});
-});
-const button = (name: string | RegExp) =>
-	screen.getByRole<HTMLButtonElement>("button", { name });
-const card = (name: string) => screen.getByRole("article", { name });
+beforeEach(stubDialogs);
 const port = ([name, input]: readonly [string, string]) => {
 	const found = card(name).querySelector<HTMLElement>(
 		`[data-argument="${input}"], [data-input="${input}"]`,
@@ -171,9 +100,6 @@ const port = ([name, input]: readonly [string, string]) => {
 	if (!found) throw Error("Missing input");
 	return found;
 };
-/** Let everything that is due happen, including events in their own task. */
-const settle = () =>
-	act(() => new Promise<void>((resolve) => setTimeout(resolve, 30)));
 /** The first word of a component's name. */
 const searchFor = (choice: RegExp) => {
 	const [word] = /\w+/.exec(choice.source) ?? [];
@@ -199,26 +125,6 @@ function leaveWindow() {
 		focused.mockReturnValue(true);
 		fireEvent(window, new Event("focus"));
 		fireEvent.focus(document.activeElement ?? document.body);
-	};
-}
-/** Hold back every answer of this session until the result is called. */
-function gate(session: StudioSession) {
-	const answer = session.discover;
-	let release!: (result?: DiscoveryResult) => void;
-	const held = new Promise<DiscoveryResult | undefined>((resolve) => {
-		release = resolve;
-	});
-	const discover = vi
-		.spyOn(session, "discover")
-		.mockImplementation(async (query) => (await held) ?? answer(query));
-	return {
-		queries: (kind: string) =>
-			discover.mock.calls.filter(([q]) => q.context.kind === kind).length,
-		release: (result?: DiscoveryResult) =>
-			act(async () => {
-				release(result);
-				await new Promise((resolve) => setTimeout(resolve, 5));
-			}),
 	};
 }
 /** Drag from an output with the pointer over a place, until it is dropped. */
@@ -272,7 +178,7 @@ async function drag(from: string, over: () => HTMLElement) {
 }
 async function show({ open }: Case) {
 	const project = await open();
-	render(<Canvas {...project} />);
+	render(<Canvas session={project.session} />);
 	return project;
 }
 
@@ -428,7 +334,7 @@ describe.each(cases)("%s", (name, project) => {
 		},
 	);
 	it.each([true, false])(
-		"goes to the first choice after a refused connection only if nothing else has the focus (%s)",
+		"goes back to a refused connection only if nothing else has the focus (%s)",
 		async (free) => {
 			const { session } = await show(project);
 			const output = button(`Add step from ${project.wire.from}`);
@@ -443,7 +349,6 @@ describe.each(cases)("%s", (name, project) => {
 					refuse = () => resolve({ status: "rejected", message: "Not now." });
 				}),
 			);
-			const [first] = screen.getAllByRole("button", { name: /^Connect · / });
 			const { to } = project.wire;
 			const choice = button(RegExp(`^Connect · .*${to[0]}.${to[1]}`));
 			choice.focus();
@@ -457,12 +362,46 @@ describe.each(cases)("%s", (name, project) => {
 			await act(async () => refuse());
 			await settle();
 			expect(screen.getByRole("alert").textContent).toBe("Not now.");
-			expect(document.activeElement).toBe(free ? first : elsewhere);
+			expect(document.activeElement).toBe(free ? choice : elsewhere);
+			// The same reason again is a new alert, so that it is announced again.
+			const before = screen.getByRole("alert");
+			vi.spyOn(session, "commit").mockResolvedValueOnce({
+				status: "rejected",
+				message: "Not now.",
+			});
+			await act(async () => fireEvent.click(choice));
+			expect(screen.getByRole("alert").textContent).toBe("Not now.");
+			expect(screen.getByRole("alert")).not.toBe(before);
 			fireEvent.click(button("Cancel"));
 			await settle();
 			expect(document.activeElement).toBe(output);
+			// The reason went with the menu that it was about.
+			expect(screen.queryByText("Not now.")).toBeNull();
 		},
 	);
+	it("says beside the output what became of a connection whose menu has closed", async () => {
+		const { session } = await show(project);
+		fireEvent.click(button(`Add step from ${project.wire.from}`));
+		await settle();
+		fireEvent.click(button(/^Connect .* to an input…$/));
+		await settle();
+		let lose = () => {};
+		vi.spyOn(session, "commit").mockReturnValueOnce(
+			new Promise((resolve) => {
+				lose = () => resolve({ status: "unknown", message: "Reopen." });
+			}),
+		);
+		const { to } = project.wire;
+		fireEvent.click(button(RegExp(`^Connect · .*${to[0]}.${to[1]}`)));
+		await settle();
+		act(() => screen.getByRole<HTMLDialogElement>("dialog").close());
+		await settle();
+		await act(async () => lose());
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(screen.getByRole("alert").textContent).toBe(
+			"Reopen. Your change may have been saved.",
+		);
+	});
 	it("returns to the output when Escape closes its connections", async () => {
 		await show(project);
 		const output = button(`Add step from ${project.wire.from}`);
@@ -499,11 +438,18 @@ describe.each(cases)("%s", (name, project) => {
 		expect(screen.getByRole("searchbox")).toBeTruthy();
 		expect(document.activeElement).toBe(button("Cancel"));
 	});
-	it("keeps a refused name open when the user goes to add a card", async () => {
+	it("disables every + with the reason while a field is open, and keeps a refused name", async () => {
 		const { session } = await show(project);
-		const { queries, release } = gate(session);
-		await release();
 		const { nodes } = session.read().graph;
+		const pluses = () => [
+			button("Add source"),
+			...screen.getAllByRole<HTMLButtonElement>("button", {
+				name: /^(Add step from|Insert between) /,
+			}),
+		];
+		const hint = "Press Enter or Escape in the open field first.";
+		expect(pluses().map((plus) => plus.disabled)).not.toContain(true);
+		expect(screen.queryByText(hint)).toBeNull();
 		const [node, other] = nodes;
 		const count = nodes.length;
 		fireEvent.click(button(`Rename ${node?.name}`));
@@ -514,24 +460,65 @@ describe.each(cases)("%s", (name, project) => {
 		// The other names fade, because this field keeps them from opening.
 		const text = button(`Rename ${other?.name}`);
 		expect([text.disabled, text.dataset.paused]).toEqual([true, undefined]);
-		for (const trigger of ["Add source", `Add step from ${other?.name}`]) {
-			act(() => button(trigger).focus());
-			fireEvent.click(button(trigger));
-			await settle();
-			if (button(trigger).disabled) expect(name).not.toBe("Bike");
-			else {
-				// Bike opens the picker, which sends the user back to the field.
-				expect(name).toBe("Bike");
-				const hint = "Press Enter or Escape in the open field first.";
-				expect(screen.getByRole("dialog").textContent).toContain(hint);
-				fireEvent.click(button("Cancel"));
-				await settle();
-			}
+		expect(pluses().length).toBeGreaterThan(nodes.length);
+		for (const plus of pluses()) {
+			expect([plus.disabled, plus.title]).toEqual([true, hint]);
+			expect(plus.nextElementSibling?.textContent).toBe(hint);
 		}
-		expect(queries("source") + queries("append")).toBe(0);
 		expect(field.isConnected).toBe(true);
 		expect(field.value).toBe(other?.name);
 		expect(session.read().graph.nodes).toHaveLength(count);
+		fireEvent.keyDown(field, { key: "Escape" });
+		await settle();
+		expect(pluses().map((plus) => plus.disabled)).not.toContain(true);
+		expect(screen.queryByText(hint)).toBeNull();
+		// An output also takes connections, which its title says again.
+		expect(button(`Add step from ${other?.name}`).title).toMatch(/^Drag to/);
+	});
+	it("starts to add a source in search, where Enter waits for the components", async () => {
+		const { session } = await show(project);
+		const { revision } = session.read().graph;
+		const { release } = gate(session);
+		fireEvent.click(button("Add source"));
+		await settle();
+		const search = screen.getByRole<HTMLInputElement>("searchbox");
+		expect(document.activeElement).toBe(search);
+		expect(screen.getByRole("status").textContent).toBe("Loading components…");
+		fireEvent.change(search, {
+			target: { value: searchFor(project.source[0]) },
+		});
+		fireEvent.keyDown(search, { key: "Enter" });
+		await release();
+		expect(screen.queryByText("Loading components…")).toBeNull();
+		expect(screen.getByRole("searchbox")).toBe(search);
+		expect(document.activeElement).toBe(search);
+		expect(search.value).toBe(searchFor(project.source[0]));
+		// The search that began before the answer also reaches a backend that has more.
+		fireEvent.click(
+			await screen.findByRole("button", { name: project.source[0] }),
+		);
+		await waitFor(() =>
+			expect(document.activeElement).toBe(card(project.source[1])),
+		);
+		expect(session.read().graph.revision - revision).toBeLessThanOrEqual(1);
+	});
+	it("leaves the focus on Cancel if the user moved it there before a source came", async () => {
+		const { session } = await show(project);
+		const { release } = gate(session);
+		fireEvent.click(button("Add source"));
+		await settle();
+		button("Cancel").focus();
+		await release();
+		expect(document.activeElement).toBe(button("Cancel"));
+	});
+	it("goes to Cancel when no source can be offered", async () => {
+		const { session } = await show(project);
+		const { release } = gate(session);
+		fireEvent.click(button("Add source"));
+		await settle();
+		await release({ kind: "unavailable", message: "Not today." });
+		expect(screen.getByRole("alert").textContent).toBe("Not today.");
+		expect(document.activeElement).toBe(button("Cancel"));
 	});
 	it("keeps the picker and its search while the user is in another window", async () => {
 		const { session } = await show(project);
@@ -613,7 +600,7 @@ describe.each([
 			const { session } = project;
 			render(
 				<>
-					<Canvas {...project} />
+					<Canvas session={session} />
 					<input aria-label="Elsewhere" />
 				</>,
 			);

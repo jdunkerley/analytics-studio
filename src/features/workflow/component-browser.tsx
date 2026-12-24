@@ -11,6 +11,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { nothingFocused } from "./window-focus";
 
 export function useAnchor(
 	dialog: RefObject<HTMLDialogElement | null>,
@@ -196,11 +197,13 @@ export function ComponentBrowser({
 	onSearch,
 	searchStatus,
 	failed = false,
+	loading = false,
 	entries,
 	disabled = false,
-	onMatch,
 }: {
 	entries: Entry[];
+	/** Entries are on their way. The user can search already, but choose nothing. */
+	loading?: boolean;
 	more?: () => void;
 	initialCount?: number;
 	firstAdded?: string;
@@ -210,7 +213,6 @@ export function ComponentBrowser({
 	/** The caller already explains why there are no results. */
 	failed?: boolean;
 	disabled?: boolean;
-	onMatch?: (matched: boolean) => void;
 }) {
 	const [query, search] = useState("");
 	const [stars, setStars] = useState(readStars);
@@ -343,7 +345,7 @@ export function ComponentBrowser({
 		const pane = list.current;
 		if (
 			!pane ||
-			(document.activeElement !== document.body &&
+			(!nothingFocused() &&
 				document.activeElement !== pane.querySelector(".more-results"))
 		)
 			return;
@@ -379,9 +381,6 @@ export function ComponentBrowser({
 		names.add(name);
 	}
 	const matched = matches.length > 0;
-	useLayoutEffect(() => {
-		onMatch?.(matched);
-	}, [matched, onMatch]);
 	function toggle(id: string) {
 		const next = stars.includes(id)
 			? stars.filter((v) => v !== id)
@@ -447,11 +446,13 @@ export function ComponentBrowser({
 						}
 					}}
 				/>
-				<small>
-					{matches.length}
-					{more ? "+" : ""}{" "}
-					{matches.length === 1 && !more ? "result" : "results"}
-				</small>
+				{!loading && (
+					<small>
+						{matches.length}
+						{more ? "+" : ""}{" "}
+						{matches.length === 1 && !more ? "result" : "results"}
+					</small>
+				)}
 			</div>
 			<div className="component-layout">
 				<div className="category-strip">
@@ -601,8 +602,9 @@ export function ComponentBrowser({
 						</button>
 					)}
 					{paging && <p role="status">Loading more…</p>}
+					{loading && <p role="status">Loading components…</p>}
 					{searchStatus && <p role="status">{searchStatus}</p>}
-					{!matches.length && !more && !searchStatus && !failed && (
+					{!matches.length && !more && !searchStatus && !failed && !loading && (
 						<p role="status">
 							{term
 								? "No matching operations"

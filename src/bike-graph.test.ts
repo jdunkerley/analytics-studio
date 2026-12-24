@@ -78,3 +78,26 @@ it("projects stable Bike identities across rename and undo without exposing draf
 	session.close();
 	expect(session.readGraph()).toBeUndefined();
 });
+it.each([
+	["a sum of all stations", 'total = sum(stations, column="Trips")', true],
+	[
+		"a sum once there is a filter",
+		'busy = stations.filter(column="Trips", at_least=200)\ntotal = sum(stations, column="Trips")',
+		false,
+	],
+	[
+		"a sum before a number, which has to come before the filter",
+		'total = sum(stations, column="Trips")\nminimum = 200',
+		false,
+	],
+])("offers to insert on the wire of %s: %s", (_, rest, insertable) => {
+	const { nodes } = bikeGraph(
+		"test",
+		snapshot('stations = sample("Bike trips")\n' + rest),
+	);
+	const total = nodes.find((n) => n.id === "total");
+	expect(!!total?.inputs[0]?.insertable).toBe(insertable);
+	expect(
+		nodes.flatMap((n) => n.inputs).filter((p) => p.insertable),
+	).toHaveLength(insertable ? 1 : 0);
+});

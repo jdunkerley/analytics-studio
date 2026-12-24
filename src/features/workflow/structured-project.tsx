@@ -1,14 +1,7 @@
 import {
-	type ComponentContext,
-	type ComponentDescriptor,
-	editProblem,
-	type GraphCommand,
 	type GraphNode,
-	type PortRef,
 	StructuredGraph,
-	singleOutput,
 	structuredSession,
-	type TargetChoice,
 } from "@analytics-studio/sdk";
 import {
 	useContext,
@@ -21,22 +14,15 @@ import {
 import { createPortal } from "react-dom";
 import { FileSlot, LeaveGuard } from "@/features/shell/shell";
 import { projectLimit } from "@/import-table";
-import { ComponentBrowser } from "./component-browser";
-import { request } from "./graph-edit";
 import { useOpenSession } from "./studio";
+import { nothingFocused } from "./window-focus";
 import { WorkflowCanvas } from "./workflow-canvas";
 
-type InsertContext = Extract<ComponentContext, { kind: "insert" }>;
-type Panel =
-	| {
-			kind: "add";
-			context: InsertContext;
-			items: readonly ComponentDescriptor[];
-	  }
-	| { kind: "node"; node: GraphNode }
-	| { kind: "input"; target: PortRef }
-	| { kind: "connect"; choices: readonly TargetChoice[] }
-	| { kind: "open"; next: StructuredGraph; baseline?: string | null };
+/** A graph from a file that the user has not confirmed yet. */
+interface Replacement {
+	readonly next: StructuredGraph;
+	readonly baseline?: string | null;
+}
 const storageKey = "studio.structured";
 function restore() {
 	let text: string | null | undefined;
@@ -122,39 +108,32 @@ export function StructuredProject({ active }: { active: boolean }) {
 	);
 	const saveChange = useEffectEvent(() => changed());
 	useLayoutEffect(() => editor.subscribe(() => saveChange()), [editor]);
-	const [panel, show] = useState<Panel>();
+	const [replacement, offer] = useState<Replacement>();
 	const [error, report] = useState("");
 	const dialog = useRef<HTMLDialogElement>(null);
 
 	const cancelButton = useRef<HTMLButtonElement>(null);
 	const file = useRef<HTMLInputElement>(null);
 	const [loading, load] = useState(false);
-	const [busy, setBusy] = useState(false);
-	const locked = loading || busy;
 	useLayoutEffect(() => {
 		if (!active) {
 			report("");
-			show(undefined);
+			offer(undefined);
 
 			return;
 		}
-		if (panel) {
+		if (replacement) {
 			if (!dialog.current?.open) dialog.current?.showModal();
-			if (panel.kind === "open") cancelButton.current?.focus();
-			else
-				dialog.current
-					?.querySelector<HTMLElement>("input,button:enabled")
-					?.focus();
+			cancelButton.current?.focus();
 		} else if (dialog.current?.open) {
 			dialog.current.close();
-			// The invoking control may have disappeared during the edit.
-			if (document.activeElement === document.body) trigger.current?.focus();
+			// The file was chosen from a menu that has closed since.
+			if (nothingFocused()) trigger.current?.focus();
 		}
-	}, [active, panel]);
+	}, [active, replacement]);
 
 	if (!active) return null;
-	const { nodes, revision, graphId } = graph;
-	const names = new Map(nodes.map((n) => [n.id, n.name]));
+	const { nodes } = graph;
 	const projectNode = (n: GraphNode) => ({
 		id: n.id,
 		name: n.name,
@@ -202,72 +181,6 @@ export function StructuredProject({ active }: { active: boolean }) {
 		}
 		void persist();
 	}
-	function open(next: Panel) {
-		if (next.kind !== "connect" || next.choices.length) report("");
-		show(next);
-	}
-	function pick(context: InsertContext) {
-		const result = editor.discover({ graphId, revision, context });
-		if (result.kind === "components")
-			open({ kind: "add", context, items: result.components });
-		else
-			report(
-				result.kind === "unavailable"
-					? result.message
-					: "Workflow changed. Try again.",
-			);
-	}
-	function targets(producer: PortRef, from?: PortRef) {
-		const response = editor.discover({
-			graphId,
-			revision,
-			context: { kind: "targets", producer, from },
-		});
-		if (response.kind === "targets") return response.choices;
-		report(
-			response.kind === "unavailable"
-				? response.message
-				: "Workflow changed. Try again.",
-		);
-		return [];
-	}
-	async function commit(command: GraphCommand) {
-		if (locked || !session) return;
-		setBusy(true);
-		try {
-			const result = await session.commit(request(graph, command));
-			const problem = editProblem(result);
-			if (problem) return report(problem);
-			show(undefined);
-			report("");
-		} catch (error) {
-			const reason = error instanceof Error && error.message.trim();
-			report(reason || "Edit failed.");
-		} finally {
-			setBusy(false);
-		}
-	}
-	function action(
-		title: string,
-		command: GraphCommand,
-		preview = editor.previewGraphEdit(request(graph, command)),
-	) {
-		return (
-			<div key={title}>
-				<button
-					type="button"
-					className={button}
-					disabled={locked || preview.status !== "ready"}
-					onClick={() => commit(command)}
-				>
-					{title}
-				</button>
-				{preview.status === "rejected" && (
-					<small className="text-muted"> {preview.message}</small>
-				)}
-			</div>
-		);
-	}
 	function save() {
 		const a = document.createElement("a");
 		const url = URL.createObjectURL(
@@ -278,171 +191,6 @@ export function StructuredProject({ active }: { active: boolean }) {
 		a.click();
 		setTimeout(() => URL.revokeObjectURL(url), 1000);
 	}
-	function contents(view: Panel) {
-		switch (view.kind) {
-			case "open":
-				return (
-					<>
-						<h2>Replace structured graph?</h2>
-						{typeof view.baseline === "string" && (
-							<p>
-								A saved graph was found in this browser. Replacing the graph
-								will overwrite that saved copy too.
-							</p>
-						)}
-						<p>
-							Opening this file replaces the current graph and clears its undo
-							history. Export first to keep a copy.
-						</p>
-						<button
-							className={button}
-							type="button"
-							onClick={() => {
-								recovery.current = view.baseline;
-								replace(view.next);
-								changed(view.next);
-								show(undefined);
-							}}
-						>
-							Replace graph
-						</button>
-					</>
-				);
-			case "add":
-				return (
-					<>
-						<h2>Choose a component</h2>
-						{view.items.length ? (
-							<ComponentBrowser
-								entries={view.items.map((item) => ({
-									id: item.key,
-									label: item.label,
-									component: item,
-									inputs: item.arguments.map((a) => a.label).join(", "),
-									select: () =>
-										void commit({
-											kind: "insert",
-											target: view.context.target,
-											operationId: item.key,
-											values: item.defaults,
-										}),
-								}))}
-							/>
-						) : (
-							<p>No compatible components.</p>
-						)}
-					</>
-				);
-			case "connect":
-				return (
-					<>
-						<h2>Choose an input</h2>
-						{!view.choices.length && <p>No inputs available.</p>}
-						{view.choices.map((c) => action(c.name, c.command, c.preview))}
-					</>
-				);
-			case "node": {
-				const { node } = view;
-				const nodeId = node.id;
-				return (
-					<>
-						<h2>{node.name}</h2>
-						{label(node) === "Filter" && (
-							<>
-								{action("Bypass", { kind: "bypass", nodeIds: [nodeId] })}
-								<h2>Move filter to</h2>
-								{nodes.flatMap((n) =>
-									n.inputs
-										.filter(
-											(p) =>
-												p.type === "table" &&
-												p.binding.kind === "connection" &&
-												n.id !== nodeId,
-										)
-										.map((p) =>
-											action(n.name + "." + p.id, {
-												kind: "move",
-												nodeId,
-												target: { nodeId: n.id, portId: p.id },
-											}),
-										),
-								)}
-							</>
-						)}
-						{action("Delete", { kind: "delete", nodeIds: [nodeId] })}
-					</>
-				);
-			}
-			case "input": {
-				const { target } = view;
-				const node = nodes.find((n) => n.id === target.nodeId);
-				const port = node?.inputs.find((p) => p.id === target.portId);
-				if (!port) return null;
-				const { binding } = port;
-				const inline = node && inlineArgument(node, port.id);
-				return (
-					<>
-						<h2>
-							{names.get(target.nodeId)} · {port.id}
-						</h2>
-
-						{binding.kind === "connection" && port.type === "table" && (
-							<button
-								className={button}
-								type="button"
-								onClick={() => pick({ kind: "insert", target })}
-							>
-								Insert step
-							</button>
-						)}
-						{binding.kind === "connection" && (
-							<button
-								className={button}
-								type="button"
-								onClick={() =>
-									open({
-										kind: "connect",
-										choices: targets(binding.source, target),
-									})
-								}
-							>
-								Swap inputs
-							</button>
-						)}
-
-						{inline && binding.kind !== "connection" && (
-							<p>
-								{binding.kind === "unbound"
-									? `Use + on the card to add ${port.id}.`
-									: `Edit ${port.id} on the card.`}
-							</p>
-						)}
-						{!inline && (
-							<>
-								<h2>Connect from</h2>
-								{!nodes.some((n) => n.outputs[0]?.type === port.type) && (
-									<p>No compatible outputs available.</p>
-								)}
-								{nodes
-									.filter((n) => n.outputs[0]?.type === port.type)
-									.map((n) =>
-										action(n.name, {
-											kind: "setInput",
-											target,
-											binding: {
-												kind: "connection",
-												source: singleOutput(graph, n.id),
-											},
-										}),
-									)}
-							</>
-						)}
-					</>
-				);
-			}
-		}
-	}
-
 	return (
 		<>
 			<input
@@ -472,7 +220,8 @@ export function StructuredProject({ active }: { active: boolean }) {
 								baseline = undefined;
 							}
 						}
-						open({ kind: "open", next, baseline });
+						report("");
+						offer({ next, baseline });
 					} catch {
 						report("Invalid graph file. Your graph is unchanged.");
 					} finally {
@@ -486,7 +235,7 @@ export function StructuredProject({ active }: { active: boolean }) {
 						<button
 							className={button}
 							type="button"
-							disabled={locked}
+							disabled={loading}
 							onClick={() => {
 								save();
 							}}
@@ -496,7 +245,7 @@ export function StructuredProject({ active }: { active: boolean }) {
 						<button
 							className={button}
 							type="button"
-							disabled={locked || !!cardForm || callStatus !== "idle"}
+							disabled={loading || !!cardForm || callStatus !== "idle"}
 							onClick={() => {
 								file.current?.click();
 							}}
@@ -507,11 +256,11 @@ export function StructuredProject({ active }: { active: boolean }) {
 					menuSlot,
 				)}
 			{warning && <p role="alert">{warning}</p>}
-			{!panel && error && <p role="alert">{error}</p>}
+			{!replacement && error && <p role="alert">{error}</p>}
 			{session && (
 				<WorkflowCanvas
 					session={session}
-					locked={locked}
+					locked={loading}
 					addTrigger={trigger}
 					onForm={register}
 					onCalls={onCalls}
@@ -527,9 +276,6 @@ export function StructuredProject({ active }: { active: boolean }) {
 									inlineArgument(node, p.id)
 								),
 						),
-						onActions: () => open({ kind: "node", node }),
-						onInput: (target) => open({ kind: "input", target }),
-						onInsert: (target) => pick({ kind: "insert", target }),
 					}))}
 				/>
 			)}
@@ -537,19 +283,45 @@ export function StructuredProject({ active }: { active: boolean }) {
 				ref={dialog}
 				className="component-panel structured-dialog"
 				aria-label="Graph actions"
-				onCancel={() => show(undefined)}
+				onCancel={() => offer(undefined)}
 				onClose={(e) => {
-					if (!e.currentTarget.open) show(undefined);
+					if (!e.currentTarget.open) offer(undefined);
 				}}
 			>
 				<div className="grid gap-3">
-					{panel && contents(panel)}
-					{error && <p role="alert">{error}</p>}
+					{replacement && (
+						<>
+							<h2>Replace structured graph?</h2>
+							{typeof replacement.baseline === "string" && (
+								<p>
+									A saved graph was found in this browser. Replacing the graph
+									will overwrite that saved copy too.
+								</p>
+							)}
+							<p>
+								Opening this file replaces the current graph and clears its undo
+								history. Export first to keep a copy.
+							</p>
+							<button
+								className={button}
+								type="button"
+								onClick={() => {
+									const { next, baseline } = replacement;
+									recovery.current = baseline;
+									replace(next);
+									changed(next);
+									offer(undefined);
+								}}
+							>
+								Replace graph
+							</button>
+						</>
+					)}
 					<button
 						className={button}
 						type="button"
 						ref={cancelButton}
-						onClick={() => show(undefined)}
+						onClick={() => offer(undefined)}
 					>
 						Cancel
 					</button>

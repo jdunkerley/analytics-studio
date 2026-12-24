@@ -1,9 +1,5 @@
-import type {
-	Step,
-	StudioSession,
-	WorkflowSession,
-} from "@analytics-studio/sdk";
-import { useContext, useId, useRef, useState } from "react";
+import type { Step, StudioSession } from "@analytics-studio/sdk";
+import { useContext, useId, useState } from "react";
 import { DataTable } from "@/components/data-table";
 import { DisclosureButton } from "@/ui/disclosure-button";
 import {
@@ -17,18 +13,19 @@ import {
 import { CardArguments } from "./arguments";
 import { Calls } from "./calls";
 import { CardForm } from "./card-form";
+import { CardMenu } from "./card-menu";
 import { Ports } from "./graph";
+import { type CardEdits, insertion } from "./graph-edit";
 import { Outputs } from "./outputs";
+import { PlusButton } from "./plus-button";
 import { Expression, StepEdit } from "./step-edit";
-import { StreamAction } from "./stream-action";
 import { useStudio } from "./studio";
 import { tone } from "./syntax";
 import type { CanvasNode } from "./workflow-canvas";
 
 export function StepView({
 	session,
-	engine,
-	menus = false,
+	edits,
 	position,
 	steps,
 	node,
@@ -39,10 +36,7 @@ export function StepView({
 	select,
 }: {
 	session: StudioSession;
-	/** For Bike's insert and remove menus, until slice 8 of the session spec. */
-	engine?: WorkflowSession;
-	/** Whether those menus can be used now. */
-	menus?: boolean;
+	edits: CardEdits;
 	position?: { gridRow: number; gridColumn: number };
 	node: CanvasNode;
 	nodes: readonly CanvasNode[];
@@ -52,21 +46,20 @@ export function StepView({
 	remove?: () => void;
 	select?: () => void;
 }) {
-	const usable = menus ? engine : undefined;
 	const step = node.source;
-	const { capabilities } = useStudio(session);
+	const { graph, capabilities } = useStudio(session);
 	// A call that waits for its input has neither, and is named beside its arguments.
 	const confirmed = !!step || !!node.inputs;
 	const card = useContext(CardForm);
-	const blocked = !!node.onActions && card.open;
-	const primary = node.inputs?.find(
-		(p) => p.role === "primary" && p.binding.kind === "connection",
+	const wire = insertion(
+		graph.nodes.find((n) => n.id === node.id),
+		capabilities,
 	);
+	const before = node.bindings?.find(
+		(b) => b.argument === wire?.target.portId,
+	)?.stepId;
+	const place = `Insert between ${nodes.find((n) => n.id === before)?.name} and ${node.name}`;
 	const id = useId();
-	const [actions, showActions] = useState(false);
-
-	const insertTrigger = useRef<HTMLButtonElement>(null);
-	const trigger = useRef<HTMLButtonElement>(null);
 	const multiline =
 		capabilities.setExpression && step && /[\r\n]/.test(step.expression);
 	const calls = useContext(Calls);
@@ -103,91 +96,30 @@ export function StepView({
 							: "source"
 			}
 		>
-			{primary && (
-				<button
+			{wire && (
+				<PlusButton
 					className="wire-insert"
-					disabled={blocked}
-					type="button"
-					data-insert={primary.id}
-					aria-label={"Insert before " + node.name}
-					onClick={() =>
-						node.onInsert?.({ nodeId: node.id, portId: primary.id })
-					}
+					data-insert={wire.target.portId}
+					aria-label={place}
+					title={place}
+					disabled={!card.adding}
+					reason={card.reason ?? wire.reason}
+					onClick={(e) => edits.insert(wire.target, e.currentTarget)}
 				>
 					+
-				</button>
-			)}
-			{step?.insert && steps && engine && (
-				<StreamAction
-					onWire
-					trigger={insertTrigger}
-					step={step}
-					steps={steps}
-					session={engine}
-				/>
+				</PlusButton>
 			)}
 			{step && steps && !!step.bindings?.length && (
-				<Ports step={step} steps={steps} session={usable} />
+				<Ports step={step} steps={steps} />
 			)}
 			<div className="step-heading flex flex-wrap items-center gap-2">
-				{select || usable?.canPatch || node.onActions ? (
-					<fieldset
-						aria-label="Step controls"
-						className="relative"
-						onBlur={(e) => {
-							if (!e.currentTarget.contains(e.relatedTarget))
-								showActions(false);
-						}}
-						onKeyDown={(e) => {
-							if (e.key === "Escape") {
-								showActions(false);
-								trigger.current?.focus();
-							}
-						}}
-					>
-						<button
-							type="button"
-							ref={trigger}
-							className="disclosure text-accent"
-							aria-expanded={node.onActions ? undefined : actions}
-							disabled={blocked}
-							aria-label={"Actions for " + node.name}
-							title="Step actions"
-							onClick={() =>
-								node.onActions ? node.onActions() : showActions(!actions)
-							}
-						>
-							{icon}
-						</button>
-						<div
-							hidden={!actions}
-							className="step-actions absolute left-0 top-full z-20 w-48 rounded-lg border border-line bg-white p-2 text-sm shadow-lg"
-						>
-							{select && (
-								<button
-									type="button"
-									className="disclosure"
-									onClick={() => {
-										showActions(false);
-										select();
-									}}
-								>
-									Show in Code
-								</button>
-							)}
-							{step && usable && steps && (
-								<StreamAction
-									trigger={trigger}
-									step={step}
-									steps={steps}
-									session={usable}
-								/>
-							)}
-						</div>
-					</fieldset>
-				) : (
-					icon
-				)}
+				<CardMenu
+					node={node}
+					icon={icon}
+					session={session}
+					select={select}
+					edits={edits}
+				/>
 				<div className="mr-auto min-w-0 text-sm font-medium italic text-accent font-mono">
 					{confirmed && capabilities.rename === true ? (
 						<StepEdit field="name" step={node} session={session} />
@@ -273,11 +205,13 @@ export function StepView({
 								type="button"
 								key={p.id}
 								className="disclosure max-w-full truncate"
-								disabled={blocked}
+								disabled={
+									card.open || !(capabilities.connect || capabilities.insert)
+								}
 								data-missing={p.binding.kind === "missing"}
 								title={value}
 								data-argument={p.id}
-								onClick={() => node.onInput?.(target)}
+								onClick={(e) => edits.input(target, e.currentTarget)}
 							>
 								{source && (
 									<span
