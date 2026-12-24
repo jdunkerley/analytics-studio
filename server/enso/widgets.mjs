@@ -309,7 +309,38 @@ function argument(name, result, depth, context) {
 	}
 	return answer;
 }
-export function decodeWidgets(raw, types = new Map()) {
+/** Charge an argument its real size, or answer with a short refusal. */
+function charge(arg, shown, budget) {
+	const take = (answer) => {
+		const size = JSON.stringify(answer).length + 1;
+		if (size > budget.reply) return false;
+		budget.reply -= size;
+		return true;
+	};
+	if (take(arg)) return arg;
+	const refusal = {
+		name: arg.name,
+		editor: null,
+		...(shown && { message: tooMany, retryable: false }),
+	};
+	// Leave out even the refusal when nothing else fits.
+	if (take(refusal)) return refusal;
+}
+/** Controls that cards cannot show take what the others leave. */
+function chargeAll(items, budget, decode) {
+	const answer = [];
+	for (const shown of [true, false])
+		for (const [i, item] of items.entries())
+			if (item.shown === shown) {
+				const arg = charge(decode(item), shown, budget);
+				if (arg) answer[i] = { arg, shown };
+			}
+	return answer.filter(Boolean);
+}
+export function decodeWidgets(raw, types) {
+	return decodeArguments(raw, types).map(({ arg }) => arg);
+}
+function decodeArguments(raw, types = new Map()) {
 	const legacy = Array.isArray(raw);
 	const entries = legacy ? raw : raw?.arguments;
 	const budget = { reply: replyLimit, work: 10 * replyLimit };
@@ -320,12 +351,11 @@ export function decodeWidgets(raw, types = new Map()) {
 		budget,
 	};
 	if (!Array.isArray(entries)) throw Error("Invalid widget response.");
-	const named = entries
-		.filter(namedPair)
-		.map(([name, w]) => [name, legacy ? { widget: w } : w]);
-	const answer = [];
-	function decode(i, shown) {
-		const [name, w] = named[i];
+	const named = entries.filter(namedPair).map(([name, entry]) => {
+		const w = legacy ? { widget: entry } : entry;
+		return { name, w, shown: shownWidgets.has(w?.widget?.constructor) };
+	});
+	return chargeAll(named, budget, ({ name, w }) => {
 		const before = budget.reply;
 		const arg = argument(name, w, 0, context);
 		// Older engines annotate a file-compatible union with Text_Input.
@@ -341,23 +371,10 @@ export function decodeWidgets(raw, types = new Map()) {
 				)
 		)
 			arg.editor = { ...arg.editor, kind: "file", extensions: [] };
-		// Charge the real size. A refused argument leaves its share to the others.
-		const size = arg.editor ? JSON.stringify(arg).length : 0;
-		const fits = size <= before;
-		budget.reply = fits ? before - size : before;
-		answer[i] = fits
-			? arg
-			: {
-					...arg,
-					editor: null,
-					...(shown && { message: tooMany, retryable: false }),
-				};
-	}
-	// Controls that cards cannot show take what the others leave.
-	for (const shown of [true, false])
-		for (const [i, [, w]] of named.entries())
-			if (shownWidgets.has(w?.widget?.constructor) === shown) decode(i, shown);
-	return answer;
+		// The estimate has served its purpose. The real size is charged instead.
+		budget.reply = before;
+		return arg;
+	});
 }
 
 const queryModule = "Standard.Base.Metadata.Widget_Query";
@@ -440,14 +457,14 @@ export async function decodeCallWidgets(
 	bindings = new Set(),
 	signal,
 ) {
-	const fields = decodeWidgets(
+	const decoded = decodeArguments(
 		raw,
 		new Map(descriptor.arguments.map((a) => [a.label, a.type])),
 	);
 	// Several pickers usually list the same columns, so check each value once.
 	const checked = new Map();
 	const pause = pauses(signal);
-	for (const field of fields) {
+	for (const { arg: field } of decoded) {
 		const arg = descriptor.arguments.find((a) => a.label === field.name);
 		if (!arg || field.editor?.kind !== "single") continue;
 		if (arg.widget === "integer" || arg.widget === "float") {
@@ -489,5 +506,8 @@ export async function decodeCallWidgets(
 		}
 		field.editor.choices = kept;
 	}
-	return fields;
+	// Writing a choice back can add to it, such as with parentheses.
+	return chargeAll(decoded, { reply: replyLimit }, ({ arg }) => arg).map(
+		({ arg }) => arg,
+	);
 }
