@@ -159,7 +159,7 @@ export interface CallActions {
 	start(choice: CallChoice): Promise<string>;
 	/** Set one argument, and run the call if it is complete. Pass a file for an argument
 	 * that takes one. `live` marks a value taken from choices that the backend looked up.
-	 * Resolves like `start`. Rejects a value that the argument does not offer. */
+	 * Resolves like `start`. The card explains a value that the argument does not offer. */
 	change(
 		id: string,
 		argument: number,
@@ -173,9 +173,10 @@ export interface CallActions {
 	discard(id: string): void;
 	/** Argument slots that accept this output, including those on waiting calls. */
 	targets(producer: PortRef): readonly TargetChoice[];
-	/** Keep complete calls queued while the user builds something that a run would
-	 * interrupt. Queued calls run when this is false again. */
-	hold(held: boolean): void;
+	/** Keep calls that are already queued from running while the user builds something that
+	 * a run would interrupt. A complete `start` or `change` still runs at once. Returns a
+	 * function that ends this hold. Queued calls run once every hold has ended. */
+	hold(): () => void;
 }
 
 export interface StudioState extends SessionState {

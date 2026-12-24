@@ -75,7 +75,7 @@ export class IncompleteCalls implements CallActions {
 	private readonly retry = new WeakMap<CallDraft["values"], GraphSnapshot>();
 	private connected = false;
 	private following = false;
-	private held = false;
+	private holders = 0;
 	/** What the outstanding refreshes were started for. Any change replaces them all. */
 	private refreshing?: {
 		readonly graph: GraphSnapshot;
@@ -264,7 +264,8 @@ export class IncompleteCalls implements CallActions {
 
 	/** Submit a call that was completed while its choices were refreshing. */
 	private resume() {
-		const graph = this.held ? undefined : this.editable();
+		if (!this.connected || this.holders) return;
+		const graph = this.editable();
 		if (!graph) return;
 		const ready = this.store
 			.read()
@@ -278,9 +279,15 @@ export class IncompleteCalls implements CallActions {
 			);
 		if (ready) void this.update({ ...ready, submitAfterRefresh: false });
 	}
-	hold(held: boolean) {
-		this.held = held;
-		this.resume();
+	hold() {
+		let holding = true;
+		this.holders++;
+		return () => {
+			if (!holding) return;
+			holding = false;
+			this.holders--;
+			this.resume();
+		};
 	}
 
 	private async update(card: CallDraft) {
@@ -324,9 +331,12 @@ export class IncompleteCalls implements CallActions {
 						throw Error(result.message);
 					case "unknown":
 						throw Error(result.message);
+					default:
+						// Never take an outcome that this does not know for success.
+						result satisfies never;
+						throw Error("Could not apply the edit.");
 				}
 			},
-			false,
 			card.choiceGraph !== graph,
 		);
 	}
@@ -367,7 +377,13 @@ export class IncompleteCalls implements CallActions {
 		const { op, choiceGraph } = card;
 		const file = typeof input === "string" ? undefined : input;
 		const value = typeof input === "string" ? input : selectedFile;
-		const values = bindArgument(op, card.values, index, value, choiceGraph, id);
+		let values: readonly string[];
+		try {
+			values = bindArgument(op, card.values, index, value, choiceGraph, id);
+		} catch (error) {
+			if (this.editable()) this.store.explain(card, error);
+			return id;
+		}
 		if (!file && card.values[index] === values[index]) {
 			const graph = this.editable();
 			if (!card.error || !graph || !this.canRetry(card, graph)) return id;

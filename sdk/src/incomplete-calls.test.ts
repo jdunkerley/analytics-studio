@@ -130,11 +130,13 @@ function open({
 		},
 	};
 	const calls = new IncompleteCalls(backend);
-	onTestFinished(calls.connect());
+	const leave = calls.connect();
+	onTestFinished(leave);
 	const settled = () =>
 		vi.waitFor(() => expect(calls.read().pending).toBeUndefined());
 	return {
 		calls,
+		leave,
 		edits,
 		discover,
 		publish,
@@ -416,14 +418,45 @@ it("runs a call that was completed during a refresh once the refresh lands", asy
 it("keeps a complete call queued while it is held", async () => {
 	const { calls, edits, publish, graph, only } = open();
 	const id = await calls.start(choose(take));
-	calls.hold(true);
+	const release = calls.hold();
 	publish({ graph: { ...graph() } });
 	await calls.change(id, 0, "2");
 	await vi.waitFor(() => expect(only().choiceGraph).toBe(graph()));
+	const releaseOther = calls.hold();
+	release();
+	release();
+	// Another part of the page still holds it.
 	expect(edits).toEqual([]);
-	calls.hold(false);
+	releaseOther();
 	expect(edits).toHaveLength(1);
 });
+it("runs nothing when a hold ends after disconnecting, until it connects again", async () => {
+	const { calls, edits, publish, graph, only, leave } = open();
+	const id = await calls.start(choose(take));
+	const release = calls.hold();
+	publish({ graph: { ...graph() } });
+	await calls.change(id, 0, "2");
+	await vi.waitFor(() => expect(only().choiceGraph).toBe(graph()));
+	leave();
+	release();
+	expect(edits).toEqual([]);
+	onTestFinished(calls.connect());
+	expect(edits).toHaveLength(1);
+});
+it.each([true, false])(
+	"refreshes a stale call when its function returns, without running it (local=%s)",
+	async (local) => {
+		const { calls, edits, discover, advance, only } = open({ local });
+		await calls.start(choose({ ...take, defaults: ["", "Trips"] }));
+		discover.mockResolvedValueOnce({ kind: "components", components: [zip] });
+		advance();
+		await vi.waitFor(() => expect(only().stale).toBe(true));
+		advance();
+		await vi.waitFor(() => expect(only().stale).toBe(false));
+		expect(only()).toMatchObject({ values: ["", "Trips"], error: undefined });
+		expect(edits).toEqual([]);
+	},
+);
 it("does not run a queued call whose input was lost", async () => {
 	const feeds = {
 		...zip,
@@ -563,10 +596,15 @@ it("does nothing while the session does not accept edits", async () => {
 	expect(calls.read()).toBe(before);
 	expect(edits).toEqual([]);
 });
-it("rejects a value that the argument does not offer", async () => {
-	const { calls } = open();
-	const id = await calls.start(choose(zip));
-	await expect(calls.change(id, 0, "nothing")).rejects.toThrow(
-		"Choose a compatible output.",
-	);
+it("explains a value that the argument does not offer and keeps the old one", async () => {
+	const { calls, edits, only } = open();
+	const id = await calls.start(choose({ ...zip, defaults: ["", "inner"] }));
+	expect(await calls.change(id, 0, "nothing")).toBe(id);
+	expect(only()).toMatchObject({
+		values: ["", "inner"],
+		error: "Choose a compatible output.",
+	});
+	await calls.change(id, 1, "outer");
+	expect(only().error).toBeUndefined();
+	expect(edits).toEqual([]);
 });

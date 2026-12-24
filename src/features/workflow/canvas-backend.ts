@@ -7,6 +7,7 @@ import {
 	type GraphEdit,
 	type GraphSnapshot,
 	notifySubscribers,
+	stepGraph,
 	type WorkflowSession,
 } from "@analytics-studio/sdk";
 import { appendStep, type CallAdapter } from "./graph-edit";
@@ -23,17 +24,7 @@ const refused = (message: string) => ({ status: "rejected" as const, message });
 function stepsOnly(session: WorkflowSession): GraphSnapshot | undefined {
 	const { status, revision, snapshot } = session.read();
 	if (status !== "applied") return;
-	return {
-		...nothing,
-		graphId: "steps",
-		revision,
-		nodes: snapshot.steps.map(({ id, name, result }) => ({
-			id,
-			name,
-			inputs: [],
-			outputs: [{ id: "result", type: result.kind }],
-		})),
-	};
+	return { ...stepGraph("steps", snapshot), revision };
 }
 function operations(
 	session: WorkflowSession,
@@ -169,7 +160,7 @@ export class CanvasBackend implements CallBackend {
 				this.behind = { graphId: edit.graphId, revision: result.revision };
 			changed?.();
 			const [created] = result.status === "committed" ? result.affected : [];
-			// Bike keeps the focus on Add source until slice 7.
+			// Bike keeps the focus on Add source until row 1 of the spec's table holds.
 			if (created && !local && edit.commands[0]?.kind === "create")
 				this.focus(created);
 			return result;

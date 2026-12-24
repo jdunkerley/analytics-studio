@@ -53,11 +53,14 @@ export function useCalls(
 	// A queued edit would interrupt a condition that is still being built.
 	const held = locked || wirePending || editingCondition !== undefined;
 	useLayoutEffect(() => session.connect(), [session]);
+	const release = useRef<() => void>(undefined);
 	useLayoutEffect(() => {
 		// Nothing queued may run between the old props and the new ones.
-		if (held) session.hold(true);
+		if (held) release.current ??= session.hold();
 		backend.update(adapter, focus);
-		if (!held) session.hold(false);
+		if (held) return;
+		release.current?.();
+		release.current = undefined;
 	});
 	function start(op: Choice) {
 		if (blocked) return;

@@ -269,14 +269,10 @@ it("isolates a failing subscriber from immediate writes and later observers", as
 	});
 	session.subscribe(() => events.push(session.read().pending));
 	let runs = 0;
-	await session.update(
-		{ ...zipDraft, values: ["tail", ""] },
-		async () => {
-			runs++;
-			expect(session.read().drafts).toEqual([]);
-		},
-		false,
-	);
+	await session.update({ ...zipDraft, values: ["tail", ""] }, async () => {
+		runs++;
+		expect(session.read().drafts).toEqual([]);
+	});
 	expect(runs).toBe(1);
 	expect(session.read().drafts).toEqual([]);
 	expect(events).toEqual(["draft", undefined]);
@@ -286,13 +282,11 @@ it("isolates a failing subscriber from immediate writes and later observers", as
 const changes = ["disconnect", "switch", "advance", "same"] as const;
 it.each(
 	changes.flatMap((change) =>
-		[true, false].flatMap((showPending) =>
-			[true, false].map((restore) => ({ change, showPending, restore })),
-		),
+		[true, false].map((restore) => ({ change, restore })),
 	),
 )(
-	"rechecks the graph after pending subscribers run ($change, showPending=$showPending, restore=$restore)",
-	async ({ change, showPending, restore }) => {
+	"rechecks the graph after pending subscribers run ($change, restore=$restore)",
+	async ({ change, restore }) => {
 		const graph = {
 			graphId: "g",
 			revision: 1,
@@ -320,13 +314,9 @@ it.each(
 			values: ["tail", ""],
 		};
 		let writes = 0;
-		await session.update(
-			card,
-			async () => {
-				writes++;
-			},
-			showPending,
-		);
+		await session.update(card, async () => {
+			writes++;
+		});
 		expect(session.read().pending).toBeUndefined();
 		expect(session.read().removed).toEqual([]);
 		if (change === "same") {

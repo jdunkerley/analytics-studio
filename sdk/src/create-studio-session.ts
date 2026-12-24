@@ -47,20 +47,26 @@ export function createStudioSession(core: SessionCore): StudioSession {
 		confirm: () => Promise<EditResult>,
 	): Promise<EditResult> {
 		const { revision } = state.graph;
+		// Whether this step asked for the confirmed redo that a removed call waits for.
+		let asked = false;
 		if (!closed()) {
 			if (calls.read().pending !== undefined)
 				return { status: "conflict", revision };
 			// An incomplete call is not in the document, so its revision stays.
-			if (canEdit(core.read()) && calls[action]())
-				return {
-					status: "committed",
-					revision,
-					description: action,
-					affected: [],
-				};
+			if (canEdit(core.read())) {
+				if (calls[action]())
+					return {
+						status: "committed",
+						revision,
+						description: action,
+						affected: [],
+					};
+				asked = action === "redo";
+			}
 		}
 		const result = await confirm();
-		if (result.status !== "committed") calls.cancelRedo();
+		// A step refused because another is running must not cancel that one.
+		if (asked && result.status !== "committed") calls.cancelRedo();
 		return result;
 	}
 	return {

@@ -133,6 +133,13 @@ export class CallSession {
 		this.publish({ drafts: drafts.map((c) => (c === card ? draft : c)) });
 		return { value, draft };
 	};
+	/** Show why a value could not be used. The card keeps the values it had. */
+	explain(card: CallDraft, reason: unknown) {
+		const { drafts, pending } = this.state;
+		if (pending !== undefined) return;
+		const error = reason instanceof Error ? reason.message : "Invalid value.";
+		this.publish({ drafts: upsert(drafts, { ...card, error }) });
+	}
 	discard = (card: CallDraft) => {
 		const { drafts, removed, pending } = this.state;
 		if (pending === undefined && drafts.includes(card))
@@ -186,7 +193,6 @@ export class CallSession {
 	async update(
 		card: CallDraft,
 		write: (progress: CallProgress) => Promise<void>,
-		showPending = true,
 		awaitingMetadata = false,
 	): Promise<string> {
 		const { graph, drafts, pending } = this.state;
@@ -217,11 +223,7 @@ export class CallSession {
 			return card.id;
 		}
 		const { moves } = this;
-		this.publish({
-			pending: card.id,
-			removed: [],
-			drafts: showPending ? upsert(drafts, card) : drafts,
-		});
+		this.publish({ pending: card.id, removed: [] });
 		// A subscriber can move the graph on. Even a temporary disconnect counts, while
 		// an equivalent graph does not.
 		if (moves !== this.moves) {

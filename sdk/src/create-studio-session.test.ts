@@ -8,6 +8,7 @@ import {
 	type GraphCommand,
 	readOnlySession,
 	type SessionCore,
+	type SessionState,
 	StructuredGraph,
 	structuredSession,
 } from "./index";
@@ -92,7 +93,7 @@ it("publishes the calls with the rest of the state and once for each change", as
 });
 it("takes waiting calls and confirmed edits back in the order they were made", async () => {
 	const { session, add } = open();
-	session.calls.hold(true);
+	session.calls.hold();
 	const drafts = () => session.read().calls.drafts.length;
 	const nodes = () => session.read().graph.nodes.length;
 	await session.calls.start(choice);
@@ -115,24 +116,67 @@ it("takes waiting calls and confirmed edits back in the order they were made", a
 	expect([drafts(), nodes()]).toEqual([1, 1]);
 	expect(await session.redo()).toEqual({ status: "unchanged" });
 });
-it("can still redo a call whose confirmed redo failed at first", async () => {
+/** A confirmed edit and then a waiting call, both undone. The first redo is refused. */
+async function openRefusedRedo() {
 	let fail = true;
-	const { session, add } = open((core) => ({
+	const opened = open((core) => ({
 		redo: async () => {
 			if (!fail) return core.redo();
 			fail = false;
 			return { status: "rejected", message: "Engine busy." };
 		},
 	}));
+	const { session, add } = opened;
 	await add();
 	await session.calls.start(choice);
 	await session.undo();
 	await session.undo();
 	expect((await session.redo()).status).toBe("rejected");
-	// A new edit is not the redo that was asked for, so it forgets the call.
+	return opened;
+}
+it("redoes the edit and then the call when a refused redo is tried again", async () => {
+	const { session } = await openRefusedRedo();
+	expect((await session.redo()).status).toBe("committed");
+	expect(session.read().graph.nodes).toHaveLength(1);
+	expect((await session.redo()).status).toBe("committed");
+	expect(session.read().calls.drafts).toHaveLength(1);
+});
+it("forgets an undone call when a new edit follows a refused redo", async () => {
+	const { session, add } = await openRefusedRedo();
 	await add();
 	expect(session.read().calls.removed).toEqual([]);
 });
+it.each(["undo", "redo"] as const)(
+	"keeps an undone call when %s is refused because a redo is running",
+	async (second) => {
+		let finish = () => {};
+		let running: SessionState | undefined;
+		const { session, add } = open((core) => ({
+			read: () => running ?? core.read(),
+			async redo() {
+				if (running) return { status: "conflict", revision: 0 };
+				running = { ...core.read(), pending: { kind: "history" } };
+				await new Promise<void>((done) => {
+					finish = done;
+				});
+				running = undefined;
+				return core.redo();
+			},
+			undo: async () =>
+				running ? { status: "conflict", revision: 0 } : core.undo(),
+		}));
+		await add();
+		await session.calls.start(choice);
+		await session.undo();
+		await session.undo();
+		const first = session.redo();
+		expect((await session[second]()).status).toBe("conflict");
+		finish();
+		expect((await first).status).toBe("committed");
+		expect(session.read().calls.removed).toHaveLength(1);
+		expect(session.read().history.canRedo).toBe(true);
+	},
+);
 it("leaves calls alone when the session does not accept edits", async () => {
 	let blocked = false;
 	const { session } = open((core) => {

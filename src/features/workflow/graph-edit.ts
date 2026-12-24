@@ -37,6 +37,10 @@ export async function submit(
 		case "rejected":
 		case "unknown":
 			throw Error(result.message);
+		default:
+			// Never take an outcome that this does not know for success.
+			result satisfies never;
+			throw Error("Could not apply the edit.");
 	}
 }
 
