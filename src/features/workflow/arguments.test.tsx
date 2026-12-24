@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { ArgumentWidget } from "./arguments";
 
 it.each([
@@ -456,10 +456,10 @@ it("keeps an untouched value open over a connected output through a window switc
 	const number = screen.getByRole("spinbutton");
 	number.focus();
 	const focused = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+	onTestFinished(() => focused.mockRestore());
 	fireEvent.blur(number);
 	expect(number.isConnected).toBe(true);
 	focused.mockReturnValue(true);
 	fireEvent.blur(number);
-	focused.mockRestore();
 	expect(screen.queryByRole("spinbutton")).toBeNull();
 });

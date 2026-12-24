@@ -8,7 +8,7 @@ import {
 	structuredSession,
 } from "@analytics-studio/sdk";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { CardArguments } from "./arguments";
 import { Calls, useCalls } from "./calls";
 
@@ -143,8 +143,9 @@ it("keeps the open name of a waiting call through a window switch", async () => 
 	act(() => name.focus());
 	fireEvent.change(name, { target: { value: "first" } });
 	const focused = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+	onTestFinished(() => focused.mockRestore());
 	fireEvent.blur(name);
-	focused.mockRestore();
+	focused.mockReturnValue(true);
 	expect(named()).toBe("take");
 	expect(name.value).toBe("first");
 	await act(async () => name.blur());

@@ -707,9 +707,11 @@ const interactions: readonly Interaction[] = [
 			await expect(desk.canvas).toHaveAttribute("data-stale", "true");
 			expect(await desk.graph()).toEqual(before);
 			// Row 12: nothing can be edited until Code is fixed, but it can be read.
-			for (const text of await desk.canvas
-				.getByRole("button", { name: /^(Rename|Change expression for) / })
-				.all()) {
+			const texts = desk.canvas.getByRole("button", {
+				name: /^(Rename|Change expression for) /,
+			});
+			await expect(texts).not.toHaveCount(0);
+			for (const text of await texts.all()) {
 				await expect(text).toBeDisabled();
 				await expect(text).toHaveCSS("opacity", "1");
 			}

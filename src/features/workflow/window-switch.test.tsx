@@ -6,7 +6,7 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { openBike, openEnso, openStructured } from "@/test/real-sessions";
 import { CardArguments } from "./arguments";
 import { Calls, useCalls } from "./calls";
@@ -60,16 +60,17 @@ function Card({
  * active element, and tells it that it lost the focus and has it again. */
 async function switchWindow(field: HTMLElement) {
 	const focused = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+	onTestFinished(() => focused.mockRestore());
 	await act(async () => fireEvent.blur(field));
 	focused.mockReturnValue(true);
 	await act(async () => fireEvent.focus(field));
-	focused.mockRestore();
 }
 
 for (const [project, open, field, name, value] of cases)
 	it(`${project} ${field}: stays open through a window switch, then commits once`, async () => {
 		const { core, session } = await open();
 		const confirm = vi.spyOn(window, "confirm").mockClear();
+		onTestFinished(() => confirm.mockRestore());
 		const commit = vi.spyOn(core, "commit");
 		const { nodes, revision } = session.read().graph;
 		const id = nodes.find((n) => n.name === name)?.id ?? "";
