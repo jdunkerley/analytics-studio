@@ -1108,9 +1108,10 @@ there. The SDK exports `IncompleteCalls` and `CallBackend` only for that file, s
 slice 6 can withdraw both.
 
 Real engine, 24 December 2026, 2026.1.1-dev on Windows, on the final code of this
-slice. The Playwright runs had the editing switch that the owner authorised. `src/enso-engine.test.ts` now
-also starts a call through `createStudioSession`, fills its missing input, undoes it
-and asks the engine for live choices.
+slice after its first review. The Playwright runs had the editing switch that the
+owner authorised. `src/enso-engine.test.ts` now also starts a call through
+`createStudioSession`, fills its missing input, undoes it and asks the engine for
+live choices.
 
 | Command                                                   | Result               |
 | --------------------------------------------------------- | -------------------- |
