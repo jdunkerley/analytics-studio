@@ -14,8 +14,7 @@ test("wide output rows and skipped connections stay clear of adjacent cards", as
 		page.getByRole("article", { name, exact: true });
 	await expect(card("total")).toContainText("596", { timeout: 15000 });
 	await button("Actions for busy").click();
-	await button("Remove busy").click();
-	await button("Remove step").click();
+	await button("Bypass").click();
 	await expect(card("total")).toContainText("855");
 	// The bike adapter caps the number of consumers. Exercise the real
 	// output styles with twelve copies of its slot at minimum grid width.
@@ -119,8 +118,7 @@ test("add a branch from the next dot and insert on its wire only", async ({
 		page.getByRole("article", { name, exact: true });
 	await expect(card("total")).toContainText("596", { timeout: 15000 });
 	await button("Actions for busy").click();
-	await button("Remove busy").click();
-	await button("Remove step").click();
+	await button("Bypass").click();
 	await expect(card("total")).toContainText("855");
 	const dots = card("stations").locator(".output-dot");
 	await expect(dots).toHaveCount(1);
@@ -138,7 +136,7 @@ test("add a branch from the next dot and insert on its wire only", async ({
 	expect(await dots.nth(1).evaluate(center)).toBeCloseTo(next, 0);
 	await expect(card("otherTotal")).toHaveCSS("grid-column-start", "2");
 	await expect(page.locator(".source-slot")).toHaveCSS("grid-row-start", "1");
-	const insert = button("Insert filter between stations and otherTotal");
+	const insert = button("Insert between stations and otherTotal");
 	await expect(insert).toBeVisible();
 	await expect
 		.poll(() =>
@@ -173,7 +171,7 @@ test("add a branch from the next dot and insert on its wire only", async ({
 	await insert.press("Enter");
 	await expect(
 		page.getByRole("dialog", {
-			name: "Insert filter between stations and otherTotal",
+			name: "Insert between stations and otherTotal",
 		}),
 	).toBeVisible();
 	await button("Cancel").click();
@@ -215,17 +213,17 @@ test("split one sum input and safely restore the shared table", async ({
 	};
 	await expect(card("total")).toContainText("596", { timeout: 15000 });
 	await b("Actions for stations").click();
-	await expect(b("Remove stations")).toBeDisabled();
-	await b("Actions for busy").click();
-	await b("Remove busy").click();
-	await expect(p.getByRole("combobox", { name: "Replacement" })).toHaveValue(
-		"stations",
+	await expect(b("Bypass")).toBeDisabled();
+	await expect(b("Bypass")).toHaveAccessibleDescription(
+		"Only the filter can be bypassed.",
 	);
-	await b("Cancel").click();
+	await b("Actions for busy").click();
+	await expect(b("Bypass")).toBeEnabled();
+	await p.keyboard.press("Escape");
+	await expect(b("Bypass")).toHaveCount(0);
 	await expect(p.locator('[data-history="undo"]')).toBeDisabled();
 	await b("Actions for busy").click();
-	await b("Remove busy").click();
-	await b("Remove step").click();
+	await b("Bypass").click();
 	await expect(card("total")).toContainText("855");
 	await b("Add source").click();
 	await p.getByRole("searchbox").fill("stations");
@@ -252,7 +250,7 @@ test("split one sum input and safely restore the shared table", async ({
 	);
 
 	await totals("855", "855");
-	const insert = b("Insert filter before total");
+	const insert = b("Insert before total");
 	await b("Actions for total").click();
 	await insert.click();
 	await b("Cancel").click();
@@ -275,8 +273,7 @@ test("split one sum input and safely restore the shared table", async ({
 		await p.screenshot({ path: ".playwright/light13.png" });
 	}
 	await b("Actions for busy").click();
-	await b("Remove busy").click();
-	await b("Remove step").click();
+	await b("Bypass").click();
 	await totals("855", "855");
 	await editAction(p, "Undo");
 	await totals("596", "855");

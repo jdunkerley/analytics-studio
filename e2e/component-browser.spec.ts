@@ -11,8 +11,7 @@ test("browse compatible components and share favourites with wire insertion", as
 	const total = page.getByRole("article", { name: "total", exact: true });
 	await expect(total).toContainText("596", { timeout: 15000 });
 	await button("Actions for busy").click();
-	await button("Remove busy").click();
-	await button("Remove step").click();
+	await button("Bypass").click();
 	await expect(total).toContainText("855");
 	const add = button("Add step from stations");
 	const panel = page.getByRole("dialog");
@@ -78,7 +77,7 @@ test("browse compatible components and share favourites with wire insertion", as
 	await expect(panel).toBeHidden();
 	await chooseTheme(page, "Dark");
 	await page.setViewportSize({ width: 390, height: 690 });
-	const wire = button("Insert filter between stations and total");
+	const wire = button("Insert between stations and total");
 	await wire.click();
 	await button("Favourites").click();
 	await expect(button("Favourite Insert filter")).toHaveAttribute(

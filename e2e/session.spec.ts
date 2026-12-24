@@ -58,38 +58,6 @@ const skips: readonly Skip[] = [
 ];
 const differences: readonly Difference[] = [
 	{
-		id: "name the wire's button",
-		studio: "Bike",
-		interaction: 12,
-		today: "Insert filter between stations and total.",
-		row: 3,
-		slice: 8,
-	},
-	{
-		id: "bypass from the card menu",
-		studio: "Bike",
-		interaction: 12,
-		today: "Remove, with a dialog that lists one replacement.",
-		row: 2,
-		slice: 8,
-	},
-	{
-		id: "name the wire's button",
-		studio: "Structured",
-		interaction: 12,
-		today: "Insert before filter.",
-		row: 3,
-		slice: 8,
-	},
-	{
-		id: "open the card menu as a popover",
-		studio: "Structured",
-		interaction: 12,
-		today: "The card menu is a dialog.",
-		row: 4,
-		slice: 8,
-	},
-	{
 		id: "show live status in the drawer",
 		studio: "Bike",
 		interaction: 13,
@@ -199,10 +167,24 @@ const interactions: readonly Interaction[] = [
 			await focusesCard(context, first.card);
 			await desk.fill(first);
 
+			const search = desk.page.getByRole("searchbox");
+			const release = await desk.holdDiscovery();
 			await desk.button("Add source").press("Enter");
-			await expect(desk.page.getByRole("searchbox")).toBeFocused();
+			// Search is there before the components are. Enter waits for them, and what was
+			// typed meanwhile stays.
+			await expect(search).toBeFocused();
 			await desk.page.keyboard.type(second.search);
+			if (desk.served) {
+				await expect(
+					desk.dialog.getByText("Loading components…"),
+				).toBeVisible();
+				await desk.page.keyboard.press("Enter");
+				await expect(desk.dialog).toBeVisible();
+			}
+			release();
 			await expect(desk.choice(second)).toBeVisible();
+			await expect(search).toBeFocused();
+			await expect(search).toHaveValue(second.search);
 			await desk.page.keyboard.press("ArrowDown");
 			await expect(desk.choice(second)).toBeFocused();
 			await desk.page.keyboard.press("Enter");
@@ -521,7 +503,21 @@ const interactions: readonly Interaction[] = [
 			// Row 12: only an open field fades the names that it keeps from opening.
 			await expect(desk.button(`Rename ${taken}`)).toBeDisabled();
 			await expect(desk.button(`Rename ${taken}`)).toHaveCSS("opacity", "0.45");
+			// Every + says what has to be done first, and needs no picker to say it.
+			const pluses = desk.canvas.locator(
+				'.output-add, .wire-insert, [aria-label="Add source"]',
+			);
+			const unfinished = "Press Enter or Escape in the open field first.";
+			expect(await pluses.count()).toBeGreaterThan(2);
+			for (const plus of await pluses.all()) {
+				await expect(plus).toBeDisabled();
+				await expect(plus).toHaveAttribute("title", unfinished);
+			}
 			await name.press("Escape");
+			await expect(desk.button("Add source")).not.toHaveAttribute(
+				"title",
+				unfinished,
+			);
 			await desk.button("Rename again").click();
 			await name.fill(taken);
 			// The refusal must not take the focus back, because that closes the menu.
@@ -618,55 +614,62 @@ const interactions: readonly Interaction[] = [
 	},
 	{
 		title: "insert on a wire, and bypass",
-		async run({ desk, studio, expect, behaves }) {
+		async run(context) {
+			const { desk, studio, expect } = context;
 			await studio.open(desk, "stream");
 			if (!studio.insert) throw Error("Expected a wire to insert on.");
-			const { from, to, choice, card } = studio.insert;
+			const { from, to, choice, card, fixed } = studio.insert;
 			const before = await desk.graph();
 			const plus = desk.canvas.locator(".wire-insert");
 			await expect(plus).toHaveCount(1);
-			await behaves("name the wire's button", {
-				approved: (check) =>
-					check(plus).toHaveAccessibleName(`Insert between ${from} and ${to}`),
-				today: (check) =>
-					check(plus).toHaveAccessibleName(
-						studio.name === "Bike"
-							? `Insert filter between ${from} and ${to}`
-							: `Insert before ${to}`,
-					),
-			});
-			await plus.click();
-			await desk.dialog
+			// Row 3: one name on every project, and the component browser.
+			await expect(plus).toHaveAccessibleName(
+				`Insert between ${from} and ${to}`,
+			);
+			const step = desk.dialog
 				.locator(".component-choice")
-				.filter({ hasText: RegExp(choice, "i") })
-				.click();
-			await expect(desk.card(card)).toBeVisible();
+				.filter({ hasText: RegExp(choice, "i") });
+			await plus.click();
+			await expect(desk.dialog).toHaveAccessibleName(
+				`Insert between ${from} and ${to}`,
+			);
+			await expect(desk.page.getByRole("searchbox")).toBeFocused();
+			await desk.page.keyboard.press("Escape");
+			await expect(plus).toBeFocused();
+			await plus.click();
+			await step.click();
+			await focusesCard(context, card);
 			await expect(desk.dialog).toHaveCount(0);
 			const inserted = await desk.graph();
 			expect(inserted.wires).toHaveLength(before.wires.length + 1);
 			expect(inserted.wires).toContain(`${from} → ${card}.table`);
 			expect(inserted.wires).toContain(`${card} → ${to}.table`);
 
+			// Rows 2 and 4: a popover with Bypass, which asks nothing.
 			await desk.button(`Actions for ${card}`).click();
-			await behaves("open the card menu as a popover", {
-				approved: (check) => check(desk.dialog).toHaveCount(0),
-				today: (check) => check(desk.dialog).toBeVisible(),
-			});
 			const bypass = desk.button("Bypass");
-			const direct = await behaves("bypass from the card menu", {
-				approved: (check) => check(bypass).toBeEnabled(),
-				today: async (check) => {
-					await check(bypass).toHaveCount(0);
-					await check(desk.button(`Remove ${card}`)).toBeEnabled();
-				},
-			});
-			if (direct) await bypass.click();
-			else {
-				await desk.button(`Remove ${card}`).click();
-				await desk.button("Remove step").click();
-			}
+			await expect(bypass).toBeEnabled();
+			await expect(desk.dialog).toHaveCount(0);
+			await bypass.click();
 			await desk.shows(before);
+			await expect(desk.button("Add source")).toBeFocused();
 			await desk.history("Undo");
+			await desk.shows(inserted);
+			await desk.history("Undo");
+			await desk.shows(before);
+
+			await desk.button(`Actions for ${from}`).click();
+			await expect(bypass).toBeDisabled();
+			await expect(bypass).toHaveAccessibleDescription(fixed);
+			await desk.page.keyboard.press("Escape");
+			await expect(bypass).toHaveCount(0);
+			await expect(desk.button(`Actions for ${from}`)).toBeFocused();
+
+			// The card menu keeps its own way to the same picker.
+			await desk.button(`Actions for ${to}`).press("Enter");
+			await desk.button(`Insert before ${to}`).press("Enter");
+			await step.click();
+			await focusesCard(context, card);
 			await desk.shows(inserted);
 		},
 		async possible({ desk, studio }) {
@@ -675,7 +678,7 @@ const interactions: readonly Interaction[] = [
 			for (const card of (await desk.graph()).cards) {
 				const menu = desk.button(`Actions for ${card}`);
 				if (await menu.count()) await menu.click();
-				for (const name of ["Bypass", `Remove ${card}`, /^Insert /])
+				for (const name of ["Bypass", /^Insert /])
 					if (await desk.button(name).count()) return true;
 			}
 			return false;

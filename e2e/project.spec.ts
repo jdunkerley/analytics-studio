@@ -186,7 +186,6 @@ test("live card expressions, recovery and reload", async ({ page: p }) => {
 	await expect(button(p, "Apply")).toHaveCount(0);
 	await expect(button(p, "Discard")).toHaveCount(0);
 	await expect(p.getByRole("button", { name: /^Edit / })).toHaveCount(0);
-	await expect(button(p, "Remove busy")).toHaveCount(0);
 	await button(p, "Change expression for busy").click();
 	const input = p.getByRole("textbox", { name: "Expression", exact: true });
 	await input.fill('stations.filter(column="Trips", at_least=300)');
