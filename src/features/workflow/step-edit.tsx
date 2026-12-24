@@ -37,6 +37,8 @@ export function StepEdit({
 	const cancelling = useRef(false);
 	const leaving = useRef(false);
 	const refused = useRef<string>(undefined);
+	// Nobody knows whether the last edit was saved.
+	const unsure = useRef(false);
 	const input = useRef<HTMLInputElement>(null);
 	const trigger = useRef<HTMLButtonElement>(null);
 	const text = field === "name" ? step.name : step.expression;
@@ -77,7 +79,10 @@ export function StepEdit({
 		const { graphId, revision } = graph;
 		// An edit whose outcome is unknown keeps saying so.
 		if (connection !== "open")
-			return refuse(entry, error || "Editing unavailable. Reopen the project.");
+			return refuse(
+				entry,
+				unsure.current ? error : "Editing unavailable. Reopen the project.",
+			);
 		if (
 			graphId !== openedAt.current.graphId ||
 			revision !== openedAt.current.revision
@@ -92,6 +97,7 @@ export function StepEdit({
 			commands: [command(edit, entry)],
 		});
 		if (awaited.current !== submission) return;
+		unsure.current = result.status === "unknown";
 		const problem = editProblem(result);
 		if (!problem) return close();
 		// The document is as it was when the field opened, only at a later revision.
@@ -112,6 +118,7 @@ export function StepEdit({
 				onClick={() => {
 					cancelling.current = false;
 					refused.current = undefined;
+					unsure.current = false;
 					openedAt.current = session.read().graph;
 					setError("");
 					setOpen(true);

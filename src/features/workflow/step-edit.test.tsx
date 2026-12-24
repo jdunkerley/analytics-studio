@@ -19,12 +19,22 @@ import { ensoDouble } from "@/test/enso-double";
 import { StepEdit } from "./step-edit";
 import { useStudio } from "./studio";
 
-interface Project {
-	readonly session: StudioSession;
-	/** A card to rename, and a name that the project refuses. */
+/** A field to edit: two values that the project accepts, how a card shows them, and one
+ * that it refuses. */
+interface Edit {
+	readonly field: "name" | "expression";
 	readonly card: string;
-	readonly taken: string;
+	readonly values: readonly [string, string];
+	readonly reads: readonly [string, string];
+	readonly refused: string;
 }
+const rename = (card: string, refused: string): Edit => ({
+	field: "name",
+	card,
+	values: ["first", "second"],
+	reads: ["first", "second"],
+	refused,
+});
 async function enso() {
 	vi.resetModules();
 	vi.stubEnv("STUDIO_LOCAL", "1");
@@ -44,12 +54,12 @@ async function enso() {
 		vi.unstubAllGlobals();
 		vi.unstubAllEnvs();
 	});
-	return { session, card: "trips", taken: "rest", server, confirm };
+	return { session, server, confirm };
 }
 function bike() {
 	const { engine, hold } = bikeEngine();
 	const session = createStudioSession(sourceSession(engine));
-	return { session, card: "minimum", taken: "busy", hold };
+	return { session, hold };
 }
 async function structured() {
 	const graph = StructuredGraph.create("structured");
@@ -60,12 +70,41 @@ async function structured() {
 			baseRevision: revision,
 			commands: [{ kind: "create", operationId: "table", name, values: [] }],
 		});
-	return { session, card: "table", taken: "other" };
+	return { session };
 }
-const projects: [string, () => Project | Promise<Project>][] = [
-	["Bike", bike],
-	["Structured", structured],
-	["Enso", enso],
+type Open = () =>
+	| { readonly session: StudioSession }
+	| Promise<{ readonly session: StudioSession }>;
+const sums = ["stations", "busy"].map((t) => `sum(${t}, column="Trips")`) as [
+	string,
+	string,
+];
+const ensoName = rename("trips", "rest");
+const ensoExpression: Edit = {
+	field: "expression",
+	card: "rest",
+	values: ["trips.drop 1", "trips.drop 3"],
+	// The wire shows the receiver.
+	reads: ["drop 1", "drop 3"],
+	refused: "trips.drop no_such_name",
+};
+// Each project behind its real adapter. Structured has no expressions.
+const cases: [string, Open, Edit][] = [
+	["Bike", bike, rename("minimum", "busy")],
+	[
+		"Bike",
+		bike,
+		{
+			field: "expression",
+			card: "total",
+			values: sums,
+			reads: sums,
+			refused: 'sum(nothing, column="Trips")',
+		},
+	],
+	["Structured", structured, rename("table", "other")],
+	["Enso", enso, ensoName],
+	["Enso", enso, ensoExpression],
 ];
 
 function Card({
@@ -93,8 +132,8 @@ function Card({
 	);
 }
 function show(
-	{ session, card }: Project,
-	field: "name" | "expression" = "name",
+	{ session }: { readonly session: StudioSession },
+	{ card, field }: Edit,
 ) {
 	const commit = vi.spyOn(session, "commit");
 	const id = session.read().graph.nodes.find((n) => n.name === card)?.id ?? "";
@@ -117,34 +156,36 @@ function show(
 	};
 }
 
-for (const [name, open] of projects) {
-	it(`${name}: commits a changed name on Enter and when the field is left`, async () => {
-		const project = await open();
-		const { commit, type, enter, leave, trigger } = show(project);
-		type("first");
+for (const [project, open, edit] of cases) {
+	const { values, reads, refused } = edit;
+	const name = `${project} ${edit.field}`;
+	it(`${name}: commits a change on Enter and when the field is left`, async () => {
+		const { commit, type, enter, leave, trigger } = show(await open(), edit);
+		type(values[0]);
 		await enter();
-		await waitFor(() => expect(trigger().textContent).toBe("first"));
+		await waitFor(() => expect(trigger().textContent).toBe(reads[0]));
 		act(() => trigger().click());
-		type("second");
+		type(values[1]);
 		await leave();
-		await waitFor(() => expect(trigger().textContent).toBe("second"));
+		await waitFor(() => expect(trigger().textContent).toBe(reads[1]));
 		expect(commit).toHaveBeenCalledTimes(2);
 	});
-	it(`${name}: closes without sending anything when the name is unchanged`, async () => {
-		const { commit, input, type, enter, leave, trigger } = show(await open());
+	it(`${name}: closes without sending anything when nothing changed`, async () => {
+		const shown = show(await open(), edit);
+		const { commit, input, type, enter, leave, trigger } = shown;
 		await leave();
 		expect(screen.queryByRole("textbox")).toBeNull();
 		act(() => trigger().click());
-		type("other name");
+		type("other");
 		type(input().defaultValue);
 		await enter();
 		expect(screen.queryByRole("textbox")).toBeNull();
 		expect(commit).not.toHaveBeenCalled();
 	});
-	it(`${name}: sends a refused name again on Enter or once edited, never on blur`, async () => {
-		const project = await open();
-		const { commit, input, type, enter, leave, trigger } = show(project);
-		type(project.taken);
+	it(`${name}: sends a refused value again on Enter or once edited, never on blur`, async () => {
+		const shown = show(await open(), edit);
+		const { commit, input, type, enter, leave, trigger } = shown;
+		type(refused);
 		await leave();
 		await screen.findByRole("alert");
 		// The user has moved on, so the refusal does not call them back in the next frame.
@@ -152,7 +193,7 @@ for (const [name, open] of projects) {
 			await new Promise(requestAnimationFrame);
 		});
 		expect(document.activeElement).toBe(screen.getByText("Elsewhere"));
-		expect(input().value).toBe(project.taken);
+		expect(input().value).toBe(refused);
 		expect(commit).toHaveBeenCalledTimes(1);
 		act(() => input().focus());
 		await leave();
@@ -161,13 +202,13 @@ for (const [name, open] of projects) {
 		await enter();
 		await waitFor(() => expect(commit).toHaveBeenCalledTimes(2));
 		await screen.findByRole("alert");
-		type("free");
+		type(values[0]);
 		act(() => input().focus());
 		await leave();
-		await waitFor(() => expect(trigger().textContent).toBe("free"));
+		await waitFor(() => expect(trigger().textContent).toBe(reads[0]));
 	});
-	it(`${name}: reports an empty name once and then lets the user leave`, async () => {
-		const { commit, input, type, leave } = show(await open());
+	it(`${name}: reports an empty field once and then lets the user leave`, async () => {
+		const { commit, input, type, leave } = show(await open(), edit);
 		const reported = vi.fn();
 		input().addEventListener("invalid", reported);
 		type("");
@@ -179,44 +220,63 @@ for (const [name, open] of projects) {
 		expect(commit).not.toHaveBeenCalled();
 	});
 }
-it("commits a changed expression when the field is left", async () => {
-	const project = { ...(await enso()), card: "rest" };
-	const { type, leave, trigger } = show(project, "expression");
-	type("trips.drop 1");
-	await leave();
-	await waitFor(() => expect(trigger().textContent).toBe("drop 1"));
-});
-it("asks for consent when a field is left, and keeps the text if it is declined", async () => {
-	const project = await enso();
-	project.confirm.mockReturnValue(false);
-	const { input, type, leave } = show(project);
-	type("orders");
-	await leave();
-	expect((await screen.findByRole("alert")).textContent).toBe(
-		"Execution cancelled.",
-	);
-	expect(input().value).toBe("orders");
-	act(() => input().focus());
-	await leave();
-	expect(project.confirm).toHaveBeenCalledOnce();
-	expect(project.server.sent("commit")).toEqual([]);
-});
-it("says that an edit without an answer may have been saved, and keeps saying it", async () => {
-	const project = await enso();
-	const { input, type, enter } = show(project);
-	project.server.disconnect();
-	type("orders");
-	await enter();
-	const alert = await screen.findByRole("alert");
-	expect(alert.textContent).toMatch(/reopen .* may have been saved/);
-	expect(input().value).toBe("orders");
-	await enter();
-	expect(screen.getByRole("alert").textContent).toMatch(/may have been saved/);
-	expect(project.server.sent("commit")).toHaveLength(1);
-});
+for (const edit of [ensoName, ensoExpression]) {
+	const { field, values, refused } = edit;
+	it(`asks for consent when a ${field} is left, and keeps the text if it is declined`, async () => {
+		const project = await enso();
+		project.confirm.mockReturnValue(false);
+		const { input, type, leave } = show(project, edit);
+		type(values[0]);
+		await leave();
+		expect((await screen.findByRole("alert")).textContent).toBe(
+			"Execution cancelled.",
+		);
+		expect(input().value).toBe(values[0]);
+		act(() => input().focus());
+		await leave();
+		expect(project.confirm).toHaveBeenCalledOnce();
+		expect(project.server.sent("commit")).toEqual([]);
+	});
+	it(`says that a ${field} without an answer may have been saved, and keeps saying it`, async () => {
+		const project = await enso();
+		const { input, type, enter } = show(project, edit);
+		project.server.disconnect();
+		type(values[0]);
+		await enter();
+		const alert = await screen.findByRole("alert");
+		expect(alert.textContent).toMatch(/reopen .* may have been saved/);
+		expect(input().value).toBe(values[0]);
+		await enter();
+		expect(screen.getByRole("alert").textContent).toMatch(
+			/may have been saved/,
+		);
+		expect(project.server.sent("commit")).toHaveLength(1);
+	});
+	it(`replaces an old refusal of a ${field} once the connection is lost`, async () => {
+		const project = await enso();
+		const { type, enter } = show(project, edit);
+		type(refused);
+		await enter();
+		await screen.findByRole("alert");
+		const { session, server } = project;
+		server.disconnect();
+		await act(async () => {
+			const { graphId, revision } = session.read().graph;
+			await session.commit({
+				graphId,
+				baseRevision: revision,
+				commands: [{ kind: "rename", nodeId: "node-1", name: "lost" }],
+			});
+		});
+		await enter();
+		expect(screen.getByRole("alert").textContent).toBe(
+			"Editing unavailable. Reopen the project.",
+		);
+	});
+}
 it("retries in place after a failed evaluation, which moves the revision on", async () => {
 	const project = bike();
-	const { type, enter, trigger } = show(project);
+	const { type, enter, trigger } = show(project, rename("minimum", "busy"));
 	const { fail } = project.hold();
 	type("limit");
 	await enter();
