@@ -1065,3 +1065,44 @@ test("a table is not searched once refused controls have used up the work", asyn
 	assert.match(fields.at(-1).message, /too many choices/i);
 	assert.equal(wide.count.filter, 0);
 });
+
+test("a long group label over many choices only refuses its own control", async () => {
+	const { decodeCallWidgets } = await import("./widgets.mjs");
+	const leaves = Array.from({ length: 20000 }, (_, i) => ({
+		label: "Option " + i,
+		value: "..Option_" + i,
+		parameters: [],
+	}));
+	const single = (values) => ({
+		widget: { constructor: "Single_Choice", values },
+	});
+	const fields = await decodeCallWidgets(
+		{
+			arguments: [
+				["grouped", single([{ label: "g".repeat(200000), value: leaves }])],
+				["next", single(leaves.slice(0, 3))],
+			],
+		},
+		{ arguments: [] },
+	);
+	assert.equal(fields[0].editor, null);
+	assert.match(fields[0].message, /too many choices/i);
+	assert.equal(fields[1].editor.choices.length, 3);
+});
+test("a default that cannot fit is refused before it is written", async (t) => {
+	const { decodeCallWidgets } = await import("./widgets.mjs");
+	const name = "x".repeat(2_100_000);
+	const raw = {
+		columns: { "": { names: [name], kinds: ["Numeric"] } },
+		arguments: ["Order_By", "Column_Vector"].map((type) => [
+			type,
+			{ widget: { constructor: type, kinds: ["Textual"] } },
+		]),
+	};
+	const replace = t.mock.method(String.prototype, "replace");
+	const [order, vector] = await decodeCallWidgets(raw, { arguments: [] });
+	assert.equal(replace.mock.callCount(), 0);
+	assert.equal(order.editor, null);
+	// No column matches, so this list has nothing long to offer.
+	assert.equal(vector.editor.itemDefault, "''");
+});
