@@ -174,7 +174,8 @@ export function sourceSession(engine: WorkflowSession): SessionCore {
 			}
 			if (started) submitting = revision;
 			else if (handedOver) {
-				logs = seen.logs;
+				// While it still runs, the engine repeats the log of the run before it.
+				if (seen.status !== "pending") logs = seen.logs;
 				publish();
 			}
 			await evaluated;
@@ -187,7 +188,18 @@ export function sourceSession(engine: WorkflowSession): SessionCore {
 					status: "rejected",
 					message: result.diagnostic ?? "Evaluation failed",
 				};
-			if (result.status !== "draft") return { status: "superseded" };
+			if (result.status !== "draft") {
+				if (started) {
+					// The run ended without an outcome, so stop waiting for one. A subscriber
+					// may have run the same text again, or the engine's owner closed it.
+					submitting = undefined;
+					waiting = true;
+					publish();
+				}
+				return engine.lastConfirmedGraph
+					? { status: "superseded" }
+					: conflict();
+			}
 			const renames = engine.ambiguousRenames;
 			if (renames.length && !confirmRenames) {
 				waiting = true;
@@ -195,6 +207,8 @@ export function sourceSession(engine: WorkflowSession): SessionCore {
 				return { status: "confirm", renames };
 			}
 			engine.apply(true);
+			// An engine closed by its owner ignores the request.
+			if (engine.read() === result) return conflict();
 			return {
 				status: "committed",
 				revision,

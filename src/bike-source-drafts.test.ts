@@ -374,6 +374,7 @@ it("does not claim a run that the engine had already started", async () => {
 	const direct = engine.edit(later);
 	code.change(later);
 	const submitted = code.submit();
+	expect(session.read().draft?.status).toBe("pending");
 	release();
 	await direct;
 	expect(await submitted).toEqual({ status: "superseded" });
@@ -434,4 +435,74 @@ it("shows the log of hidden Code once the engine applies it", async () => {
 	engine.apply();
 	expect(session.read().document?.source).toBe("minimum = 5");
 	expect(session.read().logs).toEqual(["Parsed 11 characters."]);
+});
+it("does not report a commit when the engine was closed before renames were confirmed", async () => {
+	const { session, engine, code } = open(swapped);
+	code.change(ambiguous);
+	expect((await code.submit()).status).toBe("confirm");
+	engine.close();
+	expect(await code.submit({ confirmRenames: true })).toEqual({
+		status: "conflict",
+		revision: 0,
+	});
+	expect(session.read().document?.source).toBe(swapped);
+	expect(session.read().draft?.source).toBe(ambiguous);
+});
+it("does not report a commit for Code that a closed engine had evaluated", async () => {
+	const { session, engine, code } = open();
+	await engine.edit(changed);
+	engine.close();
+	expect(await code.submit()).toEqual({ status: "conflict", revision: 0 });
+	expect(session.read().document?.source).toBe(original);
+});
+it("stops showing Code as running when the engine is closed during the run", async () => {
+	const { session, engine, code, hold } = open();
+	const { release } = hold();
+	code.change(changed);
+	const submitted = code.submit();
+	engine.close();
+	release();
+	expect(await submitted).toEqual({ status: "conflict", revision: 0 });
+	expect(session.read().draft).toMatchObject({
+		source: changed,
+		status: "editing",
+	});
+});
+it("keeps a superseded run's log hidden when later text is submitted twice", async () => {
+	const { session, code, hold } = open();
+	const { logs } = session.read();
+	const first = hold();
+	code.change("minimum = 7");
+	const superseded = code.submit();
+	code.change(changed);
+	first.fail();
+	await superseded;
+	const second = hold();
+	const running = code.submit();
+	code.change(later);
+	code.change(changed);
+	const again = code.submit();
+	expect(session.read().logs).toEqual(logs);
+	second.release();
+	await Promise.all([running, again]);
+	expect(session.read().document?.source).toBe(changed);
+});
+it("recovers when an engine subscriber discards and runs the same text again", async () => {
+	const { session, engine, code, hold } = open();
+	let replaced = false;
+	let release = () => {};
+	engine.subscribe(() => {
+		if (replaced || engine.read().status !== "pending") return;
+		replaced = true;
+		engine.discard();
+		({ release } = hold());
+		void engine.edit(changed);
+	});
+	code.change(changed);
+	expect(await code.submit()).toEqual({ status: "superseded" });
+	release();
+	await vi.waitFor(() => expect(engine.read().status).toBe("draft"));
+	expect(session.read().draft?.status).toBe("editing");
+	expect((await code.submit()).status).toBe("committed");
+	expect(session.read().document?.source).toBe(changed);
 });
