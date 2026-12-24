@@ -346,7 +346,7 @@ export interface CallActions {
 	/** Argument slots that accept this output, including on waiting calls. */
 	targets(producer: PortRef): readonly TargetChoice[];
 	/** Keep queued calls waiting while a run would interrupt the user. Returns its end. */
-	hold(): () => void;
+	hold(): (options?: { readonly resume?: boolean }) => void;
 }
 
 export interface CallState {
@@ -1171,6 +1171,11 @@ Decisions made in this slice:
   whenever `canEdit` is false, and also while a call waits for its answer after its graph is
   already shown. Until slice 9 a Code draft on Enso reaches the canvas through `status`
   instead of `state.draft`, which disables them too.
+- **Leaving a project never runs anything.** A canvas ends its hold with `resume: false`
+  when it goes, because its cleanup can run while the session is still open and the user
+  may just have agreed to discard the queued call. A canvas that stays, or a new one on the
+  same session, runs what is queued. Hosts close their sessions in layout effect cleanup,
+  so that none stays open after its canvas has gone.
 - **The focus follows a new card in the commit that draws it.** The canvas compares the
   graph before and after a call that creates something. Waiting for the promise of
   `calls.start` is too late, because the user's next key can arrive first. That promise only

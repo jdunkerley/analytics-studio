@@ -445,6 +445,19 @@ it("does not send a refused call again when the hold that queued it ends", async
 	expect(edits).toHaveLength(1);
 	expect(only()).toMatchObject({ error: "No.", values: ["2", "Trips"] });
 });
+it("leaves queued calls waiting when whatever held them goes away", async () => {
+	const { calls, edits, publish, graph, only } = open();
+	const id = await calls.start(choose(take));
+	const release = calls.hold();
+	publish({ graph: { ...graph() } });
+	await calls.change(id, 0, "2");
+	await vi.waitFor(() => expect(only().choiceGraph).toBe(graph()));
+	release({ resume: false });
+	expect(edits).toEqual([]);
+	// The hold has ended, so the next view to end one can run them.
+	calls.hold()();
+	expect(edits).toHaveLength(1);
+});
 it("runs nothing when a hold ends after disconnecting, until it connects again", async () => {
 	const { calls, edits, publish, graph, only, leave } = open();
 	const id = await calls.start(choose(take));

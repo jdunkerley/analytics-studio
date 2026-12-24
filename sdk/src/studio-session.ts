@@ -175,8 +175,10 @@ export interface CallActions {
 	targets(producer: PortRef): readonly TargetChoice[];
 	/** Keep calls that are already queued from running while the user builds something that
 	 * a run would interrupt. A complete `start` or `change` still runs at once. Returns a
-	 * function that ends this hold. Queued calls run once every hold has ended. */
-	hold(): () => void;
+	 * function that ends this hold. Queued calls run once every hold has ended. Pass
+	 * `resume: false` when the view that held them goes away, because leaving a project must
+	 * not run anything. */
+	hold(): (options?: { readonly resume?: boolean }) => void;
 }
 
 export interface StudioState extends SessionState {

@@ -304,11 +304,11 @@ export class IncompleteCalls implements CallActions {
 	hold() {
 		let holding = true;
 		this.holders++;
-		return () => {
+		return ({ resume = true }: { readonly resume?: boolean } = {}) => {
 			if (!holding) return;
 			holding = false;
 			this.holders--;
-			this.resume();
+			if (resume) this.resume();
 		};
 	}
 

@@ -34,11 +34,13 @@ export function useCalls(
 	const blocked = locked || pending || wirePending || !canEdit(state);
 	// A queued edit would interrupt a condition that is still being built.
 	const held = locked || wirePending || editingCondition !== undefined;
-	// The session outlives the canvas, so the canvas ends its hold when it goes.
-	useLayoutEffect(
-		() => (held ? session.calls.hold() : undefined),
-		[session, held],
-	);
+	useLayoutEffect(() => {
+		const release = session.calls.hold();
+		if (!held) return release();
+		// This also runs when the canvas goes, while its session is still open. The user may
+		// have agreed to discard what is queued, so only a canvas that stays runs it.
+		return () => release({ resume: false });
+	}, [session, held]);
 	function start(op: Choice) {
 		if (blocked) return;
 		void session.calls.start(op).then((id) => {

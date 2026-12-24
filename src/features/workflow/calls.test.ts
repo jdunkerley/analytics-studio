@@ -3,6 +3,7 @@ import type {
 	DiscoveryResult,
 	EditResult,
 	GraphEdit,
+	StudioSession,
 } from "@analytics-studio/sdk";
 import { act, renderHook } from "@testing-library/react";
 import { StrictMode } from "react";
@@ -52,8 +53,12 @@ function mount() {
 			},
 		},
 	};
+	let session!: StudioSession;
 	const hook = renderHook(
-		(r: Remote) => useCalls([], useRemoteSession(r), false, () => {}),
+		(r: Remote) => {
+			session = useRemoteSession(r);
+			return useCalls([], session, false, () => {});
+		},
 		{ initialProps: remote, wrapper: StrictMode },
 	);
 	/** Render with the graph at another revision, or with new metadata. */
@@ -65,6 +70,7 @@ function mount() {
 		discover,
 		edits,
 		calls: () => hook.result.current,
+		session: () => session,
 		unmount: hook.unmount,
 		start: () =>
 			act(() =>
@@ -124,8 +130,9 @@ it("runs a queued call against the revision that the first one made", async () =
 	await land();
 	expect(edits.map((e) => e.baseRevision)).toEqual([0, 1]);
 });
-it("lets queued calls run once the canvas is gone, whatever it held them for", async () => {
-	const { start, fill, move, edits, calls, discover, unmount } = mount();
+it("ends its hold without running anything when the canvas goes", async () => {
+	const { start, fill, move, edits, calls, discover, session, unmount } =
+		mount();
 	start();
 	let load!: (result: DiscoveryResult) => void;
 	discover.mockReturnValue(
@@ -139,5 +146,8 @@ it("lets queued calls run once the canvas is gone, whatever it held them for", a
 	await act(async () => load({ kind: "components", components: [take] }));
 	expect(edits).toEqual([]);
 	unmount();
+	expect(edits).toEqual([]);
+	// The session can outlive the canvas, and nothing holds its calls any more.
+	session().calls.hold()();
 	expect(edits).toHaveLength(1);
 });

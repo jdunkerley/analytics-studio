@@ -10,6 +10,7 @@ import {
 import {
 	useContext,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -121,7 +122,8 @@ function ProjectView({ provider }: { provider: Provider }) {
 	const [active, setActive] = useState<Connection>();
 	const [error, setError] = useState<string>();
 	const [attempt, retry] = useState(1);
-	useEffect(() => {
+	// A later cleanup would leave the session open after its canvas has gone.
+	useLayoutEffect(() => {
 		if (!attempt) return;
 		let disposed = false;
 		let close: (() => void) | undefined;
@@ -222,7 +224,7 @@ export function Workspace({
 	useEffect(() => {
 		if (editable) setAttempt((current) => current || 1);
 	}, [editable]);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (!attempt) return;
 		let disposed = false;
 		async function load() {
