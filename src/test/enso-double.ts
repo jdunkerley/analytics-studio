@@ -180,11 +180,16 @@ function openProject(editable: boolean, evaluate: () => Promise<void>) {
 			refreshed = true;
 		},
 		discover: (query: unknown) => discover(session, state.graph, query),
-		async commit(edit: GraphEdit) {
+		async commit(edit: GraphEdit, upload?: unknown) {
 			if (busy)
 				return { status: "rejected", message: "An edit is in progress." };
 			const check = plan(session, state.graph, edit);
 			if (check.status !== "ready") return check;
+			if (upload)
+				return {
+					status: "rejected",
+					message: "The test double cannot store a file.",
+				};
 			const command = edit.commands[0] as Command;
 			busy = true;
 			try {
@@ -250,6 +255,12 @@ function openProject(editable: boolean, evaluate: () => Promise<void>) {
 	};
 }
 
+/** A selected file travels as a Blob, after a line of JSON that describes the edit. */
+const bytes = async (body: RequestInit["body"]) =>
+	body instanceof Blob
+		? Buffer.from(await body.arrayBuffer())
+		: Buffer.from(String(body));
+
 /** Send a browser request to the server's handler without opening a port. */
 export function requestInProcess(
 	routes: (request: unknown, response: unknown) => Promise<void>,
@@ -263,7 +274,7 @@ export function requestInProcess(
 	const headers = Object.fromEntries(new Headers(init.headers));
 	const request = Object.assign(
 		(async function* () {
-			yield Buffer.from(String(init.body));
+			yield await bytes(init.body);
 		})(),
 		{
 			url: url.replace("/api/studio", ""),
@@ -293,17 +304,27 @@ export function ensoDouble({ editable = true } = {}) {
 	let stale = false;
 	let gate: Promise<void> | undefined;
 	let project: ReturnType<typeof openProject> | undefined;
-	const routes = projectRoutes(async () => {
+	async function start() {
 		project = openProject(editable, async () => {
 			const wait = gate;
 			gate = undefined;
 			await wait;
 		});
 		return project;
-	});
+	}
+	// The blank project opens with the same sample as the other one.
+	const routes = projectRoutes(start, undefined, editable);
 	async function fetch(url: string, init: RequestInit) {
 		const method = url.replace("/api/studio/", "");
-		requests.push({ method, body: JSON.parse(String(init.body)) });
+		if (init.body instanceof Blob) {
+			const [json = "", ...file] = (await bytes(init.body))
+				.toString()
+				.split("\n");
+			requests.push({
+				method,
+				body: { ...JSON.parse(json), file: file.join("\n") },
+			});
+		} else requests.push({ method, body: JSON.parse(String(init.body)) });
 		if (stale) {
 			stale = false;
 			return Response.json({ status: "conflict", revision: 9 });

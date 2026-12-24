@@ -15,10 +15,6 @@ import {
 } from "@analytics-studio/sdk";
 import type { Project, Provider } from "./projects";
 
-const lost = {
-	message: "Connection lost. Switch projects and reopen Enso tables from File.",
-};
-
 // Translate the server's flags. Enso has no insert, bypass, move or delete.
 function capabilities({
 	capabilities: can,
@@ -57,15 +53,20 @@ export async function openEnsoSession(
 		project.close();
 		throw error;
 	}
-	return present(project, (listener) => {
+	return present(project, provider.label, (listener) => {
 		disconnect = listener;
 	});
 }
 
 function present(
 	project: Project,
+	label: string,
 	onLost: (listener: () => void) => void,
 ): SessionCore {
+	const lost = {
+		message:
+			"Connection lost. Switch projects and reopen " + label + " from File.",
+	};
 	function confirm() {
 		const graph = project.readGraph();
 		const document = project.snapshot();
@@ -217,6 +218,9 @@ function present(
 			pending = undefined;
 			publish();
 		}
+		// The client gives other reasons when the write had not been sent yet.
+		if (connection === "lost" && result.status === "rejected")
+			return { status: "rejected" as const, ...lost };
 		// Report the revision that is readable here, not the one the server has reached.
 		return result.status === "conflict" ? conflict() : result;
 	}

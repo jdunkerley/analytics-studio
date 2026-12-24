@@ -15,7 +15,10 @@ const changed = original + "\nextra = 1";
 const later = original + "\nextra = 22";
 
 /** Open the real client and adapter against the double. */
-async function open(options?: Parameters<typeof ensoDouble>[0]) {
+async function open(
+	options?: Parameters<typeof ensoDouble>[0],
+	name: "enso" | "blank" = "enso",
+) {
 	vi.resetModules();
 	vi.stubEnv("STUDIO_LOCAL", "1");
 	const server = ensoDouble(options);
@@ -29,8 +32,9 @@ async function open(options?: Parameters<typeof ensoDouble>[0]) {
 	});
 	const { providers } = await import("./projects");
 	const { openEnsoSession } = await import("./enso-session");
-	if (!providers.enso) throw Error("Missing local provider");
-	const session = await openEnsoSession(providers.enso);
+	const provider = providers[name];
+	if (!provider) throw Error("Missing local provider");
+	const session = await openEnsoSession(provider);
 	onTestFinished(() => session.close());
 	return { session, server, confirm };
 }
@@ -277,6 +281,110 @@ it("returns only the outcome of an edit, not the whole project", async () => {
 		description: "Rename step",
 		affected: ["node-1"],
 	});
+});
+/** A CSV whose contents arrive when the test says so. */
+function selected() {
+	let arrive!: (text: string) => void;
+	let fail!: (error: Error) => void;
+	const contents = new Promise<string>((resolve, reject) => {
+		arrive = resolve;
+		fail = reject;
+	});
+	const file = {
+		name: "orders.csv",
+		size: 4,
+		arrayBuffer: async () =>
+			new TextEncoder().encode(await contents).buffer as ArrayBuffer,
+	};
+	return { attachment: { index: 0, file }, arrive, fail };
+}
+it("shows an edit with a file as pending from before the file is read", async () => {
+	const { session, server } = await open();
+	const before = session.read();
+	const { attachment, arrive } = selected();
+	const edit = request(session, rename("orders"));
+	const write = session.commit({ ...edit, attachment });
+	expect(session.read().pending).toEqual({ kind: "edit", nodeId: "node-1" });
+	expect(await session.commit(request(session, rename("other")))).toEqual({
+		status: "conflict",
+		revision: 0,
+	});
+	expect(server.sent("commit")).toEqual([]);
+	arrive("a\n1\n");
+	expect(await write).toEqual({
+		status: "rejected",
+		message: "The test double cannot store a file.",
+	});
+	expect(server.sent("commit")).toEqual([
+		{
+			method: "commit",
+			body: { edit, index: 0, name: "orders.csv", file: "a\n1\n" },
+		},
+	]);
+	expect(session.read().pending).toBeUndefined();
+	expect(session.read().graph).toBe(before.graph);
+});
+it("sends nothing when a selected file cannot be read or consent is declined", async () => {
+	const { session, server, confirm } = await open();
+	const seen = watch(session);
+	const edit = request(session, rename("orders"));
+	confirm.mockReturnValueOnce(false);
+	expect(
+		await session.commit({ ...edit, attachment: selected().attachment }),
+	).toEqual({ status: "rejected", message: "Execution cancelled." });
+	expect(seen).toEqual([]);
+	const { attachment, fail } = selected();
+	const write = session.commit({ ...edit, attachment });
+	fail(Error("Denied"));
+	expect(await write).toMatchObject({
+		status: "rejected",
+		message: expect.stringMatching(/Could not read that file/),
+	});
+	expect(seen.map((s) => (s as unknown[])[0])).toEqual(["edit", undefined]);
+	expect(server.sent("commit")).toEqual([]);
+});
+it("explains a connection lost while a selected file is read", async () => {
+	const { session, server } = await open();
+	const { graphId, revision } = session.read().graph;
+	const { attachment, arrive } = selected();
+	const write = session.commit({
+		...request(session, rename("orders")),
+		attachment,
+	});
+	server.disconnect();
+	await session
+		.discover({ graphId, revision, context: { kind: "source" } })
+		.catch(() => {});
+	expect(session.read().connection).toBe("lost");
+	arrive("a");
+	expect(await write).toEqual({
+		status: "rejected",
+		message: expect.stringMatching(/^Connection lost/),
+	});
+});
+it("names the project to reopen once the connection is lost", async () => {
+	vi.stubEnv("STUDIO_BLANK", "1");
+	const { session, server } = await open(undefined, "blank");
+	server.disconnect();
+	const edit = request(session, rename("orders"));
+	const message =
+		"Connection lost. Switch projects and reopen Blank Enso project from File.";
+	expect(await session.commit(edit)).toEqual({ status: "rejected", message });
+	expect(await session.commit(edit)).toEqual({ status: "rejected", message });
+});
+it("stays open when discovery fails on the way, and answers the next query", async () => {
+	const { session, server } = await open();
+	const { graphId, revision } = session.read().graph;
+	const query = { graphId, revision, context: { kind: "source" } } as const;
+	const before = session.read();
+	vi.stubGlobal("fetch", async () => {
+		throw new TypeError("Failed to fetch");
+	});
+	await expect(session.discover(query)).rejects.toThrow(/Try again/);
+	expect(session.read()).toBe(before);
+	expect(session.read().connection).toBe("open");
+	vi.stubGlobal("fetch", server.fetch);
+	expect((await session.discover(query)).kind).toBe("components");
 });
 it("shows undo and redo as pending while the engine runs them", async () => {
 	const { session, server } = await open();

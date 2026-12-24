@@ -29,7 +29,8 @@ export interface Project
 	readonly canUndo: boolean;
 	readonly canRedo: boolean;
 	history(action: "undo" | "redo"): Promise<void>;
-	/** Both writes call sending once consent and size checks have passed. */
+	/** Both writes call sending once consent and size checks have passed, before a
+	 * selected file is read. */
 	commitGraphEdit(edit: GraphEdit, sending?: () => void): Promise<EditResult>;
 	applySource(
 		source: string,
@@ -605,6 +606,7 @@ function localProject(onLost?: () => void, project = tables): Project {
 				};
 			if (!authorize())
 				return { status: "rejected", message: "Execution cancelled." };
+			sending?.();
 			let bytes: ArrayBuffer;
 			try {
 				bytes = await file.arrayBuffer();
@@ -619,7 +621,7 @@ function localProject(onLost?: () => void, project = tables): Project {
 				edit.baseRevision !== graph.revision
 			)
 				return { status: "conflict", revision: graph.revision };
-			return commit(new Blob([header + "\n", bytes]), sending);
+			return commit(new Blob([header + "\n", bytes]));
 		},
 		discovery: {
 			controlUpdates: {
