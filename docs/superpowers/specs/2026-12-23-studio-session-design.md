@@ -383,7 +383,8 @@ forgets the removed calls. While a redo runs, a step forward is only taken for t
 once it reports `committed` at that revision. Once a redo has landed, a second `redo()`
 waits for that answer, so that a call comes back before the edits that followed it. Every
 undo or redo called while a step waits runs after it, in the order of the calls. Closing the
-session ends the wait with `conflict`. `history.canUndo` accounts for both.
+session settles every step that is still queued with `conflict`. A step that was already sent
+is the backend's to settle. `history.canUndo` accounts for both.
 
 Before the first redo has landed, a second one does not wait. The backend answers it, normally
 with `conflict`, because one write runs at a time (rule 2). A backend that breaks that rule
@@ -685,6 +686,11 @@ Slice 7 also changed what the user sees beyond rows 1 and 5. Its
   drop did nothing.
 - If the query of a drag fails, the drag ends and the menu gives the reason, on Enso too.
 - On Enso the focus returns to the output after connecting it, as on Bike and Structured.
+- On Enso the picker of an output keeps the focus on **Connect to an input…** when its
+  components arrive. Before, it moved to search.
+- After a refused connection the focus goes to the first choice in the menu, or to **Cancel**
+  if there is none. Before, nothing had it on any project, because the choice is disabled while
+  its edit runs.
 
 ## Reused components
 
@@ -1329,8 +1335,10 @@ Decisions made in this slice:
 - **The picker starts in search if its components are there at once.** Otherwise it starts on
   **Connect to an input…** and later answers do not move the focus. "At once" means before
   the browser can deliver another key. The picker measures it, so no flag says which backend
-  is slow. On Enso a user who wants to search presses Tab or clicks first. When the picker
-  opens on a drop, its first answer is drawn at once, so that no frame shows it empty.
+  is slow. On Enso a user who wants to search presses Tab or clicks first. Whenever the picker
+  opens, and again if the graph changes while it is open, an answer that is there at once is
+  also drawn at once, so that no frame shows the picker empty. Enso still shows its loading
+  state.
 - **Connecting an output returns the focus to it.** The browser would do that as the menu
   closes, but the button is still disabled at that moment. The canvas repairs it only if
   nothing else has the focus. A swap always returns there, as before.
@@ -1349,12 +1357,17 @@ Open questions for the owner. Until they are answered, the canvas behaves as des
   between projects is not in the table and is unchanged. Bike's pickers open and ask the user
   to finish that field first. On Structured and Enso the buttons are disabled. The canvas
   tells them apart by `engine`, which slice 8 removes, so the answer is needed before then.
+  Both reviewers recommend disabling the buttons on every project and saying why. `AddStep`
+  can already show a `reason` as its title and to screen readers. The reason must then win
+  over the title "Drag to an input or click to browse".
 - **Where should the focus be while Enso loads the components for Add source?** That picker
   has no **Connect to an input…**. The focus is on **Cancel** and moves to search when the
   components arrive, so an Enter meant for **Cancel** at that moment adds a component. Leaving
   it on **Cancel** removes the risk, but then a user who opens the picker and types has to
-  reach search first, which interaction 1 of the suite does not allow. Another way is to show
-  the search field, with the focus, while the components load.
+  reach search first, which interaction 1 of the suite does not allow. Both reviewers recommend
+  a third way: show the search field, with the focus, while the components load. Enter does
+  nothing until they arrive, text that was typed early survives the answer, and a picker with a
+  **Connect to an input…** still starts there. This is planned for slice 8 if the owner agrees.
 
 What the hosts still pass beside the session, and which slice removes it:
 
@@ -1403,6 +1416,12 @@ Depends on 7. Shared menu from `actions`, `sources` and `insertable`.
 - [ ] Bike and Structured offer insert and bypass from the same component.
 - [ ] Structured's move, swap and connect-from remain, with reasons shown.
 - [ ] Rows 2, 3 and 4 hold. The `Reconnect` form is gone.
+
+`nothingFocused` in `window-focus.ts` is the one check for whether a control may be given the
+focus. Older code still compares `document.activeElement` with the body itself. Use the shared
+check where this slice touches it: after a deletion in `workflow-canvas.tsx`, in `Reconnect` in
+`graph.tsx` unless that goes first, when a dialog closes in `structured-project.tsx`, and in
+`component-browser.tsx`.
 
 ### 9. Code, results and Inspector
 
@@ -1471,7 +1490,8 @@ Depends on 10. Structured uses `ProjectBar` through `SessionFiles`.
 
 ### 12. Remove the legacy surface
 
-Depends on 11.
+Depends on 11. The four places in `arguments.tsx` that compare `document.activeElement` with
+the body move to `nothingFocused` here, unless an earlier slice touches them.
 
 - [ ] `StepEdit`, `StreamEdit`, `Connection`, `Operation`, `CanvasEditor`,
       `RemotePicker` and `CallAdapter` are gone from the SDK and features.
