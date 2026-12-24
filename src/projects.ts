@@ -488,14 +488,12 @@ function localProject(onLost?: () => void, project = tables): Project {
 			return canRedo;
 		},
 		async history(action) {
-			const data = await send(action, {
-				graphId: graph.graphId,
-				baseRevision: graph.revision,
-			});
+			const { graphId, revision: baseRevision } = graph;
+			const data = await send(action, { graphId, baseRevision });
 			if (data.status === "rejected") throw Error(data.message);
 			// The server also answers this while another write runs. Then it is still at the
-			// revision shown here, and nothing has moved on.
-			if (data.status === "conflict" && data.revision === graph.revision)
+			// revision that this was sent for. The page may have moved on while it waited.
+			if (data.status === "conflict" && data.revision === baseRevision)
 				throw Error("An edit is in progress.");
 			if (data.status !== "committed")
 				throw new SourceConflict("Workflow changed. Try again.");
