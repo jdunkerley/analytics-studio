@@ -1,7 +1,9 @@
-import { canEdit, sourceSession } from "@analytics-studio/sdk";
+import { canEdit, sourceSession, WorkflowSession } from "@analytics-studio/sdk";
 import { evaluateBikeTrips } from "@analytics-studio/sdk/example";
 import { expect, it } from "vitest";
-import { bikeEngine } from "./test/bike-fixture";
+import { bikeCapabilities } from "./bike-capabilities";
+import { bikeGraph } from "./bike-graph";
+import { bikeEngine, bikeSnapshot } from "./test/bike-fixture";
 
 const original = evaluateBikeTrips(200).source;
 const changed = original.replace("minimum = 200", "minimum = 160");
@@ -227,4 +229,115 @@ it("changes nothing after closing", async () => {
 	code.discard();
 	expect(await code.submit()).toEqual({ status: "conflict", revision: 0 });
 	expect(session.read()).toBe(closed);
+});
+it.each([true, false])(
+	"never lets a discarded submission act on the same text submitted again (confirmed %s)",
+	async (confirmRenames) => {
+		const { session, code, hold } = open(swapped);
+		const { release } = hold();
+		code.change(ambiguous);
+		const discarded = code.submit({ confirmRenames });
+		code.discard();
+		code.change(ambiguous);
+		expect((await code.submit()).status).toBe("confirm");
+		const waiting = session.read();
+		let notified = 0;
+		session.subscribe(() => {
+			notified++;
+		});
+		release();
+		expect(await discarded).toEqual({ status: "superseded" });
+		expect(session.read()).toBe(waiting);
+		expect(notified).toBe(0);
+		expect(waiting.document?.source).toBe(swapped);
+		expect((await code.submit({ confirmRenames: true })).status).toBe(
+			"committed",
+		);
+	},
+);
+it("hides the log of a superseded run after a discard, but shows it for the same text", async () => {
+	const { session, code, hold } = open();
+	const { logs } = session.read();
+	const { fail } = hold();
+	code.change(changed);
+	const first = code.submit();
+	code.change(later);
+	fail();
+	await first;
+	code.discard();
+	expect(session.read().logs).toBe(logs);
+
+	code.change("bad");
+	await code.submit();
+	const failed = session.read().logs;
+	expect(failed).not.toEqual(logs);
+	code.change(later);
+	code.change("bad");
+	expect((await code.submit()).status).toBe("rejected");
+	expect(session.read().logs).toBe(failed);
+});
+it("shows the log when the text of an abandoned run is submitted again", async () => {
+	const { session, code, hold } = open();
+	const { fail } = hold();
+	code.change(changed);
+	const first = code.submit();
+	code.change(later);
+	fail();
+	await first;
+	code.change(changed);
+	expect(await code.submit()).toEqual({
+		status: "rejected",
+		message: "Query failed.",
+	});
+	expect(session.read().draft?.status).toBe("invalid");
+	expect(session.read().logs).toEqual(["Revision 1 failed · Query failed."]);
+});
+it("keeps the text but stops showing Code as running once closed", () => {
+	const { session, code, hold } = open();
+	hold();
+	code.change(changed);
+	void code.submit();
+	session.close();
+	expect(session.read().draft).toMatchObject({
+		source: changed,
+		status: "editing",
+	});
+});
+it("can submit or discard Code that the engine evaluated on its own", async () => {
+	const { session, engine, code } = open();
+	await engine.edit(changed);
+	expect(session.read().draft).toMatchObject({
+		source: changed,
+		status: "editing",
+	});
+	expect((await code.submit()).status).toBe("committed");
+	expect(session.read().document?.source).toBe(changed);
+	await engine.edit(later);
+	code.discard();
+	expect(session.read().draft).toBeUndefined();
+	expect(canEdit(session.read())).toBe(true);
+});
+it("can discard a legacy card edit that waits for renames to be confirmed", async () => {
+	const { snapshot } = bikeEngine(swapped).engine.read();
+	const engine = new WorkflowSession(snapshot, {
+		graph: (s) => bikeGraph("bike", s),
+		components: () => [],
+		capabilities: (s) => bikeCapabilities(s, true),
+		planGraphEdit() {
+			throw Error("Unused.");
+		},
+		patch: () => ambiguous,
+		evaluate: async (source) => bikeSnapshot(source),
+		close() {},
+	});
+	const session = sourceSession(engine);
+	await engine.change({ id: "minimum", name: "higher" });
+	expect(session.read().pending).toBeUndefined();
+	expect(session.read().draft).toMatchObject({
+		source: ambiguous,
+		status: "editing",
+	});
+	session.source?.discard();
+	expect(canEdit(session.read())).toBe(true);
+	expect(session.read().document?.source).toBe(swapped);
 });

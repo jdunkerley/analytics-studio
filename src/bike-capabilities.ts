@@ -1,4 +1,5 @@
 import type {
+	Availability,
 	SessionCapabilities,
 	WorkflowSnapshot,
 } from "@analytics-studio/sdk";
@@ -9,18 +10,21 @@ export function bikeCapabilities(
 	snapshot: WorkflowSnapshot,
 	numeric: boolean,
 ): SessionCapabilities {
+	const transform: Availability = numeric || {
+		unavailable: "Sum and Filter require a numeric Trips column.",
+	};
 	const more = bikeOperations(snapshot).some((op) => numeric || !op.producer);
 	return {
 		code: "draft",
 		execution: true,
 		history: true,
 		createSource: more || { unavailable: "No more compatible operations" },
-		append: true,
+		append: transform,
 		configure: true,
 		rename: true,
 		setExpression: true,
 		connect: true,
-		insert: true,
+		insert: transform,
 		bypass: true,
 		delete: true,
 	};

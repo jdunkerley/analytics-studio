@@ -36,7 +36,10 @@ it("offers every Bike action and explains when no component is left to add", () 
 it("ignores steps that need numbers when the table has none", () => {
 	const source = 'stations = sample("Bike trips")\nminimum = 200\nhigher = 300';
 	expect(bikeCapabilities(bikeSnapshot(source), true).createSource).toBe(true);
-	expect(bikeCapabilities(bikeSnapshot(source), false).createSource).toEqual({
-		unavailable: "No more compatible operations",
+	const unavailable = "Sum and Filter require a numeric Trips column.";
+	expect(bikeCapabilities(bikeSnapshot(source), false)).toMatchObject({
+		createSource: { unavailable: "No more compatible operations" },
+		append: { unavailable },
+		insert: { unavailable },
 	});
 });

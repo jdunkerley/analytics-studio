@@ -51,8 +51,13 @@ export function sourceSession(engine: WorkflowSession): SessionCore {
 	}
 	// Text not yet handed to the engine. It takes precedence over the engine's own draft.
 	let typed: SourceDraft | undefined;
-	// The evaluated draft waits for the user to confirm renames.
-	let confirming = false;
+	// The evaluated draft waits for the user, to confirm renames or to submit it.
+	let waiting = false;
+	// The engine revision that submit is evaluating.
+	let submitting: number | undefined;
+	let { logs } = seen;
+	// The engine keeps the log of a superseded run and repeats it in later states.
+	let hiddenLogs: SessionState["logs"] | undefined;
 	function draft(): SourceDraft | undefined {
 		if (typed) return typed;
 		const { status, source, diagnostic, pendingStepId } = seen;
@@ -61,14 +66,18 @@ export function sourceSession(engine: WorkflowSession): SessionCore {
 			source,
 			baseRevision: confirmed.graph.revision,
 			status:
-				status === "invalid" ? "invalid" : confirming ? "editing" : "pending",
+				status === "invalid"
+					? "invalid"
+					: waiting || closed()
+						? "editing"
+						: "pending",
 			...(diagnostic !== undefined && { diagnostic }),
 		};
 	}
 	const project = (): SessionState =>
 		Object.freeze({
 			...confirmed,
-			logs: seen.logs,
+			logs,
 			draft: draft(),
 			pending: pending(),
 			connection,
@@ -84,7 +93,14 @@ export function sourceSession(engine: WorkflowSession): SessionCore {
 		// An earlier engine subscriber can act again, which announces the newest state first.
 		if (next === seen) return;
 		seen = next;
-		confirming = false;
+		// Newer text has superseded this Code, so its outcome must not show.
+		if (typed && !state.pending && next.status !== "applied") {
+			hiddenLogs = next.logs;
+			return;
+		}
+		if (next.logs !== hiddenLogs) logs = next.logs;
+		const evaluated = next.status === "draft";
+		waiting = evaluated && next.revision !== submitting;
 		if (next.status === "applied") {
 			const { document } = confirmed;
 			confirmed = confirm();
@@ -94,8 +110,8 @@ export function sourceSession(engine: WorkflowSession): SessionCore {
 						? { ...typed, baseRevision: confirmed.graph.revision }
 						: { ...typed, status: "conflict" };
 		}
-		// An evaluated draft still counts as pending until submit applies it.
-		if (next.status !== "draft") publish();
+		// A submitted draft still counts as pending until submit applies it.
+		if (!evaluated || waiting) publish();
 	});
 	const conflict = () => ({
 		status: "conflict" as const,
@@ -106,8 +122,11 @@ export function sourceSession(engine: WorkflowSession): SessionCore {
 		if (!(action === "undo" ? engine.canUndo : engine.canRedo))
 			return { status: "unchanged" };
 		// The engine restores at the next revision. A subscriber can move past it before this returns.
-		const revision = engine.read().revision + 1;
+		const before = engine.read();
 		engine[action]();
+		// An engine closed by its owner ignores the request.
+		if (engine.read() === before) return conflict();
+		const revision = before.revision + 1;
 		return { status: "committed", revision, description: action, affected: [] };
 	}
 	const source: SourceDrafts = {
@@ -134,11 +153,17 @@ export function sourceSession(engine: WorkflowSession): SessionCore {
 			typed = undefined;
 			// The engine skips text it has already evaluated, and then announces nothing.
 			const evaluated = engine.edit(text);
-			if (handedOver && seen === before) publish();
+			const { revision } = engine.read();
+			submitting = revision;
+			if (handedOver && seen === before) {
+				logs = seen.logs;
+				publish();
+			}
 			await evaluated;
 			if (closed()) return conflict();
 			const result = engine.read();
-			if (typed || result.source !== text) return { status: "superseded" };
+			if (typed || result.revision !== revision)
+				return { status: "superseded" };
 			if (result.status === "invalid")
 				return {
 					status: "rejected",
@@ -147,14 +172,14 @@ export function sourceSession(engine: WorkflowSession): SessionCore {
 			if (result.status !== "draft") return { status: "superseded" };
 			const renames = engine.ambiguousRenames;
 			if (renames.length && !confirmRenames) {
-				confirming = true;
+				waiting = true;
 				publish();
 				return { status: "confirm", renames };
 			}
 			engine.apply(true);
 			return {
 				status: "committed",
-				revision: result.revision,
+				revision,
 				description: "Edit Code",
 				affected: [],
 			};
@@ -194,7 +219,6 @@ export function sourceSession(engine: WorkflowSession): SessionCore {
 		close() {
 			if (closed()) return;
 			connection = "closed";
-
 			listeners.clear();
 			// Closing the engine also stops it announcing anything here.
 			engine.close();

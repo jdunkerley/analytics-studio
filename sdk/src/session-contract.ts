@@ -73,6 +73,9 @@ export interface EditingFixture {
 	/** Pause the next write until it is released or its evaluation fails. Omit if
 	 * the backend applies every edit at once. */
 	hold?(): { release(): void; fail(): void };
+	/** Two valid Code texts that differ from the opened one. Omit without Code, or if
+	 * the backend cannot abandon Code that is already running. */
+	code?(): readonly [string, string];
 	/** How often the session released its backend. Omit if it holds nothing. */
 	released?(): number;
 }
@@ -99,6 +102,20 @@ function follow(session: SessionCore) {
 		expect(last).toBe(session.read());
 		expect(last?.graph).not.toBe(before.graph);
 		expect(last?.history).not.toEqual(before.history);
+	};
+}
+/** Check that nothing was announced and the state object stayed the same. */
+function expectNothing(session: SessionCore) {
+	const before = session.read();
+	let notified = 0;
+	const stop = session.subscribe(() => {
+		notified++;
+	});
+	return () => {
+		stop();
+		expect(notified).toBe(0);
+		expect(session.read()).toBe(before);
+		return before;
 	};
 }
 async function undoAndRedo(
@@ -322,8 +339,10 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		expect(after.graph.nodes).toEqual(before.graph.nodes);
 		expect(after.history).toEqual(before.history);
 		expect(after.results?.outputs).toEqual(before.results?.outputs);
-		if (result.restored !== undefined)
-			expect(result.restored).toBe(after.graph.revision);
+		// A revision that moved must be reported, so that a form can retry.
+		expect([before.graph.revision, result.restored]).toContain(
+			after.graph.revision,
+		);
 		// The same edit can be sent again against the revision that is readable now.
 		expect(
 			await session.commit({
@@ -363,4 +382,46 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		session.close();
 		expect(released()).toBe(1);
 	});
+	for (const reply of ["release", "fail"] as const) {
+		it(`${name}: ignores superseded Code whose reply arrives late (${reply})`, async (test) => {
+			const { session, hold, code } = await open();
+			const { source } = session;
+			if (!source || !hold || !code)
+				return test.skip("This backend cannot abandon running Code.");
+			const [first, second] = code();
+			const held = hold();
+			source.change(first);
+			const superseded = source.submit();
+			source.change(second);
+			const checkUnchanged = expectNothing(session);
+			held[reply]();
+			expect(await superseded).toEqual({ status: "superseded" });
+			const before = checkUnchanged();
+			expect(before.draft?.source).toBe(second);
+			// Nothing from the abandoned run may surface with the next one either.
+			const next = hold();
+			const submitted = source.submit();
+			expect(session.read().logs).toEqual(before.logs);
+			next.release();
+			expect((await submitted).status).toBe("committed");
+			expect(session.read().document?.source).toBe(second);
+			expect(session.read().history.position).toBe(before.history.position + 1);
+		});
+		it(`${name}: ignores discarded Code whose reply arrives late (${reply})`, async (test) => {
+			const { session, hold, code } = await open();
+			const { source } = session;
+			if (!source || !hold || !code)
+				return test.skip("This backend cannot abandon running Code.");
+			const [first] = code();
+			const held = hold();
+			source.change(first);
+			const discarded = source.submit();
+			source.discard();
+			const checkUnchanged = expectNothing(session);
+			held[reply]();
+			expect(await discarded).toEqual({ status: "superseded" });
+			expect(checkUnchanged().draft).toBeUndefined();
+			expect(canEdit(session.read())).toBe(true);
+		});
+	}
 }

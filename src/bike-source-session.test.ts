@@ -4,6 +4,7 @@ import {
 	sourceSession,
 	WorkflowSession,
 } from "@analytics-studio/sdk";
+import { evaluateBikeTrips } from "@analytics-studio/sdk/example";
 import {
 	editingContract,
 	readingContract,
@@ -11,6 +12,7 @@ import {
 import { expect, it, vi } from "vitest";
 import { bikeEngine, bikeSnapshot } from "./test/bike-fixture";
 
+const sample = evaluateBikeTrips(200).source;
 function request(session: SessionCore, ...commands: GraphCommand[]) {
 	const { graphId, revision } = session.read().graph;
 	return { graphId, baseRevision: revision, commands };
@@ -41,6 +43,10 @@ editingContract("Bike", () => {
 		refused: () =>
 			request(session, { kind: "rename", nodeId: "absent", name: "x" }),
 		hold,
+		code: () => [
+			sample.replace("minimum = 200", "minimum = 160"),
+			sample.replace("minimum = 200", "minimum = 300"),
+		],
 		released: () => close.mock.calls.length,
 	};
 });
@@ -137,4 +143,11 @@ it("omits malformed results and keeps the document editable", async () => {
 	expect((await session.commit(request(session, rename("limit")))).status).toBe(
 		"committed",
 	);
+});
+it("does not claim to restore history once the engine has been closed", async () => {
+	const { session, engine } = open();
+	await session.commit(request(session, rename("limit")));
+	engine.close();
+	expect(await session.undo()).toEqual({ status: "conflict", revision: 1 });
+	expect(session.read().graph.revision).toBe(1);
 });
