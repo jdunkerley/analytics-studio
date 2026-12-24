@@ -33,7 +33,11 @@ function validControls({ controls, context, search }) {
 }
 
 // Local, opt-in, single owner. The trusted server provisions the fixture.
-export function projectRoutes(open, readSaved = async () => undefined) {
+export function projectRoutes(
+	open,
+	readSaved = async () => undefined,
+	allowBlank = false,
+) {
 	let owner, opening, timer, closing, controller, pendingCleanup;
 	let stopped = false;
 	let cleaning, retryTimer;
@@ -206,7 +210,9 @@ export function projectRoutes(open, readSaved = async () => undefined) {
 										(key) =>
 											!["graphId", "baseRevision", "commands"].includes(key),
 									) || !Array.isArray(data.commands)
-								: Object.keys(data).length)
+								: allowBlank && req.url === "/open" && data.blank === true
+									? Object.keys(data).length !== 1
+									: Object.keys(data).length)
 			)
 				return send(400);
 		} catch {
@@ -243,7 +249,7 @@ export function projectRoutes(open, readSaved = async () => undefined) {
 				const { signal } = controller;
 				opening = finishCleanup().then(() => {
 					signal.throwIfAborted();
-					return open(signal, key);
+					return open(signal, key, data.blank === true);
 				});
 			}
 			if (req.url !== "/status") {

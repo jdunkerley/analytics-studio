@@ -1214,8 +1214,16 @@ async function joinAndFilter(page: Page) {
 		await button(name).click();
 	};
 	await page.goto("/");
-	await open("Enso tables");
+	await open("Blank Enso project");
+	await expect(button("Add source")).toBeEnabled({ timeout: 80000 });
+	await expect(page.getByRole("article")).toHaveCount(0);
 	await source("orders", "SKU,Units\n101,12\n102,4\n103,18\n102,15\n101,7\n");
+	await editAction(page, "Undo");
+	await expect(page.getByRole("article")).toHaveCount(0, { timeout: 35000 });
+	await editAction(page, "Redo");
+	await expect(card("orders").getByRole("table")).toBeVisible({
+		timeout: 35000,
+	});
 	await source("products", "SKU,Product\n101,Coffee\n102,Tea\n103,Cocoa\n");
 	await add("join", "orders");
 	const joined = card("join");
@@ -1264,7 +1272,7 @@ async function joinAndFilter(page: Page) {
 	await add("filter", "join");
 	const filter = card("filter");
 	await filter
-		.getByLabel("column", { exact: true })
+		.getByRole("combobox", { name: "column", exact: true })
 		.selectOption({ label: "Units" });
 	await expect(filter.getByRole("table")).toBeVisible({ timeout: 35000 });
 	await option("filter", "filter");
@@ -1310,7 +1318,7 @@ async function joinAndFilter(page: Page) {
 	await expect(results).toContainText("Coffee", { timeout: 35000 });
 	await open("Bike trips");
 	await expect(card("stations")).toBeVisible();
-	await open("Enso tables");
+	await open("Blank Enso project");
 	await expect(results.getByRole("cell")).toHaveText(expected, {
 		timeout: 80000,
 	});

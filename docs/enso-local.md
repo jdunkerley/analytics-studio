@@ -99,6 +99,11 @@ local Studio server, and any code in the project can read them. Reopening
 through **File** in the same tab restores them while that server runs. They
 are lost when the server restarts or the tab closes, so keep your originals.
 
+To start without the sample, choose **File → Blank Enso project**. It opens
+with no cards and keeps its history and CSV copies separate from **Enso
+tables**. Switching away and back in the same tab restores confirmed work
+and starts a new undo history.
+
 To join and filter two CSVs, load each one as above and name the cards
 **orders** and **products**. Use the **+** on **orders** to add **join** and
 choose **products** for **right**. On the join card choose **+ → on**, select

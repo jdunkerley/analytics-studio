@@ -83,9 +83,15 @@ export function controlRefresh(session, projectControls) {
 		},
 	};
 }
-async function openProject(signal, saved, save, editable) {
+async function openProject(signal, saved, save, editable, blank) {
 	const engine = process.env.ENSO_BIN;
-	const fixture = await createFixture(engine, signal, saved);
+	const fixture = await createFixture(
+		engine,
+		signal,
+		saved,
+		undefined,
+		blank && editable,
+	);
 	let session, view;
 	const close = () => closeProject(view, session, fixture);
 	try {
@@ -366,28 +372,37 @@ export function temporaryProjects(open) {
 	const saved = new Map();
 	// The routes run one session at a time.
 	let latest;
-	const start = (signal, key) => {
+	const start = (signal, key, blank) => {
 		latest = signal;
-		return open(signal, saved.get(key), (content) => {
-			// A closing session can still save, but never over a newer session.
-			if (latest !== signal) return;
-			saved.delete(key);
-			saved.set(key, content);
-			if (saved.size > 8) saved.delete(saved.keys().next().value);
-		});
+		return open(
+			signal,
+			saved.get(key),
+			(content) => {
+				// A closing session can still save, but never over a newer session.
+				if (latest !== signal) return;
+				saved.delete(key);
+				saved.set(key, content);
+				if (saved.size > 8) saved.delete(saved.keys().next().value);
+			},
+			blank,
+		);
 	};
 	return Object.assign(start, { saved: (key) => saved.get(key) });
 }
 export function routes(editable = false) {
-	const projects = temporaryProjects((signal, saved, save) =>
-		openProject(signal, saved, save, editable),
+	const projects = temporaryProjects((signal, saved, save, blank) =>
+		openProject(signal, saved, save, editable, blank),
 	);
-	return projectRoutes(projects, async (key) => {
-		const saved = projects.saved(key);
-		if (saved === undefined) return;
-		const { file } = await loadTooling();
-		return file.splitFileContents(saved.content).code;
-	});
+	return projectRoutes(
+		projects,
+		async (key) => {
+			const saved = projects.saved(key);
+			if (saved === undefined) return;
+			const { file } = await loadTooling();
+			return file.splitFileContents(saved.content).code;
+		},
+		editable,
+	);
 }
 
 export async function closeProject(view, session, fixture) {

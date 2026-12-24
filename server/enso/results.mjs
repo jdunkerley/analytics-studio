@@ -65,6 +65,8 @@ export async function openResults(session) {
 		signal?.throwIfAborted();
 		if (closed || project.visualizationsDoc !== doc)
 			throw Error("Enso visualization session closed.");
+		// A blank graph has no slots. Reserve initial reattachment for the first source.
+		if (!nodes.length) return [];
 		const pending = Promise.withResolvers();
 		active.add(pending);
 		const abort = () => pending.reject(signal.reason);
