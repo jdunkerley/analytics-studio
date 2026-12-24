@@ -798,8 +798,9 @@ the module that Enso tables opens with. Everything else is its own:
   the upload. It opens the blank project with the same sample, and answers a
   query for live argument choices with none.
 - It offers those five methods and two more to browse, with hand copies of their
-  real signatures and groups. Like the engine it ranks some, so the picker opens
-  on **Suggested**.
+  real signatures and groups. The copies leave out options that the real methods
+  have, and can drift from the libraries without a test failing. Like the engine
+  it ranks some, so the picker opens on **Suggested**.
 - It does not simulate a rollback that fails and ends the session (HTTP 503).
 - It answers Code that is identical to the current text with `unchanged`.
   Reading the server suggests that it never does, because it gives submitted
@@ -912,7 +913,8 @@ one does not hold yet, so the slice that changes it has to remove the entry.
 | 13          | Bike             | Live status is in the header                  | 7   | 9     |
 | 13          | Bike, Enso       | The Inspector does not label stale results    | 8   | 9     |
 | 14          | Structured       | There is no Inspector                         | 9   | 10    |
-| 15          | Bike, Structured | A refused name is left without a question     | –   | 10    |
+| 15          | Bike             | Bike does not leave while a name is refused   | –   | 10    |
+| 15          | Structured       | A refused name is left without a question     | –   | 10    |
 
 What today's UI showed that the list of interactions did not say:
 
@@ -934,7 +936,7 @@ What today's UI showed that the list of interactions did not say:
   controls for those stay covered by `e2e/enso.spec.ts` alone.
 
 All of it runs in the existing CI job. Measured locally with the two workers that
-CI uses, `pnpm e2e` went from 72 and 70 seconds to 101 and 105, for 47 more tests
+CI uses, `pnpm e2e` went from 72 and 70 seconds to 107, for 47 more tests
 and a second build. The whole job took under three minutes in CI before this, so
 it stays well within its 15-minute limit.
 
@@ -949,7 +951,9 @@ that the owner authorised:
 | Command                                                   | Result                             |
 | --------------------------------------------------------- | ---------------------------------- |
 | `pnpm exec playwright test e2e/session.spec.ts -g "Enso"` | 13 passed, 2 listed skips, 3.5 min |
-| `pnpm exec playwright test e2e/enso.spec.ts`              | 6 passed, 4.2 min                  |
+| `pnpm exec playwright test e2e/enso.spec.ts`              | 6 passed, 1 skipped, 4.2 min       |
+
+The skipped test covers the restricted preview, which needs the switch unset.
 
 The first run of the suite failed twelve interactions. The double had shown every
 component at once, while the engine's picker opens on **Suggested**, so the suite
@@ -1074,6 +1078,12 @@ Depends on 8 and 9. Every File entry is a provider that opens a session.
 - [ ] Bike and Structured keep their undo history when switching. Enso
       still closes. Read-only Edit never shows another project's Undo.
 - [ ] Leaving a refused name asks on every project, and cancelling keeps the text.
+
+On Bike the refused name is a focus trap (#95). Each blur submits the name again,
+the rejection puts the focus back in the field, and the shell closes its menu on
+that `focusin` before the click lands. Every File and Edit entry is then
+unreachable by mouse, not only another project. Escape releases it. The cause was
+read from the code and has not been confirmed in a debugger.
 
 ### 11. One project bar
 
