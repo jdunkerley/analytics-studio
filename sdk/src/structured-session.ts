@@ -42,6 +42,8 @@ export function structuredSession(graph: StructuredGraph): SessionCore {
 	let state = project("open");
 	const listeners = new Set<() => void>();
 	const leave = graph.subscribe(() => {
+		// A session opened while a revision is announced already shows it.
+		if (graph.readGraph() === state.graph) return;
 		state = project("open");
 		notifySubscribers(listeners);
 	});

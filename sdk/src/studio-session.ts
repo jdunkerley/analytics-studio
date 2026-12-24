@@ -24,6 +24,10 @@ export interface SessionCapabilities {
 	readonly delete?: Availability;
 }
 
+export interface StepDiagnostic {
+	readonly nodeId: string;
+	readonly message: string;
+}
 export interface SourceDraft {
 	readonly source: string;
 	readonly baseRevision: number;
@@ -47,9 +51,13 @@ export interface SourceDrafts {
 	readonly submitDelay: number;
 	/** Replace the draft text. Never runs code. */
 	change(source: string): void;
+	/** Run and commit the draft. Follow `state.draft` rather than the result: a draft
+	 * can remain after `committed`, and becomes `editing` when it can be submitted. */
 	submit(options?: {
 		readonly confirmRenames?: boolean;
 	}): Promise<SourceResult>;
+	/** Drop the draft. A run that cannot be abandoned keeps its own text until it ends,
+	 * and a conflict that only reopening can resolve stays. */
 	discard(): void;
 	complete?(selection: {
 		readonly from: number;
@@ -66,6 +74,9 @@ export interface SessionState {
 	readonly document?: WorkflowSnapshot;
 	/** Results for this graph revision only. */
 	readonly results?: GraphResults;
+	/** Why steps of the confirmed document have no result. Never about a draft.
+	 * Absent or empty unless the backend commits edits whose evaluation failed. */
+	readonly diagnostics?: readonly StepDiagnostic[];
 	readonly logs: readonly string[];
 	/** Unconfirmed Code. Its presence blocks graph edits. */
 	readonly draft?: SourceDraft;
@@ -75,6 +86,8 @@ export interface SessionState {
 		readonly nodeId?: string;
 	};
 	readonly connection: "open" | "lost" | "closed";
+	/** Whether the user has agreed to run code. Present only when the session has consent. */
+	readonly authorized?: boolean;
 	readonly history: {
 		readonly position: number;
 		readonly canUndo: boolean;
@@ -96,7 +109,10 @@ export interface SessionCore {
 	redo(): Promise<EditResult>;
 	readonly source?: SourceDrafts;
 	/** Present when committing runs code the user wrote. */
-	readonly consent?: { readonly authorized: boolean; authorize(): boolean };
+	readonly consent?: {
+		/** Ask the user unless they have already agreed. The answer appears in the state. */
+		authorize(): boolean;
+	};
 	close(): void;
 }
 

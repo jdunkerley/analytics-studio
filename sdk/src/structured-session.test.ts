@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { afterAll, expect, it } from "vitest";
 import {
 	type GraphCommand,
 	type SessionCore,
@@ -14,11 +14,18 @@ function request(session: SessionCore, ...commands: GraphCommand[]) {
 	const { graphId, revision } = session.read().graph;
 	return { graphId, baseRevision: revision, commands };
 }
+const table = (name: string): GraphCommand => ({
+	kind: "create",
+	operationId: "table",
+	name,
+	values: [],
+});
 function editing() {
 	const session = open();
 	let count = 0;
 	return {
 		session,
+		failedEvaluation: "rejects" as const,
 		edit: () =>
 			request(session, {
 				kind: "create",
@@ -36,7 +43,17 @@ function editing() {
 			request(session, { kind: "rename", nodeId: "absent", name: "x" }),
 	};
 }
-editingContract("Structured", editing);
+const opened: SessionCore[] = [];
+editingContract("Structured", () => {
+	const fixture = editing();
+	opened.push(fixture.session);
+	return fixture;
+});
+afterAll(() => {
+	const states = opened.map((session) => session.read().connection);
+	expect(states.length).toBeGreaterThan(0);
+	expect(states.filter((connection) => connection !== "closed")).toEqual([]);
+});
 
 it("follows edits and history made directly on the graph", async () => {
 	const graph = StructuredGraph.create("shared");
@@ -58,6 +75,45 @@ it("follows edits and history made directly on the graph", async () => {
 	expect(notified).toBe(2);
 	expect(session.read().graph).toBe(graph.readGraph());
 	expect(session.read().history.canRedo).toBe(true);
+});
+it("announces every revision in order when an earlier graph subscriber edits again", async () => {
+	const graph = StructuredGraph.create("shared");
+	let nested = false;
+	graph.subscribe(() => {
+		if (nested) return;
+		nested = true;
+		// The session has not seen this revision yet, so read it from the graph.
+		const { graphId, revision } = graph.readGraph();
+		void graph.commitGraphEdit({
+			graphId,
+			baseRevision: revision,
+			commands: [table("second")],
+		});
+	});
+	const session = structuredSession(graph);
+	const revisions: number[] = [];
+	session.subscribe(() => {
+		revisions.push(session.read().graph.revision);
+	});
+	const { revision } = graph.readGraph();
+	await graph.commitGraphEdit(request(session, table("first")));
+	expect(graph.readGraph().revision).toBe(revision + 2);
+	expect(revisions).toEqual([revision + 1, revision + 2]);
+});
+it("stays silent about the revision that was being announced when it opened", async () => {
+	const graph = StructuredGraph.create("shared");
+	const first = request(structuredSession(graph), table("first"));
+	let session: SessionCore | undefined;
+	let notified = 0;
+	graph.subscribe(() => {
+		session ??= structuredSession(graph);
+		session.subscribe(() => {
+			notified++;
+		});
+	});
+	await graph.commitGraphEdit(first);
+	expect(session?.read().graph).toBe(graph.readGraph());
+	expect(notified).toBe(0);
 });
 it("stops following the graph once closed", async () => {
 	const graph = StructuredGraph.create("shared");

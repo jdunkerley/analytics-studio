@@ -17,6 +17,26 @@
 	},
 	"overrides": [
 		{
+			"includes": ["src/**", "!src/test/**", "!**/*.test.ts", "!**/*.test.tsx"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@/test/**", "**/test/**"],
+										"message": "Only tests can import test doubles."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
 			"includes": ["src/ui/**"],
 			"linter": {
 				"rules": {
@@ -50,6 +70,43 @@
 			}
 		},
 		{
+			"includes": ["src/ui/**", "!**/*.test.ts", "!**/*.test.tsx"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": [
+											"@/features/**",
+											"@/components/**",
+											"@/routes/**",
+											"@/lib/**",
+											"@analytics-studio/**",
+											"@tanstack/**",
+											"@/router",
+											"@/routeTree.gen"
+										],
+										"message": "Keep ui independent of higher layers. Pass data in as props."
+									},
+									{
+										"group": ["../**"],
+										"message": "Use @/ imports across directories so layer checks apply."
+									},
+									{
+										"group": ["@/test/**", "**/test/**"],
+										"message": "Only tests can import test doubles."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
 			"includes": ["src/components/**"],
 			"linter": {
 				"rules": {
@@ -72,6 +129,41 @@
 									{
 										"group": ["../**"],
 										"message": "Use @/ imports across directories so layer checks apply."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["src/components/**", "!**/*.test.ts", "!**/*.test.tsx"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": [
+											"@/features/**",
+											"@/routes/**",
+											"@analytics-studio/**",
+											"@tanstack/**",
+											"@/router",
+											"@/routeTree.gen"
+										],
+										"message": "Keep components independent of higher layers. Pass data in as props."
+									},
+									{
+										"group": ["../**"],
+										"message": "Use @/ imports across directories so layer checks apply."
+									},
+									{
+										"group": ["@/test/**", "**/test/**"],
+										"message": "Only tests can import test doubles."
 									}
 								]
 							}
@@ -152,6 +244,14 @@
 									{
 										"group": ["@analytics-studio/sdk/example"],
 										"message": "Inject the client in main.tsx."
+									},
+									{
+										"group": ["@analytics-studio/sdk/session-contract"],
+										"message": "Only tests can import the contract suite."
+									},
+									{
+										"group": ["@/test/**", "**/test/**"],
+										"message": "Only tests can import test doubles."
 									}
 								]
 							}
@@ -172,6 +272,14 @@
 									{
 										"group": ["@analytics-studio/sdk/example"],
 										"message": "Inject the client in main.tsx."
+									},
+									{
+										"group": ["@analytics-studio/sdk/session-contract"],
+										"message": "Only tests can import the contract suite."
+									},
+									{
+										"group": ["@/test/**", "**/test/**"],
+										"message": "Only tests can import test doubles."
 									}
 								]
 							}

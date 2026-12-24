@@ -1,7 +1,9 @@
 import { expect, it, vi } from "vitest";
 import {
+	type GraphCommand,
 	type GraphEdit,
 	serializeGraphEdit,
+	stepGraph,
 	WorkflowSession,
 	type WorkflowSnapshot,
 } from "./index";
@@ -266,6 +268,57 @@ it("keeps name reuse behind the existing Code confirmation", async () => {
 	expect(session.canUndo).toBe(false);
 });
 
+it("says where the document is readable again only after a failed evaluation", async () => {
+	const step = {
+		id: "n",
+		name: "n",
+		expression: "1",
+		result: { kind: "scalar" as const, value: 1 },
+	};
+	const snapshot = (source: string) => ({ source, logs: [], steps: [step] });
+	let fail: (error: Error) => void = () => {};
+	const session = new WorkflowSession(snapshot("start"), {
+		graph: (s) => stepGraph("g", s),
+		planGraphEdit(_, [command]) {
+			if (command?.kind !== "setExpression") throw Error("Unsupported.");
+			return {
+				source: command.expression,
+				description: "Edit",
+				affected: ["n"],
+			};
+		},
+		evaluate: () =>
+			new Promise((_, reject) => {
+				fail = reject;
+			}),
+		close() {},
+	});
+	const edit = (command: GraphCommand) => ({
+		graphId: "g",
+		baseRevision: session.read().revision,
+		commands: [command],
+	});
+	const change = {
+		kind: "setExpression",
+		nodeId: "n",
+		expression: "x",
+	} as const;
+	expect(
+		await session.commitGraphEdit(edit({ kind: "bypass", nodeIds: ["n"] })),
+	).toEqual({ status: "rejected", message: "Unsupported." });
+	const failed = session.commitGraphEdit(edit(change));
+	fail(Error("Query failed"));
+	expect(await failed).toEqual({
+		status: "rejected",
+		message: "Query failed",
+		restored: 1,
+	});
+	expect(session.readGraph()?.revision).toBe(1);
+	const discarded = session.commitGraphEdit(edit(change));
+	session.discard();
+	fail(Error("Late"));
+	expect(await discarded).toEqual({ status: "conflict", revision: 3 });
+});
 const attachment = {
 	index: 0,
 	file: {

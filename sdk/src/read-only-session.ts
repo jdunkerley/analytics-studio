@@ -1,59 +1,12 @@
 import type { EditFailure, GraphEdit } from "./edits";
-import { type GraphInput, type GraphSnapshot, graphEdges } from "./graph";
-import type { Step, WorkflowSnapshot } from "./index";
-import { projectResults, stepResults } from "./results";
+import { graphEdges } from "./graph";
+import type { WorkflowSnapshot } from "./index";
+import { snapshotResults } from "./results";
 import { immutableGraph } from "./session";
+import { stepGraph } from "./step-graph";
 import type { SessionCore, SessionState } from "./studio-session";
 
 const message = "This project is read-only.";
-
-function inputs(step: Step): GraphInput[] {
-	let primary = false;
-	return (step.bindings ?? []).map((input) => {
-		const role =
-			input.kind === "scalar" ? "parameter" : primary ? "secondary" : "primary";
-		if (role === "primary") primary = true;
-		return {
-			id: input.argument,
-			type: input.kind,
-			role,
-			required: true,
-			binding:
-				input.stepId !== undefined
-					? {
-							kind: "connection",
-							source: { nodeId: input.stepId, portId: "result" },
-						}
-					: { kind: "literal", value: input.literal },
-		};
-	});
-}
-function project(graphId: string, snapshot: WorkflowSnapshot): GraphSnapshot {
-	const graph = immutableGraph(
-		{
-			graphId,
-			capabilities: { source: true, execution: true, history: false },
-			nodes: snapshot.steps.map((step) => ({
-				id: step.id,
-				name: step.name,
-				expression: step.expression,
-				inputs: inputs(step),
-				outputs: [{ id: "result", type: step.result.kind }],
-			})),
-		},
-		0,
-	);
-	graphEdges(graph);
-	return graph;
-}
-
-function results(graph: GraphSnapshot, snapshot: WorkflowSnapshot) {
-	try {
-		return projectResults(graph, stepResults(snapshot));
-	} catch {
-		// Cards explain that a result is unavailable. Code stays readable.
-	}
-}
 
 /** Copy plain data, so that a caller changing its own copy cannot change the session. */
 function detach<T>(value: T): T {
@@ -72,7 +25,8 @@ export function readOnlySession(
 	snapshot: WorkflowSnapshot,
 ): SessionCore {
 	const document = detach(snapshot);
-	const graph = project(graphId, document);
+	const graph = immutableGraph(stepGraph(graphId, document), 0);
+	graphEdges(graph);
 	const open: SessionState = Object.freeze({
 		graph,
 		capabilities: Object.freeze({
@@ -81,7 +35,7 @@ export function readOnlySession(
 			history: false,
 		}),
 		document,
-		results: results(graph, document),
+		results: snapshotResults(graph, document),
 		logs: document.logs,
 		connection: "open",
 		history: Object.freeze({ position: 0, canUndo: false, canRedo: false }),

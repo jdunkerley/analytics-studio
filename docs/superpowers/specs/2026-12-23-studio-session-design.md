@@ -132,6 +132,8 @@ export interface SessionState {
 		readonly nodeId?: string;
 	};
 	readonly connection: "open" | "lost" | "closed";
+	/** Whether the user has agreed to run code. Present only when the session has consent. */
+	readonly authorized?: boolean;
 	readonly history: {
 		readonly position: number;
 		readonly canUndo: boolean;
@@ -220,7 +222,7 @@ export interface SessionCore {
 	redo(): Promise<EditResult>;
 	readonly source?: SourceDrafts;
 	/** Present when committing runs code the user wrote. A commit asks for it first, however it was started. */
-	readonly consent?: { readonly authorized: boolean; authorize(): boolean };
+	readonly consent?: { authorize(): boolean };
 	readonly files?: SessionFiles;
 	close(): void;
 }
@@ -421,7 +423,19 @@ The contract suite checks each rule against every adapter.
 7. **Results.** `results` always matches `graph.revision`, or is absent.
    A malformed result set is absent and never throws from `read`.
 8. **Late replies.** A reply for a superseded, discarded or closed request
-   never changes state.
+   never changes state, and its log never appears later. The exception is a
+   backend that cannot abandon Code it has started, as Enso cannot. Its
+   confirmed outcome is still published after a supersede or discard, because
+   the project really did change. Newer text stays as a draft, rebased onto
+   the new revision. The exception covers only a confirmed outcome. A late
+   **rejection** of superseded Code still shows no diagnostic or log. A run
+   that commits is a confirmed outcome even if some steps failed. It is
+   published with its diagnostics, which belong to the document and not to the
+   newer draft. On such a backend a discard during a run
+   removes only text typed since, because the run cannot be cancelled. The
+   running text stays as a pending draft. If it is rejected, its reason is shown
+   with it until the user discards it. A fixture sets `abandonsCode` only if
+   its backend can abandon running Code.
 9. **Observers.** A throwing subscriber cannot stop a commit or starve
    other subscribers.
 10. **Close.** `close` is idempotent, ends notifications and releases the
@@ -470,7 +484,11 @@ operation through an optional `GraphNode.label`. There is no `document`,
   declined prompt never shows progress.
 - `results` are built from each step's embedded result, using the graph's
   single output. No protocol change is needed.
-- `DraftSession` supplies `source` when the server allows editing.
+- `DraftSession` supplies `source` when the server allows editing. The
+  adapter holds back its announcements until Code and document change
+  together.
+- `insert` discovery is answered in the adapter. The server rejects an
+  unknown query with HTTP 400, which the client treats as a lost connection.
 - `history()` errors become `rejected` or `conflict` results.
 - The five-second status check publishes refreshed controls as new state.
 
@@ -582,9 +600,17 @@ requires:
 that opens a session. `editingContract` takes one that opens a fixture: the
 session, edits that should succeed or be refused, and an optional
 multi-command batch. Either may be asynchronous. Together they check every
-contract rule. It runs against all adapters: Bike with its
-non-DuckDB evaluator now in `bike-controls.test.ts`, moved to a shared test
-helper, and Enso through the real transport code with a stubbed `fetch`.
+contract rule. A fixture can also pause a write and count releases, which
+enables the rules for waiting writes, late replies and closing. Rules
+whose hook is missing are reported as skipped. Each fixture declares whether
+a failed evaluation `rejects` or `commits` (rule 4), which selects the matching
+tests. Every current backend declares `rejects`. The `commits` form is proven
+by a small in-memory backend in the suite's own tests
+(`sdk/src/session-contract.test.ts`). The suite runs against all
+adapters: Bike with its real parser and planner but no DuckDB
+(`src/test/bike-fixture.ts`), and Enso through the real transport code with
+a stubbed `fetch`. `bike-controls.test.ts` keeps its own older setup until
+slice 6 merges the two.
 
 **Interaction suite (Playwright).** `e2e/session.spec.ts` runs one list of
 interactions against each project, opened through the normal File menu.
@@ -620,10 +646,13 @@ double lives in test code only, is never imported by the app, and reuses
 the shared wire planner and result validation. The ordinary build is
 unchanged. A test asserts that it still has no Enso entry.
 
-**Real Enso.** A double can drift from the server. The same suite therefore
-also runs against the real engine when `ENSO_BIN`, `ENSO_IDE_ROOT` and
-`STUDIO_ENSO_EDIT` are set. Slices 3 and 5 to 12 need that local run, and
-the existing live scenarios, recorded in their PRs.
+**Real Enso.** A double can drift from the server, so slices that touch Enso
+also need a local run against a real engine, recorded in their PRs. Slice 3
+comes before the interaction suite and follows its own
+[merge gate](#3-enso-adapter-and-test-double). From slice 4 the interaction
+suite also runs against the real engine when `ENSO_BIN`, `ENSO_IDE_ROOT` and
+`STUDIO_ENSO_EDIT` are set. Slices 5 to 12 need that run and the existing
+live scenarios.
 
 Existing browser tests stay. A test changes only where the table of visible
 differences says so, and the PR names it.
@@ -649,15 +678,35 @@ backend release from slice 2, the first backend that waits or holds a resource.
 
 ### 2. Bike adapter
 
-Depends on 1. `sourceSession`, `restored`, code drafts, completions.
+Depends on 1. `sourceSession`, `restored`, `capabilities` on the engine's
+adapter, Code drafts.
 
 - [ ] The suite passes for Bike, including late replies and failed edits.
 - [ ] A failed edit reports the restored revision. A discard or later edit
       during evaluation gives `conflict` instead.
 - [ ] Ambiguous renames return `confirm` and commit only when confirmed.
 
-Decide here whether Bike and read-only sessions can share one helper that
-projects steps to a graph.
+Bike and read-only sessions share `stepGraph`, which projects steps to a
+graph. Bike supplies only its literals, argument cards and history.
+
+`SourceDrafts.complete` moves to slice 9. Its logic lives in `SourceEditor`,
+so it should move into the adapter when the editor starts using it rather
+than exist twice.
+
+Until slice 9 the editor can still write to the engine directly. The session
+shows Code that the engine evaluated on its own as an editable draft, which
+can be submitted or discarded.
+
+Known limits, unchanged for now:
+
+- Submitting the same text again while its first run is outstanding, after
+  typing something else in between, answers `superseded` to the newest call.
+  The first call then commits that text, and its `confirmRenames` decides
+  whether reused names need confirming.
+- A revision is announced once per backend change. If a subscriber of a
+  Bike session itself commits during a notification, subscribers after it hear
+  the newest state twice. `notifySubscribers` already behaved this way.
+  Structured does not have this limit.
 
 ### 3. Enso adapter and test double
 
@@ -665,11 +714,150 @@ Depends on 1.
 
 - [ ] The suite passes over the stubbed transport.
 - [ ] Every existing test in `projects.test.ts` still passes.
-- [ ] Recorded requests are identical to those sent before the change.
+- [ ] Recorded requests are identical to those sent before the change, except
+      where the adapter already knows the answer: an edit known to be stale,
+      insert discovery, undo or redo with nothing to restore, and any write
+      while another write is pending or a Code draft exists.
 - [ ] Declined consent and oversized edits send nothing and never pend.
 
-Decide here whether `consent.authorized` belongs in `SessionState`, so that
-granting consent notifies subscribers.
+Decisions, approved with this spec:
+
+- **Newer text is rebased** when the outcome of superseded Code lands. This
+  is what `DraftSession` does today. Marking it as `conflict` would stop
+  live editing whenever the user types while Enso runs. Bike marks a conflict
+  only when something other than Code changed the document, and so does Enso.
+- **A discard cannot cancel a run**, as the
+  [live Code spec](2026-12-21-live-enso-code-design.md) requires. It removes
+  text typed since the run started.
+- **`authorized` is part of the state.** It changes what the user sees, so
+  subscribers must hear about it. `consent` keeps only `authorize()`, which
+  leaves one source for the answer.
+
+The shared suite now covers the draft half of rule 2, and both late outcomes
+for backends that cannot abandon Code.
+
+The request test compares the adapter with the same client at this commit.
+That the client itself still sends what it did before rests on
+`projects.test.ts` and the small diff to `src/projects.ts`.
+
+A conflict that the server reports for Code is final in this adapter. Its
+project has moved on and this page cannot fetch the new version, so every later
+edit would conflict too. The draft stays as `conflict` with "Reopen the
+project" even after a discard, as `DraftSession` does today. One tab owns a
+project, so this is not expected to happen. Conflicts caused by an edit in the
+same page still clear on discard.
+
+This is a limit of the current Enso adapter and not a contract rule. A backend
+that can supply the newer document may clear such a conflict on discard. The
+contract therefore does not distinguish the two kinds.
+
+A failed `discover` follows the client. If the request fails on the way, the
+query rejects, the session stays open and the next query is answered. If the
+server answers with an error, the client ends the session and the adapter
+publishes `lost` first.
+
+An edit can carry a selected file. The adapter shows it as pending from the
+moment consent is given, before the file is read, so no second write can start
+in between. The message for a lost connection names the project that was opened,
+because there is now a blank Enso project beside Enso tables.
+
+The test double (`src/test/enso-double.ts`) uses the server's own code for
+routing, request limits, ownership, `plan` and `discover`. Everything else is
+its own:
+
+- Evaluation is simulated on a source with one binding per line. It can apply
+  `rename`, `setExpression`, a receiver `setInput` and `setSource`.
+- The busy flag, history stacks, reply shapes, history conflicts and status
+  refresh are a hand copy of `openProject` in `server/enso/project.mjs`. They
+  can drift from it without a test failing.
+- It rejects an edit that carries a file, after the server's own code has read
+  the upload. It opens the blank project with the same sample, and has no live
+  argument choices.
+- It has no suggestions, and does not simulate a rollback that fails and ends
+  the session (HTTP 503).
+- It answers Code that is identical to the current text with `unchanged`.
+  Reading the server suggests that it never does, because it gives submitted
+  Code new expression identities and so always sees a different module. No run
+  has proven this. The engine test submits text that differs.
+- Its logs are always empty, as the server's are. Log assertions therefore
+  prove nothing for Enso.
+
+Known limit: for a few microtasks between a Code run landing and its draft
+settling, a `change()` made in a promise continuation announces the newer text
+as `conflict` at the old revision, and then corrects it to `editing`. Typing
+arrives as its own task, so it cannot fall into that gap.
+
+Losing the connection is announced once during a card edit or history step.
+During a Code run it is announced twice: first `lost` with the draft
+`editing`, then `lost` with the draft `invalid` and its reason.
+
+**Merge gate.** This slice does not merge until these have been exercised
+against a real engine. Nothing in the app uses the adapter yet, so opening
+Enso tables in Studio does not test it. There are three kinds of run. Ticked
+items were proven on 24 December 2026 with engine 2026.1.1-dev on Windows.
+
+_The adapter._ `src/enso-engine.test.ts` opens a project through
+`openEnsoSession`, the real client and the real server. It runs whenever
+`ENSO_BIN` and `ENSO_IDE_ROOT` are set, so `pnpm test` starts an engine too
+when they are exported. Without them it reports a skip. It enables editing and
+accepts consent itself, without `STUDIO_ENSO_EDIT`. Only its own fixed
+expressions run, on a disposable project. Studio opens no HTTP port. The engine
+itself listens on loopback ports for its RPC and Ydoc connections while the test
+runs. The test retries discovery for up to 60 seconds whatever the reason for
+the failure, so a defect that clears itself within that time would go unseen.
+
+- [x] `create`, `configure` and `setInput` from real suggestions, checked by
+      the row counts they produce. No other test sends these through the
+      adapter.
+- [x] `results` present for every card after every card edit.
+- [x] Undo and redo restore the values.
+- [x] An edit that Enso cannot evaluate, and one that runs but cannot be
+      previewed. Both keep the revision and values and give their own reason.
+- [x] Code that changes only whitespace is `committed` at the next revision.
+
+The server runs inside Vitest there, with `window` and `fetch` replaced. That
+worked with this engine. If a later version fails while loading the Enso
+tooling, suspect this arrangement before the adapter. Externalise
+`server/enso` and the IDE checkout in the Vitest config, or run the server in
+its own process.
+
+_The existing UI_, which proves the client and server but not the adapter:
+
+- [x] `e2e/enso.spec.ts` with `STUDIO_ENSO_EDIT` unset, for the restricted
+      preview.
+- [ ] The same file with `STUDIO_ENSO_EDIT=1`, for the two live editing
+      scenarios. **Owner.** This opens the endpoint that runs any Enso code.
+
+_By hand._ **Owner.** Each needs timing or a fault that the test does not
+create. The recipes extend `src/enso-engine.test.ts` and have not been tried:
+
+- [ ] A rollback that fails, which ends the session as a lost connection.
+      Start an edit that Enso cannot evaluate, without awaiting it. End the
+      `enso` process that the test started once the server has sent the
+      reversing edit. The edit is `rejected` and `connection` becomes `lost`.
+      Ending the engine earlier, during the evaluation, skips the rollback.
+- [ ] Status checks during a run longer than five seconds. Suspend that
+      process for about eight seconds during an edit, then resume it. The
+      session stays `pending` and `open`, and the edit commits.
+- [ ] A second write while one runs. Start one edit and call `commit` again.
+      The second returns `conflict` and sends nothing. Separately, keep the
+      headers of a request in the `fetch` stub and send a second `/commit` with
+      them. The server answers "An edit is in progress."
+- [ ] Closing during a run, then reopening. Start an edit, close the session
+      and call `openEnsoSession` again without reloading the modules. It
+      opens the last source that the server saved.
+
+Evidence, with cloud and database credentials removed from the environment
+and `STUDIO_ENSO_EDIT` unset. No engine process or temporary project was left
+behind by any run. These runs predate the merge of the #70 work from `main`,
+which changed the client and the server. Repeat all three commands on the merged
+branch before this slice merges.
+
+| Command                                        | Time | Result                                               |
+| ---------------------------------------------- | ---- | ---------------------------------------------------- |
+| `pnpm exec vitest run src/enso-engine.test.ts` | 31 s | 1 passed                                             |
+| `pnpm test:server`                             | 59 s | 206 passed, none skipped                             |
+| `pnpm exec playwright test e2e/enso.spec.ts`   | 36 s | 1 passed, 2 skipped (they need `STUDIO_ENSO_EDIT=1`) |
 
 ### 4. Interaction suite on today's UI
 
@@ -688,6 +876,11 @@ Depends on 2 and 3. `createStudioSession`, `CallActions`, thin `useCalls`.
 - [ ] `local` and `immediate` are gone from `calls.ts`.
 - [ ] Existing card and argument tests pass with their assertions unchanged.
 
+`main` has gained live argument choices since this spec was written: `controls`,
+`automaticControls`, `controlUpdates` and `argumentForm` on `GraphDiscovery`.
+`SessionCore` does not carry them yet. Decide here how it should, because cards
+use them through the client today and must keep them.
+
 Decide here whether undo and redo should report `affected` nodes, which are
 empty until then, and whether sessions need a hook for subscriber errors.
 
@@ -695,6 +888,10 @@ empty until then, and whether sessions need a hook for subscriber errors.
 
 Depends on 4 and 5. `WorkflowCanvas`, `StepView` and `StepEdit` read the
 session. Lost connections come from state.
+
+Decide here what a conflict that only the server can see should do to a card
+edit or undo. Today the session stays open and `canEdit` stays true, although
+every later edit would conflict too.
 
 - [ ] Rename, expression, undo, redo and delete use one path.
 - [ ] `step-edit.tsx` has no property tests.
@@ -704,6 +901,10 @@ session. Lost connections come from state.
 ### 7. Pickers and wires
 
 Depends on 6. `AddStep` and `Outputs` use asynchronous discovery only.
+Adds `ComponentDescriptor.producer`.
+
+Decide here what discovery answers while `canEdit` is false. Bike returns
+`conflict`, because its engine hides the graph. Enso asks the server.
 
 - [ ] `add-step.tsx` and `outputs.tsx` have no property tests.
 - [ ] One query serves a whole drag, and an early drop still completes.
@@ -720,7 +921,27 @@ Depends on 7. Shared menu from `actions`, `sources` and `insertable`.
 
 ### 9. Code, results and Inspector
 
-Depends on 6. `Workflow` and `SourceEditor` read the session.
+Depends on 6. `Workflow` and `SourceEditor` read the session. Adds
+`SourceDrafts.complete`.
+
+Backends differ while Code runs, so the editor must follow `state.draft`:
+
+|                                                            | Bike                                | Enso                                           |
+| ---------------------------------------------------------- | ----------------------------------- | ---------------------------------------------- |
+| Newer text typed during a run                              | `editing`, can be submitted at once | `pending`, and `submit` returns `conflict`     |
+| First `submit` once newer text exists and its run succeeds | `superseded`                        | `committed`, with the newer text still a draft |
+| Draft afterwards                                           | `editing` at the current revision   | `editing` at the current revision              |
+
+While the connection is open, the editor submits whenever the draft becomes
+`editing` and the delay has passed. It must not infer from a result that no
+draft remains, or treat that `conflict` as final. Only
+`draft.status: "conflict"` means that the text cannot be submitted.
+
+A discard may or may not clear that status. It does when the backend has the
+newer document, as after an edit in the same page. The current Enso adapter
+cannot clear a conflict that its server reported. The contract does not
+distinguish the two, and the UI does not need to. After a discard it shows
+whatever `state.draft` holds, with its diagnostic.
 
 - [ ] `SourceEditor` has one path for drafts, Escape and completions.
 - [ ] Cards and Inspector use the same results lookup on every project.
@@ -759,6 +980,11 @@ Depends on 11.
 - [ ] A test fails if session property tests return to `src/features`.
 - [ ] The known-difference list is empty. Only capability skips remain.
 - [ ] SDK and main READMEs describe the interface and how to add a backend.
+
+Slices 1 to 3 add SDK and adapter code only. From slice 4 the work changes
+the shared UI. It was held back for the Enso component picker and graph-only
+workflow changes tracked in #70. Those have landed on `main`, so slice 4 can
+start once slices 1 to 3 have merged.
 
 Slices 2 and 3 can proceed in parallel after 1. Slice 9 can proceed
 alongside 7 and 8 once 6 has landed. The rest are sequential.
@@ -832,5 +1058,5 @@ backend changes its behaviour.
   can supply the newer document. The contract does not distinguish it from a
   conflict caused in the page.
 - A backend may commit an edit whose evaluation failed, with diagnostics
-  (rule 4). A contract fixture declares which of the two its backend
+  (rules 4 and 8). A contract fixture declares which of the two its backend
   does.
