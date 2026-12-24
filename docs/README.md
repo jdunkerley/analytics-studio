@@ -1,0 +1,53 @@
+# Documentation
+
+| Page                                 | Contents                                                              |
+| ------------------------------------ | --------------------------------------------------------------------- |
+| [Architecture](architecture.md)      | Goals, layers, contracts, decisions and known gaps.                   |
+| [Studio HTTP protocol](protocol.md)  | The wire format between the browser and a remote engine.              |
+| [SDK](../sdk/README.md)              | Graph snapshots, edits, discovery, results and the structured graph.  |
+| [User guide](user-guide.md)          | Walkthroughs for the built-in examples.                               |
+| [Local Enso projects](enso-local.md) | Setup, trusted editing and session behaviour for a local Enso engine. |
+
+## Design specs
+
+Each spec was written before its work started. A spec records
+the decision at that date. Where a later spec changed a decision, the
+table says so.
+
+| Date       | Spec                                                                                      | State                                                                                                                                                   |
+| ---------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-18 | [First IDE](specs/2026-12-18-first-ide-design.md)                                         | Delivered. Written before the experiments, so it does not record the final technology choices. See [Architecture](architecture.md#decisions-on-record). |
+| 2026-12-20 | [Enso components](superpowers/specs/2026-12-20-enso-components-design.md)                 | Delivered.                                                                                                                                              |
+| 2026-12-21 | [Shared Enso editing](superpowers/specs/2026-12-21-shared-enso-editing-design.md)         | Delivered. Its explicit Apply and Discard for Code were replaced by Live Enso Code.                                                                     |
+| 2026-12-21 | [Live Enso Code](superpowers/specs/2026-12-21-live-enso-code-design.md)                   | Delivered.                                                                                                                                              |
+| 2026-12-21 | [Enso function inputs](superpowers/specs/2026-12-21-enso-function-inputs-design.md)       | Delivered. Its setup form was replaced by Inline argument widgets.                                                                                      |
+| 2026-12-21 | [Inline argument widgets](superpowers/specs/2026-12-21-inline-argument-widgets-design.md) | Mostly delivered. Shared components still branch on the session shape. Password binding is unavailable.                                                 |
+| 2026-12-21 | [Theme dropdown](superpowers/specs/2026-12-21-theme-dropdown-design.md)                   | Delivered.                                                                                                                                              |
+
+## Experiments
+
+Three comparisons informed the first build. Each has a README with its
+method and numbers. Run them with `pnpm compare:editing`,
+`pnpm compare:graph` and `pnpm compare:runtime`. They are not part of
+continuous integration.
+
+| Experiment                                  | Compared                                                | Outcome                                               |
+| ------------------------------------------- | ------------------------------------------------------- | ----------------------------------------------------- |
+| [Editing](../experiments/editing/README.md) | Source-first and structure-first, CodeMirror and Monaco | CodeMirror, source-first                              |
+| [Graph](../experiments/graph/README.md)     | HTML cards with SVG wires, React Flow                   | HTML and SVG                                          |
+| [Runtime](../experiments/runtime/README.md) | A small evaluator, DuckDB-Wasm                          | Recommended the evaluator. The app ships DuckDB-Wasm. |
+
+## Areas without a spec
+
+These parts were designed in issues and pull requests. The
+[architecture page](architecture.md) summarises them and should be the
+place to extend.
+
+- Graph layout and wire routing
+- Bike project file format, versions 1 to 6
+- Structured graph file format
+- Browser persistence and locking between tabs
+- Component browser ranking and favourites
+- CSV and paste import limits
+- Theme tokens
+- The Studio HTTP protocol, now described in [protocol.md](protocol.md)
