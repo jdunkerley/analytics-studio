@@ -1,0 +1,478 @@
+import type { expect as Expect, Locator, Page } from "@playwright/test";
+import { ensoDouble, tripsSource } from "../src/test/enso-double";
+import type { StudioName } from "./session-suite";
+
+/** Starting workflows. Each project writes them in its own form. */
+export type Workflow = "empty" | "table" | "stream" | "full";
+
+/** Names and values that differ between projects. Never behaviour. */
+export interface Studio {
+	readonly name: StudioName;
+	/** Steps that run something, during which older results are stale. Bike restores
+	 * earlier results without running anything. */
+	readonly runs: readonly ("edit" | "history")[];
+	open(desk: Desk, workflow: Workflow): Promise<void>;
+	/** Two sources to add. `fill` completes a call that needs a value first. */
+	readonly sources: readonly Component[];
+	/** A table card and two components to add to it. */
+	readonly table: string;
+	readonly components: readonly [Component, Component];
+	/** A card in `full` with a value to edit. */
+	readonly argument: {
+		readonly card: string;
+		readonly role: "textbox" | "spinbutton";
+		readonly field: RegExp;
+		readonly start: string;
+		readonly values: readonly [string, string, string];
+		readonly rejected: string;
+		/** Check the card's result for a value. */
+		shows?(desk: Desk, value: string): Promise<void>;
+	};
+	readonly optional?: {
+		readonly component: Component;
+		readonly argument: string;
+		readonly role: "textbox" | "spinbutton";
+		readonly value: string;
+	};
+	/** An output and an input in `full` that can be connected, and one that cannot. */
+	readonly connect: {
+		readonly from: string;
+		readonly to: Input;
+		readonly refused: string;
+		readonly reason: RegExp;
+	};
+	/** Two connected inputs in `full`. */
+	readonly swap: { readonly first: Input; readonly second: Input };
+	/** A card in `full` to rename, and a name that is taken. */
+	readonly rename: { readonly card: string; readonly taken: string };
+	/** A card in `full` whose removal leaves an input of another card missing. */
+	readonly remove?: { readonly card: string; readonly consumer: string };
+	/** The wire in `stream`, and the component that fits on it. */
+	readonly insert?: {
+		readonly from: string;
+		readonly to: string;
+		readonly choice: string;
+		readonly card: string;
+	};
+	/** A card in `full` and what its result contains. */
+	readonly inspect: { readonly card: string; readonly result: string };
+}
+interface Component {
+	readonly choice: string;
+	readonly search: string;
+	readonly card: string;
+	readonly fill?: { readonly field: RegExp; readonly value: string };
+}
+export interface Input {
+	readonly card: string;
+	readonly input: string;
+	readonly from?: string;
+}
+export const wire = (from: string, { card, input }: Input) =>
+	`${from} → ${card}.${input}`;
+
+/** The shared Studio workspace as a user operates it, whichever project is open. */
+export class Desk {
+	/** Every confirmation shown, and the answer to the next ones. */
+	readonly asked: string[] = [];
+	accept = true;
+	constructor(
+		readonly page: Page,
+		readonly expect: typeof Expect,
+	) {
+		page.on("dialog", async (dialog) => {
+			this.asked.push(dialog.message());
+			if (this.accept) await dialog.accept();
+			else await dialog.dismiss();
+		});
+	}
+	get canvas() {
+		return this.page.locator(".canvas:visible");
+	}
+	get dialog() {
+		return this.page.getByRole("dialog");
+	}
+	button(name: string | RegExp) {
+		return this.page.getByRole("button", { name, exact: true });
+	}
+	/** A component in the open picker. An engine can offer the same name twice. */
+	choice(name: string, from?: string) {
+		const label = from ? `${name} · from ${from}` : name;
+		return this.dialog
+			.getByRole("button", { name: label, exact: true })
+			.first();
+	}
+	card(name: string) {
+		return this.page.getByRole("article", { name, exact: true });
+	}
+	async file(entry: string) {
+		await this.page.getByLabel("File", { exact: true }).click();
+		await this.button(entry).click();
+	}
+	async history(action: "Undo" | "Redo") {
+		await this.page.getByLabel("Edit", { exact: true }).click();
+		await this.button(action).click();
+	}
+	/** Cards and wires on the canvas, by name. */
+	graph() {
+		return this.canvas.evaluate((canvas) => {
+			const name = (id?: string) =>
+				canvas
+					.querySelector(`[data-node="${CSS.escape(id ?? "")}"]`)
+					?.getAttribute("aria-label");
+			return {
+				cards: Array.from(canvas.querySelectorAll("[data-node]"), (card) =>
+					card.getAttribute("aria-label"),
+				).sort(),
+				wires: Array.from(
+					canvas.querySelectorAll<HTMLElement>("[data-source][data-argument]"),
+					(port) =>
+						`${name(port.dataset.source)} → ${name(
+							port.closest<HTMLElement>("[data-node]")?.dataset.node,
+						)}.${port.dataset.argument}`,
+				).sort(),
+			};
+		});
+	}
+	async shows(expected: { cards: unknown; wires: unknown }) {
+		await this.expect.poll(() => this.graph()).toEqual(expected);
+		// Every wire that a card describes is also drawn.
+		await this.expect(this.canvas.locator("path[data-producer]")).toHaveCount(
+			(expected.wires as string[]).length,
+		);
+	}
+	async wired(expected: string, present = true) {
+		await this.expect
+			.poll(async () => (await this.graph()).wires.includes(expected))
+			.toBe(present);
+	}
+	/** The field that holds the card's value to edit. */
+	value({ argument }: Studio) {
+		return this.card(argument.card).getByRole(argument.role, {
+			name: argument.field,
+		});
+	}
+	/** The part of a card that shows an input. A drag can end on it. */
+	input({ card, input }: Input) {
+		return this.card(card)
+			.locator(`[data-argument="${input}"], [data-input="${input}"]`)
+			.first();
+	}
+	async fill({ card, fill }: Component) {
+		if (!fill) return;
+		const field = this.card(card).getByRole("textbox", {
+			name: fill.field,
+		});
+		await field.fill(fill.value);
+		await field.press("Enter");
+		await this.expect(this.button(`Rename ${card}`)).toBeEnabled();
+	}
+	async drag(from: Locator, to: Locator | { x: number; y: number }) {
+		const middle = async (at: Locator) => {
+			await at.scrollIntoViewIfNeeded();
+			const box = await at.boundingBox();
+			if (!box) throw Error("Expected a visible control.");
+			return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+		};
+		const end = "x" in to ? undefined : await middle(to);
+		const start = await middle(from);
+		const { x, y } =
+			end ?? ("x" in to ? { x: start.x + to.x, y: start.y + to.y } : start);
+		const { mouse } = this.page;
+		await mouse.move(start.x, start.y);
+		await mouse.down();
+		await mouse.move(x, y, { steps: 8 });
+		await this.expect(this.page.locator(".connection-drag")).toBeVisible();
+	}
+	/** Replace the whole text of Code. */
+	async write(text: string) {
+		const editor = this.page.getByRole("textbox", { name: "Workflow source" });
+		await this.showCode(true);
+		await editor.press("ControlOrMeta+a");
+		if (text) await this.page.keyboard.insertText(text);
+		else await editor.press("Backspace");
+		return editor;
+	}
+	async showCode(shown: boolean) {
+		const toggle = this.button("Code");
+		if ((await toggle.getAttribute("aria-expanded")) !== String(shown))
+			await toggle.click();
+		await this.expect(toggle).toHaveAttribute("aria-expanded", String(shown));
+	}
+	/** Note whether results are marked stale at any time from now on. */
+	async watchStale() {
+		await this.page.evaluate(() => {
+			const seen = { stale: false };
+			Object.assign(window, { staleResults: seen });
+			new MutationObserver((changes) => {
+				for (const { target } of changes)
+					if (
+						target instanceof HTMLElement &&
+						target.dataset.stale === "true" &&
+						target.offsetParent
+					)
+						seen.stale = true;
+			}).observe(document.body, {
+				subtree: true,
+				attributeFilter: ["data-stale"],
+			});
+		});
+		return () =>
+			this.page.evaluate(
+				() =>
+					(window as unknown as { staleResults: { stale: boolean } })
+						.staleResults.stale,
+			);
+	}
+}
+
+const bikeSteps = {
+	stations: 'stations = sample("Bike trips")',
+	minimum: "minimum = 200",
+	busy: 'busy = stations.filter(column="Trips", at_least=200)',
+	total: 'total = sum(busy, column="Trips")',
+	otherTotal: 'otherTotal = sum(stations, column="Trips")',
+};
+const bikeWorkflows: Record<Workflow, readonly string[]> = {
+	empty: [],
+	table: [bikeSteps.stations],
+	stream: [bikeSteps.stations, 'total = sum(stations, column="Trips")'],
+	full: Object.values(bikeSteps),
+};
+export const bike: Studio = {
+	name: "Bike",
+	runs: ["edit"],
+	async open(desk, workflow) {
+		await desk.file("Filtered bike trips");
+		await desk
+			.expect(desk.card("total"))
+			.toContainText("596", { timeout: 30000 });
+		await desk.write(bikeWorkflows[workflow].join("\n"));
+		await desk
+			.expect(desk.canvas.locator("[data-node]"))
+			.toHaveCount(bikeWorkflows[workflow].length);
+		await desk.expect(desk.canvas).toHaveAttribute("data-stale", "false");
+		await desk.showCode(false);
+	},
+	sources: [
+		{ choice: "Bike trips", search: "bike", card: "stations" },
+		{ choice: "Number", search: "num", card: "minimum" },
+	],
+	table: "stations",
+	components: [
+		{ choice: "Filter", search: "fil", card: "busy" },
+		{ choice: "Sum", search: "sum", card: "total" },
+	],
+	argument: {
+		card: "minimum",
+		role: "spinbutton",
+		field: /^Value$/,
+		start: "200",
+		values: ["210", "220", "230"],
+		rejected: "-1",
+		shows: (desk, value) =>
+			desk
+				.expect(desk.card("minimum").locator(".step-result"))
+				.toHaveText(value),
+	},
+	connect: {
+		from: "minimum",
+		to: { card: "busy", input: "at_least" },
+		refused: "total",
+		reason: /cycle/,
+	},
+	swap: {
+		first: { card: "total", input: "table", from: "busy" },
+		second: { card: "otherTotal", input: "table", from: "stations" },
+	},
+	rename: { card: "minimum", taken: "busy" },
+	remove: { card: "busy", consumer: "total" },
+	insert: { from: "stations", to: "total", choice: "Filter", card: "busy" },
+	inspect: { card: "stations", result: "4 rows" },
+};
+
+const structuredItems = {
+	table: ["table", "table", []],
+	second: ["table", "second", []],
+	limit: ["number", "limit", [1]],
+	filter: ["filter", "filter", ["n1", null]],
+	join: ["join", "join", ["n4", "n2"]],
+} as const;
+const structuredWorkflows: Record<
+	Workflow,
+	readonly (keyof typeof structuredItems)[]
+> = {
+	empty: [],
+	table: ["table"],
+	stream: ["table", "filter"],
+	full: ["table", "second", "limit", "filter", "join"],
+};
+const structuredIds = Object.keys(structuredItems);
+export const structured: Studio = {
+	name: "Structured",
+	runs: [],
+	async open(desk, workflow) {
+		await desk.file("Structured graph");
+		const items = structuredWorkflows[workflow].map((key) => {
+			const [operation, name, values] = structuredItems[key];
+			const id = `n${structuredIds.indexOf(key) + 1}`;
+			return { id, name, operation, values };
+		});
+		await desk.page.getByLabel("Graph file").setInputFiles({
+			name: "workflow.graph.json",
+			mimeType: "application/json",
+			buffer: Buffer.from(
+				JSON.stringify({
+					format: "structured-1",
+					graphId: "session-suite",
+					revision: 0,
+					next: structuredIds.length + 1,
+					items,
+				}),
+			),
+		});
+		await desk.button("Replace graph").click();
+		await desk
+			.expect(desk.canvas.locator("[data-node]"))
+			.toHaveCount(items.length);
+	},
+	sources: [
+		{ choice: "Table", search: "tab", card: "table" },
+		{ choice: "Number", search: "num", card: "number" },
+	],
+	table: "table",
+	components: [
+		{ choice: "Filter", search: "fil", card: "filter" },
+		{ choice: "Join", search: "joi", card: "join" },
+	],
+	argument: {
+		card: "limit",
+		role: "spinbutton",
+		field: /^value$/,
+		start: "1",
+		values: ["2", "3", "4"],
+		rejected: "-0",
+	},
+	optional: {
+		component: { choice: "Filter", search: "fil", card: "filter" },
+		argument: "minimum",
+		role: "spinbutton",
+		value: "5",
+	},
+	connect: {
+		from: "limit",
+		to: { card: "filter", input: "minimum" },
+		refused: "join",
+		reason: /number/,
+	},
+	swap: {
+		first: { card: "join", input: "table", from: "filter" },
+		second: { card: "join", input: "right", from: "second" },
+	},
+	rename: { card: "limit", taken: "table" },
+	remove: { card: "table", consumer: "filter" },
+	insert: { from: "table", to: "filter", choice: "Filter", card: "filter2" },
+	inspect: { card: "table", result: "no results" },
+};
+
+const ensoSteps = ["rest = trips.drop 2", "both = trips.zip right=rest"];
+const ensoWorkflows: Record<Workflow, readonly string[]> = {
+	// The project that the server creates is the smallest one it offers.
+	empty: [],
+	table: [],
+	stream: [],
+	full: ensoSteps,
+};
+/** The project's two cards, `trips` and `count`, and then the given ones. */
+const ensoSource = (steps: readonly string[]) =>
+	tripsSource.replace(
+		/^( +)count \+ 0$/m,
+		(result, indent) =>
+			steps.map((step) => `${indent}${step}\n`).join("") + result,
+	);
+export const enso: Studio = {
+	name: "Enso",
+	runs: ["edit", "history"],
+	async open(desk, workflow) {
+		await desk.file("Enso tables");
+		await desk
+			.expect(desk.button("Rename trips"))
+			.toBeEnabled({ timeout: 120000 });
+		const steps = ensoWorkflows[workflow];
+		if (!steps.length) return;
+		await desk.write(ensoSource(steps));
+		await desk.button("Enable live editing").click();
+		await desk
+			.expect(desk.canvas.locator("[data-node]"))
+			.toHaveCount(2 + steps.length);
+		await desk.expect(desk.button("Rename trips")).toBeEnabled();
+		await desk.showCode(false);
+	},
+	sources: ["new", "new2"].map((card, i) => ({
+		choice: "Table.new",
+		search: "Table.new",
+		card,
+		fill: { field: /columns/, value: `[["Value", [${i}, 20, 30]]]` },
+	})),
+	table: "trips",
+	components: [
+		{ choice: "row_count", search: "row_count", card: "row_count" },
+		{ choice: "take", search: "take", card: "take" },
+	],
+	argument: {
+		card: "rest",
+		role: "textbox",
+		field: /range/,
+		start: "2",
+		values: ["1", "3", "4"],
+		rejected: "no_such_name",
+		// Four rows, less those dropped, below a heading.
+		shows: (desk, value) =>
+			desk.expect(desk.card("rest").getByRole("row")).toHaveCount(5 - +value),
+	},
+	optional: {
+		component: { choice: "take", search: "take", card: "take" },
+		argument: "range",
+		role: "textbox",
+		value: "2",
+	},
+	connect: {
+		from: "trips",
+		to: { card: "both", input: "right" },
+		refused: "count",
+		reason: /count cannot connect to both\.right/,
+	},
+	swap: {
+		first: { card: "both", input: "self", from: "trips" },
+		second: { card: "both", input: "right", from: "rest" },
+	},
+	rename: { card: "count", taken: "rest" },
+	inspect: { card: "trips", result: "4 rows" },
+};
+
+/** Answer the page's requests with the test double. */
+export async function serveDouble(page: Page) {
+	const server = ensoDouble({ source: tripsSource });
+	await page.route("**/api/studio/*", async (route) => {
+		const request = route.request();
+		const body = request.postDataBuffer() ?? Buffer.from("{}");
+		const headers = await request.allHeaders();
+		const json = headers["content-type"] === "application/json";
+		const reply = await server.fetch(new URL(request.url()).pathname, {
+			method: request.method(),
+			headers: Object.fromEntries(
+				Object.entries(headers).filter(([name]) => !name.startsWith(":")),
+			),
+			body: json ? body.toString() : new Blob([new Uint8Array(body)]),
+		});
+		await route
+			.fulfill({
+				status: reply.status,
+				contentType: "application/json",
+				body: await reply.text(),
+			})
+			// The page can cancel a query, or close, before its answer arrives.
+			.catch(() => {});
+	});
+	return server;
+}
