@@ -273,6 +273,24 @@ it("keeps an undone call when two redos overlap on a backend that is slow to sho
 	expect((await session.redo()).status).toBe("committed");
 	expect(session.read().calls.drafts).toHaveLength(1);
 });
+it("forgets a redo that failed without an answer", async () => {
+	let fail = true;
+	const { session, add } = open((core) => ({
+		async redo() {
+			if (!fail) return core.redo();
+			fail = false;
+			throw Error("Engine gone.");
+		},
+	}));
+	await add();
+	await session.calls.start(choice);
+	await session.undo();
+	await session.undo();
+	await expect(session.redo()).rejects.toThrow("Engine gone.");
+	// Nothing is being redone, so this edit is new and replaces what was undone.
+	await add();
+	expect(session.read().calls.removed).toEqual([]);
+});
 it("leaves calls alone when the session does not accept edits", async () => {
 	let blocked = false;
 	const { session } = open((core) => {

@@ -64,10 +64,15 @@ export function createStudioSession(core: SessionCore): StudioSession {
 					affected: [],
 				};
 		}
-		const result = await confirm();
-		// Steps can overlap, so this must not cancel what another one asked for.
-		if (result.status !== "committed") calls.cancelRedo(request);
-		return result;
+		let landed = false;
+		try {
+			const result = await confirm();
+			landed = result.status === "committed";
+			return result;
+		} finally {
+			// Steps can overlap, so this must not cancel what another one asked for.
+			if (!landed) calls.cancelRedo(request);
+		}
 	}
 	return {
 		calls,
