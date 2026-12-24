@@ -264,7 +264,10 @@ it("keeps a rejected name focused and blocks stale or disconnected retries", asy
 	if (!input.form) throw Error("Missing form");
 	input.blur();
 	expect((await screen.findByRole("alert")).textContent).toBe("Name in use");
-	expect(screen.getByDisplayValue("rides")).toBe(document.activeElement);
+	// The field waits a frame, in case the user has chosen another control.
+	await waitFor(() =>
+		expect(screen.getByDisplayValue("rides")).toBe(document.activeElement),
+	);
 	rerender(view(false, 3));
 	fireEvent.submit(input.form);
 	expect(screen.getByRole("alert").textContent).toContain("Workflow changed");

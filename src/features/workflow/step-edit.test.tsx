@@ -147,7 +147,10 @@ for (const [name, open] of projects) {
 		type(project.taken);
 		await leave();
 		await screen.findByRole("alert");
-		// The user has moved on, so the refusal does not call them back.
+		// The user has moved on, so the refusal does not call them back in the next frame.
+		await act(async () => {
+			await new Promise(requestAnimationFrame);
+		});
 		expect(document.activeElement).toBe(screen.getByText("Elsewhere"));
 		expect(input().value).toBe(project.taken);
 		expect(commit).toHaveBeenCalledTimes(1);
