@@ -13,6 +13,7 @@ import type {
 } from "@analytics-studio/sdk";
 import { SourceConflict } from "@analytics-studio/sdk";
 import { ensoInteger, validateAppend } from "./enso-append";
+import { conditions } from "./enso-conditions";
 import { ensoRequestLimit } from "./enso-transport";
 import { planWire } from "./enso-wires";
 import { inputLimit } from "./import-table";
@@ -592,6 +593,7 @@ function localProject(onLost?: () => void): Project {
 					};
 				},
 			},
+			argumentForm: conditions,
 			get automaticControls() {
 				return trusted;
 			},

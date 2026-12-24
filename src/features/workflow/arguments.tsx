@@ -1,9 +1,11 @@
 import {
 	type ArgumentControl,
+	type ArgumentForm,
 	argumentChoices,
 	booleanArgument,
 	type CallDraft,
 	type ControlRequest,
+	type FormSelection,
 	feedPort,
 	type GraphDiscovery,
 	type GraphSnapshot,
@@ -452,6 +454,171 @@ export function ArgumentWidget({
 		</>
 	);
 }
+const conditionStyle =
+	"min-w-0 max-w-full rounded-md border border-line bg-[var(--surface)] px-2 py-1";
+type PendingCondition = {
+	label: string;
+	form: ArgumentForm;
+	selection: FormSelection;
+	original: string;
+};
+function ConditionFields({
+	draft,
+	set,
+	cancel,
+	waiting,
+	form,
+	label,
+	disabled,
+	commit,
+}: {
+	draft?: FormSelection;
+	set: (selection?: FormSelection) => void;
+	cancel: () => void;
+	waiting: boolean;
+	form: ArgumentForm;
+	label: string;
+	disabled: boolean;
+	commit: (value: string) => void;
+}) {
+	const selector = useRef<HTMLSelectElement>(null);
+	const current = draft ?? form.selected;
+	const choice = form.choices.find((c) => c.value === current?.choice);
+	const token = draft && !waiting && form.encode(draft);
+	function change(i: number, v: string) {
+		if (!current) return;
+		set({
+			...current,
+			values: current.values.map((old, index) => (index === i ? v : old)),
+		});
+	}
+	function apply() {
+		if (!token || disabled) return;
+		selector.current?.focus();
+		set(undefined);
+		commit(token);
+	}
+	return (
+		<fieldset
+			disabled={disabled}
+			className="flex flex-wrap items-center gap-1 min-w-0"
+			aria-label={label + " settings"}
+			onKeyDown={(e) => {
+				if (e.key === "Escape") {
+					e.preventDefault();
+					e.stopPropagation();
+					if (draft) {
+						set(undefined);
+						selector.current?.focus();
+					} else cancel();
+				}
+				if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
+					e.preventDefault();
+					apply();
+				}
+			}}
+		>
+			<select
+				className={conditionStyle}
+				ref={selector}
+				aria-disabled={waiting}
+				aria-label={label + " condition"}
+				value={current?.choice ?? ""}
+				onChange={(e) => {
+					if (waiting) return;
+					const option = form.choices.find((c) => c.value === e.target.value);
+					set(
+						option
+							? { choice: option.value, values: option.fields.map(() => "") }
+							: undefined,
+					);
+				}}
+			>
+				<option value="">Choose condition</option>
+				{form.choices.map((o) => (
+					<option key={o.value} value={o.value}>
+						{o.label}
+					</option>
+				))}
+			</select>
+			{choice?.fields.map((field, i) => {
+				const value = current?.values[i] ?? "";
+				const numeric =
+					field.numeric && !field.options.some((o) => o.value === value);
+				return (
+					<span
+						className="inline-flex flex-wrap items-center gap-1 max-w-full"
+						key={field.name}
+					>
+						{field.name}
+						{field.options.length > 0 && (
+							<select
+								className={conditionStyle}
+								aria-disabled={waiting}
+								aria-label={
+									label + " " + field.name + (field.numeric ? " source" : "")
+								}
+								value={numeric ? "" : value}
+								onChange={(e) => {
+									if (!waiting) change(i, e.target.value);
+								}}
+							>
+								<option value="">{field.numeric ? "Number" : "Choose…"}</option>
+								{field.options.map((o) => (
+									<option key={o.value} value={o.value}>
+										{choiceLabel(o.label)}
+									</option>
+								))}
+							</select>
+						)}
+						{numeric && (
+							<input
+								type="number"
+								readOnly={waiting}
+								step="any"
+								className={conditionStyle + " w-24"}
+								aria-label={label + " " + field.name}
+								value={value}
+								onChange={(e) => {
+									if (!waiting) change(i, e.target.value);
+								}}
+							/>
+						)}
+					</span>
+				);
+			})}
+			{draft && !waiting && !token && draft.values.every(Boolean) && (
+				<span role="status">
+					Choose available values or enter a decimal number.
+				</span>
+			)}
+			{draft && (
+				<button
+					type="button"
+					className="disclosure"
+					onClick={() => {
+						set(undefined);
+						selector.current?.focus();
+					}}
+					aria-label={"Cancel " + label}
+				>
+					Cancel
+				</button>
+			)}
+			{draft && (
+				<button
+					type="button"
+					className="disclosure"
+					aria-label={"Apply " + label}
+					disabled={!token}
+					onClick={apply}
+				>
+					Apply
+				</button>
+			)}
+		</fieldset>
+	);
+}
 function useControls(
 	c: CallDraft | undefined,
 	discovery: GraphDiscovery | undefined,
@@ -621,6 +788,46 @@ export function CardArguments({ id }: { id: string }) {
 		!!actions?.created.has(id),
 		actions?.controlVersion ?? "",
 	);
+	const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
+	const [pending, stage] = useState<PendingCondition>();
+	const setEditing = actions?.setEditingCondition;
+	const staging = !!pending;
+	useLayoutEffect(() => {
+		if (!staging || !setEditing) return;
+		setEditing(id);
+		return () =>
+			setEditing((current) => (current === id ? undefined : current));
+	}, [staging, setEditing, id]);
+	const known = useRef(new Map<string, string>());
+	useLayoutEffect(() => {
+		if (!c) return;
+		for (const [index, a] of c.op.arguments.entries()) {
+			const value = c.values[index] ?? "";
+			if (known.current.get(a.label) !== value) known.current.delete(a.label);
+			const editor = controls.items?.find(
+				(item) => item.name === a.label,
+			)?.editor;
+			if (
+				value &&
+				a.editor === "expression" &&
+				editor &&
+				actions?.controlDiscovery?.argumentForm?.(editor, value)?.selected
+			)
+				known.current.set(a.label, value);
+		}
+	});
+	const focusCondition = useRef<number | undefined>(undefined);
+	useLayoutEffect(() => {
+		const index = focusCondition.current;
+		if (index === undefined || actions?.blocked || controls.loading) return;
+		focusCondition.current = undefined;
+		if (document.activeElement === document.body)
+			ref.current
+				?.querySelector<HTMLSelectElement>(
+					'[data-index="' + index + '"] fieldset select',
+				)
+				?.focus();
+	});
 	const focusLoaded = useRef(false);
 	useLayoutEffect(() => {
 		if (!focusLoaded.current || controls.loading || actions?.blocked) return;
@@ -644,8 +851,15 @@ export function CardArguments({ id }: { id: string }) {
 	if (!c || !actions) return null;
 	const args = c.op.arguments;
 	const hidden = (i: number) =>
-		args[i]?.optional && !c.values[i] && !shown.includes(i);
-	const disabled = actions.blocked || !!c.stale;
+		pending?.label !== args[i]?.label &&
+		args[i]?.optional &&
+		!c.values[i] &&
+		!shown.includes(i);
+	const blocked =
+		actions.blocked ||
+		!!c.stale ||
+		(!!actions.editingCondition && actions.editingCondition !== id);
+	const disabled = blocked || !!pending;
 	const hide = (i: number) => show((s) => s.filter((x) => x !== i));
 	return (
 		<div
@@ -653,6 +867,16 @@ export function CardArguments({ id }: { id: string }) {
 			ref={ref}
 			className="flex flex-wrap items-center gap-2 text-sm py-1"
 		>
+			{pending && (
+				<span role="status">
+					Apply or cancel {pending.label} before editing other arguments.
+					{!args.some((a) => a.label === pending.label) && (
+						<button type="button" onClick={() => stage(undefined)}>
+							Cancel
+						</button>
+					)}
+				</span>
+			)}
 			{args.map((a, i) => {
 				const control = controls.items?.find((item) => item.name === a.label);
 				const editor = control?.editor;
@@ -661,6 +885,48 @@ export function CardArguments({ id }: { id: string }) {
 					(item) => item.name === a.label,
 				);
 				if (hidden(i)) return null;
+				const available = editor ?? previous?.editor;
+				const fresh =
+					available &&
+					a.editor === "expression" &&
+					(!a.widget || a.widget === "expression")
+						? actions.controlDiscovery?.argumentForm?.(
+								available,
+								c.values[i] ?? "",
+							)
+						: undefined;
+				const staged = pending?.label === a.label ? pending : undefined;
+				const value = c.values[i] ?? "";
+				const oldFields = staged?.form.choices.find(
+					(o) => o.value === staged.selection.choice,
+				)?.fields;
+				const newFields = fresh?.choices.find(
+					(o) => o.value === staged?.selection.choice,
+				)?.fields;
+				const incompatible =
+					!!staged &&
+					(staged.original !== value ||
+						!newFields ||
+						oldFields?.length !== newFields.length ||
+						oldFields?.some((f, j) => f.name !== newFields[j]?.name));
+				const form = incompatible
+					? staged?.form
+					: fresh?.choices.length
+						? fresh
+						: undefined;
+				const missing =
+					!!value &&
+					(fresh?.obsolete || known.current.get(a.label) === value) &&
+					controls.items &&
+					!control?.message &&
+					!fresh?.selected;
+				const cancel = () => {
+					const restored = actions.cancelArgument(c, i);
+					if (a.optional && !(restored ? restored.value : c.values[i])) {
+						focus.current = -1;
+						hide(i);
+					}
+				};
 				const fileName =
 					c.attachment?.index === i
 						? c.attachment.file.name
@@ -692,13 +958,7 @@ export function CardArguments({ id }: { id: string }) {
 						existing={c.existing}
 						value={c.values[i] ?? ""}
 						disabled={disabled}
-						cancel={() => {
-							const restored = actions.cancelArgument(c, i);
-							if (a.optional && !(restored ? restored.value : c.values[i])) {
-								focus.current = -1;
-								hide(i);
-							}
-						}}
+						cancel={cancel}
 						commit={(v) => actions.change(c, i, v, labels?.has(v))}
 					/>
 				);
@@ -712,6 +972,42 @@ export function CardArguments({ id }: { id: string }) {
 						className="flex flex-wrap items-center gap-1 max-w-full"
 					>
 						<span>{a.label}</span>
+						{missing && (
+							<span role="status">Saved condition no longer available.</span>
+						)}
+						{incompatible && controls.items && !control?.message && (
+							<span role="status">
+								Condition changed. Cancel and choose again.
+							</span>
+						)}
+						{form && (
+							<ConditionFields
+								key={id}
+								draft={staged?.selection}
+								set={(selection) =>
+									stage(
+										selection
+											? { label: a.label, selection, form, original: value }
+											: undefined,
+									)
+								}
+								cancel={cancel}
+								waiting={
+									controls.loading ||
+									!editor ||
+									!!control?.message ||
+									!!controls.error ||
+									!!incompatible
+								}
+								form={form}
+								label={a.label}
+								disabled={blocked || (!!pending && !staged)}
+								commit={(v) => {
+									focusCondition.current = i;
+									actions.change(c, i, v);
+								}}
+							/>
+						)}
 						{a.file && (
 							<>
 								<label className="csv-picker">
@@ -755,7 +1051,34 @@ export function CardArguments({ id }: { id: string }) {
 								)}
 							</>
 						)}
-						{a.file ? (
+						{!a.file && a.editor === "expression" ? (
+							<details
+								open={!form || expanded.has(i) || (!!value && !form.selected)}
+								onFocus={(e) => {
+									if (
+										e.target instanceof HTMLInputElement ||
+										e.target instanceof HTMLSelectElement
+									)
+										setExpanded((previous) => new Set(previous).add(i));
+								}}
+								onToggle={(e) => {
+									if (!e.currentTarget.open)
+										setExpanded((previous) => {
+											const next = new Set(previous);
+											next.delete(i);
+											return next;
+										});
+								}}
+							>
+								<summary
+									hidden={!form}
+									className={form ? "disclosure" : undefined}
+								>
+									Other choices and expression
+								</summary>
+								{argument}
+							</details>
+						) : a.file ? (
 							<details open={!hasCopy}>
 								<summary
 									hidden={!hasCopy}
@@ -802,7 +1125,7 @@ export function CardArguments({ id }: { id: string }) {
 			{controls.load && (
 				<button
 					type="button"
-					disabled={disabled}
+					disabled={blocked}
 					aria-disabled={controls.loading}
 					className="disclosure"
 					onClick={(e) => {

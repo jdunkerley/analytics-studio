@@ -634,3 +634,43 @@ test("controls a card cannot show yet never displace its single choices", async 
 	// Studio shows no control for these, so there is nothing to explain.
 	assert.equal(fields[16].message, undefined);
 });
+
+test("nested operands reject hidden references and invalid syntax before offering a choice", {
+	skip: !process.env.ENSO_IDE_ROOT,
+}, async () => {
+	const { decodeCallWidgets } = await import("./widgets.mjs");
+	const options = {
+		constructor: "Single_Choice",
+		values: ["'SKU'", "orders", "[1] 2", "..Name 'Units'", "x -> x"].map(
+			(value) => ({ label: value, value, parameters: [] }),
+		),
+	};
+	const item = {
+		constructor: "Single_Choice",
+		values: [
+			{
+				label: "Equals",
+				value: "..Equals",
+				parameters: [
+					["left", options],
+					["right", options],
+				],
+			},
+		],
+	};
+	const [field] = await decodeCallWidgets(
+		[
+			[
+				"on",
+				{ constructor: "Vector_Editor", item_default: "", item_editor: item },
+			],
+		],
+		{ arguments: [{ label: "on", editor: "expression", feeds: ["orders"] }] },
+		new Set(["orders"]),
+	);
+	for (const p of field.editor.item.choices[0].parameters)
+		assert.deepEqual(
+			p.editor.choices.map((o) => o.value),
+			["'SKU'", "(..Name 'Units')"],
+		);
+});

@@ -1050,14 +1050,18 @@ async function addExportedSources(page: Page) {
 	await expect(column).toContainText("Units", { timeout: 15000 });
 	await button("Add argument to filter").click({ timeout: 5000 });
 	await button("filter").click({ timeout: 5000 });
-	const condition = filterCard.getByRole("textbox", {
-		name: /^filter( expression)?$/,
-	});
-	await condition.fill("..Greater 10", { timeout: 5000 });
-	await condition.press("Enter");
+	const condition = filterCard.getByLabel("filter condition", { exact: true });
+	await condition.selectOption({ label: "Greater" }, { timeout: 8000 });
+	await filterCard
+		.getByLabel("filter than", { exact: true })
+		.fill("10", { timeout: 4000 });
+	await button("Apply filter").click({ timeout: 4000 });
 	await column.selectOption({ label: "Units" }, { timeout: 5000 });
 	const filtered = filterCard.getByRole("table");
 	await expect(filtered).toContainText("101", { timeout: 35000 });
+	await expect(
+		filterCard.getByLabel("filter than", { exact: true }),
+	).toHaveValue("10", { timeout: 12000 });
 	await expect(filtered).not.toContainText("102");
 	await expect(button("Load choices for filter")).toHaveCount(0, {
 		timeout: 12000,
@@ -1163,4 +1167,158 @@ async function retainCsvCopies(page: Page) {
 	await expect(
 		page.getByRole("article", { name: "stations", exact: true }),
 	).toBeVisible();
+}
+
+test("live editing joins and filters two CSVs using discovered controls", async ({
+	page,
+}) => {
+	test.skip(!editing);
+	test.setTimeout(240000);
+	await withEnsoCleanup(page, joinAndFilter);
+});
+async function joinAndFilter(page: Page) {
+	page.setDefaultTimeout(12000);
+	page.on("dialog", (d) => d.accept());
+	const button = (name: string) =>
+		page.getByRole("button", { name, exact: true });
+	const card = (name: string) =>
+		page.getByRole("article", { name, exact: true });
+	const open = async (name: string) => {
+		await page.getByLabel("File", { exact: true }).click();
+		await button(name).click();
+	};
+	const add = async (op: string, from?: string) => {
+		await button(from ? "Add step from " + from : "Add source").click({
+			timeout: 80000,
+		});
+		const dialog = page.getByRole("dialog");
+		await dialog.getByRole("searchbox").fill(op);
+		await button(from ? op + " · from " + from : op).click();
+	};
+	const source = async (name: string, csv: string) => {
+		await add("Data.read");
+		const label = page.getByLabel(/^Name for /);
+		await label.fill(name);
+		await label.blur();
+		await card(name)
+			.getByLabel("Choose CSV for path")
+			.setInputFiles({
+				name: name + ".csv",
+				mimeType: "text/csv",
+				buffer: Buffer.from(csv),
+			});
+		await expect(card(name).getByRole("table")).toBeVisible({ timeout: 35000 });
+	};
+	const option = async (step: string, name: string) => {
+		await button("Add argument to " + step).click();
+		await button(name).click();
+	};
+	await page.goto("/");
+	await open("Enso tables");
+	await source("orders", "SKU,Units\n101,12\n102,4\n103,18\n102,15\n101,7\n");
+	await source("products", "SKU,Product\n101,Coffee\n102,Tea\n103,Cocoa\n");
+	await add("join", "orders");
+	const joined = card("join");
+	await joined
+		.getByLabel("right", { exact: true })
+		.selectOption({ label: "products" });
+	await expect(joined.getByRole("table")).toBeVisible({ timeout: 35000 });
+	await option("join", "on");
+	await joined
+		.getByLabel("on condition", { exact: true })
+		.selectOption({ label: "Equals" });
+	const left = joined.getByLabel("on left", { exact: true });
+	const right = joined.getByLabel("on right", { exact: true });
+	await expect(left).toContainText("Units");
+	await expect(right).toContainText("Product");
+	await left.selectOption({ label: "SKU" });
+	await right.selectOption({ label: "SKU" });
+	await button("Apply on").click();
+	await expect(joined.getByRole("table")).toContainText("Coffee", {
+		timeout: 35000,
+	});
+	await expect(left).toHaveValue("'SKU'", { timeout: 15000 });
+	await expect(joined.getByRole("cell")).toHaveCount(20);
+	await expect(card("products").getByLabel("Replace CSV for path")).toBeEnabled(
+		{ timeout: 35000 },
+	);
+	await card("products")
+		.getByLabel("Replace CSV for path")
+		.setInputFiles({
+			name: "products.csv",
+			mimeType: "text/csv",
+			buffer: Buffer.from("SKU,Description\n101,Coffee\n102,Tea\n103,Cocoa\n"),
+		});
+	await expect(card("products").getByRole("table")).toContainText(
+		"Description",
+		{ timeout: 35000 },
+	);
+	await expect(joined.getByRole("table")).toContainText("Description", {
+		timeout: 35000,
+	});
+	await expect(right).toContainText("Description", { timeout: 15000 });
+	await expect(right).not.toContainText("Product");
+	await expect(left).not.toContainText("Description");
+	await editAction(page, "Undo");
+	await expect(right).toContainText("Product", { timeout: 35000 });
+	await add("filter", "join");
+	const filter = card("filter");
+	await filter
+		.getByLabel("column", { exact: true })
+		.selectOption({ label: "Units" });
+	await expect(filter.getByRole("table")).toBeVisible({ timeout: 35000 });
+	await option("filter", "filter");
+	await filter
+		.getByLabel("filter condition", { exact: true })
+		.selectOption({ label: "Greater" });
+	const than = filter.getByLabel("filter than", { exact: true });
+	await than.fill("10");
+	await button("Apply filter").click();
+	const results = filter.getByRole("table");
+	const expected = [
+		"101",
+		"12",
+		"101",
+		"Coffee",
+		"103",
+		"18",
+		"103",
+		"Cocoa",
+		"102",
+		"15",
+		"102",
+		"Tea",
+	];
+	await expect(results.getByRole("cell")).toHaveText(expected, {
+		timeout: 35000,
+	});
+	await expect(than).toHaveValue("10", { timeout: 35000 });
+	await expect(results).toContainText("Coffee");
+	await expect(results).toContainText("Tea");
+	await expect(results).toContainText("Cocoa");
+	await filter.scrollIntoViewIfNeeded();
+	await page.screenshot({ path: test.info().outputPath("joined.png") });
+	await than.fill("16");
+	await button("Apply filter").click();
+	await expect(results).not.toContainText("Coffee", { timeout: 35000 });
+	await expect(results).toContainText("Cocoa");
+	await editAction(page, "Undo");
+	await expect(results).toContainText("Coffee", { timeout: 35000 });
+	await editAction(page, "Redo");
+	await expect(results).not.toContainText("Coffee", { timeout: 35000 });
+	await editAction(page, "Undo");
+	await expect(results).toContainText("Coffee", { timeout: 35000 });
+	await open("Bike trips");
+	await expect(card("stations")).toBeVisible();
+	await open("Enso tables");
+	await expect(results.getByRole("cell")).toHaveText(expected, {
+		timeout: 80000,
+	});
+	await button("Load choices for filter").click();
+	await expect(than).toHaveValue("10", { timeout: 15000 });
+	await button("Load choices for join").click();
+	await expect(right).toHaveValue("'SKU'", { timeout: 15000 });
+	await expect(results).toContainText("Coffee");
+	await open("Bike trips");
+	await expect(card("stations")).toBeVisible();
 }

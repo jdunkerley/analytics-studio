@@ -99,6 +99,17 @@ local Studio server, and any code in the project can read them. Reopening
 through **File** in the same tab restores them while that server runs. They
 are lost when the server restarts or the tab closes, so keep your originals.
 
+To join and filter two CSVs, load each one as above and name the cards
+**orders** and **products**. Use the **+** on **orders** to add **join** and
+choose **products** for **right**. On the join card choose **+ → on**, select
+**Equals**, pick the key from each table and click **Apply**. Then add
+**filter** from the join, choose a column and use **+ → filter** to pick a
+condition such as **Greater**. Apply or cancel a condition before editing
+another argument. Escape also cancels it. **Other choices and expression**
+keeps the plain field available. Several join keys and more complex
+conditions still need an expression. On cards that were already open, use
+**Load choices** first.
+
 Choose **zip** from the output **+** on **trips**. Its card appears
 with the receiver connected and **right** empty. Add **drop** from **trips**,
 then drag the output **+** on **drop** onto **right** or choose it from

@@ -153,7 +153,34 @@ export type ControlResult =
 			readonly kind: "controls";
 			readonly arguments: readonly ArgumentControl[];
 	  };
+export interface FormSelection {
+	readonly choice: string;
+	readonly values: readonly string[];
+}
+export interface ArgumentForm {
+	/** A recognized saved form refers to an option missing from current metadata. */
+	readonly obsolete?: boolean;
+	readonly choices: readonly {
+		readonly label: string;
+		readonly value: string;
+		readonly fields: readonly {
+			readonly name: string;
+			readonly numeric: boolean;
+			readonly options: readonly {
+				readonly label: string;
+				readonly value: string;
+			}[];
+		}[];
+	}[];
+	readonly selected?: FormSelection;
+	encode(selection: FormSelection): string | undefined;
+}
 export interface GraphDiscovery {
+	/** Map a nested editor to a form. Only a complete selection yields an argument token. */
+	argumentForm?(
+		editor: ArgumentEditor,
+		current: string,
+	): ArgumentForm | undefined;
 	/** Call from a user action unless automatic resolution is already authorized. */
 	readonly automaticControls?: boolean;
 	controls?(

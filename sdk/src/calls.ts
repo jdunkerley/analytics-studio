@@ -115,10 +115,8 @@ export class CallSession {
 		const { choiceGraph } = card;
 		const draft: CallDraft = {
 			...card,
-			...(card.attachment?.index === index && {
-				attachment: undefined,
-				error: "Other argument changes have not been applied.",
-			}),
+			...(card.attachment?.index === index && { attachment: undefined }),
+			error: "Other argument changes have not been applied.",
 			values: card.values.map((v, i) => (i === index ? value : v)),
 			ports: card.ports?.map((port, i) =>
 				i !== index

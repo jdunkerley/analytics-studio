@@ -52,6 +52,7 @@ export function useCalls(
 	const [created, setCreated] = useState<
 		ReadonlyMap<string, Call["liveChoices"]>
 	>(() => new Map());
+	const [editingCondition, setEditingCondition] = useState<string>();
 	const {
 		pending: pendingId,
 		drafts,
@@ -421,6 +422,8 @@ export function useCalls(
 		setWirePending,
 		inlineEdits,
 		trackInline,
+		editingCondition,
+		setEditingCondition,
 		controlVersion,
 		created,
 		controlDiscovery: writer && graph ? discovery : undefined,

@@ -343,23 +343,65 @@ const replyLimit = 2_000_000;
 function bounded(fields) {
 	const answer = [...fields];
 	let size = 0;
-	// Cards show only single choices so far. Other controls take what is left.
-	for (const single of [true, false])
+	// Controls that cards cannot show yet take what is left.
+	for (const shown of [true, false])
 		for (const [i, field] of fields.entries()) {
-			if ((field.editor?.kind === "single") !== single) continue;
+			const { editor } = field;
+			const single = (editor?.kind === "list" ? editor.item : editor)?.kind;
+			if ((single === "single") !== shown) continue;
 			const length = JSON.stringify(field).length;
 			if (size + length <= replyLimit) size += length;
 			else
 				answer[i] = {
 					...field,
 					editor: null,
-					...(single && {
+					...(shown && {
 						message: "Too many choices to list. Type a value instead.",
 						retryable: false,
 					}),
 				};
 		}
 	return answer;
+}
+// Pickers and conditions usually repeat the same columns, so check each value once.
+function choiceWriter(ast, bindings) {
+	const scopes = new Map();
+	return (kind, feeds) => {
+		const scope = JSON.stringify([kind, feeds]);
+		if (!scopes.has(scope)) scopes.set(scope, new Map());
+		const known = scopes.get(scope);
+		function check(raw) {
+			try {
+				const token = kind === "expression" ? checkedText(raw) : raw;
+				const value = ast.parseExpression(token);
+				if (value?.code() !== token) return;
+				if (kind === "expression") {
+					validateChoice(ast, value, bindings, feeds);
+					return argumentCode(ast, value, token);
+				}
+				const literal = textArgument(ast, value);
+				if (literal) return JSON.stringify(literal.text);
+			} catch {
+				// Leave out a choice that cannot be written back as this argument.
+			}
+		}
+		return (raw) => {
+			if (!known.has(raw)) known.set(raw, check(raw));
+			return known.get(raw);
+		};
+	};
+}
+function validateOptions(editor, writer, kind, feeds) {
+	const write = writer(kind, feeds);
+	editor.choices = editor.choices.flatMap((choice) => {
+		const value = write(choice.value);
+		if (value === undefined) return [];
+		if (kind === "expression")
+			for (const { editor: nested } of choice.parameters)
+				if (nested?.kind === "single")
+					validateOptions(nested, writer, "expression", []);
+		return [{ ...choice, value }];
+	});
 }
 export async function decodeCallWidgets(raw, descriptor, bindings = new Set()) {
 	const fields = bounded(
@@ -368,11 +410,22 @@ export async function decodeCallWidgets(raw, descriptor, bindings = new Set()) {
 			new Map(descriptor.arguments.map((a) => [a.label, a.type])),
 		),
 	);
-	// Several pickers usually list the same columns, so check each value once.
-	const checked = new Map();
+	let writer;
+	const loadWriter = async () => {
+		writer ??= choiceWriter((await loadTooling()).ast, bindings);
+	};
 	for (const field of fields) {
 		const arg = descriptor.arguments.find((a) => a.label === field.name);
-		if (!arg || field.editor?.kind !== "single") continue;
+		if (!arg) continue;
+		if (
+			arg.editor === "expression" &&
+			field.editor?.kind === "list" &&
+			field.editor.item?.kind === "single"
+		) {
+			await loadWriter();
+			validateOptions(field.editor.item, writer, "expression", []);
+		}
+		if (field.editor?.kind !== "single") continue;
 		if (arg.widget === "integer" || arg.widget === "float") {
 			field.editor.choices = field.editor.choices.flatMap((choice) => {
 				const numeric = { ...arg, feeds: [] };
@@ -382,31 +435,8 @@ export async function decodeCallWidgets(raw, descriptor, bindings = new Set()) {
 			continue;
 		}
 		if (arg.editor !== "text" && arg.editor !== "expression") continue;
-		const { ast } = await loadTooling();
-		const scope = JSON.stringify([arg.editor, arg.feeds]);
-		if (!checked.has(scope)) checked.set(scope, new Map());
-		const known = checked.get(scope);
-		function writable(raw) {
-			try {
-				const token = arg.editor === "expression" ? checkedText(raw) : raw;
-				const value = ast.parseExpression(token);
-				if (value?.code() !== token) return;
-				if (arg.editor === "expression") {
-					validateChoice(ast, value, bindings, arg.feeds);
-					return argumentCode(ast, value, token);
-				}
-				const literal = textArgument(ast, value);
-				if (literal) return JSON.stringify(literal.text);
-			} catch {
-				// Leave out a choice that cannot be written back as this argument.
-			}
-		}
-		field.editor.choices = field.editor.choices.flatMap((choice) => {
-			if (!known.has(choice.value))
-				known.set(choice.value, writable(choice.value));
-			const value = known.get(choice.value);
-			return value === undefined ? [] : [{ ...choice, value }];
-		});
+		await loadWriter();
+		validateOptions(field.editor, writer, arg.editor, arg.feeds);
 	}
 	return fields;
 }
