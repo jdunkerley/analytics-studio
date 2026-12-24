@@ -28,23 +28,25 @@ page as a description, not a stable contract.
 
 ## Endpoints
 
-| Endpoint    | Request body                          | Success body                                                                                                                          |
-| ----------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `/open`     | `{}`                                  | [Project state](#project-state). If the project key has saved source, opening runs that source again, including its external effects. |
-| `/read`     | `{}`                                  | Project state. The client does not call this today.                                                                                   |
-| `/status`   | `{ revision? }`                       | Empty, or `{ graph }` when argument metadata changed for that revision.                                                               |
-| `/source`   | `{}`                                  | `{ source }`, or `{}` before any edit is saved. The last saved source for the project key. Never starts, runs or closes a session.    |
-| `/discover` | `{ graphId, revision, context }`      | A `DiscoveryResult` from the SDK.                                                                                                     |
-| `/commit`   | `{ graphId, baseRevision, commands }` | An [edit result](#edit-results). See [commands](#commands) for what is accepted.                                                      |
-| `/undo`     | `{ graphId, baseRevision }`           | An edit result.                                                                                                                       |
-| `/redo`     | `{ graphId, baseRevision }`           | An edit result.                                                                                                                       |
-| `/close`    | `{}`                                  | Empty. Closes the session and removes the temporary project.                                                                          |
+| Endpoint    | Request body                              | Success body                                                                                                                          |
+| ----------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `/open`     | `{}`                                      | [Project state](#project-state). If the project key has saved source, opening runs that source again, including its external effects. |
+| `/read`     | `{}`                                      | Project state. The client does not call this today.                                                                                   |
+| `/status`   | `{ revision? }`                           | Empty, or `{ graph }` when argument metadata changed for that revision.                                                               |
+| `/source`   | `{}`                                      | `{ source }`, or `{}` before any edit is saved. The last saved source for the project key. Never starts, runs or closes a session.    |
+| `/discover` | `{ graphId, revision, context, search? }` | A `DiscoveryResult` from the SDK.                                                                                                     |
+| `/commit`   | `{ graphId, baseRevision, commands }`     | An [edit result](#edit-results). See [commands](#commands) for what is accepted.                                                      |
+| `/undo`     | `{ graphId, baseRevision }`               | An edit result.                                                                                                                       |
+| `/redo`     | `{ graphId, baseRevision }`               | An edit result.                                                                                                                       |
+| `/close`    | `{}`                                      | Empty. Closes the session and removes the temporary project.                                                                          |
 
 Unknown keys in a request body return 400. Both header values must be
 36 characters of lowercase hexadecimal digits and hyphens.
 
 `context.kind` in `/discover` is `source`, `append` or `targets`. See
-[discovery.ts](../sdk/src/discovery.ts) for the shapes.
+[discovery.ts](../sdk/src/discovery.ts) for the shapes. `search` pages
+through components beyond the initial menu. Send the `version` from the
+previous result with every later page.
 
 ### Project state
 

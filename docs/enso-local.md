@@ -30,6 +30,14 @@ in the same page opens a new session with the last edits the server saved.
 The local server keeps up to eight recently edited examples in memory.
 Reloading the page, restarting Studio or eviction starts a fresh example.
 
+The picker uses Enso's component groups. Suggested appears when the engine
+ranks its suggestions, and All includes ungrouped operations. On a touch
+screen, tap an operation that shares its name with another to inspect it,
+then tap again to select it. Search also finds public methods and
+constructors outside the current imports, up to 40 at a time. Use **Show
+more results** for the rest. You can read about these but not add them yet.
+If suggestions change during a search, reopen the picker.
+
 Each time you open the picker, Studio reads Enso's latest suggestions for
 the receiver and its parent types within the fixture's imports. Reopen
 the picker to see methods added, changed or removed during the session.

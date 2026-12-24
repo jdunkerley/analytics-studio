@@ -1166,4 +1166,8 @@ test("controls refresh when a late descriptor arrives and only for an installed 
 		key: "new",
 	});
 	assert.equal(controls.status(graph, 3, false), undefined);
+	// Late component groups change the version without a suggestion update.
+	session.suggestionVersion = 1;
+	assert.equal(controls.status(graph, 3, false).graph, graph);
+	assert.equal(controls.status(graph, 3, false), undefined);
 });

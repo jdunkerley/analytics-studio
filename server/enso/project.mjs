@@ -59,11 +59,13 @@ export function controlRefresh(session, projectControls) {
 	session.on("search/suggestionsDatabaseUpdates", () => {
 		version++;
 	});
+	// Late component groups change what the picker shows without an update event.
+	const stamp = () => version + "/" + session.suggestionVersion;
 	const seen = new WeakMap();
 	function configure(graph) {
 		if (!session.snapshot) return;
 		projectControls(graph);
-		seen.set(graph, version);
+		seen.set(graph, stamp());
 	}
 	return {
 		configure,
@@ -71,7 +73,7 @@ export function controlRefresh(session, projectControls) {
 			if (
 				busy ||
 				graph.revision !== revision ||
-				seen.get(graph) === version ||
+				seen.get(graph) === stamp() ||
 				!session.snapshot
 			)
 				return;
@@ -232,8 +234,15 @@ async function openProject(signal, saved, save, editable) {
 			},
 			discover(query) {
 				const result = discover(session, state.graph, query);
+				if (result.kind === "components" && !query.search)
+					result.version =
+						session.suggestionVersion ?? session.snapshot?.currentVersion;
 				for (const d of result.components ?? []) {
-					if (!editable && !supported(d, query.context.kind === "source"))
+					if (
+						!editable &&
+						!d.unavailable &&
+						!supported(d, query.context.kind === "source")
+					)
 						d.unavailable =
 							"This method can be inspected but cannot run in this project.";
 				}

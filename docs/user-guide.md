@@ -64,8 +64,11 @@ Moving the Code cursor into an expression selects its card.
 
 Open **+ Source**, a bottom **+** or a wire **+** to browse compatible
 components. Search by name or alias (try `where` or `total`), or choose a
-category. Each entry previews its arguments and result type. Stars save
-favourites in this browser. Suggested lists compatible favourites first.
+category. Scroll the categories sideways or use the arrows at each end.
+Select **?** beside the highlighted operation for a short description.
+Escape closes that help first. Stars save favourites in this browser. All
+lists compatible favourites first. Search looks across every category and
+accepts spaces for underscores.
 Back keeps the search and category. Use the arrow keys and Enter to select a
 component, or Escape to return without changing the workflow.
 
