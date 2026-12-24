@@ -20,6 +20,7 @@ import { flushSync } from "react-dom";
 import { Calls } from "./calls";
 import { ComponentBrowser, useAnchor } from "./component-browser";
 import { useStudio } from "./studio";
+import { nothingFocused } from "./window-focus";
 
 /** A picker can offer one component for several outputs. */
 const idOf = ({ key, producer }: ComponentDescriptor) =>
@@ -140,6 +141,9 @@ export function AddStep({
 				}
 				if (result) choicesFor(result);
 			} catch (reason) {
+				// A card without exactly one output fails before the query is sent, while React
+				// still runs this effect. It cannot draw anything until that is over.
+				await null;
 				failure =
 					reason instanceof Error ? reason.message : "Components unavailable.";
 			}
@@ -311,7 +315,7 @@ export function AddStep({
 			browser &&
 			!choice &&
 			dialog.current?.open &&
-			document.activeElement === document.body
+			nothingFocused()
 		)
 			dialog.current
 				.querySelector<HTMLInputElement>("input[type=search]")

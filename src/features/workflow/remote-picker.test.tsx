@@ -13,7 +13,7 @@ import {
 	screen,
 } from "@testing-library/react";
 import { type ComponentProps, createRef, useEffect } from "react";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { conditions } from "@/enso-conditions";
 import {
 	type Remote,
@@ -1497,6 +1497,39 @@ it("asks nothing while an edit runs, and keeps the menu and its pages when it is
 	expect(session.read().pending).toBeUndefined();
 	expect(discover).toHaveBeenCalledTimes(asked);
 	expect(screen.getAllByRole("button", { name: "find_more" })).toHaveLength(1);
+});
+
+it("explains a card without an output, without disturbing React", async () => {
+	const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+	onTestFinished(() => logged.mockRestore());
+	const discover = vi.fn();
+	const { graph } = writableProject("g");
+	render(
+		<Picker
+			trigger={createRef()}
+			producer="a"
+			remote={{
+				graph: {
+					...graph,
+					nodes: graph.nodes.map((node) => ({ ...node, outputs: [] })),
+				},
+				discovery: { discover },
+			}}
+			disabled={false}
+		/>,
+	);
+	const dialog = document.querySelector("dialog");
+	if (!dialog) throw Error("Missing dialog");
+	dialog.showModal = () => {
+		dialog.open = true;
+	};
+	fireEvent.click(screen.getByRole("button", { name: "Add step from table" }));
+	expect((await screen.findByRole("alert")).textContent).toBe(
+		"Choose one output.",
+	);
+	expect(screen.queryByText("Loading components…")).toBeNull();
+	expect(discover).not.toHaveBeenCalled();
+	expect(logged).not.toHaveBeenCalled();
 });
 
 it("still says when a search finds nothing after an unrelated warning", async () => {
