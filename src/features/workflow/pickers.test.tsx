@@ -2,6 +2,7 @@ import type {
 	DiscoveryResult,
 	GraphCommand,
 	StudioSession,
+	WorkflowSession,
 } from "@analytics-studio/sdk";
 import {
 	act,
@@ -16,7 +17,11 @@ import { openBike, openEnso, openStructured } from "@/test/real-sessions";
 import { useStudio } from "./studio";
 import { WorkflowCanvas } from "./workflow-canvas";
 
-type Project = { readonly session: StudioSession };
+type Project = {
+	readonly session: StudioSession;
+	/** Bike's host still passes it, for the menus of slice 8. */
+	readonly engine?: WorkflowSession;
+};
 /** What each project offers. The names differ, the behaviour does not. */
 interface Case {
 	open(): Project | Promise<Project>;
@@ -99,12 +104,13 @@ async function commit(session: StudioSession, command: GraphCommand) {
 }
 
 /** The canvas as its hosts mount it. */
-function Canvas({ session }: Project) {
+function Canvas({ session, engine }: Project) {
 	const { graph, document } = useStudio(session);
 	const trigger = useRef<HTMLButtonElement>(null);
 	return (
 		<WorkflowCanvas
 			session={session}
+			engine={engine}
 			addTrigger={trigger}
 			nodes={graph.nodes.map((node) => {
 				const source = document?.steps.find((s) => s.id === node.id);
@@ -169,6 +175,20 @@ async function pick(choice: RegExp) {
 		target: { value: /w+/.exec(choice.source)?.[0] },
 	});
 	fireEvent.click(await screen.findByRole("button", { name: choice }));
+}
+/** The user goes to another window. The browser keeps the active element, which hears that
+ * it lost the focus, and gives the focus back when the user returns. */
+function leaveWindow() {
+	const field = document.activeElement ?? document.body;
+	const focused = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+	onTestFinished(() => focused.mockRestore());
+	fireEvent.blur(field);
+	fireEvent(window, new Event("blur"));
+	return () => {
+		focused.mockReturnValue(true);
+		fireEvent(window, new Event("focus"));
+		fireEvent.focus(document.activeElement ?? document.body);
+	};
 }
 /** Hold back every answer of this session until the result is called. */
 function gate(session: StudioSession) {
@@ -241,7 +261,7 @@ async function drag(from: string, over: () => HTMLElement) {
 }
 async function show({ open }: Case) {
 	const project = await open();
-	render(<Canvas session={project.session} />);
+	render(<Canvas {...project} />);
 	return project;
 }
 
@@ -393,6 +413,92 @@ describe.each(cases)("%s", (name, project) => {
 		expect(screen.getByRole("searchbox")).toBeTruthy();
 		expect(document.activeElement).toBe(button("Cancel"));
 	});
+	it("keeps a refused name open when the user goes to add a card", async () => {
+		const { session } = await show(project);
+		const { queries, release } = gate(session);
+		await release();
+		const { nodes } = session.read().graph;
+		const [node, other] = nodes;
+		const count = nodes.length;
+		fireEvent.click(button(`Rename ${node?.name}`));
+		const field = screen.getByLabelText<HTMLInputElement>("Name");
+		fireEvent.change(field, { target: { value: other?.name } });
+		await act(async () => fireEvent.submit(field.form as HTMLFormElement));
+		await screen.findByRole("alert");
+		// The other names fade, because this field keeps them from opening.
+		const text = button(`Rename ${other?.name}`);
+		expect([text.disabled, text.dataset.paused]).toEqual([true, undefined]);
+		for (const trigger of ["Add source", `Add step from ${other?.name}`]) {
+			act(() => button(trigger).focus());
+			fireEvent.click(button(trigger));
+			await settle();
+			if (button(trigger).disabled) expect(name).not.toBe("Bike");
+			else {
+				// Bike opens the picker, which sends the user back to the field.
+				expect(name).toBe("Bike");
+				const hint = "Press Enter or Escape in the open field first.";
+				expect(screen.getByRole("dialog").textContent).toContain(hint);
+				fireEvent.click(button("Cancel"));
+				await settle();
+			}
+		}
+		expect(queries("source") + queries("append")).toBe(0);
+		expect(field.isConnected).toBe(true);
+		expect(field.value).toBe(other?.name);
+		expect(session.read().graph.nodes).toHaveLength(count);
+	});
+	it("keeps the picker and its search while the user is in another window", async () => {
+		const { session } = await show(project);
+		const { revision } = session.read().graph;
+		const [from, choice, added] = project.add;
+		const { release } = gate(session);
+		fireEvent.click(button(`Add step from ${from}`));
+		await settle();
+		// Components can also arrive while the user is away.
+		const back = leaveWindow();
+		await release();
+		const field = screen.getByRole<HTMLInputElement>("searchbox");
+		expect(document.activeElement).toBe(button(/^Connect .* to an input…$/));
+		back();
+		act(() => field.focus());
+		fireEvent.change(field, {
+			target: { value: /w+/.exec(choice.source)?.[0] },
+		});
+		const again = leaveWindow();
+		await settle();
+		again();
+		expect(document.activeElement).toBe(field);
+		expect(session.read().graph.revision).toBe(revision);
+		fireEvent.click(await screen.findByRole("button", { name: choice }));
+		await waitFor(() => expect(document.activeElement).toBe(card(added)));
+	});
+	it("keeps the wire menu, and its query, while the user is in another window", async () => {
+		const { session } = await show(project);
+		const { revision } = session.read().graph;
+		const { queries, release } = gate(session);
+		const { from, to } = project.wire;
+		const { drop } = await drag(from, () => port(to));
+		await drop();
+		const back = leaveWindow();
+		await release();
+		back();
+		const [choice] = screen.getAllByRole("button", { name: /^Connect · / });
+		expect(document.activeElement).toBe(choice);
+		expect(session.read().graph.revision).toBe(revision);
+		expect(queries("targets")).toBe(1);
+	});
+	it("ends a drag when the user goes to another window", async () => {
+		const { session } = await show(project);
+		const { release } = gate(session);
+		const { from, to } = project.wire;
+		const { drop } = await drag(from, () => port(to));
+		const back = leaveWindow();
+		await release();
+		back();
+		expect(document.querySelector("[data-eligible]")).toBeNull();
+		await drop();
+		expect(screen.queryByRole("dialog")).toBeNull();
+	});
 	if (name !== "Enso")
 		it("puts the focus in search when the project answers at once", async () => {
 			await show(project);
@@ -406,17 +512,22 @@ describe.each([
 	["Bike", () => openBike(stations), cases[0]?.[1].add],
 	["Enso", openEnso, cases[2]?.[1].add],
 ] as const)("%s", (_, open, add) => {
-	it.each([true, false])(
-		"focuses the card of a refused call only if nothing else has the focus (%s)",
-		async (free) => {
+	it.each([
+		["nothing else has the focus", true, false],
+		["something else has it", false, false],
+		["the user is in another window", true, true],
+		["they left something with the focus for it", false, true],
+	])(
+		"focuses the card of a refused call only if it is free: %s",
+		async (_, free, away) => {
 			if (!add) throw Error("Missing component");
 			const [from, choice, added] = add;
 			const project = await open();
 			const { session } = project;
 			render(
 				<>
-					<Canvas session={session} />
-					<button type="button">Elsewhere</button>
+					<Canvas {...project} />
+					<input aria-label="Elsewhere" />
 				</>,
 			);
 			fireEvent.click(button(`Add step from ${from}`));
@@ -426,14 +537,19 @@ describe.each([
 			await waitFor(() => expect(session.read().pending).toBeDefined());
 			// A browser takes the focus from a button that it disables.
 			if (free) (document.activeElement as HTMLElement).blur();
-			else button("Elsewhere").focus();
+			else screen.getByLabelText("Elsewhere").focus();
+			// Names stay readable while an edit runs that nobody made in a field.
+			const text = button(`Rename ${from}`);
+			expect([text.disabled, text.dataset.paused]).toEqual([true, "true"]);
+			const back = away ? leaveWindow() : undefined;
 			await act(async () => fail());
 			await waitFor(() =>
 				expect(session.read().calls.drafts[0]?.error).toBeTruthy(),
 			);
 			await settle();
+			back?.();
 			expect(document.activeElement).toBe(
-				free ? card(added) : button("Elsewhere"),
+				free ? card(added) : screen.getByLabelText("Elsewhere"),
 			);
 		},
 	);
@@ -472,6 +588,10 @@ it("keeps the wire menu open with the reason when Bike cannot run the change", a
 	await drop();
 	const { fail } = hold();
 	fireEvent.click(await screen.findByRole("button", { name: /^Connect · / }));
+	// The wire's own edit runs, and no field is open.
+	await waitFor(() =>
+		expect(button("Rename total").dataset.paused).toBe("true"),
+	);
 	await act(async () => fail());
 	await settle();
 	expect(screen.getByRole("dialog").textContent).toContain("Query failed.");

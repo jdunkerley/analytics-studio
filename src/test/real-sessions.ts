@@ -35,7 +35,7 @@ export async function openEnso() {
 export function openBike(source?: string) {
 	const { engine, hold } = bikeEngine(source);
 	const core = sourceSession(engine);
-	return { core, session: createStudioSession(core), hold };
+	return { core, session: createStudioSession(core), engine, hold };
 }
 /** Two tables and a number. */
 export async function openStructured() {
