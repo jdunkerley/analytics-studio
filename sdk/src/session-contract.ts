@@ -491,7 +491,9 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		it(`${name}: ignores superseded Code whose reply arrives late (${reply})`, async (test) => {
 			const { session, hold, code, abandonsCode } = await open();
 			const { source } = session;
-			if (!source || !hold || !code || !abandonsCode)
+			if (!source || !hold || !code)
+				return test.skip("This backend has no Code that runs.");
+			if (!abandonsCode)
 				return test.skip("This backend cannot abandon running Code.");
 			const [first, second] = code();
 			const held = hold();
@@ -515,7 +517,9 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		it(`${name}: ignores discarded Code whose reply arrives late (${reply})`, async (test) => {
 			const { session, hold, code, abandonsCode } = await open();
 			const { source } = session;
-			if (!source || !hold || !code || !abandonsCode)
+			if (!source || !hold || !code)
+				return test.skip("This backend has no Code that runs.");
+			if (!abandonsCode)
 				return test.skip("This backend cannot abandon running Code.");
 			const [first] = code();
 			const held = hold();
@@ -617,8 +621,9 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 	it(`${name}: publishes Code it could not abandon and keeps newer text as a draft`, async (test) => {
 		const { session, hold, code, abandonsCode } = await open();
 		const { source } = session;
-		if (!source || !hold || !code || abandonsCode)
-			return test.skip("This backend abandons running Code.");
+		if (!source || !hold || !code)
+			return test.skip("This backend has no Code that runs.");
+		if (abandonsCode) return test.skip("This backend abandons running Code.");
 		const [first, second] = code();
 		const { position } = session.read().history;
 		const { release } = hold();
@@ -645,8 +650,9 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 	it(`${name}: cannot discard Code that is already running`, async (test) => {
 		const { session, hold, code, abandonsCode } = await open();
 		const { source } = session;
-		if (!source || !hold || !code || abandonsCode)
-			return test.skip("This backend abandons running Code.");
+		if (!source || !hold || !code)
+			return test.skip("This backend has no Code that runs.");
+		if (abandonsCode) return test.skip("This backend abandons running Code.");
 		const [first, second] = code();
 		const { release } = hold();
 		source.change(first);
@@ -668,8 +674,9 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		const { session, hold, code, abandonsCode, failedEvaluation } =
 			await open();
 		const { source } = session;
-		if (!source || !hold || !code || abandonsCode)
-			return test.skip("This backend abandons running Code.");
+		if (!source || !hold || !code)
+			return test.skip("This backend has no Code that runs.");
+		if (abandonsCode) return test.skip("This backend abandons running Code.");
 		if (failedEvaluation === "commits")
 			return test.skip("This backend commits a failed evaluation.");
 		const [first, second] = code();
@@ -695,8 +702,9 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		const { session, hold, code, abandonsCode, failedEvaluation } =
 			await open();
 		const { source } = session;
-		if (!source || !hold || !code || abandonsCode)
-			return test.skip("This backend abandons running Code.");
+		if (!source || !hold || !code)
+			return test.skip("This backend has no Code that runs.");
+		if (abandonsCode) return test.skip("This backend abandons running Code.");
 		if (failedEvaluation === "rejects")
 			return test.skip("This backend rejects a failed evaluation.");
 		const [first, second] = code();
