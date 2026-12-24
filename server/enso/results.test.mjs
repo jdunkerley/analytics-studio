@@ -286,8 +286,18 @@ test("Studio reads real Enso Table and row_count values for their expression IDs
 	timeout: 180000,
 }, async () => {
 	const { createFixture } = await import("./fixture.mjs");
+	const { trackSource } = await import("./graph.mjs");
 	const { openSession } = await import("./session.mjs");
-	const fixture = await createFixture(engine);
+	const source = await trackSource(`from Standard.Base import all
+from Standard.Table import all
+
+main =
+    trips = Table.new [["Trips", [384, 212, 161, 98]], ["Station", ["North", "East", "West", "South"]]]
+    lookup = Table.new [["Region", ["North", "South"]], ["SKU", [10, 20]]]
+    count = trips.row_count
+    count + 0
+`);
+	const fixture = await createFixture(engine, undefined, source);
 	try {
 		const session = await openSession({ engine, project: fixture.project });
 		try {
@@ -307,6 +317,49 @@ test("Studio reads real Enso Table and row_count values for their expression IDs
 					)?.preview;
 				assert.equal(byName("count")?.value, 4);
 				assert.equal(byName("trips")?.rowCount, 4);
+				const trips = graph.nodes.find((n) => n.name === "trips");
+				const { discoverMethods } = await import("./discovery.mjs");
+				const context = {
+					kind: "append",
+					producer: { nodeId: trips.id, portId: trips.outputs[0].id },
+				};
+				const components = discoverMethods(session, graph, {
+					graphId: graph.graphId,
+					revision: 0,
+					context,
+				}).components;
+				const filter = components.find((c) => c.name === "filter");
+				assert.ok(filter);
+				const widgets = await view.widgets(trips.id, filter);
+				const column = widgets.find((w) => w.name === "column");
+				assert.equal(column.editor.kind, "single");
+				assert.ok(column.editor.choices.some((c) => c.label === "Station"));
+				assert.ok(
+					widgets
+						.find((w) => w.name === "filter")
+						.editor.choices.some((c) => c.value === "..Greater"),
+				);
+
+				const join = components.find((c) => c.name === "join");
+				const joinWidgets = await view.widgets(trips.id, join, undefined, {
+					ids: { right: graph.nodes.find((n) => n.name === "lookup").id },
+				});
+				const keys = joinWidgets
+					.find((w) => w.name === "on")
+					.editor.item.choices.find((c) => c.value === "..Equals").parameters;
+				const labels = (name) =>
+					keys.find((k) => k.name === name).editor.choices.map((c) => c.label);
+				assert.deepEqual(labels("right"), ["Region", "SKU"]);
+				assert.deepEqual(labels("left"), ["Trips", "Station"]);
+				assert.equal(
+					joinWidgets.find((w) => w.name === "on").editor.kind,
+					"list",
+				);
+				assert.ok(
+					joinWidgets
+						.find((w) => w.name === "join_kind")
+						.editor.choices.some((c) => c.value === "..Inner"),
+				);
 				assert.deepEqual(byName("trips").rows[0].cells, [384, "North"]);
 			} finally {
 				view.close();

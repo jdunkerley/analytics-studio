@@ -235,6 +235,8 @@ function* candidates(
 		};
 	}
 }
+// Adapter-only identity survives descriptor spreads without entering the JSON contract.
+export const methodPointer = Symbol("Enso method pointer");
 function* descriptors(items) {
 	const seen = new Set();
 	for (const { s, receiver, summary } of items) {
@@ -248,6 +250,7 @@ function* descriptors(items) {
 		seen.add(key);
 		yield {
 			...summary,
+			[methodPointer]: { module: s.module, definedOnType: receiver },
 			key,
 			compactSignature: compactSignature(args, s.returnType),
 			arguments: args,

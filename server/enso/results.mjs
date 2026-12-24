@@ -1,5 +1,6 @@
 import { tablePreview } from "../../sdk/src/table.ts";
 import { withTooling } from "./graph.mjs";
+import { decodeWidgets, widgetProtocol, widgetRequest } from "./widgets.mjs";
 
 const isTable = (type) => type === "Standard.Table.Table.Table";
 function preprocessor(type) {
@@ -53,7 +54,7 @@ export async function openResults(session) {
 	}
 	const unsubscribe = session.on("closed", invalidate);
 	provider.on("connection-close", disconnected);
-	async function read(graph, signal) {
+	async function visualize(nodes, signal, request, decode) {
 		signal?.throwIfAborted();
 		if (closed || project.visualizationsDoc !== doc)
 			throw Error("Enso visualization session closed.");
@@ -111,12 +112,12 @@ export async function openResults(session) {
 					visualizationId: crypto.randomUUID(),
 					contextId: session.contextId,
 					nodeExternalId: node.id,
-					request: preprocessor(node.outputs[0].type),
+					request: request(node),
 				});
 			}
 			const initial = !initialized;
 			initialized = true;
-			for (const node of graph.nodes) ids.push(attachSlot(node));
+			for (const node of nodes) ids.push(attachSlot(node));
 			// The initial subdocument can synchronize without every slot receiving
 			// a response. Reattach once with fresh IDs under the original deadline.
 			if (initial) {
@@ -140,7 +141,7 @@ export async function openResults(session) {
 							for (const [i, id] of ids.entries()) {
 								if (vis.getSlot(id)?.status !== "pending") continue;
 								vis.removeSlot(id);
-								ids[i] = attachSlot(graph.nodes[i]);
+								ids[i] = attachSlot(nodes[i]);
 							}
 						});
 					} catch (error) {
@@ -159,16 +160,12 @@ export async function openResults(session) {
 			signal?.throwIfAborted();
 			if (closed || project.visualizationsDoc !== doc)
 				throw Error("Enso visualization session closed.");
-			return graph.nodes.map((node, i) => {
-				const port = node.outputs[0];
-				const preview = decodePreview(
-					JSON.parse(new TextDecoder().decode(vis.getSlot(ids[i]).response)),
-					port.type,
-				);
-				if (isTable(port.type) !== (preview.kind === "table"))
-					throw Error("Unsupported Enso preview.");
-				return { output: { nodeId: node.id, portId: port.id }, preview };
-			});
+			return ids.map((id, i) =>
+				decode(
+					nodes[i],
+					JSON.parse(new TextDecoder().decode(vis.getSlot(id).response)),
+				),
+			);
 		} finally {
 			signal?.removeEventListener("abort", abort);
 			active = undefined;
@@ -180,8 +177,40 @@ export async function openResults(session) {
 			});
 		}
 	}
+	function read(graph, signal) {
+		return visualize(
+			graph.nodes,
+			signal,
+			(node) => preprocessor(node.outputs[0].type),
+			(node, value) => {
+				const port = node.outputs[0];
+				const preview = decodePreview(value, port.type);
+				if (isTable(port.type) !== (preview.kind === "table"))
+					throw Error("Unsupported Enso preview.");
+				return { output: { nodeId: node.id, portId: port.id }, preview };
+			},
+		);
+	}
+	const modern = widgetProtocol(session);
+	async function widgets(id, descriptor, signal, options = {}) {
+		const request = await widgetRequest(descriptor, {
+			...options,
+			modern: modern(),
+		});
+		const [raw] = await visualize(
+			[{ id }],
+			signal,
+			() => request,
+			(_, value) => value,
+		);
+		return decodeWidgets(
+			raw,
+			new Map(descriptor.arguments.map((a) => [a.label, a.type])),
+		);
+	}
 	return {
 		read,
+		widgets,
 		close,
 		get closed() {
 			return closed || project.visualizationsDoc !== doc;
