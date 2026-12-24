@@ -53,17 +53,25 @@ const choiceOverhead = 42;
 const shownWidgets = new Set(["Single_Choice", "Column_Name"]);
 /**
  * Newer replies name columns once, so a small reply can expand without limit.
- * Check the budget for the whole reply before building anything from them.
+ * Check the least they can take before building anything from them.
  */
 function spend({ budget }, size) {
-	if (size > budget.reply || size > budget.work)
-		throw Object.assign(Error(tooMany), { tooMany: true });
+	if (size > budget.reply) refuse();
+	work(budget, size);
 	budget.reply -= size;
+}
+/** Work is never given back, so refused arguments cannot repeat it for ever. */
+function work(budget, size) {
+	if (size > budget.work) refuse();
 	budget.work -= size;
+}
+function refuse() {
+	throw Object.assign(Error(tooMany), { tooMany: true });
 }
 /** The columns of one table in a newer reply, or undefined if it sent none. */
 function columnsFrom(raw, context) {
 	const from = raw.from ?? "";
+	if (typeof from !== "string") return;
 	const { tables } = context;
 	if (!tables.has(from)) {
 		const source = Object.hasOwn(context.columns, from)
@@ -87,13 +95,13 @@ function columnsFrom(raw, context) {
 		: undefined;
 	const key = wanted?.join() ?? "all";
 	if (!byKinds.has(key)) {
-		context.budget.work -= source.names.length;
+		work(context.budget, source.names.length);
 		// Offer a column whose kind is unknown. Enso reports the mismatch.
 		const names = source.names.filter((_, i) => {
 			const kind = source.kinds?.[i];
 			return !wanted || !columnKinds.has(kind) || wanted.includes(kind);
 		});
-		let size = source.names[0]?.length ?? 0;
+		let size = 0;
 		for (const name of names) size += 2 * name.length + choiceOverhead;
 		byKinds.set(key, { first: source.names[0], names, size });
 	}
@@ -114,7 +122,10 @@ function columnEditor(raw, depth, context) {
 	spend(context, columns?.size ?? 0);
 	const names = (value = quote) =>
 		(columns?.names ?? []).map((name) => choice(name, value(name)));
-	const list = (item, itemDefault) => ({ kind: "list", itemDefault, item });
+	const list = (item, itemDefault) => {
+		spend(context, itemDefault.length);
+		return { kind: "list", itemDefault, item };
+	};
 	const plain = () =>
 		columns ? { kind: "single", choices: names() } : { kind: "text" };
 	switch (raw.constructor) {
@@ -127,7 +138,8 @@ function columnEditor(raw, depth, context) {
 			);
 			if (!columns)
 				return extra.length ? { kind: "single", choices: extra } : plain();
-			if (raw.expression && columns.first !== undefined)
+			if (raw.expression && columns.first !== undefined) {
+				spend(context, columns.first.length);
 				extra.push(
 					choice(
 						"<Expression>",
@@ -136,6 +148,7 @@ function columnEditor(raw, depth, context) {
 							")",
 					),
 				);
+			}
 			const listed = names(raw.reference ? reference : quote);
 			return {
 				kind: "single",
@@ -310,12 +323,10 @@ export function decodeWidgets(raw, types = new Map()) {
 		.filter(namedPair)
 		.map(([name, w]) => [name, legacy ? { widget: w } : w]);
 	const answer = [];
-	function decode(i) {
+	function decode(i, shown) {
 		const [name, w] = named[i];
 		const before = budget.reply;
 		const arg = argument(name, w, 0, context);
-		// A refused argument leaves its share to the others.
-		if (!arg.editor) budget.reply = before;
 		// Older engines annotate a file-compatible union with Text_Input.
 		if (
 			legacy &&
@@ -329,12 +340,22 @@ export function decodeWidgets(raw, types = new Map()) {
 				)
 		)
 			arg.editor = { ...arg.editor, kind: "file", extensions: [] };
-		answer[i] = arg;
+		// Charge the real size. A refused argument leaves its share to the others.
+		const size = arg.editor ? JSON.stringify(arg).length : 0;
+		const fits = size <= before;
+		budget.reply = fits ? before - size : before;
+		answer[i] = fits
+			? arg
+			: {
+					...arg,
+					editor: null,
+					...(shown && { message: tooMany, retryable: false }),
+				};
 	}
 	// Controls that cards cannot show take what the others leave.
 	for (const shown of [true, false])
 		for (const [i, [, w]] of named.entries())
-			if (shownWidgets.has(w?.widget?.constructor) === shown) decode(i);
+			if (shownWidgets.has(w?.widget?.constructor) === shown) decode(i, shown);
 	return answer;
 }
 
@@ -404,44 +425,27 @@ export async function widgetRequest(
 }
 
 /** Let edits and cancellations run between batches of parsed choices. */
-function pauses() {
+function pauses(signal) {
 	let checked = 0;
 	return async () => {
-		if (++checked % 250 === 0)
-			await new Promise((resolve) => setImmediate(resolve));
+		if (++checked % 250) return;
+		await new Promise((resolve) => setImmediate(resolve));
+		signal?.throwIfAborted();
 	};
 }
-function bounded(fields) {
-	const answer = [...fields];
-	let size = 0;
-	// Cards show only single choices so far. Other controls take what is left.
-	for (const single of [true, false])
-		for (const [i, field] of fields.entries()) {
-			if ((field.editor?.kind === "single") !== single) continue;
-			const length = JSON.stringify(field).length;
-			if (size + length <= replyLimit) size += length;
-			else
-				answer[i] = {
-					...field,
-					editor: null,
-					...(single && {
-						message: tooMany,
-						retryable: false,
-					}),
-				};
-		}
-	return answer;
-}
-export async function decodeCallWidgets(raw, descriptor, bindings = new Set()) {
-	const fields = bounded(
-		decodeWidgets(
-			raw,
-			new Map(descriptor.arguments.map((a) => [a.label, a.type])),
-		),
+export async function decodeCallWidgets(
+	raw,
+	descriptor,
+	bindings = new Set(),
+	signal,
+) {
+	const fields = decodeWidgets(
+		raw,
+		new Map(descriptor.arguments.map((a) => [a.label, a.type])),
 	);
 	// Several pickers usually list the same columns, so check each value once.
 	const checked = new Map();
-	const pause = pauses();
+	const pause = pauses(signal);
 	for (const field of fields) {
 		const arg = descriptor.arguments.find((a) => a.label === field.name);
 		if (!arg || field.editor?.kind !== "single") continue;
