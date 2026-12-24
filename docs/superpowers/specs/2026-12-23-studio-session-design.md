@@ -619,6 +619,8 @@ result for each is below. Everything not listed stays as it is.
 | 9   | Structured has no Inspector.                                                                              | It has one, showing the card's type and inputs, and stating that the project has no results. Code and Logs stay hidden.                            |
 | 10  | Enso waits for text composition (IME input) to finish before submitting Code. Bike does not.              | Wait on both.                                                                                                                                      |
 | 11  | Changed name and expression text commits on Enter and on blur on Bike and Structured. Enso needs Enter.   | Commit on Enter and on blur.                                                                                                                       |
+| 12  | Names and expressions dim whenever they cannot be edited. Bike shows most of them as plain text.          | Full strength while the canvas accepts no edits. They still dim while another field is open.                                                       |
+| 13  | Switching window or tab commits an open field: arguments on all, names on Bike and Structured.            | Commit nothing. The field stays open and commits on Enter or when it is left in Studio.                                                            |
 
 Row 11 in detail:
 
@@ -627,20 +629,28 @@ Row 11 in detail:
   tries again.
 - If the user has not yet agreed to run code, a blur asks for consent in the
   same way as an argument edit. Declining sends nothing and keeps the text.
-- Switching to another window or tab also takes the focus away, so it commits an open
-  name, expression or argument field. On Enso that can run code or open the consent prompt.
-  Whether it should is an open decision for the owner, as is the dimming below.
 
-Slice 6 delivered it. An empty field is refused by the browser, which explains it and
+Slice 6 delivered it, and rows 12 and 13, which the owner approved on 24 December 2026 after
+trying it. An empty field is refused by the browser, which explains it and
 returns the focus once. After that the user can leave it like any refused value.
+
+Row 12 in detail: the button stays disabled, on every project. It keeps its full strength
+while an edit or history step runs, while Code is a draft or broken, while a file loads or a
+dialog applies an edit, and after the connection is lost. On Enso this means that cards no
+longer fade in those states. The stale marking and, for a lost connection, the banner carry
+that information instead. While another field or a condition is open, names and expressions
+fade as before.
+
+Row 13 in detail: it holds for names, expressions and arguments, and for the name of a call
+that waits for its input. The browser gives the field its focus back with the window. On
+Enso a window switch can therefore neither run code nor open the consent prompt.
 
 Slice 6 also changed what the user sees in ways that this table does not list. Its
 [decisions](#6-cards-history-and-deletion) describe them: a conflict that only Enso's
 server can see asks the user to reopen the project, an unknown outcome says that the change
-may have been saved, a refused name or expression no longer calls the user back, Bike
-switches to another project from a refused name without asking, card controls are disabled in
-more states, and names and expressions dim in more states. The dimming is open until the
-owner decides.
+may have been saved, a refused name or expression no longer calls the user back, and card
+controls are disabled in more states. Bike also switches to another project from a refused
+name without asking. [Slice 10](#10-one-host) describes that and decides whether it should.
 
 ## Reused components
 
@@ -1143,8 +1153,8 @@ session. Lost connections come from state.
 - [ ] Rename, expression, undo, redo and delete use one path.
 - [ ] `canvas-backend.ts` is gone. Cards ask the session for live choices.
 - [ ] `step-edit.tsx` has no property tests.
-- [ ] Rows 6 and 11 of the table hold on all three. The interaction suite also
-      checks expressions for row 11.
+- [ ] Rows 6, 11, 12 and 13 of the table hold on all three. The interaction suite also
+      checks expressions for row 11, and row 12 where Code can be broken.
 - [ ] A host that opens a session closes it in effect cleanup.
 
 Structured applies every edit at once and has no results, so row 6 has nothing to show
@@ -1158,22 +1168,22 @@ Decisions made in this slice:
   edit would conflict too. The adapter publishes `connection: "lost"`, and the edit or
   history step is `rejected` with the reopen message, because nothing was saved. The user
   sees the existing banner and stale results, and entered text stays. A server that
-  is only busy is still at the revision shown here and says so in its reply, so that is an
-  ordinary refusal and the session stays open.
+  is only busy is still at the revision that this was sent for and says so in its reply, so
+  that is an ordinary refusal and the session stays open.
 
-  One gap is left while Code still goes to the client directly. After an edit, the server
-  shows the new revision for a moment before it stops being busy, and Code can also finish
-  there just before an undo, redo or commit arrives. The reply then carries the new
-  revision. If it reaches the page before the reply to the Code, the session ends although
-  the page was about to follow. The canvas offers none of these while Code runs, and slice 9
+  One gap is left while Code still goes to the client directly. If Code finishes on the
+  server just before an undo, redo or commit arrives, the reply carries the new revision. If
+  that reply reaches the page before the one for the Code, the session ends although the page
+  was about to follow. For undo and redo the same can happen in the moment after an edit when
+  the server already shows the new revision but is still busy. A commit is refused as busy
+  then, whatever the revision. The canvas offers none of these while Code runs, and slice 9
   closes the gap by sending Code through the session.
 
-  Rejected: leaving the
-  session open, which invites the user to start again in vain. Also rejected: a new state
-  for it, because the only remedy is the same as for a lost connection, and fetching the
-  newer project, which the server does not offer. A conflict reported for **Code** keeps
-  its own rule from slice 3. A backend that can supply the newer document publishes it and
-  answers `conflict`, and nothing in the shared UI changes.
+  Rejected: leaving the session open, which invites the user to start again in vain. Also
+  rejected: a new state for it, because the only remedy is the same as for a lost connection,
+  and fetching the newer project, which the server does not offer. A conflict reported for
+  **Code** keeps its own rule from slice 3. A backend that can supply the newer document
+  publishes it and answers `conflict`, and nothing in the shared UI changes.
 - **An unknown outcome says so.** `editProblem` in the SDK gives the message for every
   result that was not confirmed. For `unknown` it adds "Your change may have been saved."
   to the backend's reopen message. Cards, names, expressions, wires, deletion and history
@@ -1185,11 +1195,19 @@ Decisions made in this slice:
   control that the user chose has the focus, so the check waits for that. Before this slice
   Bike and Structured took the focus back, and Bike sent the value again on every blur.
   That closed the menu which the user had just opened (#95).
-- **Names stay buttons while they cannot be edited.** They are disabled, and so dimmed,
-  whenever the canvas accepts no edits, as on Enso. Bike showed the names and expressions
-  of other cards as plain text at full strength during an edit, and those of every card
-  while Code runs, waits or is broken. On Structured they now also dim while a file loads
-  or a dialog applies an edit. The owner has not decided yet whether they should dim.
+- **Names and expressions stay buttons, at full strength, while they cannot be edited**
+  (row 12). The button is disabled in one way on every project. `StepEdit` marks it with
+  `data-paused` while the canvas accepts no edits, and one rule in `styles.css` keeps the
+  text readable then. Before this slice Bike showed most of them as plain text and Enso
+  faded them. Rejected: never fading them, which would also change what the user sees while
+  a field is open, and read-only text instead of a button, which would lose the focus when
+  an edit ends. This was an open question that the owner decided on 24 December 2026.
+- **A window or tab switch commits nothing** (row 13). `windowLeft` in `window-focus.ts` asks
+  whether the whole document lost the focus. The three fields that commit on blur use it:
+  `StepEdit`, the typed value of an argument and the name of a waiting call. Selects,
+  checkboxes, the file chooser and conditions commit in other ways and are unaffected. This
+  was the other question that the owner decided on 24 December 2026. The browser tests cannot
+  switch windows, so only unit tests cover it.
 - **A card's controls are never live when they would do nothing.** The canvas disables them
   whenever `canEdit` is false, and also while a call waits for its answer after its graph is
   already shown. Until slice 9 a Code draft on Enso reaches the canvas through `status`
@@ -1409,6 +1427,7 @@ draft: point 5.
 5. **Changed name and expression text commits on Enter and on blur on every
    project, Enso included.** The draft kept Enter only for Enso. This is now
    row 11 of the table, delivered in slice 6.
+   On the same day, after reviewing slice 6, the owner also approved rows 12 and 13.
 6. **CI gains the `STUDIO_ENSO_CLIENT` build and a second browser project.**
    Otherwise Enso is not covered through the real menu.
 7. **Tracking.** Epic #82, with sub-issues #83 (slice 1) to #94 (slice 12) in
