@@ -692,6 +692,11 @@ export function ensoDouble({ editable = true, source = opened } = {}) {
 	const requests: { method: string; body: unknown }[] = [];
 	let stale = false;
 	let gate: Promise<void> | undefined;
+	let drop = () => {};
+	const dropped = () =>
+		new Promise<never>((_, reject) => {
+			drop = () => reject(new TypeError("Failed to fetch"));
+		});
 	let project: ReturnType<typeof openProject> | undefined;
 	async function start() {
 		project = openProject(editable, source, async () => {
@@ -718,7 +723,7 @@ export function ensoDouble({ editable = true, source = opened } = {}) {
 			stale = false;
 			return Response.json({ status: "conflict", revision: 9 });
 		}
-		return requestInProcess(routes, url, init);
+		return Promise.race([requestInProcess(routes, url, init), dropped()]);
 	}
 	return {
 		fetch,
@@ -736,6 +741,11 @@ export function ensoDouble({ editable = true, source = opened } = {}) {
 			gate.catch(() => {});
 			return { release, fail: () => fail(reverted()) };
 		},
+		/** The connection drops, so the reply to the latest request never arrives. The
+		 * server still finishes it, as the real one does. */
+		drop: () => drop(),
+		/** What the server has saved, whether or not the client heard. */
+		saved: () => project?.read().snapshot.source,
 		/** Answer the next request as if the project had moved on. One tab owns a
 		 * project, so the server cannot be brought to this state from outside. */
 		conflict() {

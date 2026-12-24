@@ -95,6 +95,10 @@ export interface EditingFixture {
 	/** Newer text or a discard abandons Code that is already running. Omit if such a
 	 * run still changes the project when it succeeds. */
 	readonly abandonsCode?: boolean;
+	/** End the connection so that the reply to the write under way never arrives, and the
+	 * backend may still save it. Omit if that cannot happen. A backend that supplies this
+	 * cannot say what became of a write that `close` interrupts either. */
+	lose?(): void;
 	/** How often the session released its backend. Omit if it holds nothing. */
 	released?(): number;
 }
@@ -461,9 +465,50 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		expect(after.results?.outputs).toEqual(before.results?.outputs);
 		expect(after.diagnostics ?? []).toEqual([]);
 	});
+	it(`${name}: does not call a write refused when its reply is lost`, async (test) => {
+		const { session, edit, hold, lose } = await open();
+		if (!hold || !lose) return test.skip("This backend cannot lose a reply.");
+		const { graph } = session.read();
+		const next = edit();
+		hold();
+		const write = session.commit(edit());
+		lose();
+		const result = await write;
+		if (result.status !== "unknown") throw Error(result.status);
+		expect(result.message.trim()).not.toBe("");
+		const after = session.read();
+		expect(after.connection).toBe("lost");
+		expect(after.pending).toBeUndefined();
+		// The document that was last confirmed stays, whatever the backend has saved.
+		expect(after.graph).toBe(graph);
+		// This one was never sent, so its outcome is known.
+		expect((await session.commit(next)).status).toBe("rejected");
+	});
+	it(`${name}: does not call an undo refused when its reply is lost`, async (test) => {
+		const { session, edit, hold, lose } = await open();
+		if (!hold || !lose) return test.skip("This backend cannot lose a reply.");
+		await session.commit(edit());
+		hold();
+		const undo = session.undo();
+		lose();
+		expect((await undo).status).toBe("unknown");
+	});
+	it(`${name}: does not call Code refused when its reply is lost`, async (test) => {
+		const { session, code, hold, lose } = await open();
+		const { source } = session;
+		if (!hold || !lose || !source || !code)
+			return test.skip("This backend cannot lose a reply to Code.");
+		const [first] = code();
+		hold();
+		source.change(first);
+		const submitted = source.submit();
+		lose();
+		expect((await submitted).status).toBe("unknown");
+		expect(session.read().draft?.source).toBe(first);
+	});
 	for (const reply of ["release", "fail"] as const)
 		it(`${name}: ignores a reply that arrives after closing (${reply})`, async (test) => {
-			const { session, edit, hold } = await open();
+			const { session, edit, hold, lose } = await open();
 			if (!hold) return test.skip("This backend never waits.");
 			const { graph } = session.read();
 			const held = hold();
@@ -476,10 +521,12 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 			const closed = session.read();
 			expect(closed.pending).toBeUndefined();
 			held[reply]();
-			expect(await write).toEqual({
-				status: "conflict",
-				revision: graph.revision,
-			});
+			// Only a backend that abandons the write knows that nothing was saved.
+			expect(await write).toEqual(
+				lose
+					? { status: "unknown", message: expect.stringMatching(/S/) }
+					: { status: "conflict", revision: graph.revision },
+			);
 			expect(session.read()).toBe(closed);
 			expect(closed.graph).toBe(graph);
 			expect(notified).toBe(0);

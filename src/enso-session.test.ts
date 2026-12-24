@@ -78,6 +78,7 @@ editingContract("Enso", async () => {
 		refused: () =>
 			request(session, { kind: "setValue", nodeId: "node-1", value: 1 }),
 		hold: server.hold,
+		lose: server.drop,
 		code: () => [changed, later],
 		released: () => server.sent("close").length,
 	};
@@ -369,7 +370,7 @@ it("names the project to reopen once the connection is lost", async () => {
 	const edit = request(session, rename("orders"));
 	const message =
 		"Connection lost. Switch projects and reopen Blank Enso project from File.";
-	expect(await session.commit(edit)).toEqual({ status: "rejected", message });
+	expect(await session.commit(edit)).toEqual({ status: "unknown", message });
 	expect(await session.commit(edit)).toEqual({ status: "rejected", message });
 });
 it("stays open when discovery fails on the way, and answers the next query", async () => {
@@ -429,7 +430,7 @@ it("shows a lost connection, keeps the document and refuses further edits", asyn
 	const message =
 		"Connection lost. Switch projects and reopen Enso tables from File.";
 	const edit = request(session, rename("orders"));
-	expect(await session.commit(edit)).toEqual({ status: "rejected", message });
+	expect(await session.commit(edit)).toEqual({ status: "unknown", message });
 	expect(session.read()).toMatchObject({ connection: "lost" });
 	expect(session.read().pending).toBeUndefined();
 	expect(session.read().graph).toBe(graph);
@@ -445,6 +446,17 @@ it("shows a lost connection, keeps the document and refuses further edits", asyn
 		}),
 	).toEqual({ kind: "unavailable", message });
 	expect(server.requests).toHaveLength(length);
+});
+it("does not know the outcome of an edit that the server saved without an answer", async () => {
+	const { session, server } = await open();
+	const { release } = server.hold();
+	const write = session.commit(request(session, rename("orders")));
+	await vi.waitFor(() => expect(server.sent("commit")).toHaveLength(1));
+	server.drop();
+	expect((await write).status).toBe("unknown");
+	release();
+	await vi.waitFor(() => expect(server.saved()).toMatch(/^orders = /));
+	expect(session.read().document?.source).toBe(original);
 });
 it("announces a lost connection before discovery fails", async () => {
 	const { session, server } = await open();
@@ -537,7 +549,7 @@ it("keeps the text of Code whose connection was lost", async () => {
 	const { session, code, server } = await openCode();
 	code.change(changed);
 	server.disconnect();
-	expect((await code.submit()).status).toBe("rejected");
+	expect((await code.submit()).status).toBe("unknown");
 	expect(session.read().connection).toBe("lost");
 	expect(session.read().draft).toMatchObject({
 		source: changed,
@@ -556,7 +568,7 @@ it("keeps typed Code but ends the run when closed", async () => {
 	session.close();
 	const closed = session.read();
 	expect(closed.draft).toMatchObject({ source: changed, status: "editing" });
-	expect(await submitted).toEqual({ status: "conflict", revision: 0 });
+	expect((await submitted).status).toBe("unknown");
 	expect(session.read()).toBe(closed);
 	code.change(later);
 	expect(session.read()).toBe(closed);

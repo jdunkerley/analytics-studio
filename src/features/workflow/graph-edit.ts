@@ -35,6 +35,7 @@ export async function submit(
 		case "conflict":
 			throw Error("Workflow changed. Start the edit again.");
 		case "rejected":
+		case "unknown":
 			throw Error(result.message);
 	}
 }

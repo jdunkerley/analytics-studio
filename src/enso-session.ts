@@ -13,7 +13,12 @@ import {
 	type SourceResult,
 	snapshotResults,
 } from "@analytics-studio/sdk";
-import { lostConnection, type Project, type Provider } from "./projects";
+import {
+	LostReply,
+	lostConnection,
+	type Project,
+	type Provider,
+} from "./projects";
 
 // Translate the server's flags. Enso has no insert, bypass, move or delete.
 function capabilities({
@@ -188,16 +193,16 @@ function present(
 		status: "conflict" as const,
 		revision: state.graph.revision,
 	});
-	const failure = (error: unknown) =>
-		error instanceof SourceConflict
-			? conflict()
-			: {
-					status: "rejected" as const,
-					message:
-						error instanceof Error
-							? error.message
-							: "Could not apply the edit.",
-				};
+	function failure(error: unknown) {
+		if (error instanceof SourceConflict) return conflict();
+		const message =
+			error instanceof Error ? error.message : "Could not apply the edit.";
+		// The server can have saved a write whose answer never came, even if this page
+		// stopped waiting because it closed the project.
+		const status =
+			error instanceof LostReply ? ("unknown" as const) : ("rejected" as const);
+		return { status, message };
+	}
 	function refuse() {
 		if (connection === "lost") return { status: "rejected" as const, ...lost };
 		if (!canEdit(state)) return conflict();
@@ -209,7 +214,7 @@ function present(
 	async function settle(write: Promise<EditResult>) {
 		const mine = pending;
 		const result = await write.catch(failure);
-		if (closed()) return conflict();
+		if (closed()) return result.status === "unknown" ? result : conflict();
 		// A confirmed write has already been announced without its pending state.
 		if (mine && pending === mine) {
 			pending = undefined;
@@ -254,7 +259,8 @@ function present(
 				outcome = result;
 			};
 			await drafts.apply();
-			if (closed() || !outcome) return conflict();
+			if (!outcome || (closed() && outcome.status !== "unknown"))
+				return conflict();
 			// Newer text replaced the Code that failed, so its reason no longer applies.
 			return outcome.status === "rejected" &&
 				connection === "open" &&
