@@ -172,15 +172,12 @@ async function connectMenu({ desk }: Context, from: string) {
 	const release = await desk.holdDiscovery();
 	await desk.button(`Add step from ${from}`).press("Enter");
 	await desk.expect(connect).toBeVisible();
-	// A project that answers at once has its components by now, and starts in search.
-	if (desk.served) {
-		await desk.expect(loading).toBeVisible();
-		await desk.expect(connect).toBeFocused();
-	}
+	if (desk.served) await desk.expect(loading).toBeVisible();
+	await desk.expect(connect).toBeFocused();
 	release();
 	await desk.expect(loading).toHaveCount(0);
 	// An Enter meant for this button would add a component if search took the focus.
-	if (desk.served) await desk.expect(connect).toBeFocused();
+	await desk.expect(connect).toBeFocused();
 	await connect.press("Enter");
 }
 const connectTo = ({ card, input }: Input) =>
@@ -225,6 +222,19 @@ const interactions: readonly Interaction[] = [
 			const [first, second] = studio.components;
 			const { table } = studio;
 			const output = desk.button(`Add step from ${table}`);
+			// The picker starts in search if the project answers at once. Otherwise it starts
+			// on Connect, which the answer leaves alone.
+			await output.press("Enter");
+			await expect(
+				desk.dialog.locator(".component-choice").first(),
+			).toBeVisible();
+			await expect(
+				desk.served
+					? desk.button(`Connect ${table} to an input…`)
+					: desk.page.getByRole("searchbox"),
+			).toBeFocused();
+			await desk.page.keyboard.press("Escape");
+			await expect(output).toBeFocused();
 			await output.click();
 			await desk.choose(first, table);
 			await expect(desk.card(first.card)).toBeVisible();
@@ -434,8 +444,13 @@ const interactions: readonly Interaction[] = [
 			await connectMenu(context, from);
 			const choice = desk.button(connectTo(to));
 			await expect(choice).toBeVisible();
+			await desk.page.keyboard.press("Escape");
+			await expect(output).toBeFocused();
+			await connectMenu(context, from);
 			await choice.press("Enter");
 			await desk.wired(wire(from, to));
+			await expect(desk.dialog).toHaveCount(0);
+			await expect(output).toBeFocused();
 			await desk.history("Undo");
 			await desk.shows(before);
 
