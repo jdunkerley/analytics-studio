@@ -357,9 +357,16 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		const first = session.read().graph.nodes;
 		await session.commit(edit());
 		const { graph, history } = session.read();
-		const result = await session.commit(refused());
+		const refusal = refused();
+		const preview = await session.preview(refusal);
+		const result = await session.commit(refusal);
 		if (result.status !== "rejected") throw Error(result.status);
 		expect(result.message.trim()).not.toBe("");
+		// A caller that commits without a preview must hear the same reason.
+		expect(preview).toMatchObject({
+			status: "rejected",
+			message: result.message,
+		});
 		expect(session.read().graph.nodes).toEqual(graph.nodes);
 		expect(session.read().history).toEqual(history);
 		// A refused edit must not leave a hidden step in front of the real one.

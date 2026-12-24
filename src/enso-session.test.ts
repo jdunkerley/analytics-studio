@@ -137,6 +137,20 @@ it("sends nothing and never waits when consent is declined", async () => {
 	expect(session.read().authorized).toBe(false);
 	expect(server.sent("commit")).toEqual([]);
 });
+it("sends nothing and never waits when it can refuse an edit itself", async () => {
+	const { session, server, confirm } = await open();
+	const seen = watch(session);
+	const edit = request(session, {
+		kind: "create",
+		operationId: "unknown",
+		name: " ",
+		values: [],
+	});
+	expect(await session.commit(edit)).toEqual(await session.preview(edit));
+	expect(seen).toEqual([]);
+	expect(confirm).not.toHaveBeenCalled();
+	expect(server.sent("commit")).toEqual([]);
+});
 it("sends nothing and never waits when an edit is too large", async () => {
 	const { session, server, confirm, code } = await openCode();
 	const seen = watch(session);

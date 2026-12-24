@@ -322,7 +322,8 @@ function present(
 			if (refused) return refused;
 			const plan = project.previewGraphEdit(edit);
 			if (plan.status === "conflict") return conflict();
-			const nodeId = plan.status === "ready" ? plan.affected[0] : undefined;
+			if (plan.status !== "ready") return plan;
+			const [nodeId] = plan.affected;
 			const result = await settle(
 				project.commitGraphEdit(edit, () =>
 					begin({ kind: "edit", ...(nodeId !== undefined && { nodeId }) }),
