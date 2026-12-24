@@ -21,7 +21,7 @@ interface Version {
 
 /** A backend that commits an edit even if its evaluation fails. None in this
  * repository does, so this one proves that half of the contract. Each line of its
- * text is a step such as \`a = 1\`, and one command sets an expression. */
+ * text is a step such as `a = 1`, and one command sets an expression. */
 function lenient() {
 	let version: Version = { source: "a = 1\nb = 2", failed: [] };
 	const past: Version[] = [];
