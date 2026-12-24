@@ -13,6 +13,7 @@ import {
 	structuredSession,
 } from "./index";
 import { editingContract, readingContract } from "./session-contract";
+import { notifySubscribers } from "./subscribers";
 
 const take: ComponentDescriptor = {
 	key: "take",
@@ -146,13 +147,19 @@ it("forgets an undone call when a new edit follows a refused redo", async () => 
 	await add();
 	expect(session.read().calls.removed).toEqual([]);
 });
-it.each(["undo", "redo"] as const)(
-	"keeps an undone call when %s is refused because a redo is running",
-	async (second) => {
+it.each([
+	["undo", true],
+	["redo", true],
+	["undo", false],
+	["redo", false],
+] as const)(
+	"keeps an undone call when %s is refused because a redo is running (shown=%s)",
+	async (second, shown) => {
 		let finish = () => {};
 		let running: SessionState | undefined;
 		const { session, add } = open((core) => ({
-			read: () => running ?? core.read(),
+			// A backend can check something else before it shows that it is busy.
+			read: () => (shown && running) || core.read(),
 			async redo() {
 				if (running) return { status: "conflict", revision: 0 };
 				running = { ...core.read(), pending: { kind: "history" } };
@@ -177,6 +184,50 @@ it.each(["undo", "redo"] as const)(
 		expect(session.read().history.canRedo).toBe(true);
 	},
 );
+it("keeps an undone call when a subscriber redoes as soon as a redo is refused", async () => {
+	const answers: (() => void)[] = [];
+	const listeners = new Set<() => void>();
+	let running: SessionState | undefined;
+	const { session, add } = open((core) => ({
+		read: () => running ?? core.read(),
+		subscribe(listener) {
+			const leave = core.subscribe(listener);
+			listeners.add(listener);
+			return () => {
+				leave();
+				listeners.delete(listener);
+			};
+		},
+		async redo() {
+			const refuse = !answers.length;
+			running = { ...core.read(), pending: { kind: "history" } };
+			notifySubscribers(listeners);
+			await new Promise<void>((done) => {
+				answers.push(done);
+			});
+			running = undefined;
+			if (!refuse) return core.redo();
+			notifySubscribers(listeners);
+			return { status: "rejected", message: "Engine busy." };
+		},
+	}));
+	await add();
+	await session.calls.start(choice);
+	await session.undo();
+	await session.undo();
+	const first = session.redo();
+	let second: ReturnType<typeof session.redo> | undefined;
+	const leave = session.subscribe(() => {
+		if (canEdit(session.read())) second ??= session.redo();
+	});
+	answers[0]?.();
+	expect((await first).status).toBe("rejected");
+	leave();
+	answers[1]?.();
+	expect((await second)?.status).toBe("committed");
+	expect(session.read().calls.removed).toHaveLength(1);
+	expect(session.read().history.canRedo).toBe(true);
+});
 it("leaves calls alone when the session does not accept edits", async () => {
 	let blocked = false;
 	const { session } = open((core) => {

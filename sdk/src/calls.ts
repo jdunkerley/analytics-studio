@@ -52,7 +52,8 @@ export class CallSession {
 	// history cursor so refreshing a draft never changes its undo order.
 	private positions = new Map<string, number>();
 	private position: number;
-	private redoRequested = false;
+	/** Whoever asked for a confirmed redo that has neither landed nor failed yet. */
+	private readonly redoRequests = new Set<object>();
 	// Counts changes of revision, position or project, but not of metadata alone.
 	private moves = 0;
 	constructor(graph?: GraphSnapshot, position = 0) {
@@ -84,9 +85,9 @@ export class CallSession {
 			return;
 		}
 		this.moves++;
-		const branched = position > this.position && !this.redoRequested;
+		const branched = position > this.position && !this.redoRequests.size;
 		this.position = position;
-		this.redoRequested = false;
+		this.redoRequests.clear();
 		this.publish({
 			graph,
 			...(branched && this.state.removed.length ? { removed: [] } : {}),
@@ -159,16 +160,17 @@ export class CallSession {
 		this.discard(card);
 		return true;
 	};
-	cancelRedo = () => {
-		this.redoRequested = false;
+	/** Withdraw one request. Others that overlap it still wait for their redo. */
+	cancelRedo = (request: object = this) => {
+		this.redoRequests.delete(request);
 	};
 	/** A later draft becomes eligible after its preceding confirmed Redo. */
-	restore = () => {
+	restore = (request: object = this) => {
 		const { drafts, removed, pending } = this.state;
 		const card = removed.at(-1);
 		if (!card) return false;
 		if ((this.positions.get(card.id) ?? this.position) > this.position) {
-			this.redoRequested = true;
+			this.redoRequests.add(request);
 			return false;
 		}
 		if (pending === undefined)

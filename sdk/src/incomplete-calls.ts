@@ -446,11 +446,12 @@ export class IncompleteCalls implements CallActions {
 	undo() {
 		return this.store.undo();
 	}
-	redo() {
-		return this.store.restore();
+	/** Pass `request` to tell this step from others that can overlap it. */
+	redo(request?: object) {
+		return this.store.restore(request);
 	}
 	/** The confirmed redo did not happen, so the next edit is a new one. */
-	cancelRedo() {
-		this.store.cancelRedo();
+	cancelRedo(request?: object) {
+		this.store.cancelRedo(request);
 	}
 }
