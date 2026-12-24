@@ -200,6 +200,41 @@ test("an unanswered control query reattaches once", upstream, async (t) => {
 	assert.equal(vis.slots.size, 0);
 });
 test(
+	"asking for argument controls first keeps previews able to reconnect",
+	upstream,
+	async (t) => {
+		const { methodPointer } = await import("./discovery.mjs");
+		const { view, nodes, provider, vis } = await createView(t);
+		const abort = new AbortController();
+		const controls = view.widgets(
+			nodes[0].id,
+			{
+				name: "filter",
+				arguments: [],
+				[methodPointer]: { module: "M", definedOnType: "M.T" },
+			},
+			abort.signal,
+		);
+		while (!vis.slots.size)
+			await new Promise((resolve) => setImmediate(resolve));
+		provider.synced = false;
+		provider.emit("connection-close");
+		assert.equal(view.closed, false);
+		abort.abort(Error("Moved on"));
+		await assert.rejects(controls, /Moved on/);
+		const read = view.read({ nodes });
+		provider.synced = true;
+		provider.emit("sync", true);
+		while (!vis.slots.size)
+			await new Promise((resolve) => setImmediate(resolve));
+		for (const id of vis.slots.keys())
+			vis.recordResponse(id, new TextEncoder().encode("42"));
+		assert.equal((await read).length, 2);
+		provider.emit("connection-close");
+		assert.equal(view.closed, true);
+	},
+);
+test(
 	"argument controls and previews load together and release their slots",
 	upstream,
 	async (t) => {

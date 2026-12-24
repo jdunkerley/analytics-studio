@@ -128,7 +128,8 @@ export async function openResults(session) {
 			const reattach = previews ? reattachable && 10000 : 5000;
 			const kind = previews ? "initial previews" : "argument controls";
 			if (previews) reattachable = false;
-			initialized = true;
+			// Until the first previews, a lost connection can still recover.
+			if (previews) initialized = true;
 			for (const node of nodes) ids.push(attachSlot(node));
 			// The initial subdocument can synchronize without every slot receiving
 			// a response. Reattach once with fresh IDs under the original deadline.
