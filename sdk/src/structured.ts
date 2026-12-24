@@ -317,11 +317,14 @@ export class StructuredGraph implements GraphEditor, GraphDiscovery {
 		this.waiting.push(this.view());
 		if (this.announcing) return;
 		this.announcing = true;
-		for (let next = this.waiting.shift(); next; next = this.waiting.shift()) {
-			this.published = next;
-			notifySubscribers(this.listeners);
+		try {
+			for (let next = this.waiting.shift(); next; next = this.waiting.shift()) {
+				this.published = next;
+				notifySubscribers(this.listeners);
+			}
+		} finally {
+			this.announcing = false;
 		}
-		this.announcing = false;
 	}
 	private plan(edit: GraphEdit, mode: "preview" | "snapshot") {
 		const { revision, graphId, items } = this.doc;
