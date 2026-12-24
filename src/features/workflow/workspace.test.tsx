@@ -174,11 +174,15 @@ it("asks the user to reopen a project that the server has moved on", async () =>
 	fireEvent.change(input, { target: { value: "rides" } });
 	server.conflict();
 	await act(async () => input.form?.requestSubmit());
-	const reasons = await screen.findAllByText(/Connection lost./);
-	expect(reasons.map((r) => r.textContent)).toEqual([
-		expect.stringContaining("Results are stale"),
-		"Connection lost. Switch projects and reopen Enso tables from File.",
-	]);
+	// The banner follows the session, and the field its answer, which comes later.
+	await waitFor(() =>
+		expect(
+			screen.getAllByText(/Connection lost./).map((r) => r.textContent),
+		).toEqual([
+			expect.stringContaining("Results are stale"),
+			"Connection lost. Switch projects and reopen Enso tables from File.",
+		]),
+	);
 	expect(input.value).toBe("rides");
 	expect(input.closest<HTMLElement>(".canvas")?.dataset.stale).toBe("true");
 	await act(async () => leave());
