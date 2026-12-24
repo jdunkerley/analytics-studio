@@ -2154,62 +2154,80 @@ it.each([true, false])(
 	},
 );
 
-it("flags a draft choice removed on the first confirmed refresh", async () => {
-	const { session, p, controls } = choiceSession();
-	const source = session.graph.nodes[0];
-	const confirmed = session.graph.nodes[1];
-	const op = p.graph.nodes[0]?.parameters;
-	if (!source || !confirmed || !op) throw Error("Missing card");
-	op.defaults[0] = "";
-	const initial = await controls();
-	controls
-		.mockResolvedValueOnce(initial)
-		.mockResolvedValue({ kind: "controls", arguments: [] });
-	const discovery = { ...session.discovery, automaticControls: true, controls };
-	const update = canvas({
-		...session,
-		discovery,
-		graph: { ...session.graph, nodes: [source] },
-	});
-	p.writer.commitGraphEdit.mockImplementationOnce(async () => {
-		update({
+it.each([true, false])(
+	"flags a draft choice removed on the first confirmed refresh (automatic %s)",
+	async (automatic) => {
+		const { session, p, controls } = choiceSession();
+		const source = session.graph.nodes[0];
+		const confirmed = session.graph.nodes[1];
+		const op = p.graph.nodes[0]?.parameters;
+		if (!source || !confirmed || !op) throw Error("Missing card");
+		op.defaults[0] = "";
+		const initial = await controls();
+		controls
+			.mockResolvedValueOnce(initial)
+			.mockResolvedValue({ kind: "controls", arguments: [] });
+		const discovery = {
+			...session.discovery,
+			automaticControls: automatic,
+			controls,
+		};
+		const loadChoices = async () => {
+			if (!automatic)
+				await act(async () =>
+					fireEvent.click(screen.getByText("Load choices")),
+				);
+		};
+		const update = canvas({
 			...session,
 			discovery,
-			graph: {
-				...session.graph,
-				revision: 2,
-				nodes: [
-					source,
-					{ ...confirmed, parameters: { ...op, defaults: ["12"] } },
-				],
-			},
+			graph: { ...session.graph, nodes: [source] },
 		});
-		return {
-			status: "committed",
-			description: "Create",
-			affected: ["a"],
-			revision: 2,
-		};
-	});
-	fireEvent.click(screen.getByRole("button", { name: "Add step from source" }));
-	fireEvent.click(
-		await screen.findByRole("button", { name: "Take · from source" }),
-	);
-	const option = await screen.findByRole("option", { name: "A dozen" });
-	await act(async () =>
-		fireEvent.change(option.closest("select") as HTMLSelectElement, {
-			target: { value: "12" },
-		}),
-	);
-	expect(p.writer.commitGraphEdit).toHaveBeenCalledOnce();
-	expect(screen.getByText("Saved choice no longer available.")).toBeTruthy();
-	expect(controls).toHaveBeenCalledWith(
-		expect.objectContaining({
-			controls: expect.objectContaining({ draftName: expect.any(String) }),
-		}),
-		expect.any(AbortSignal),
-	);
-});
+		p.writer.commitGraphEdit.mockImplementationOnce(async () => {
+			update({
+				...session,
+				discovery,
+				graph: {
+					...session.graph,
+					revision: 2,
+					nodes: [
+						source,
+						{ ...confirmed, parameters: { ...op, defaults: ["12"] } },
+					],
+				},
+			});
+			return {
+				status: "committed",
+				description: "Create",
+				affected: ["a"],
+				revision: 2,
+			};
+		});
+		fireEvent.click(
+			screen.getByRole("button", { name: "Add step from source" }),
+		);
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Take · from source" }),
+		);
+		await screen.findByRole("button", { name: /^Discard/ });
+		await loadChoices();
+		const option = await screen.findByRole("option", { name: "A dozen" });
+		await act(async () =>
+			fireEvent.change(option.closest("select") as HTMLSelectElement, {
+				target: { value: "12" },
+			}),
+		);
+		expect(p.writer.commitGraphEdit).toHaveBeenCalledOnce();
+		await loadChoices();
+		expect(screen.getByText("Saved choice no longer available.")).toBeTruthy();
+		expect(controls).toHaveBeenCalledWith(
+			expect.objectContaining({
+				controls: expect.objectContaining({ draftName: expect.any(String) }),
+			}),
+			expect.any(AbortSignal),
+		);
+	},
+);
 
 it("lists a wide table's live choices only while their control is open", async () => {
 	const { session } = choiceSession();

@@ -285,6 +285,7 @@ export function projectRoutes(
 				res.once("close", cancel);
 				try {
 					const answer = await project.discover(data, controller.signal);
+					if (active === opening && project.disconnected) await close();
 					if (res.destroyed) return;
 					if (closing || active !== opening) return send(409);
 					send(200, answer);

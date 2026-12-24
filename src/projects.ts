@@ -112,6 +112,17 @@ function localProject(onLost?: () => void, project = tables): Project {
 		// A server from before control refreshes accepts only an empty status check.
 		if (method === "status" && response.status === 400 && json !== "{}")
 			return request(method);
+		// Live choices are optional, so a server without them keeps its project.
+		if (
+			response.status === 400 &&
+			method === "discover" &&
+			(body as { controls?: unknown }).controls
+		)
+			return {
+				kind: "unavailable",
+				retryable: false,
+				message: "This server cannot list choices. Type values instead.",
+			};
 		if (!response.ok)
 			throw Error(
 				response.status === 409

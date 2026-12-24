@@ -61,7 +61,13 @@ export async function openResults(session) {
 	}
 	const unsubscribe = session.on("closed", invalidate);
 	provider.on("connection-close", disconnected);
-	async function visualize(nodes, signal, request, decode, previews = false) {
+	async function visualize(
+		nodes,
+		signal,
+		request,
+		decode,
+		{ previews = false, limit = Number.POSITIVE_INFINITY } = {},
+	) {
 		signal?.throwIfAborted();
 		if (closed || project.visualizationsDoc !== doc)
 			throw Error("Enso visualization session closed.");
@@ -173,12 +179,15 @@ export async function openResults(session) {
 			signal?.throwIfAborted();
 			if (closed || project.visualizationsDoc !== doc)
 				throw Error("Enso visualization session closed.");
-			return ids.map((id, i) =>
-				decode(
-					nodes[i],
-					JSON.parse(new TextDecoder().decode(vis.getSlot(id).response)),
-				),
-			);
+			return ids.map((id, i) => {
+				const { response } = vis.getSlot(id);
+				// Parsing and expanding block every other request on this server.
+				if (response.length > limit)
+					throw Object.assign(Error("Widget reply too large."), {
+						tooLarge: true,
+					});
+				return decode(nodes[i], JSON.parse(new TextDecoder().decode(response)));
+			});
 		} finally {
 			signal?.removeEventListener("abort", abort);
 			active.delete(pending);
@@ -212,7 +221,7 @@ export async function openResults(session) {
 					throw Error("Unsupported Enso preview.");
 				return { output: { nodeId: node.id, portId: port.id }, preview };
 			},
-			true,
+			{ previews: true },
 		);
 	}
 	const modern = widgetProtocol(session);
@@ -226,6 +235,7 @@ export async function openResults(session) {
 			signal,
 			() => request,
 			(_, value) => value,
+			{ limit: 8_000_000 },
 		);
 		return decodeCallWidgets(raw, descriptor, options.bindings);
 	}
