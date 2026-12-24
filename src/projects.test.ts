@@ -1304,11 +1304,7 @@ it("asks before reopening only the project whose Code may have been saved", asyn
 		if (!blank || !enso) throw Error("Missing project");
 		const edited = blank.connect();
 		await edited.readWorkflow();
-		await edited.commitGraphEdit({
-			graphId: "g",
-			baseRevision: 0,
-			commands: [{ kind: "setSource", source: "main = 1" }],
-		});
+		await edited.applySource("main = 1", 0);
 		edited.close();
 		confirm.mockClear();
 		const untouched = enso.connect();
