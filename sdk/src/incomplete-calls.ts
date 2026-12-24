@@ -7,7 +7,7 @@ import {
 } from "./arguments";
 import { type CallChoice, type CallDraft, CallSession } from "./calls";
 import type { TargetChoice } from "./discovery";
-import { type ArgumentFile, selectedFile } from "./edits";
+import { type ArgumentFile, editProblem, selectedFile } from "./edits";
 import { type GraphSnapshot, type PortRef, singleOutput } from "./graph";
 import {
 	type CallActions,
@@ -338,27 +338,17 @@ export class IncompleteCalls implements CallActions {
 				// A backend that applies edits at once is already past this one.
 				if (this.backend.read().pending) show();
 				const result = await answer;
-				switch (result.status) {
-					case "committed": {
-						const [id] = result.affected;
-						if (!card.existing && id) created(id);
-						return;
-					}
-					case "unchanged":
-						return;
-					case "conflict":
-						throw Error("Workflow changed. Start the edit again.");
-					case "rejected":
-						if (card.existing && result.restored !== undefined)
-							this.retry.set(values, { ...graph, revision: result.restored });
-						throw Error(result.message);
-					case "unknown":
-						throw Error(result.message);
-					default:
-						// Never take an outcome that this does not know for success.
-						result satisfies never;
-						throw Error("Could not apply the edit.");
-				}
+				if (
+					result.status === "rejected" &&
+					card.existing &&
+					result.restored !== undefined
+				)
+					this.retry.set(values, { ...graph, revision: result.restored });
+				const problem = editProblem(result);
+				if (problem) throw Error(problem);
+				if (result.status !== "committed" || card.existing) return;
+				const [id] = result.affected;
+				if (id) created(id);
 			},
 			card.choiceGraph !== graph,
 		);

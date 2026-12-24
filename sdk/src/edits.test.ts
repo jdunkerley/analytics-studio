@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import {
+	editProblem,
 	type GraphCommand,
 	type GraphEdit,
 	serializeGraphEdit,
@@ -8,6 +9,25 @@ import {
 	type WorkflowSnapshot,
 } from "./index";
 
+it("explains an edit that was not confirmed, and claims no more than is known", () => {
+	const summary = { description: "Edit", affected: [] };
+	expect(
+		editProblem({ status: "committed", revision: 1, ...summary }),
+	).toBeUndefined();
+	expect(editProblem({ status: "unchanged" })).toBeUndefined();
+	expect(editProblem({ status: "conflict", revision: 1 })).toBe(
+		"Workflow changed. Start the edit again.",
+	);
+	expect(editProblem({ status: "rejected", message: "Name in use." })).toBe(
+		"Name in use.",
+	);
+	expect(editProblem({ status: "rejected", message: " " })).toBe(
+		"Could not apply the edit.",
+	);
+	expect(editProblem({ status: "unknown", message: "Reopen it." })).toBe(
+		"Reopen it. Your change may have been saved.",
+	);
+});
 function document(source: string): WorkflowSnapshot {
 	return { source, steps: [], logs: [] };
 }

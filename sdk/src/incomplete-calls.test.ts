@@ -514,7 +514,10 @@ it("explains each way that an edit can end without being confirmed", async () =>
 	const { calls, refuse, only } = open();
 	const unconfirmed: [EditResult, string][] = [
 		[{ status: "rejected", message: "No." }, "No."],
-		[{ status: "unknown", message: "Reopen." }, "Reopen."],
+		[
+			{ status: "unknown", message: "Reopen." },
+			"Reopen. Your change may have been saved.",
+		],
 		[
 			{ status: "conflict", revision: 0 },
 			"Workflow changed. Start the edit again.",

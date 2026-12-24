@@ -93,6 +93,25 @@ export type EditResult =
 	| { readonly status: "unknown"; readonly message: string }
 	| ({ readonly status: "committed"; readonly revision: number } & EditSummary);
 
+/** What to tell the user about an edit or history step that was not confirmed. */
+export function editProblem(result: EditResult): string | undefined {
+	switch (result.status) {
+		case "committed":
+		case "unchanged":
+			return;
+		case "conflict":
+			return "Workflow changed. Start the edit again.";
+		case "rejected":
+			return result.message.trim() || "Could not apply the edit.";
+		case "unknown":
+			return result.message + " Your change may have been saved.";
+		default:
+			// Never take an outcome that this does not know for success.
+			result satisfies never;
+			return "Could not apply the edit.";
+	}
+}
+
 /** Structured backends may implement this interface without an evaluator. */
 export interface GraphEditor {
 	previewGraphEdit(request: GraphEdit): EditPreview;

@@ -3,6 +3,7 @@ import {
 	type Connection,
 	type DiscoveryCursor,
 	type DiscoveryResult,
+	editProblem,
 	type GraphCommand,
 	type GraphEdit,
 	type GraphEditor,
@@ -27,21 +28,9 @@ export async function submit(
 	edit: GraphEdit,
 ) {
 	const result = await editor.commitGraphEdit(edit);
-	switch (result.status) {
-		case "committed":
-			return result;
-		case "unchanged":
-			return;
-		case "conflict":
-			throw Error("Workflow changed. Start the edit again.");
-		case "rejected":
-		case "unknown":
-			throw Error(result.message);
-		default:
-			// Never take an outcome that this does not know for success.
-			result satisfies never;
-			throw Error("Could not apply the edit.");
-	}
+	const problem = editProblem(result);
+	if (problem) throw Error(problem);
+	return result.status === "committed" ? result : undefined;
 }
 
 // Only the submission that entered pending can advance this form after a failed
