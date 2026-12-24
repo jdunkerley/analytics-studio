@@ -1,7 +1,10 @@
 import { feedPort, missingArguments } from "./arguments";
 import type { GraphSnapshot, Operation, PortRef } from "./index";
 import { notifySubscribers } from "./subscribers";
-export type CallChoice = Omit<Operation, "append" | "validate">;
+export type CallChoice = Omit<Operation, "append" | "validate" | "producer"> & {
+	/** The output that the call is added to. */
+	readonly producer?: PortRef;
+};
 export type CallDraft = {
 	attachment?: import("./edits").ArgumentFile;
 	id: string;

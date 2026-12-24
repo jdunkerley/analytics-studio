@@ -1,6 +1,7 @@
 import {
 	canEdit,
 	DraftSession,
+	discoverGraph,
 	type EditResult,
 	type GraphSnapshot,
 	notifySubscribers,
@@ -355,6 +356,15 @@ function present(
 							message: "Enso projects cannot insert a step on a connection.",
 						}
 					: { kind: "conflict" };
+			}
+			if (
+				request.context.kind === "actions" ||
+				request.context.kind === "sources"
+			) {
+				const { graph, capabilities } = confirmed;
+				return request.context.kind === "sources" && !capabilities.connect
+					? { kind: "unavailable", message: "Connections are read-only." }
+					: discoverGraph(graph, request, project, () => [], capabilities);
 			}
 			try {
 				const found = await project.discovery.discover(request);

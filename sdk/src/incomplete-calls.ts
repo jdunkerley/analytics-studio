@@ -8,7 +8,7 @@ import {
 import { type CallChoice, type CallDraft, CallSession } from "./calls";
 import type { ComponentDescriptor, TargetChoice } from "./discovery";
 import { type ArgumentFile, editProblem, selectedFile } from "./edits";
-import { type GraphSnapshot, type PortRef, singleOutput } from "./graph";
+import type { GraphSnapshot, PortRef } from "./graph";
 import {
 	type CallActions,
 	type CallState,
@@ -41,9 +41,17 @@ const choice = (
 ): CallChoice => ({
 	...component,
 	id: component.key,
-	producer: producer?.nodeId,
+	producer,
 	component,
 });
+/** The output of a call, unless its node or the output itself has gone. Asking a backend
+ * about one that is not there can end the session. */
+function currentOutput(graph: GraphSnapshot, producer: PortRef) {
+	const node = graph.nodes.find((n) => n.id === producer.nodeId);
+	if (!node?.outputs.some((p) => p.id === producer.portId))
+		throw Error("Output unavailable.");
+	return producer;
+}
 
 /** Present every confirmed node with arguments as a card. */
 function confirmedCards(graph: GraphSnapshot): readonly CallDraft[] {
@@ -230,7 +238,7 @@ export class IncompleteCalls implements CallActions {
 				graphId: graph.graphId,
 				revision: graph.revision,
 				context: producer
-					? { kind: "append", producer: singleOutput(graph, producer) }
+					? { kind: "append", producer: currentOutput(graph, producer) }
 					: { kind: "source" },
 			});
 			if (this.refreshing !== run) return;
@@ -332,7 +340,7 @@ export class IncompleteCalls implements CallActions {
 				const { op, values, attachment } = card;
 				const call = {
 					operationId: operationId(card),
-					producer: op.producer ? singleOutput(graph, op.producer) : undefined,
+					producer: op.producer && currentOutput(graph, op.producer),
 					values,
 				};
 				const answer = this.backend.commit({

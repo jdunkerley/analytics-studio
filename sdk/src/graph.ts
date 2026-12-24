@@ -33,6 +33,8 @@ export interface GraphInput extends GraphPort {
 	readonly compatibleSources?: readonly string[];
 	readonly role: "primary" | "secondary" | "parameter";
 	readonly required: boolean;
+	/** A step can be inserted on this connection, so its wire shows a **+**. */
+	readonly insertable?: boolean;
 	readonly binding: GraphBinding;
 }
 

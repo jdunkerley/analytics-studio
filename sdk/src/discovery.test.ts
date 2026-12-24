@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
 	type ComponentDescriptor,
 	DiscoveryCursor,
@@ -311,4 +311,159 @@ it("rejects missing append producers before invoking the descriptor provider", (
 			.kind,
 	).toBe("unavailable");
 	expect(list).not.toHaveBeenCalled();
+});
+
+describe("the choices of a card and an input", () => {
+	const tables: GraphSnapshot = {
+		...graph,
+		nodes: [
+			...graph.nodes.map((n) =>
+				n.id === "join" ? { ...n, outputs: [{ id: "out", type: "table" }] } : n,
+			),
+			{
+				id: "last",
+				name: "last",
+				outputs: [{ id: "out", type: "number" }],
+				inputs: [
+					{
+						id: "rows",
+						role: "primary",
+						type: "table",
+						required: true,
+						binding: {
+							kind: "connection",
+							source: { nodeId: "join", portId: "out" },
+						},
+					},
+					{
+						id: "limit",
+						role: "parameter",
+						type: "number",
+						required: false,
+						binding: { kind: "unbound" },
+					},
+				],
+			},
+		],
+	};
+	const ask = (
+		context: DiscoveryRequest["context"],
+		editor: ReturnType<typeof planner> | undefined = planner(),
+		offers: Parameters<typeof discoverGraph>[4] = {
+			bypass: true,
+			move: true,
+			delete: true,
+		},
+	) =>
+		discoverGraph(tables, { ...request, context }, editor, components, offers);
+
+	it("lists each output that can feed an input, with the command it previewed", () => {
+		const editor = planner();
+		const target = { nodeId: "join", portId: "right" };
+		const found = ask({ kind: "sources", target }, editor);
+		if (found.kind !== "sources") throw Error(found.kind);
+		expect(
+			found.choices.map((c) => [c.name, c.command, c.preview.status]),
+		).toEqual(
+			(
+				[
+					["items.out", producer],
+					["items.other", { nodeId: "source", portId: "other" }],
+					["merge", { nodeId: "join", portId: "out" }],
+				] as const
+			).map(([name, source]) => [
+				name,
+				{ kind: "setInput", target, binding: { kind: "connection", source } },
+				"ready",
+			]),
+		);
+		expect(editor.previewGraphEdit).toHaveBeenCalledTimes(3);
+		expect(JSON.parse(JSON.stringify(found))).toEqual(found);
+		// The adapter can name compatible producers itself.
+		const [first, ...rest] = tables.nodes;
+		if (!first) throw Error("Expected a node");
+		const known = discoverGraph(
+			{
+				...tables,
+				nodes: [
+					first,
+					...rest.map((n) => ({
+						...n,
+						inputs: n.inputs.map((p) => ({
+							...p,
+							compatibleSources: ["join"],
+						})),
+					})),
+				],
+			},
+			{ ...request, context: { kind: "sources", target } },
+			planner(),
+			components,
+		);
+		expect(known).toMatchObject({ choices: [{ name: "merge" }] });
+	});
+	it("previews bypass, every place to move to, and delete", () => {
+		const found = ask({ kind: "actions", nodeId: "join" });
+		expect(found).toMatchObject({
+			kind: "actions",
+			choices: [
+				{ label: "Bypass", command: { kind: "bypass", nodeIds: ["join"] } },
+				{
+					label: "last.rows",
+					command: {
+						kind: "move",
+						nodeId: "join",
+						target: { nodeId: "last", portId: "rows" },
+					},
+				},
+				{ label: "Delete", command: { kind: "delete", nodeIds: ["join"] } },
+			],
+		});
+	});
+	it("offers only what the project can do, and gives its reason for not now", () => {
+		const editor = planner();
+		const found = ask({ kind: "actions", nodeId: "join" }, editor, {
+			bypass: { unavailable: "Not today." },
+			delete: true,
+		});
+		expect(found).toMatchObject({
+			choices: [
+				{
+					label: "Bypass",
+					preview: { status: "rejected", message: "Not today." },
+				},
+				{ label: "Delete", preview: { status: "ready" } },
+			],
+		});
+		expect(editor.previewGraphEdit).toHaveBeenCalledTimes(1);
+		expect(ask({ kind: "actions", nodeId: "join" }, planner(), {})).toEqual({
+			kind: "actions",
+			choices: [],
+		});
+	});
+	it("refuses a card or an input that is not there, and conflicts", () => {
+		expect(ask({ kind: "actions", nodeId: "gone" }).kind).toBe("unavailable");
+		const gone = { nodeId: "join", portId: "gone" };
+		expect(ask({ kind: "sources", target: gone }).kind).toBe("unavailable");
+		const stale = {
+			previewGraphEdit: vi.fn(() => ({
+				status: "conflict" as const,
+				revision: 5,
+			})),
+		};
+		const target = { nodeId: "join", portId: "left" };
+		for (const context of [
+			{ kind: "actions", nodeId: "join" },
+			{ kind: "sources", target },
+		] as const) {
+			const answer = discoverGraph(
+				tables,
+				{ ...request, context },
+				stale,
+				components,
+				{ bypass: true },
+			);
+			expect(answer).toEqual({ kind: "conflict" });
+		}
+	});
 });

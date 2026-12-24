@@ -106,12 +106,21 @@ export function immutableGraph(
 				inputs: Object.freeze(
 					Array.from(
 						inputs,
-						({ id, type, role, required, binding, compatibleSources }) =>
+						({
+							id,
+							type,
+							role,
+							required,
+							insertable,
+							binding,
+							compatibleSources,
+						}) =>
 							Object.freeze({
 								id,
 								type,
 								role,
 								required,
+								...(insertable && { insertable }),
 								binding: copyBinding(binding),
 								...(compatibleSources && {
 									compatibleSources: Object.freeze([...compatibleSources]),
@@ -246,6 +255,7 @@ export class WorkflowSession implements GraphEditor, ObservableEditor {
 			query,
 			this,
 			(context) => this.adapter.components?.(this.applied, context) ?? [],
+			this.capabilities,
 		);
 	}
 	get files() {

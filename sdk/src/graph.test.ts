@@ -273,3 +273,20 @@ it("omits circular adapter metadata at every graph boundary", () => {
 	expect(Object.isFrozen(metadata)).toBe(false);
 	session.close();
 });
+it("keeps whether a step can be inserted on an input", () => {
+	const session = new WorkflowSession(
+		{ source: "", steps: [], logs: [] },
+		{
+			graph: () => ({
+				...graph,
+				nodes: [split, { ...select, inputs: [{ ...input, insertable: true }] }],
+			}),
+			async evaluate() {
+				throw Error("No execution");
+			},
+			close() {},
+		},
+	);
+	expect(session.readGraph()?.nodes[1]?.inputs[0]?.insertable).toBe(true);
+	session.close();
+});

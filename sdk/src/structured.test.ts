@@ -672,3 +672,59 @@ it("rejects unsupported attachments without applying the command", async () => {
 	expect((await session.commitGraphEdit(edit)).status).toBe("rejected");
 	expect(session.readGraph().nodes).toHaveLength(0);
 });
+it("marks the connected table inputs where a step can be inserted", async () => {
+	const session = await example();
+	const marked = () =>
+		session
+			.readGraph()
+			.nodes.flatMap((n) =>
+				n.inputs.filter((p) => p.insertable).map((p) => n.name + "." + p.id),
+			);
+	expect(marked()).toEqual(["clean.table", "report.table", "report.right"]);
+	await commit(session, connect(port("n5", "right")));
+	expect(marked()).toEqual(["clean.table", "report.table"]);
+});
+it("offers moves only for a filter, and says why another step cannot be bypassed", async () => {
+	const session = await example();
+	const actions = (nodeId: string) => {
+		const { graphId, revision } = session.readGraph();
+		const context = { kind: "actions", nodeId } as const;
+		const found = session.discover({ graphId, revision, context });
+		if (found.kind !== "actions") throw Error(found.kind);
+		return found.choices.map(({ label, preview }) => [
+			label,
+			preview.status === "rejected" ? preview.message : preview.status,
+		]);
+	};
+	const refused = "Only a filter can be bypassed or moved.";
+	expect(actions("n4")).toEqual([
+		["Bypass", "ready"],
+		["report.table", "unchanged"],
+		["report.right", "ready"],
+		["Delete", "ready"],
+	]);
+	for (const id of ["n1", "n3", "n5"])
+		expect(actions(id)).toEqual([
+			["Bypass", refused],
+			["Delete", "ready"],
+		]);
+});
+it("offers the outputs of the right type for an input, and explains a cycle", async () => {
+	const session = await example();
+	const { graphId, revision } = session.readGraph();
+	const found = session.discover({
+		graphId,
+		revision,
+		context: { kind: "sources", target: port("n4", "table") },
+	});
+	if (found.kind !== "sources") throw Error(found.kind);
+	expect(found.choices.map((c) => [c.name, c.preview.status])).toEqual([
+		["orders", "unchanged"],
+		["rates", "ready"],
+		["clean", "rejected"],
+		["report", "rejected"],
+	]);
+	expect(found.choices.at(-1)?.preview).toMatchObject({
+		message: "This edit would create a cycle.",
+	});
+});

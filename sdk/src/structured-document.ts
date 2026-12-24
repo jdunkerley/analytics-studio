@@ -140,6 +140,7 @@ function binding(
 		throw Error("Choose a " + port.type + " input.");
 	return {
 		...port,
+		...(port.type === "table" && { insertable: true }),
 		binding: {
 			kind: "connection",
 			source: { nodeId: value, portId: "result" },

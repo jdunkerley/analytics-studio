@@ -653,14 +653,15 @@ function useControls(
 		error?: string;
 	}>();
 	const graph = c?.choiceGraph;
-	const producer = graph?.nodes.find((n) => n.id === c?.op.producer);
+	const output = c?.op.producer;
+	const producer = graph?.nodes.find((n) => n.id === output?.nodeId);
 	let key = "";
 	let queryId = "";
 	if (
 		c &&
 		graph &&
-		producer?.outputs.length === 1 &&
-		producer.outputs[0] &&
+		output &&
+		producer?.outputs.some((p) => p.id === output.portId) &&
 		lookUp &&
 		!c.stale &&
 		c.revision === graph.revision &&
@@ -673,7 +674,7 @@ function useControls(
 			revision: graph.revision,
 			context: {
 				kind: "append",
-				producer: { nodeId: producer.id, portId: producer.outputs[0].id },
+				producer: output,
 				configureNodeId: c.existing ? c.id : undefined,
 			},
 			controls: {
