@@ -222,7 +222,7 @@ for (const [project, open, edit] of cases) {
 }
 for (const edit of [ensoName, ensoExpression]) {
 	const { field, values, refused } = edit;
-	it(`asks for consent when a ${field} is left, and keeps the text if it is declined`, async () => {
+	it(`${field}: asks for consent when the field is left, and keeps the text if it is declined`, async () => {
 		const project = await enso();
 		project.confirm.mockReturnValue(false);
 		const { input, type, leave } = show(project, edit);
@@ -237,7 +237,7 @@ for (const edit of [ensoName, ensoExpression]) {
 		expect(project.confirm).toHaveBeenCalledOnce();
 		expect(project.server.sent("commit")).toEqual([]);
 	});
-	it(`says that a ${field} without an answer may have been saved, and keeps saying it`, async () => {
+	it(`${field}: says that an edit without an answer may have been saved, and keeps saying it`, async () => {
 		const project = await enso();
 		const { input, type, enter } = show(project, edit);
 		project.server.disconnect();
@@ -252,7 +252,7 @@ for (const edit of [ensoName, ensoExpression]) {
 		);
 		expect(project.server.sent("commit")).toHaveLength(1);
 	});
-	it(`replaces an old refusal of a ${field} once the connection is lost`, async () => {
+	it(`${field}: replaces an old refusal once the connection is lost`, async () => {
 		const project = await enso();
 		const { type, enter } = show(project, edit);
 		type(refused);

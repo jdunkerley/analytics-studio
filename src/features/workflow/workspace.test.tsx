@@ -6,6 +6,7 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { expect, it, onTestFinished, vi } from "vitest";
 import {
 	ActiveProvider,
@@ -13,6 +14,7 @@ import {
 	StructuredExample,
 } from "@/features/shell/shell";
 import type { Project, Provider } from "@/projects";
+import { bikeEngine } from "@/test/bike-fixture";
 import { ensoDouble } from "@/test/enso-double";
 import { Workspace } from "./workspace";
 
@@ -72,8 +74,10 @@ Object.assign(Range.prototype, {
 	getClientRects: () => [],
 	getBoundingClientRect: () => new DOMRect(),
 });
+type Server = ReturnType<typeof ensoDouble>;
+const bikeOriginal = snapshot("");
 /** Enso tables over the test double, in a workspace that can switch away from it. */
-async function openTables() {
+async function openTables(left?: (server: Server) => void) {
 	vi.resetModules();
 	vi.stubEnv("STUDIO_LOCAL", "1");
 	const server = ensoDouble({ source: "trips = table" });
@@ -96,6 +100,7 @@ async function openTables() {
 					original={original}
 					client={{ readWorkflow: async () => original }}
 				/>
+				<After value={provider} then={() => left?.(server)} />
 			</ActiveProvider.Provider>
 		</LeaveGuard.Provider>
 	);
@@ -121,6 +126,46 @@ it("closes an Enso project on leaving, also while it is still opening", async ()
 	enter();
 	expect(await screen.findByRole("article", { name: "trips" })).toBeTruthy();
 	await act(async () => leave());
+});
+/** Runs once React has removed or updated everything before it on the page, and before
+ * the browser can deliver anything else. */
+function After({ value, then }: { value: unknown; then: () => void }) {
+	useLayoutEffect(() => {
+		void value;
+		return then;
+	}, [value, then]);
+	return null;
+}
+it("has closed an Enso project by the time its canvas is gone", async () => {
+	const closed: number[] = [];
+	const { server, leave } = await openTables((server) => {
+		closed.push(server.sent("close").length);
+	});
+	closed.length = 0;
+	leave();
+	expect(closed).toEqual([1]);
+	expect(server.sent("close")).toHaveLength(1);
+});
+it("has closed Bike by the time its canvas is gone", async () => {
+	const { engine, close } = bikeEngine();
+	const closed: number[] = [];
+	const { unmount } = render(
+		<>
+			<Workspace
+				editable
+				original={bikeOriginal}
+				client={{
+					readWorkflow: async () => bikeOriginal,
+					openSession: async () => engine,
+				}}
+			/>
+			<After value={engine} then={() => closed.push(close.mock.calls.length)} />
+		</>,
+	);
+	await screen.findByRole("article", { name: "total" });
+	closed.length = 0;
+	unmount();
+	expect(closed).toEqual([1]);
 });
 it("asks the user to reopen a project that the server has moved on", async () => {
 	const { server, leave } = await openTables();
@@ -170,7 +215,11 @@ async function choose(trigger: string, search: string, name: RegExp) {
 	if (!choice) throw Error("Missing component");
 	await act(async () => fireEvent.click(choice));
 }
-it("never runs a queued call on leaving an Enso project, and asks for nothing", async () => {
+it.each([
+	"while an open form holds it",
+	"while its choices are still on the way",
+])("never runs a queued call on leaving an Enso project %s", async (when) => {
+	const held = when.includes("form");
 	vi.useFakeTimers({
 		toFake: ["setTimeout", "clearTimeout"],
 		shouldAdvanceTime: true,
@@ -190,8 +239,10 @@ it("never runs a queued call on leaving an Enso project, and asks for nothing", 
 	server.refresh();
 	await act(() => vi.advanceTimersByTimeAsync(5000));
 	fireEvent.change(right, { target: { value: "trips" } });
-	fireEvent.click(screen.getByRole("button", { name: "Rename trips" }));
-	open();
+	if (held) {
+		fireEvent.click(screen.getByRole("button", { name: "Rename trips" }));
+		open();
+	}
 	await settle();
 	expect(screen.getByRole("article", { name: "zip" })).toBeTruthy();
 	expect(server.sent("commit")).toEqual([]);
@@ -200,6 +251,7 @@ it("never runs a queued call on leaving an Enso project, and asks for nothing", 
 		[expect.stringContaining("Discard the unsaved card edit")],
 	]);
 	leave();
+	open();
 	await settle();
 	expect(server.sent("close")).toHaveLength(1);
 	expect(server.sent("commit")).toEqual([]);
