@@ -2,6 +2,7 @@ import { expect, it, onTestFinished } from "vitest";
 import {
 	canEdit,
 	type GraphEdit,
+	type GraphNode,
 	type GraphSnapshot,
 	type SessionCore,
 	type SessionState,
@@ -129,9 +130,12 @@ function affected(
 	diagnostics: readonly StepDiagnostic[],
 ) {
 	const touched = new Set(diagnostics.map((d) => d.nodeId));
-	const previous = new Map(before.nodes.map((n) => [n.id, JSON.stringify(n)]));
+	// Only what a step computes counts. Its controls can be refreshed by any edit.
+	const work = ({ expression, inputs }: GraphNode) =>
+		JSON.stringify([expression, inputs.map((i) => [i.id, i.binding])]);
+	const previous = new Map(before.nodes.map((n) => [n.id, work(n)]));
 	for (const node of after.nodes) {
-		if (previous.get(node.id) !== JSON.stringify(node)) touched.add(node.id);
+		if (previous.get(node.id) !== work(node)) touched.add(node.id);
 		previous.delete(node.id);
 	}
 	for (const removed of previous.keys()) touched.add(removed);
@@ -147,8 +151,9 @@ function affected(
 				touched.add(node.id);
 	return touched;
 }
-/** Check that one write landed although its evaluation failed, and says why. */
-function expectFailure(session: SessionCore, before: SessionState) {
+/** Check that one write landed although its evaluation failed, and says why.
+ * Exported for the suite's own tests. */
+export function expectFailure(session: SessionCore, before: SessionState) {
 	const { graph, history, results, diagnostics = [] } = session.read();
 	expect(graph.revision).toBe(before.graph.revision + 1);
 	expect(history).toEqual({
