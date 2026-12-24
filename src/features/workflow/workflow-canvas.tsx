@@ -146,12 +146,14 @@ export function WorkflowCanvas({
 	const count = nodes.length;
 	const lastAppliedCount = useRef(count);
 	const wasAdding = useRef(false);
-	const adding =
-		calls.pending &&
-		calls.drafts.some((c) => c.id === calls.pendingId && !c.existing);
+	// The name of the card that a running call creates. A backend that applies it at once
+	// never shows such a call.
+	const adding = calls.drafts.find(
+		(c) => c.id === calls.pendingId && !c.existing,
+	)?.name;
 	useLayoutEffect(() => {
 		if (calls.pending) {
-			wasAdding.current = adding;
+			wasAdding.current = adding !== undefined;
 			return;
 		}
 		if (status !== "applied") return;
@@ -180,12 +182,14 @@ export function WorkflowCanvas({
 		const has = ({ nodes }: typeof graph, id?: string) =>
 			nodes.some((n) => n.id === id);
 		const creating = pendingId !== undefined && !has(before.graph, pendingId);
-		const card = graph.nodes.find((n) => !has(before.graph, n.id));
+		const added = graph.nodes.filter((n) => !has(before.graph, n.id));
+		const card =
+			added.find((n) => created.has(n.id) || n.name === adding) ?? added[0];
 		// Redo also brings cards back, which leaves the focus alone.
 		const ended = created !== before.created && created.has(card?.id ?? "");
 		// Bike keeps the focus on Add source until row 1 of the spec's table holds.
 		if (card && !local && (creating || ended)) focusAdded(card.id);
-	}, [graph, created, pendingId, local]);
+	}, [graph, created, pendingId, adding, local]);
 	useLayoutEffect(() => {
 		if (!added) return;
 		focusAdded(undefined);
