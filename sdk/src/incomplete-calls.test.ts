@@ -570,11 +570,11 @@ it("takes back waiting calls and wire edits in the order they were made", async 
 	advance(0);
 	expect(calls.undo()).toBe(true);
 	expect(drafts()).toEqual([]);
-	expect(calls.redo()).toBe(true);
+	expect(calls.redo({})).toBe(true);
 	expect(drafts()).toEqual([first]);
-	expect(calls.redo()).toBe(false);
+	expect(calls.redo({})).toBe(false);
 	advance(1);
-	expect(calls.redo()).toBe(true);
+	expect(calls.redo({})).toBe(true);
 	expect(drafts()).toEqual([first, second]);
 });
 it("forgets the calls that undo took away when a new edit is confirmed", async () => {

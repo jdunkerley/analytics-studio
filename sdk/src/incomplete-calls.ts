@@ -463,11 +463,11 @@ export class IncompleteCalls implements CallActions {
 		return this.store.undo();
 	}
 	/** Pass `request` to tell this step from others that can overlap it. */
-	redo(request?: object) {
+	redo(request: object) {
 		return this.store.restore(request);
 	}
 	/** The confirmed redo did not happen, so the next edit is a new one. */
-	cancelRedo(request?: object) {
+	cancelRedo(request: object) {
 		this.store.cancelRedo(request);
 	}
 }

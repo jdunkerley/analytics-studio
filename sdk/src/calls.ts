@@ -180,11 +180,12 @@ export class CallSession {
 		return true;
 	};
 	/** Withdraw one request. Others that overlap it still wait for their redo. */
-	cancelRedo = (request: object = this) => {
+	cancelRedo = (request: object) => {
 		this.redoRequests.delete(request);
 	};
-	/** A later draft becomes eligible after its preceding confirmed Redo. */
-	restore = (request: object = this) => {
+	/** A later draft becomes eligible after its preceding confirmed Redo. `request` marks
+	 * that Redo as this caller's until it lands or the caller withdraws it. */
+	restore = (request: object) => {
 		const { drafts, removed, pending } = this.state;
 		const card = removed.at(-1);
 		if (!card) return false;
