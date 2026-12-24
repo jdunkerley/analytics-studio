@@ -236,9 +236,12 @@ export function createStudioSession(core: SessionCore): StudioSession;
 ```
 
 Every action returns a promise, including on local backends, so callers
-have one path. A local backend still publishes its new state before
+have one path. A local backend applies an edit and publishes its new state before
 `commit` returns the promise. It therefore never shows a pending state,
-which replaces today's `immediate` flag with something observable.
+which replaces today's `immediate` flag with something observable. The
+exception is an edit that a subscriber commits during a notification. It
+applies at once, but is announced after the earlier revision and before its
+promise resolves.
 
 `GraphEditor` keeps its synchronous preview. It remains the planner used
 inside adapters and by `discoverGraph`.
@@ -472,8 +475,11 @@ keeps evaluation, supersession, history and drafts.
 edits made directly on the graph while slices 6 to 9 hold both the session
 and the old `CanvasEditor`. Commits and history publish synchronously. If a
 subscriber edits during a notification, the edit applies at once but is
-announced after the others have heard the earlier one. Every subscriber
-therefore reads each revision once, in order. Labels currently inferred in
+announced after the others have heard the earlier one, and before its promise
+resolves. Every subscriber therefore reads each revision once, in order.
+During a notification the graph and the history position, `canUndo` and
+`canRedo` stay at the revision being announced. Saving, discovery, preview,
+commit and the graph returned by undo and redo already use the latest one. Labels currently inferred in
 `structured-project.tsx` ("Join", "Filter") come from the document's
 operation through an optional `GraphNode.label`. There is no `document`,
 `results`, `source` or `consent`.
@@ -676,7 +682,8 @@ and `CallActions` in 5, `StepDiagnostic` in 2, new discovery contexts and `inser
 backend release from slice 2, the first backend that waits or holds a resource.
 
 - [ ] The suite passes for Structured, and its read rules for read-only.
-- [ ] A Structured commit publishes once, before `commit` returns.
+- [ ] A Structured commit publishes once, before `commit` returns. One made by a
+      subscriber during a notification publishes before its promise resolves.
 - [ ] No file under `src/` changes behaviour.
 
 ### 2. Bike adapter

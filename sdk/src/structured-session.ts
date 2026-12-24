@@ -79,7 +79,8 @@ export function structuredSession(graph: StructuredGraph): SessionCore {
 			return closed() ? conflict() : graph.previewGraphEdit(edit);
 		},
 		async commit(edit) {
-			// The graph applies and announces the edit before its first await.
+			// The graph applies the edit before its first await and announces it then too, unless
+			// a subscriber made it. That one is announced after the earlier revision.
 			return closed() ? conflict() : graph.commitGraphEdit(edit);
 		},
 		undo: () => restore("undo"),

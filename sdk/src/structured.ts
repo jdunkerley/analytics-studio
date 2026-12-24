@@ -271,10 +271,13 @@ export class StructuredGraph implements GraphEditor, GraphDiscovery {
 	save() {
 		return JSON.stringify({ format: "structured-1", ...this.doc });
 	}
-	/** The graph and history stay at the announced revision while subscribers hear about it. */
+	/** While subscribers hear about a revision, this graph, `historyPosition`, `canUndo` and
+	 * `canRedo` stay at it. `save()`, discovery, preview, commit and the graph that undo and
+	 * redo return use the latest revision, which a subscriber may already have moved on. */
 	readGraph = () => this.published.graph;
 	/** Called once for each committed edit, undo or redo, before the action returns.
-	 * An edit made by a subscriber is announced once the others have heard this one. */
+	 * An edit made by a subscriber applies at once. It is announced once the others have
+	 * heard this one, which is after its call returns but before its promise resolves. */
 	subscribe = (listener: () => void) => {
 		this.listeners.add(listener);
 		return () => {
