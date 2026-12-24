@@ -122,8 +122,12 @@ function columnEditor(raw, depth, context) {
 	spend(context, columns?.size ?? 0);
 	const names = (value = quote) =>
 		(columns?.names ?? []).map((name) => choice(name, value(name)));
-	const list = (item, itemDefault) => {
-		spend(context, itemDefault.length);
+	const list = (item, first, spell) => {
+		let itemDefault = "''";
+		if (first !== undefined) {
+			spend(context, first.length);
+			itemDefault = spell(first);
+		}
 		return { kind: "list", itemDefault, item };
 	};
 	const plain = () =>
@@ -166,12 +170,9 @@ function columnEditor(raw, depth, context) {
 				: plain();
 		}
 		case "Column_Vector":
-			return list(
-				plain(),
-				columns?.names.length ? quote(columns.names[0]) : "''",
-			);
+			return list(plain(), columns?.names[0], quote);
 		case "Order_By": {
-			if (!columns) return list(plain(), "''");
+			if (!columns) return list(plain());
 			const item = raw.name_only
 				? names(reference)
 				: [
@@ -180,10 +181,7 @@ function columnEditor(raw, depth, context) {
 							{ name: "index", editor: { kind: "number" } },
 						]),
 					];
-			return list(
-				{ kind: "single", choices: item },
-				columns.first === undefined ? "''" : reference(columns.first),
-			);
+			return list({ kind: "single", choices: item }, columns.first, reference);
 		}
 	}
 }
@@ -198,22 +196,25 @@ function validChoices(values, depth, context, others = 0) {
 }
 function choices(values, depth, context, groups = []) {
 	if (depth > 12) throw Error("Too many choice groups.");
+	const labels = groups.reduce((total, g) => total + g.length, 0);
 	return values.flatMap((c) => {
 		try {
-			return Array.isArray(c.value)
-				? choices(c.value, depth + 1, context, [...groups, text(c.label)])
-				: [
-						{
-							label: text(c.label ?? c.value),
-							value: text(c.value),
-							...(groups.length ? { groups } : {}),
-							parameters: c.parameters
-								.filter(namedPair)
-								.map(([name, w]) =>
-									argument(name, { widget: w }, depth + 1, context),
-								),
-						},
-					];
+			if (Array.isArray(c.value))
+				return choices(c.value, depth + 1, context, [...groups, text(c.label)]);
+			// Every choice repeats the labels of its groups.
+			spend(context, labels);
+			return [
+				{
+					label: text(c.label ?? c.value),
+					value: text(c.value),
+					...(groups.length ? { groups } : {}),
+					parameters: c.parameters
+						.filter(namedPair)
+						.map(([name, w]) =>
+							argument(name, { widget: w }, depth + 1, context),
+						),
+				},
+			];
 		} catch (error) {
 			if (error.tooMany) throw error;
 			// One broken choice must not hide the others.
