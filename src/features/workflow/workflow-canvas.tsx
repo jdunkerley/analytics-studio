@@ -83,6 +83,7 @@ export function WorkflowCanvas({
 	function canRemove(id: string) {
 		return (
 			!calls.blocked &&
+			(!calls.editingCondition || calls.editingCondition === id) &&
 			(editable || calls.drafts.some((c) => c.id === id && !c.existing))
 		);
 	}

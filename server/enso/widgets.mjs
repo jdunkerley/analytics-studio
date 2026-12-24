@@ -349,8 +349,13 @@ function bounded(fields) {
 	for (const shown of [true, false])
 		for (const [i, field] of fields.entries()) {
 			const { editor } = field;
-			const single = (editor?.kind === "list" ? editor.item : editor)?.kind;
-			if ((single === "single") !== shown) continue;
+			// A list needs parameters to become a condition on the card.
+			const visible =
+				editor?.kind === "single" ||
+				(editor?.kind === "list" &&
+					editor.item?.kind === "single" &&
+					editor.item.choices.some((c) => c.parameters.length));
+			if (visible !== shown) continue;
 			const length = JSON.stringify(field).length;
 			if (size + length <= replyLimit) size += length;
 			else

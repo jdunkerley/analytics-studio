@@ -608,34 +608,43 @@ test("very wide tables cannot produce an unbounded reply", async () => {
 	assert.ok(usual.every((a) => a.editor.choices.length === 1000));
 });
 
-test("controls a card cannot show yet never displace its single choices", async () => {
-	const { decodeCallWidgets } = await import("./widgets.mjs");
-	const names = Array.from({ length: 9000 }, (_, i) => "Column number " + i);
-	const lists = Array.from({ length: 17 }, (_, i) => "list" + i);
-	const labels = [...lists, "column"];
-	const fields = await decodeCallWidgets(
-		{
-			columns: { "": { names } },
-			arguments: labels.map((label) => [
-				label,
+for (const hidden of ["Column_Names", "Column_Vector"])
+	test(
+		"a card cannot show " +
+			hidden +
+			" yet, so it never displaces single choices",
+		async () => {
+			const { decodeCallWidgets } = await import("./widgets.mjs");
+			const names = Array.from(
+				{ length: 9000 },
+				(_, i) => "Column number " + i,
+			);
+			const lists = Array.from({ length: 17 }, (_, i) => "list" + i);
+			const labels = [...lists, "column"];
+			const fields = await decodeCallWidgets(
 				{
-					widget: {
-						constructor: label === "column" ? "Column_Name" : "Column_Names",
-					},
+					columns: { "": { names } },
+					arguments: labels.map((label) => [
+						label,
+						{
+							widget: {
+								constructor: label === "column" ? "Column_Name" : hidden,
+							},
+						},
+					]),
 				},
-			]),
+				{ arguments: labels.map((label) => ({ label, editor: "other" })) },
+			);
+			assert.deepEqual(
+				fields.map((f) => f.name),
+				labels,
+			);
+			assert.equal(fields.at(-1).editor.choices.length, 9000);
+			assert.equal(fields[16].editor, null);
+			// Studio shows no control for these, so there is nothing to explain.
+			assert.equal(fields[16].message, undefined);
 		},
-		{ arguments: labels.map((label) => ({ label, editor: "other" })) },
 	);
-	assert.deepEqual(
-		fields.map((f) => f.name),
-		labels,
-	);
-	assert.equal(fields.at(-1).editor.choices.length, 9000);
-	assert.equal(fields[16].editor, null);
-	// Studio shows no control for these, so there is nothing to explain.
-	assert.equal(fields[16].message, undefined);
-});
 
 test("nested operands reject hidden references and invalid syntax before offering a choice", {
 	skip: !process.env.ENSO_IDE_ROOT,

@@ -2576,24 +2576,24 @@ function nestedCard(value = "old", optional = false) {
 			return () => {};
 		},
 	};
-	canvas(
-		{
-			...session,
-			discovery: {
-				...session.discovery,
-				controlUpdates,
-				automaticControls: true,
-				controls,
-				argumentForm: conditions,
-			},
-			graph: {
-				...session.graph,
-				capabilities: { ...session.graph.capabilities, connect: true },
-			},
+	const current = {
+		...session,
+		discovery: {
+			...session.discovery,
+			controlUpdates,
+			automaticControls: true,
+			controls,
+			argumentForm: conditions,
 		},
-		true,
-	);
+		graph: {
+			...session.graph,
+			capabilities: { ...session.graph.capabilities, connect: true },
+		},
+	};
+	const update = canvas(current, true);
 	return {
+		current,
+		update,
 		controls,
 		p,
 		refresh: (v: string) =>
@@ -2884,4 +2884,82 @@ it("nested condition warns on reopen when the lookup has no keys without offerin
 		saved,
 	);
 	expect(p.writer.commitGraphEdit).not.toHaveBeenCalled();
+});
+
+it("nested condition can still be cancelled when its card loses its method", async () => {
+	const { current, update } = nestedCard();
+	fireEvent.click(screen.getByText("Load choices"));
+	fireEvent.change(await screen.findByLabelText("count condition"), {
+		target: { value: "..Greater" },
+	});
+	const add = () =>
+		screen.getByRole<HTMLButtonElement>("button", {
+			name: "Add step from source",
+		});
+	expect(add().disabled).toBe(true);
+	update({
+		...current,
+		graph: {
+			...current.graph,
+			nodes: current.graph.nodes.map((n) => ({ ...n, parameters: undefined })),
+		},
+	});
+	expect(screen.queryByLabelText("count condition")).toBeNull();
+	expect(add().disabled).toBe(true);
+	fireEvent.click(screen.getByRole("button", { name: "Cancel count" }));
+	expect(add().disabled).toBe(false);
+});
+
+it("nested condition says when it would replace an expression it cannot show", async () => {
+	nestedCard("(..Greater 10 20)");
+	fireEvent.click(screen.getByText("Load choices"));
+	const selector = await screen.findByLabelText("count condition");
+	const warning = "Applying replaces the current expression.";
+	expect(screen.queryByText(warning)).toBeNull();
+	fireEvent.change(selector, { target: { value: "..Greater" } });
+	expect(screen.getByText(warning)).toBeTruthy();
+	fireEvent.click(screen.getByLabelText("Cancel count"));
+	expect(screen.queryByText(warning)).toBeNull();
+});
+
+it("nested condition lists a wide table's columns only while their control is open", async () => {
+	const { controls } = nestedCard("(..Greater (..Name 'Column 7'))");
+	const wide = await controls();
+	wide.arguments[0].editor.choices[0].parameters[0].editor.choices.push(
+		...Array.from({ length: 150 }, (_, i) => ({
+			label: "Column " + i,
+			value: "(..Name 'Column " + i + "')",
+			parameters: [],
+		})),
+	);
+	fireEvent.click(screen.getByText("Load choices"));
+	const source =
+		await screen.findByLabelText<HTMLSelectElement>("count than source");
+	expect(source.selectedOptions[0]?.textContent).toBe("Column 7");
+	expect(source.options.length).toBe(2);
+	fireEvent.focus(source);
+	expect(source.options.length).toBe(151);
+	expect(source.selectedOptions[0]?.textContent).toBe("Column 7");
+	fireEvent.blur(source);
+	expect(source.options.length).toBe(2);
+});
+
+it("nested condition keeps another card's draft until it is applied or cancelled", async () => {
+	nestedCard("");
+	fireEvent.click(screen.getByText("Load choices"));
+	await screen.findByLabelText("count condition");
+	fireEvent.click(screen.getByRole("button", { name: "Add step from source" }));
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Take · from source" }),
+	);
+	const discard = await screen.findByRole<HTMLButtonElement>("button", {
+		name: /^Discard/,
+	});
+	expect(discard.disabled).toBe(false);
+	const [saved] = screen.getAllByLabelText("count condition");
+	if (!saved) throw Error("Missing condition");
+	fireEvent.change(saved, { target: { value: "..Greater" } });
+	expect(discard.disabled).toBe(true);
+	fireEvent.click(screen.getByLabelText("Cancel count"));
+	expect(discard.disabled).toBe(false);
 });

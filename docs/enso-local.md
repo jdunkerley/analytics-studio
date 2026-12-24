@@ -109,8 +109,9 @@ choose **products** for **right**. On the join card choose **+ → on**, select
 **filter** from the join, choose a column and use **+ → filter** to pick a
 condition such as **Greater**. Apply or cancel a condition before editing
 another argument. Escape also cancels it. **Other choices and expression**
-keeps the plain field available. Several join keys and more complex
-conditions still need an expression. On cards that were already open, use
+keeps the plain field available. Comparing with typed text, a date or a
+true or false value still needs an expression, for example
+`..Equal "Coffee"`. So do several join keys and combined conditions. On cards that were already open, use
 **Load choices** first.
 
 Choose **zip** from the output **+** on **trips**. Its card appears
