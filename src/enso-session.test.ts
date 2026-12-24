@@ -266,17 +266,45 @@ it("sends exactly the requests that the client sends without the adapter", async
 	]);
 	expect(sent(adapted, graphId)).toEqual(expected);
 });
-it("reports a conflict that only the server can see and keeps typed Code", async () => {
+it.each(["commit", "undo"] as const)(
+	"has to be reopened after a conflict that only the server can see (%s)",
+	async (write) => {
+		const { session, server } = await open();
+		await session.commit(request(session, rename("orders")));
+		const { graph } = session.read();
+		const seen: unknown[] = [];
+		session.subscribe(() => {
+			const { connection, pending } = session.read();
+			seen.push([connection, pending?.kind]);
+		});
+		server.conflict();
+		// The server refused it, so nothing was saved and the outcome is known.
+		const refused = {
+			status: "rejected",
+			message:
+				"Connection lost. Switch projects and reopen Enso tables from File.",
+		};
+		expect(
+			write === "commit"
+				? await session.commit(request(session, rename("other")))
+				: await session.undo(),
+		).toEqual(refused);
+		expect(seen).toEqual([
+			["open", write === "commit" ? "edit" : "history"],
+			["lost", undefined],
+		]);
+		expect(session.read().graph).toBe(graph);
+		expect(canEdit(session.read())).toBe(false);
+		const { length } = server.sent("commit");
+		expect(await session.commit(request(session, rename("other")))).toEqual(
+			refused,
+		);
+		expect(server.sent("commit")).toHaveLength(length);
+	},
+);
+it("reports a conflict in Code that only the server can see and keeps the text", async () => {
 	const { session, code, server } = await openCode();
-	const conflict = { status: "conflict", revision: 0 };
-	server.conflict();
-	expect(await session.commit(request(session, rename("orders")))).toEqual(
-		conflict,
-	);
-	expect(session.read().pending).toBeUndefined();
 	await session.commit(request(session, rename("orders")));
-	server.conflict();
-	expect(await session.undo()).toEqual({ status: "conflict", revision: 1 });
 	code.change(changed);
 	server.conflict();
 	expect(await code.submit()).toEqual({ status: "conflict", revision: 1 });
