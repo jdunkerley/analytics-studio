@@ -11,8 +11,8 @@ import type { CanvasNode } from "./workflow-canvas";
 
 /** The cards of a session, and what the canvas adds while the user works on them.
  * `locked` says that something on the canvas must not be interrupted. `focus` hears of a
- * new card that waits for its input or was refused. `fieldOpen` says that a name or
- * expression is open. */
+ * new card that waits for its input or was refused. `fieldOpen` says that a name, an
+ * expression or Bike's reconnect form is open. */
 export function useCalls(
 	confirmed: readonly CanvasNode[],
 	session: StudioSession,

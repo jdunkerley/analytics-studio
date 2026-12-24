@@ -651,10 +651,11 @@ Code is a draft or broken, while a file loads or a dialog applies an edit, and a
 connection is lost. On Enso this means that cards no longer fade in those states. The stale
 marking and, for a lost connection, the banner carry that information instead.
 
-While a name, expression or condition is open for editing, the others fade as before, and
-they stay faded until it closes. That includes the time when its own edit runs, after a
-refusal, and a connection that is lost meanwhile. Otherwise they would brighten and fade
-again with every edit.
+While a name, an expression, a condition or Bike's reconnect form is open for editing, the
+others fade as before, and they stay faded until it closes. For a name or expression that
+includes the time when its own edit runs, after a refusal, and a connection that is lost
+meanwhile. Otherwise they would brighten and fade again with every edit. A condition closes
+before its edit is sent, so they are at full strength by then.
 
 Row 13 in detail: it holds for names, expressions and arguments, and for the name of a call
 that waits for its input. The browser gives the field its focus back with the window. On
