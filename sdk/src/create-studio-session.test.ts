@@ -459,6 +459,33 @@ it("refuses steps that wait when the session closes, without waiting for the ans
 		expect(await step).toEqual({ status: "conflict", revision });
 	expect(back()).toEqual([1, 0]);
 });
+it("refuses steps behind one that the backend never answers when the session closes", async () => {
+	let answer = () => {};
+	let answered = 0;
+	const { session, back } = await undoneAroundCall((core) => ({
+		async redo() {
+			const result = await core.redo();
+			if (result.status !== "committed") return result;
+			if (answered++) return new Promise<never>(() => {});
+			await new Promise<void>((done) => {
+				answer = done;
+			});
+			return result;
+		},
+	}));
+	const steps = [session.redo(), session.redo()];
+	void session.redo();
+	const behind = [session.undo(), session.redo(), session.undo()];
+	await vi.waitFor(() => expect(back()).toEqual([1, 0]));
+	answer();
+	for (const step of steps) expect((await step).status).toBe("committed");
+	await vi.waitFor(() => expect(back()).toEqual([2, 1]));
+	session.close();
+	const { revision } = session.read().graph;
+	for (const step of behind)
+		expect(await step).toEqual({ status: "conflict", revision });
+	expect(back()).toEqual([2, 1]);
+});
 it("keeps that order when a redo has landed and its answer comes later", async () => {
 	let answer = () => {};
 	const { session, back } = await undoneAroundCall((core) => ({

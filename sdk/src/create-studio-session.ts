@@ -42,6 +42,10 @@ export function createStudioSession(core: SessionCore): StudioSession {
 	calls.connect();
 	const closed = () => state.connection === "closed";
 
+	let stopWaiting = () => {};
+	const ended = new Promise<void>((done) => {
+		stopWaiting = done;
+	});
 	/** The end of the last step that had to wait. */
 	let turn: Promise<void> | undefined;
 	/** Take a step at once, unless an earlier one still waits. Steps that wait run one after
@@ -53,16 +57,18 @@ export function createStudioSession(core: SessionCore): StudioSession {
 		// While a step forward is not known to be a redo, neither is what comes next.
 		const unclear = () =>
 			action === "redo" && !closed() ? calls.explained() : undefined;
-		if (!turn && !unclear()) return take(action, confirm);
 		const before = turn;
+		let wait = before ? undefined : unclear();
+		if (!before && !wait) return take(action, confirm);
 		let end = () => {};
 		const mine = new Promise<void>((done) => {
 			end = done;
 		});
 		turn = mine;
 		try {
-			await before;
-			for (let wait = unclear(); wait; wait = unclear()) await wait;
+			// The backend may never answer the step before, but closing ends every wait.
+			await Promise.race([before, ended]);
+			for (wait ??= unclear(); wait; wait = unclear()) await wait;
 			return await take(action, confirm);
 		} finally {
 			if (turn === mine) turn = undefined;
@@ -122,6 +128,7 @@ export function createStudioSession(core: SessionCore): StudioSession {
 		redo: () => step("redo", () => core.redo()),
 		close() {
 			if (closed()) return;
+			stopWaiting();
 			leave();
 			calls.close();
 			listeners.clear();
