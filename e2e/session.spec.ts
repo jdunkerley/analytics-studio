@@ -520,6 +520,12 @@ const interactions: readonly Interaction[] = [
 			await expect(desk.button("Rename again")).toBeEnabled();
 			await desk.button("Rename again").click();
 			await name.fill(taken);
+			await name.press("Enter");
+			await expect(desk.card("again").getByRole("alert")).toBeVisible();
+			await expect(name).toBeFocused();
+			await name.press("Escape");
+			await desk.button("Rename again").click();
+			await name.fill(taken);
 			// The refusal must not take the focus back, because that closes the menu.
 			await desk.page.getByLabel("File", { exact: true }).click();
 			await expect(desk.card("again").getByRole("alert")).toBeVisible();
@@ -778,12 +784,16 @@ const interactions: readonly Interaction[] = [
 					check(desk.asked).toHaveLength(before);
 				},
 			});
-			if ((await project.innerText()) !== opened) await desk.file(opened);
-			// Bike stays loaded behind the other project, with the field still open.
-			if (await name.count()) {
+			const left = (await project.innerText()) !== opened;
+			if (left) await desk.file(opened);
+			// Only Bike stays loaded behind another project, with the field still open.
+			if (left && studio.name !== "Bike")
+				await expect(desk.card(renamed)).toBeVisible();
+			else {
 				await expect(name).toHaveValue(taken);
 				await name.press("Escape");
 			}
+			await expect(name).toHaveCount(0);
 			await expect(desk.button(`Rename ${renamed}`)).toBeEnabled();
 
 			const { card, rejected } = studio.argument;
