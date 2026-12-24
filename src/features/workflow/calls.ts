@@ -257,7 +257,8 @@ export function useCalls(
 		void update({ ...c, submitAfterRefresh: false });
 	});
 	useEffect(() => {
-		if (!graph || blocked) return;
+		// A queued edit would interrupt a condition that is still being built.
+		if (!graph || blocked || editingCondition) return;
 		const ready = drafts.find(
 			(c) =>
 				c.submitAfterRefresh &&
@@ -267,7 +268,7 @@ export function useCalls(
 				(local || immediate || c.choiceGraph === graph),
 		);
 		if (ready) resume(ready);
-	}, [drafts, graph, blocked, local, immediate]);
+	}, [drafts, graph, blocked, editingCondition, local, immediate]);
 	function start(op: Choice) {
 		const id = crypto.randomUUID();
 		const { name, values } = startCall(

@@ -792,6 +792,7 @@ it.each([
 	"metadata pending",
 	"drag metadata",
 	"wire pending",
+	"condition staged",
 	"during mixed",
 	"during reuse",
 	"during typed reuse",
@@ -801,7 +802,8 @@ it.each([
 	"during widget focus",
 ])("handles delayed feed rediscovery: %s", async (scenario) => {
 	const wire = scenario === "wire pending";
-	const drag = wire || scenario === "drag metadata";
+	const staged = scenario === "condition staged";
+	const drag = wire || staged || scenario === "drag metadata";
 	const metadata = drag || scenario === "metadata pending";
 	let pendingRefresh = metadata || scenario === "unavailable once";
 	const focused = scenario === "during widget focus";
@@ -928,10 +930,15 @@ it.each([
 			// The canvas uses this state to block leaving during a wire write.
 			expect(calls().pending).toBe(true);
 		}
+		if (staged) act(() => calls().setEditingCondition("other card"));
 		pendingRefresh = false;
 		await act(async () =>
 			resolve({ kind: "components", components: [component] }),
 		);
+		if (staged) {
+			expect(commitGraphEdit).not.toHaveBeenCalled();
+			await act(async () => calls().setEditingCondition(undefined));
+		}
 		if (wire) {
 			expect(commitGraphEdit).not.toHaveBeenCalled();
 			await act(async () => calls().setWirePending(false));

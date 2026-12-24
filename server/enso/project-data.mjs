@@ -4,6 +4,14 @@ import { join } from "node:path";
 import { selectedFile } from "../../sdk/src/edits.ts";
 import { inputLimit, parseRecords, readCsv } from "../../src/import-table.ts";
 
+const reference = /enso_project\.data \/ "[a-f0-9-]{36}\.csv"/g;
+/** Which copies these sources can read. Code that builds a path may read any. */
+function readers(sources) {
+	const any = sources.some((s) =>
+		s.replace(reference, "").includes("enso_project"),
+	);
+	return (id) => any || sources.some((s) => s.includes(id));
+}
 export async function projectData(project, saved = []) {
 	const dir = join(project, "data");
 	const files = new Map();
@@ -77,12 +85,9 @@ export async function projectData(project, saved = []) {
 				throw Error("Choose a UTF-8 CSV file up to 5 MiB.");
 			parseRecords(await readCsv(new File([bytes], name)), "csv");
 			if (!fits(bytes.length) && retained) {
+				const reads = readers(retained);
 				for (const [expression, f] of files) {
-					if (
-						cleanupFailed.has(f.id) ||
-						retained.some((source) => source.includes(f.id))
-					)
-						continue;
+					if (cleanupFailed.has(f.id) || reads(f.id)) continue;
 					await remove(f.id);
 					files.delete(expression);
 					displaced.set(expression, f);
@@ -99,12 +104,14 @@ export async function projectData(project, saved = []) {
 			return files.get(expression)?.name;
 		},
 		snapshot(source) {
-			return [...files.values()].filter((f) => source.includes(f.id));
+			const reads = readers([source]);
+			return [...files.values()].filter((f) => reads(f.id));
 		},
 		get needsRestore() {
 			return displaced.size > 0;
 		},
 		async prune(history) {
+			const reads = readers(history);
 			let failure;
 			for (const id of partial.keys()) {
 				try {
@@ -115,7 +122,7 @@ export async function projectData(project, saved = []) {
 				}
 			}
 			for (const [expression, file] of files) {
-				if (history.some((source) => source.includes(file.id))) continue;
+				if (reads(file.id)) continue;
 				try {
 					await remove(file.id);
 				} catch (error) {
@@ -127,7 +134,7 @@ export async function projectData(project, saved = []) {
 				files.delete(expression);
 			}
 			for (const [expression, file] of displaced) {
-				if (history.some((source) => source.includes(file.id))) {
+				if (reads(file.id)) {
 					if (failure) throw failure;
 					if (!fits(file.bytes.length))
 						throw Error("Cannot restore CSV history.");

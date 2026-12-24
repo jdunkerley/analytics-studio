@@ -272,3 +272,30 @@ test("a selected file only fills the supported argument that asked for it", asyn
 		"Could not copy the CSV into this project.",
 	);
 });
+
+test("code that works out a file's path keeps every copy", async (t) => {
+	const files = await data.projectData(await directory(t));
+	const used = await files.add(name, bytes);
+	const other = await files.add(name, bytes);
+	const count = (source) => files.snapshot(source).length;
+	assert.equal(count("orders = Data.read " + used), 1);
+	assert.equal(count("both = [" + used + ", " + other + "]"), 2);
+	for (const source of [
+		"orders = Data.read (enso_project.data / file_name)",
+		"all = enso_project.data.list",
+		"one = Data.read " + used + "\nall = Data.list enso_project.root",
+	]) {
+		assert.equal(count(source), 2, source);
+		await files.prune([source]);
+		assert.equal(files.label(other), name, source);
+	}
+	// Room is never made by removing a copy that such code may read.
+	for (let i = 0; i < 62; i++) await files.add(name, bytes);
+	await assert.rejects(
+		files.add(name, bytes, ["all = enso_project.data.list"]),
+		/full/,
+	);
+	await files.prune([used]);
+	assert.equal(files.label(other), undefined);
+	assert.equal(files.label(used), name);
+});

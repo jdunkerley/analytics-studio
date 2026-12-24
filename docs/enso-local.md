@@ -100,7 +100,8 @@ through **File** in the same tab restores them while that server runs. You
 cannot get them back after the server restarts or the tab closes, so keep
 your originals. The server can hold them in memory until it stops, even
 after the tab closes. A chosen file needs the sample's wildcard
-`Standard.Base` import.
+`Standard.Base` import. Code that works out a path from `enso_project`
+keeps every copy in the project, because Studio cannot tell which it reads.
 
 To start without the sample, choose **File → Blank Enso project**. It opens
 with no cards and keeps its history and CSV copies separate from **Enso
