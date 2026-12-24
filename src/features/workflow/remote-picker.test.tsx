@@ -2906,6 +2906,18 @@ it("nested condition can still be cancelled when its card loses its method", asy
 	});
 	expect(screen.queryByLabelText("count condition")).toBeNull();
 	expect(add().disabled).toBe(true);
+	// The method can come back, and with it the unfinished condition.
+	update(current);
+	expect(
+		screen.getByLabelText<HTMLSelectElement>("count condition").value,
+	).toBe("..Greater");
+	update({
+		...current,
+		graph: {
+			...current.graph,
+			nodes: current.graph.nodes.map((n) => ({ ...n, parameters: undefined })),
+		},
+	});
 	fireEvent.click(screen.getByRole("button", { name: "Cancel count" }));
 	expect(add().disabled).toBe(false);
 });
@@ -2962,4 +2974,24 @@ it("nested condition keeps another card's draft until it is applied or cancelled
 	expect(discard.disabled).toBe(true);
 	fireEvent.click(screen.getByLabelText("Cancel count"));
 	expect(discard.disabled).toBe(false);
+});
+
+it("nested condition does not claim to replace a condition it can show when a refresh fails", async () => {
+	const { controls, refresh } = nestedCard("(..Greater 10)");
+	fireEvent.click(screen.getByText("Load choices"));
+	fireEvent.change(await screen.findByLabelText("count than"), {
+		target: { value: "12" },
+	});
+	controls.mockResolvedValue({
+		kind: "controls",
+		arguments: [{ name: "count", editor: null, message: "Engine busy" }],
+	});
+	await refresh("2");
+	expect(screen.getByText(/Engine busy/)).toBeTruthy();
+	expect(screen.getByLabelText<HTMLInputElement>("count than").value).toBe(
+		"12",
+	);
+	expect(
+		screen.queryByText("Applying replaces the current expression."),
+	).toBeNull();
 });

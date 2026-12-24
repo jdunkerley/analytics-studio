@@ -685,3 +685,32 @@ test("nested operands reject hidden references and invalid syntax before offerin
 			["'SKU'", "(..Name 'Units')"],
 		);
 });
+
+test("a condition list too long to send explains itself on the card", async () => {
+	const { decodeCallWidgets } = await import("./widgets.mjs");
+	const columns = {
+		constructor: "Single_Choice",
+		values: Array.from({ length: 40000 }, (_, i) => ({
+			label: "Column number " + i,
+			value: "'Column number " + i + "'",
+			parameters: [],
+		})),
+	};
+	const item = {
+		constructor: "Single_Choice",
+		values: [
+			{ label: "Equals", value: "..Equals", parameters: [["left", columns]] },
+		],
+	};
+	const [field] = await decodeCallWidgets(
+		[
+			[
+				"on",
+				{ constructor: "Vector_Editor", item_default: "", item_editor: item },
+			],
+		],
+		{ arguments: [{ label: "on", editor: "other" }] },
+	);
+	assert.equal(field.editor, null);
+	assert.match(field.message, /too many choices/i);
+});
