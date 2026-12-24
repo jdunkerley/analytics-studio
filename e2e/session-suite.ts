@@ -9,7 +9,7 @@ export interface Difference {
 	readonly interaction: number;
 	/** What the project does now. The suite checks this too. */
 	readonly today: string;
-	/** Row of "Visible differences" in the session spec. */
+	/** Row of "Visible differences" in the session spec, if it has one. */
 	readonly row?: number;
 	/** The slice that removes the difference and its entry here. */
 	readonly slice: number;
@@ -51,8 +51,9 @@ export function judge(
 			() => undefined,
 			(error: unknown) => ({ error }),
 		);
-		// The page has settled by now, so the approved behaviour gets no time to arrive.
-		const gone = await approved(expect.configure({ timeout: 250 })).then(
+		// `today` has to wait for whatever was sent, because a slow reply can still change
+		// what it saw. This only covers rendering and small delays after that.
+		const gone = await approved(expect.configure({ timeout: 1000 })).then(
 			() => true,
 			() => false,
 		);

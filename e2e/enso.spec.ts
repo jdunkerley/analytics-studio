@@ -1,6 +1,7 @@
 import { writeFile } from "node:fs/promises";
-import { expect, type Page, test } from "@playwright/test";
-import { withEnsoCleanup } from "./enso-cleanup";
+import { expect, type Page } from "@playwright/test";
+import { engine as editing } from "./engine";
+import { test } from "./enso-cleanup";
 import { editAction } from "./menus";
 
 async function duringWrite(
@@ -29,16 +30,12 @@ async function duringWrite(
 		release();
 	}
 }
-const editing =
-	process.env.STUDIO_ENSO_EDIT === "1" &&
-	!!process.env.ENSO_BIN &&
-	!!process.env.ENSO_IDE_ROOT;
 test("live editing keeps member links, source, previews and history together", async ({
 	page,
 }) => {
 	test.skip(!editing, "Requires the opt-in Enso development server");
 	test.setTimeout(300000);
-	await withEnsoCleanup(page, editLiveProject);
+	await editLiveProject(page);
 });
 async function editLiveProject(page: Page) {
 	const button = (name: string) =>
@@ -318,7 +315,7 @@ test("live project opens in the shared Studio workspace", async ({ page }) => {
 		"Requires ENSO_BIN and ENSO_IDE_ROOT",
 	);
 	test.setTimeout(270000);
-	await withEnsoCleanup(page, restrictedProject);
+	await restrictedProject(page);
 });
 async function restrictedProject(page: Page) {
 	await page.goto("/");
@@ -663,7 +660,7 @@ test("live editing functions with feeds and optional arguments", async ({
 }) => {
 	test.skip(!editing);
 	test.setTimeout(210000);
-	await withEnsoCleanup(page, editLiveWires);
+	await editLiveWires(page);
 });
 async function editLiveWires(page: Page) {
 	page.on("dialog", (d) => d.accept());
@@ -890,7 +887,7 @@ test("browse public sources beyond imports without running an edit", async ({
 }) => {
 	test.skip(!editing, "Requires the Enso development server's source picker");
 	test.setTimeout(150000);
-	await withEnsoCleanup(page, browseSources);
+	await browseSources(page);
 });
 async function browseSources(page: Page) {
 	const button = (name: string) =>
@@ -952,7 +949,7 @@ test("live editing uses exported module and type sources from Add source", async
 }) => {
 	test.skip(!editing);
 	test.setTimeout(200000);
-	await withEnsoCleanup(page, addExportedSources);
+	await addExportedSources(page);
 });
 async function addExportedSources(page: Page) {
 	page.on("dialog", (d) => d.accept());
@@ -1063,7 +1060,7 @@ test("live editing retains CSV copies across replacement, history and reopen", a
 }) => {
 	test.skip(!editing);
 	test.setTimeout(190000);
-	await withEnsoCleanup(page, retainCsvCopies);
+	await retainCsvCopies(page);
 });
 async function retainCsvCopies(page: Page) {
 	page.on("dialog", (d) => d.accept());
@@ -1135,7 +1132,7 @@ test("live editing joins and filters two CSVs using discovered controls", async 
 }) => {
 	test.skip(!editing);
 	test.setTimeout(240000);
-	await withEnsoCleanup(page, joinAndFilter);
+	await joinAndFilter(page);
 });
 async function joinAndFilter(page: Page) {
 	page.setDefaultTimeout(12000);

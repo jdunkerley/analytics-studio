@@ -28,6 +28,13 @@ export interface Studio {
 		/** Check the card's result for a value. */
 		shows?(desk: Desk, value: string): Promise<void>;
 	};
+	/** A component with a required input that nothing fills in. */
+	readonly call?: {
+		readonly component: Component;
+		readonly input: string;
+		/** What the result contains once the table itself is that input. */
+		readonly result: string;
+	};
 	readonly optional?: {
 		readonly component: Component;
 		readonly argument: string;
@@ -57,10 +64,12 @@ export interface Studio {
 	/** A card in `full` and what its result contains. */
 	readonly inspect: { readonly card: string; readonly result: string };
 }
-interface Component {
+export interface Component {
 	readonly choice: string;
 	readonly search: string;
 	readonly card: string;
+	/** The input that takes the output it is added to. `table` if omitted. */
+	readonly input?: string;
 	readonly fill?: { readonly field: RegExp; readonly value: string };
 }
 export interface Input {
@@ -76,10 +85,21 @@ export class Desk {
 	/** Every confirmation shown, and the answer to the next ones. */
 	readonly asked: string[] = [];
 	accept = true;
+	/** Requests to a local server, as the page sends them. Other projects send none. */
+	readonly sent: { readonly method: string; readonly context?: string }[] = [];
 	constructor(
 		readonly page: Page,
 		readonly expect: typeof Expect,
 	) {
+		page.on("request", (request) => {
+			const [, method] = /\/api\/studio\/(\w+)$/.exec(request.url()) ?? [];
+			if (!method) return;
+			const context =
+				method === "discover"
+					? request.postDataJSON()?.context?.kind
+					: undefined;
+			this.sent.push({ method, context });
+		});
 		page.on("dialog", async (dialog) => {
 			this.asked.push(dialog.message());
 			if (this.accept) await dialog.accept();
@@ -96,11 +116,29 @@ export class Desk {
 		return this.page.getByRole("button", { name, exact: true });
 	}
 	/** A component in the open picker. An engine can offer the same name twice. */
-	choice(name: string, from?: string) {
-		const label = from ? `${name} · from ${from}` : name;
+	choice({ choice }: Component, from?: string) {
+		const label = from ? `${choice} · from ${from}` : choice;
 		return this.dialog
 			.getByRole("button", { name: label, exact: true })
 			.first();
+	}
+	/** Search in the open picker, which starts with a few suggestions, and choose. */
+	async choose(component: Component, from?: string) {
+		await this.page.getByRole("searchbox").fill(component.search);
+		await this.choice(component, from).click();
+		await this.expect(this.dialog).toHaveCount(0);
+	}
+	/** Hold back what a server offers in the picker until the result is called. */
+	async holdDiscovery() {
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		await this.page.route("**/api/studio/discover", async (route) => {
+			await held;
+			await route.fallback();
+		});
+		return release;
 	}
 	card(name: string) {
 		return this.page.getByRole("article", { name, exact: true });
@@ -416,8 +454,13 @@ export const enso: Studio = {
 	})),
 	table: "trips",
 	components: [
-		{ choice: "row_count", search: "row_count", card: "row_count" },
-		{ choice: "take", search: "take", card: "take" },
+		{
+			choice: "row_count",
+			search: "row_count",
+			card: "row_count",
+			input: "self",
+		},
+		{ choice: "take", search: "take", card: "take", input: "self" },
 	],
 	argument: {
 		card: "rest",
@@ -429,6 +472,11 @@ export const enso: Studio = {
 		// Four rows, less those dropped, below a heading.
 		shows: (desk, value) =>
 			desk.expect(desk.card("rest").getByRole("row")).toHaveCount(5 - +value),
+	},
+	call: {
+		component: { choice: "zip", search: "zip", card: "zip" },
+		input: "right",
+		result: "Right Station",
 	},
 	optional: {
 		component: { choice: "take", search: "take", card: "take" },
@@ -450,7 +498,7 @@ export const enso: Studio = {
 	inspect: { card: "trips", result: "4 rows" },
 };
 
-/** Answer the page's requests with the test double. */
+/** Answer the page's requests with the test double. The page closes the project. */
 export async function serveDouble(page: Page) {
 	const server = ensoDouble({ source: tripsSource });
 	await page.route("**/api/studio/*", async (route) => {
@@ -474,5 +522,4 @@ export async function serveDouble(page: Page) {
 			// The page can cancel a query, or close, before its answer arrives.
 			.catch(() => {});
 	});
-	return server;
 }

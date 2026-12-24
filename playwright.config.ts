@@ -1,9 +1,6 @@
 import { defineConfig } from "@playwright/test";
+import { engine as editing } from "./e2e/engine";
 
-const editing =
-	process.env.STUDIO_ENSO_EDIT === "1" &&
-	!!process.env.ENSO_BIN &&
-	!!process.env.ENSO_IDE_ROOT;
 const local = (port: number) => `http://127.0.0.1:${port}`;
 const preview = (port: number) =>
 	`pnpm preview --host 127.0.0.1 --port ${port} --strictPort`;
@@ -15,6 +12,8 @@ const client = /@enso-double/;
 export default defineConfig({
 	testDir: "./e2e",
 	forbidOnly: !!process.env.CI,
+	// The server gives its Enso project to one page at a time and refuses the others.
+	workers: editing ? 1 : undefined,
 	projects: editing
 		? [
 				{

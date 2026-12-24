@@ -42,6 +42,30 @@ test("a difference that is gone fails until its entry is removed", async () => {
 		behaves("focus", { ...focus("new card"), today: async () => {} }),
 	).rejects.toThrow(/Remove "focus" for Bike/);
 });
+test("a difference that goes away slowly is still noticed", async () => {
+	const start = Date.now();
+	const value = (after: number) => () =>
+		Date.now() - start < after ? "sent" : "new card";
+	// Rendering can lag behind what today's check saw.
+	const { behaves } = bike([listed]);
+	await expect(
+		behaves("focus", {
+			approved: (check) => check.poll(value(400)).toBe("new card"),
+			today: (check) => check.poll(value(400)).toBe("sent"),
+		}),
+	).rejects.toThrow(/Remove "focus" for Bike/);
+	// A reply can take longer than any window, so today's check has to wait for it.
+	const slow = judge("Bike", 1, [listed], expect.configure({ timeout: 4000 }));
+	await expect(
+		slow.behaves("focus", {
+			approved: (check) => check.poll(value(2500)).toBe("new card"),
+			today: async (check) => {
+				await check.poll(value(2500)).not.toBe("sent");
+				check(value(2500)()).toBe("Add source");
+			},
+		}),
+	).rejects.toThrow(/Remove "focus" for Bike/);
+});
 test("an entry that its interaction never checks fails", () => {
 	expect(bike([listed]).finish).toThrow(/never checked "focus"/);
 	expect(judge("Enso", 1, [listed], expect).finish).not.toThrow();
