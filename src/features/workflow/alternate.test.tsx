@@ -282,6 +282,9 @@ it.each(["success", "failure"])(
 		}
 		const discarded = await submit("300");
 		act(() => session.discard());
+		// The field was disabled meanwhile. jsdom takes the focus from it in the next frame, as
+		// browsers do, so a user has to go back to it first.
+		await user.click(discarded);
 		await user.keyboard("{Enter}");
 		// The workflow has moved on, so the text stays and the edit starts again.
 		expect(screen.getByRole("alert").textContent).toContain("Workflow changed");
