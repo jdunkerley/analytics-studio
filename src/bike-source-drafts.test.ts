@@ -317,7 +317,7 @@ it("can submit or discard Code that the engine evaluated on its own", async () =
 	expect(session.read().draft).toBeUndefined();
 	expect(canEdit(session.read())).toBe(true);
 });
-it("can discard a legacy card edit that waits for renames to be confirmed", async () => {
+function legacy() {
 	const { snapshot } = bikeEngine(swapped).engine.read();
 	const engine = new WorkflowSession(snapshot, {
 		graph: (s) => bikeGraph("bike", s),
@@ -330,7 +330,10 @@ it("can discard a legacy card edit that waits for renames to be confirmed", asyn
 		evaluate: async (source) => bikeSnapshot(source),
 		close() {},
 	});
-	const session = sourceSession(engine);
+	return { engine, session: sourceSession(engine) };
+}
+it("can discard a legacy card edit that waits for renames to be confirmed", async () => {
+	const { engine, session } = legacy();
 	await engine.change({ id: "minimum", name: "higher" });
 	expect(session.read().pending).toBeUndefined();
 	expect(session.read().draft).toMatchObject({
@@ -340,4 +343,15 @@ it("can discard a legacy card edit that waits for renames to be confirmed", asyn
 	session.source?.discard();
 	expect(canEdit(session.read())).toBe(true);
 	expect(session.read().document?.source).toBe(swapped);
+});
+it("stops showing a legacy card edit as pending when text was typed meanwhile", async () => {
+	const { engine, session } = legacy();
+	const edit = engine.change({ id: "minimum", name: "higher" });
+	session.source?.change("minimum = 5");
+	expect(session.read().pending?.kind).toBe("edit");
+	await edit;
+	expect(session.read().pending).toBeUndefined();
+	expect(session.read().draft?.source).toBe("minimum = 5");
+	session.source?.discard();
+	expect(canEdit(session.read())).toBe(true);
 });

@@ -25,7 +25,8 @@ used at the moment. Never test which backend supplied a session.
   the same document can be edited again. `source` holds Code as a draft:
   `change` never runs it, `submit` evaluates and commits it, and a `confirm`
   result lists names that move between steps. Submit again with
-  `confirmRenames` to accept them.
+  `confirmRenames` to accept them. Code evaluated directly on the engine
+  appears as a draft that you can submit or discard.
 - `readOnlySession(graphId, snapshot)` presents an evaluated snapshot. List
   steps in dependency order and pass a fresh graph ID for each session. It
   throws if a wire refers to a missing or later step.
@@ -36,9 +37,10 @@ to sessions. To check an adapter, call `readingContract` and
 tests. The functions that open a session may be asynchronous. A fixture must
 open with empty history, and the suite closes its session. Supply `batch`
 only if the backend accepts several commands in one edit, `hold` if its
-writes wait, and `released` if it holds something to release. Rules without
+writes wait, `code` if it can also abandon Code that is already running, and
+`released` if it holds something to release. Rules without
 their hook are reported as skipped. This entry point
-imports Vitest, so never import it from application code.
+imports Vitest. Lint rejects it in features and routes outside tests.
 
 # Graph snapshots
 

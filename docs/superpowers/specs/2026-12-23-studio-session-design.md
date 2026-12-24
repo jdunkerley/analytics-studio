@@ -396,7 +396,11 @@ The contract suite checks each rule against every adapter.
 7. **Results.** `results` always matches `graph.revision`, or is absent.
    A malformed result set is absent and never throws from `read`.
 8. **Late replies.** A reply for a superseded, discarded or closed request
-   never changes state.
+   never changes state, and its log never appears later. The exception is a
+   backend that cannot abandon Code it has started, as Enso cannot. Its
+   confirmed outcome is still published after a supersede or discard, because
+   the project really did change. Newer text stays as a draft. A fixture
+   supplies `code` only if its backend can abandon running Code.
 9. **Observers.** A throwing subscriber cannot stop a commit or starve
    other subscribers.
 10. **Close.** `close` is idempotent, ends notifications and releases the
@@ -630,6 +634,19 @@ graph. Bike supplies only its literals, argument cards and history.
 so it should move into the adapter when the editor starts using it rather
 than exist twice.
 
+Until slice 9 the editor can still write to the engine directly. The session
+shows Code that the engine evaluated on its own as an editable draft, which
+can be submitted or discarded.
+
+Known limits, unchanged for now:
+
+- Submitting the same text again while its first run is outstanding, after
+  typing something else in between, answers `superseded` to the newest call.
+  The first call then commits that text.
+- A revision is announced once per backend change. If a subscriber of the
+  session itself commits during a notification, subscribers after it hear
+  the newest state twice. `notifySubscribers` already behaved this way.
+
 ### 3. Enso adapter and test double
 
 Depends on 1.
@@ -641,6 +658,11 @@ Depends on 1.
 
 Decide here whether `consent.authorized` belongs in `SessionState`, so that
 granting consent notifies subscribers.
+
+Move the draft half of rule 2 into the shared suite through an optional
+fixture hook, so that both Code backends prove that a draft blocks graph
+edits. Test Enso's outcome for superseded and discarded Code in its own
+tests, following the exception in rule 8.
 
 ### 4. Interaction suite on today's UI
 
