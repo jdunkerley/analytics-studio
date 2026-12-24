@@ -256,7 +256,8 @@ it("keeps the typed card value for an in-place retry after evaluation fails", as
 	);
 	await user.keyboard("{Enter}");
 	expect(input.disabled).toBe(true);
-	// jsdom keeps focus when Chrome would blur a disabled field.
+	// Browsers take the focus from a disabled field in their next frame, and so does jsdom.
+	// Do it here, so that the test does not depend on when that frame comes.
 	input.blur();
 	await act(async () => fail(Error("Query failed again")));
 	expect(document.activeElement).toBe(input);
