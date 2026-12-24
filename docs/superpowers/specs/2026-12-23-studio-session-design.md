@@ -660,7 +660,7 @@ entry. A build-time variable, `STUDIO_ENSO_CLIENT=1`, includes the entry
 without the server plugin. A second Playwright project builds with it into
 a separate directory and answers `/api/studio` with `page.route`. The test
 double lives in test code only, is never imported by the app, and reuses
-the shared wire planner and result validation. The ordinary build is
+the server's routes, discovery and wire planner. The ordinary build is
 unchanged. A test asserts that it still has no Enso entry.
 
 **Real Enso.** A double can drift from the server, so slices that touch Enso
@@ -669,7 +669,7 @@ comes before the interaction suite and follows its own
 [merge gate](#3-enso-adapter-and-test-double). From slice 4 the interaction
 suite also runs against the real engine when `ENSO_BIN`, `ENSO_IDE_ROOT` and
 `STUDIO_ENSO_EDIT` are set. Slices 5 to 12 need that run and the existing
-live scenarios.
+live scenarios. [Local Enso projects](../../enso-local.md) gives the command.
 
 Existing browser tests stay. A test changes only where the table of visible
 differences says so, and the PR names it.
@@ -892,6 +892,47 @@ Evidence from 24 December 2026, on 24ae47c after merging `main`, with engine
 
 Depends on 3. Adds the CI build and the suite before the canvas changes.
 
+Skips and known differences are lists at the top of `e2e/session.spec.ts`. The
+suite checks today's behaviour of each listed difference and that the approved
+one does not hold yet, so the slice that changes it has to remove the entry.
+
+| Interaction | Project          | Difference today                             | Row | Slice |
+| ----------- | ---------------- | -------------------------------------------- | --- | ----- |
+| 1, 2        | Bike             | A **+** button has the focus after adding    | 1   | 7     |
+| 4, 10       | Enso             | Results look current during an edit and undo | 6   | 6     |
+| 7           | Enso             | Inputs are not highlighted during a drag     | 5   | 7     |
+| 9           | Enso             | A name needs Enter                           | 11  | 6     |
+| 12          | Bike             | **Remove** with a dialog, not **Bypass**     | 2   | 8     |
+| 12          | Bike, Structured | The wire's button has its old name           | 3   | 8     |
+| 12          | Structured       | The card menu is a dialog                    | 4   | 8     |
+| 13          | Bike             | Live status is in the header                 | 7   | 9     |
+| 13          | Bike, Enso       | The Inspector does not label stale results   | 8   | 9     |
+| 14          | Structured       | There is no Inspector                        | 9   | 10    |
+
+What today's UI showed that the list of interactions did not say:
+
+- Bike undoes by restoring an earlier result without running anything, so row 6
+  has nothing to mark there. The suite checks undo only on Enso.
+- No interaction covers row 10, or the expression half of row 11. Slices 9 and 6
+  add those checks when they change the behaviour.
+- Interaction 15 leaves a rejected value on a card, because that asks before
+  switching on every project. Other unsaved work does not. A refused name on
+  Structured is dropped without a question. On Bike the first attempt to switch
+  away from one does nothing. A broken Code draft on Bike does not ask either, but
+  it survives, because Bike stays loaded behind the other project, and
+  `e2e/filter.spec.ts` expects that. Slice 10 must decide what "one guard" in
+  [Failure handling](#failure-handling) changes here.
+- On Enso the picker opens before its components arrive, and then moves the focus
+  to search. An Enter meant for **Connect to an input…** can add a component
+  instead. Slice 7 must keep the focus where the user put it.
+- The double offers no live argument choices and stores no files, so the card
+  controls for those stay covered by `e2e/enso.spec.ts` alone.
+
+All of it runs in the existing CI job. Measured locally with the two workers that
+CI uses, `pnpm e2e` went from 72 and 70 seconds to 101 and 105, for 47 more tests
+and a second build. The whole job took under three minutes in CI before this, so
+it stays well within its 15-minute limit.
+
 - [ ] All three projects run in CI through the File menu.
 - [ ] Each failing interaction is recorded as a known difference that maps
       to a row in the table above or to a later slice.
@@ -943,7 +984,8 @@ every later edit would conflict too.
 
 - [ ] Rename, expression, undo, redo and delete use one path.
 - [ ] `step-edit.tsx` has no property tests.
-- [ ] Rows 6 and 11 of the table hold on all three.
+- [ ] Rows 6 and 11 of the table hold on all three. The interaction suite also
+      checks expressions for row 11.
 - [ ] A host that opens a session closes it in effect cleanup.
 
 ### 7. Pickers and wires
@@ -998,7 +1040,7 @@ whatever `state.draft` holds, with its diagnostic.
       in-memory backend that commits failed evaluations.
 - [ ] The call that confirms reused names carries the mapping it approves, and a
       different mapping asks again.
-- [ ] Rows 7, 8 and 10 hold.
+- [ ] Rows 7, 8 and 10 hold. The interaction suite also checks row 10.
 
 ### 10. One host
 
@@ -1068,7 +1110,8 @@ On merged `main`, from the normal Studio entry point:
   gesture. The server answers from memory. If a real-engine run shows
   delay, inputs remain usable while the query is outstanding.
 - **CI time.** A second production build and suite are added to a job with
-  a 15-minute limit. Slice 4 records the measured time.
+  a 15-minute limit. [Slice 4](#4-interaction-suite-on-todays-ui) records the
+  measured time.
 
 ## Room for later work
 
