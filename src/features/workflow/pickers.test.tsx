@@ -139,8 +139,10 @@ function Canvas({ session, engine }: Project) {
 // jsdom has neither dialogs, pointer capture nor layout.
 beforeEach(() => {
 	const { showModal, close } = HTMLDialogElement.prototype;
+	const before = new WeakMap<HTMLDialogElement, Element | null>();
 	Object.assign(HTMLDialogElement.prototype, {
 		showModal(this: HTMLDialogElement) {
+			before.set(this, document.activeElement);
 			this.open = true;
 			// Chrome focuses the first control that is there.
 			this.querySelector<HTMLElement>("button,input")?.focus();
@@ -148,6 +150,9 @@ beforeEach(() => {
 		close(this: HTMLDialogElement) {
 			if (!this.open) return;
 			this.open = false;
+			// The focus goes back at once, unless that control cannot take it any more.
+			(document.activeElement as HTMLElement).blur();
+			(before.get(this) as HTMLElement | null)?.focus();
 			// The event arrives later, as its own task. An answer can overtake it.
 			setTimeout(() => fireEvent(this, new Event("close")), 20);
 		},
@@ -397,6 +402,45 @@ describe.each(cases)("%s", (name, project) => {
 		expect(document.querySelector(".connection-drag")).toBeNull();
 		expect(screen.getByRole("alert").textContent).toBe("Not today.");
 	});
+	it.each(["the keyboard", "a drag"])(
+		"returns to the output after connecting it by %s",
+		async (how) => {
+			const { session } = await show(project);
+			const { revision } = session.read().graph;
+			const { from, to } = project.wire;
+			const output = button(`Add step from ${from}`);
+			output.focus();
+			if (how === "a drag") await (await drag(from, () => port(to))).drop();
+			else {
+				fireEvent.click(output);
+				await settle();
+				fireEvent.click(button(/^Connect .* to an input…$/));
+				await settle();
+			}
+			const choice = RegExp(`^Connect · .*${to[0]}.${to[1]}`);
+			await act(async () => fireEvent.click(button(choice)));
+			await waitFor(() =>
+				expect(session.read().graph.revision).toBeGreaterThan(revision),
+			);
+			await settle();
+			expect(screen.queryByRole("dialog")).toBeNull();
+			expect(document.activeElement).toBe(output);
+		},
+	);
+	it("returns to the output when Escape closes its connections", async () => {
+		await show(project);
+		const output = button(`Add step from ${project.wire.from}`);
+		output.focus();
+		fireEvent.click(output);
+		await settle();
+		fireEvent.click(button(/^Connect .* to an input…$/));
+		await settle();
+		const menu = screen.getByRole<HTMLDialogElement>("dialog");
+		fireEvent(menu, new Event("cancel", { cancelable: true }));
+		act(() => menu.close());
+		await settle();
+		expect(document.activeElement).toBe(output);
+	});
 	it("keeps the focus on Connect when components arrive after the picker was shown", async () => {
 		const { session } = await show(project);
 		const { release } = gate(session);
@@ -591,6 +635,7 @@ it("offers no more sources on Bike once every slot is used", async () => {
 it("keeps the wire menu open with the reason when Bike cannot run the change", async () => {
 	const { session, hold } = openBike();
 	render(<Canvas session={session} />);
+	button("Add step from stations").focus();
 	const { drop } = await drag("stations", () => port(["total", "table"]));
 	await drop();
 	const { fail } = hold();
@@ -602,4 +647,7 @@ it("keeps the wire menu open with the reason when Bike cannot run the change", a
 	await act(async () => fail());
 	await settle();
 	expect(screen.getByRole("dialog").textContent).toContain("Query failed.");
+	fireEvent.click(button("Cancel"));
+	await settle();
+	expect(document.activeElement).toBe(button("Add step from stations"));
 });

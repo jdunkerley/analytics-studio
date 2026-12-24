@@ -20,6 +20,7 @@ import { Calls } from "./calls";
 import { CardForm } from "./card-form";
 import { request } from "./graph-edit";
 import { useStudio } from "./studio";
+import { nothingFocused } from "./window-focus";
 
 type Choice = {
 	target: PortRef;
@@ -156,7 +157,8 @@ export function Outputs({
 	const add = useRef<HTMLButtonElement>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
 	const gesture = useRef<Gesture | null>(null);
-	const focusAfterSwap = useRef(false);
+	/** What the menu did before it closed. */
+	const done = useRef<"connected" | "swapped" | undefined>(undefined);
 	const suppress = useRef(false);
 	const [line, draw] = useState<Line>();
 	// Whether the menu offers to swap two inputs or to connect one.
@@ -211,10 +213,12 @@ export function Outputs({
 				dialog.current
 					.querySelector<HTMLButtonElement>(".connection-option:enabled")
 					?.focus();
-		} else if (focusAfterSwap.current) {
-			focusAfterSwap.current = false;
-			add.current?.focus();
+			return;
 		}
+		// The browser returns the focus as the menu closes, but this button is disabled then.
+		if (done.current === "swapped" || (done.current && nothingFocused()))
+			add.current?.focus();
+		done.current = undefined;
 	}, [menu]);
 	const closeMenu = useCallback(() => {
 		// The dialog says that it has closed in a later task. An answer can come before it.
@@ -543,7 +547,7 @@ export function Outputs({
 												);
 											const problem = editProblem(await session.commit(edit));
 											if (problem) throw Error(problem);
-											focusAfterSwap.current = swapping;
+											done.current = swapping ? "swapped" : "connected";
 											closeMenu();
 										} catch (reason) {
 											report(

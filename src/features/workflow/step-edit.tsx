@@ -9,7 +9,7 @@ import { Calls } from "./calls";
 import { CardForm } from "./card-form";
 import { useStudio } from "./studio";
 import { reference, tokens, tone } from "./syntax";
-import { windowLeft } from "./window-focus";
+import { nothingFocused, windowLeft } from "./window-focus";
 
 type Field =
 	| { readonly field: "name"; readonly step: Pick<Step, "id" | "name"> }
@@ -50,7 +50,7 @@ export function StepEdit({
 		setError("");
 		setOpen(false);
 		requestAnimationFrame(() => {
-			if (document.activeElement === document.body) trigger.current?.focus();
+			if (nothingFocused()) trigger.current?.focus();
 		});
 	}
 	useLayoutEffect(() => {
@@ -63,7 +63,7 @@ export function StepEdit({
 	useLayoutEffect(() => {
 		if (!error || pending) return;
 		const refocus = () => {
-			if (document.activeElement === document.body) input.current?.focus();
+			if (nothingFocused()) input.current?.focus();
 		};
 		if (!leaving.current) return refocus();
 		// A local project can refuse before the control that the user chose has the focus.

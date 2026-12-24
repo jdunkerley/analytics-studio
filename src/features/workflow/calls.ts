@@ -7,6 +7,7 @@ import {
 } from "@analytics-studio/sdk";
 import { createContext, useLayoutEffect, useRef, useState } from "react";
 import { useStudio } from "./studio";
+import { nothingFocused } from "./window-focus";
 import type { CanvasNode } from "./workflow-canvas";
 
 /** The cards of a session, and what the canvas adds while the user works on them.
@@ -49,9 +50,7 @@ export function useCalls(
 		if (blocked) return;
 		void session.calls.start(component).then((id) => {
 			const card = session.read().calls.drafts.find((c) => c.id === id);
-			// A refused card must not take the focus from what the user turned to meanwhile.
-			const free = document.activeElement === document.body;
-			if (card && (!card.error || free)) focus(id);
+			if (card && (!card.error || nothingFocused())) focus(id);
 		});
 	}
 	function change(
