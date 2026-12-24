@@ -13,6 +13,9 @@ Read `state.capabilities` to decide which controls to show. An absent
 capability is unsupported, and one with an `unavailable` reason cannot be
 used at the moment. Never test which backend supplied a session.
 
+A session with `consent` runs code that the user wrote. `state.authorized`
+says whether they have agreed, and `consent.authorize()` asks them.
+
 - `structuredSession(graph)` presents a `StructuredGraph`. It
   follows edits made directly on the graph too. An edit publishes before
   `commit` returns, so it never appears as pending. The session listens to
@@ -37,7 +40,8 @@ to sessions. To check an adapter, call `readingContract` and
 tests. The functions that open a session may be asynchronous. A fixture must
 open with empty history, and the suite closes its session. Supply `batch`
 only if the backend accepts several commands in one edit, `hold` if its
-writes wait, `code` if it can also abandon Code that is already running, and
+writes wait, `code` if it has editable Code, `abandonsCode` if newer text or a discard
+abandons Code that is already running, and
 `released` if it holds something to release. Rules without
 their hook are reported as skipped. This entry point
 imports Vitest. Lint rejects it in features and routes outside tests.

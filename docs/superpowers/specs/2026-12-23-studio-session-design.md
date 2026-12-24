@@ -130,6 +130,8 @@ export interface SessionState {
 		readonly nodeId?: string;
 	};
 	readonly connection: "open" | "lost" | "closed";
+	/** Whether the user has agreed to run code. Present only when the session has consent. */
+	readonly authorized?: boolean;
 	readonly history: {
 		readonly position: number;
 		readonly canUndo: boolean;
@@ -209,7 +211,7 @@ export interface SessionCore {
 	redo(): Promise<EditResult>;
 	readonly source?: SourceDrafts;
 	/** Present when committing runs code the user wrote. */
-	readonly consent?: { readonly authorized: boolean; authorize(): boolean };
+	readonly consent?: { authorize(): boolean };
 	readonly files?: SessionFiles;
 	close(): void;
 }
@@ -399,10 +401,14 @@ The contract suite checks each rule against every adapter.
    never changes state, and its log never appears later. The exception is a
    backend that cannot abandon Code it has started, as Enso cannot. Its
    confirmed outcome is still published after a supersede or discard, because
-   the project really did change. Newer text stays as a draft. The exception
-   covers only a confirmed outcome. A late failure of superseded or
-   discarded Code still shows no diagnostic or log. A fixture
-   supplies `code` only if its backend can abandon running Code.
+   the project really did change. Newer text stays as a draft, rebased onto
+   the new revision. The exception
+   covers only a confirmed outcome. A late failure of superseded Code still
+   shows no diagnostic or log. On such a backend a discard during a run
+   removes only text typed since, because the run cannot be cancelled. The
+   running text stays as a pending draft, and if it fails its reason is shown
+   with it. A fixture sets `abandonsCode` only if its backend can abandon
+   running Code.
 9. **Observers.** A throwing subscriber cannot stop a commit or starve
    other subscribers.
 10. **Close.** `close` is idempotent, ends notifications and releases the
@@ -448,7 +454,11 @@ operation through an optional `GraphNode.label`. There is no `document`,
   declined prompt never shows progress.
 - `results` are built from each step's embedded result, using the graph's
   single output. No protocol change is needed.
-- `DraftSession` supplies `source` when the server allows editing.
+- `DraftSession` supplies `source` when the server allows editing. The
+  adapter holds back its announcements until Code and document change
+  together.
+- `insert` discovery is answered in the adapter. The server rejects an
+  unknown query with HTTP 400, which the client treats as a lost connection.
 - `history()` errors become `rejected` or `conflict` results.
 - The five-second status check publishes refreshed controls as new state.
 
@@ -659,22 +669,31 @@ Depends on 1.
 - [ ] Recorded requests are identical to those sent before the change.
 - [ ] Declined consent and oversized edits send nothing and never pend.
 
-Decide here whether `consent.authorized` belongs in `SessionState`, so that
-granting consent notifies subscribers.
+Decisions, provisional until the owner approves this spec:
 
-Move the draft half of rule 2 into the shared suite through an optional
-fixture hook, so that both Code backends prove that a draft blocks graph
-edits. The `code` hook gates the late-reply rules for both
-success and failure, so Enso skips them and needs its own tests:
+- **Newer text is rebased** when the outcome of superseded Code lands. This
+  is what `DraftSession` does today. Marking it as `conflict` would stop
+  live editing whenever the user types while Enso runs. Bike marks a conflict
+  only when something other than Code changed the document, and so does Enso.
+- **A discard cannot cancel a run**, as the
+  [live Code spec](2026-12-21-live-enso-code-design.md) requires. It removes
+  text typed since the run started.
+- **`authorized` is part of the state.** It changes what the user sees, so
+  subscribers must hear about it. `consent` keeps only `authorize()`, which
+  leaves one source for the answer.
 
-- [ ] A late failure of superseded or discarded Code shows no diagnostic or
-      log and keeps the newer text.
-- [ ] A late success is published, with newer text kept as a draft.
+The shared suite now covers the draft half of rule 2, and both late outcomes
+for backends that cannot abandon Code.
 
-Decide here what happens to newer text when such an outcome lands.
-`sourceSession` marks it as `conflict` when the document changes
-underneath it. `DraftSession` rebases it onto the new revision today, which
-lets typing continue while Enso runs.
+The test double (`src/test/enso-double.ts`) runs the server's own routing,
+request limits, ownership and planning rules in process. It simulates only
+evaluation and the projection of a one-line-per-binding source, and it can
+apply `rename`, `setExpression`, a receiver `setInput` and `setSource`. It
+does not cover Enso syntax, suggestions, real results, timing or cleanup.
+Those still need the real engine:
+
+- [ ] Run the live scenarios in `e2e/enso.spec.ts` and open the adapter
+      against a real engine before this slice merges.
 
 ### 4. Interaction suite on today's UI
 

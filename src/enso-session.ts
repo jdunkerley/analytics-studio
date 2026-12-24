@@ -200,7 +200,8 @@ function present(
 			pending = undefined;
 			publish();
 		}
-		return result;
+		// Report the revision that is readable here, not the one the server has reached.
+		return result.status === "conflict" ? conflict() : result;
 	}
 	async function restore(action: "undo" | "redo"): Promise<EditResult> {
 		const refused = refuse();

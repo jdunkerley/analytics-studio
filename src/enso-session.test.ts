@@ -268,6 +268,15 @@ it("keeps a write pending while refreshed controls arrive", async () => {
 	release();
 	expect((await write).status).toBe("committed");
 });
+it("returns only the outcome of an edit, not the whole project", async () => {
+	const { session } = await open();
+	expect(await session.commit(request(session, rename("orders")))).toEqual({
+		status: "committed",
+		revision: 1,
+		description: "Rename step",
+		affected: ["node-1"],
+	});
+});
 it("shows undo and redo as pending while the engine runs them", async () => {
 	const { session, server } = await open();
 	await session.commit(request(session, rename("orders")));
