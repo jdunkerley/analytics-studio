@@ -1000,7 +1000,8 @@ it("reports control generations and forwards cancellation without losing the pro
 		if (url.endsWith("/status"))
 			return Response.json({ controlVersion: "ready:2" });
 		return Response.json({
-			controlVersion: "ready:1",
+			status: "committed",
+			controlVersion: url.endsWith("/commit") ? "ready:3" : "ready:1",
 			graph: { graphId: "g", revision: 1, capabilities: { editSource: true } },
 			snapshot: { source: "", steps: [], logs: [] },
 		});
@@ -1017,6 +1018,10 @@ it("reports control generations and forwards cancellation without losing the pro
 		await vi.advanceTimersByTimeAsync(5000);
 		expect(notify).toHaveBeenCalledOnce();
 		expect(watch?.read()).toBe("ready:2");
+		// An edit's reply carries the new generation, so choices load once.
+		await p.commitGraphEdit({ graphId: "g", baseRevision: 1, commands: [] });
+		expect(watch?.read()).toBe("ready:3");
+		expect(notify).toHaveBeenCalledTimes(2);
 		stop?.();
 		await p.discovery
 			.controls?.(
@@ -1093,9 +1098,11 @@ it("reserves HTTP capacity for status while controls stall and cancels queued re
 		await vi.advanceTimersByTimeAsync(1);
 		expect(sent).not.toContain("2");
 		expect(sent).toContain("3");
+		// Waiting behind stalled cards does not use up a card's own deadline.
+		await vi.advanceTimersByTimeAsync(10000);
+		expect(sent).toContain("5");
 		await vi.advanceTimersByTimeAsync(10000);
 		await Promise.all(jobs);
-		expect(sent).not.toContain("5");
 		expect(lost).not.toHaveBeenCalled();
 	} finally {
 		p.close();

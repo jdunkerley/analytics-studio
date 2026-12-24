@@ -8,6 +8,8 @@ export interface ArgumentControl {
 	/** Null leaves the basic editor in place. A message explains a failed resolution. */
 	readonly editor: ArgumentEditor | null;
 	readonly message?: string;
+	/** False when asking again would give the same message. */
+	readonly retryable?: boolean;
 	readonly dependencies?: readonly string[];
 	readonly searchable?: boolean;
 }

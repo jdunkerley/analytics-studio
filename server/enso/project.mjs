@@ -235,6 +235,7 @@ async function openProject(signal, saved, save, editable) {
 						description: action,
 						affected: [],
 						revision: state.graph.revision,
+						controlVersion: session.controlVersion,
 						...state,
 						...history(),
 					};
@@ -289,6 +290,7 @@ async function openProject(signal, saved, save, editable) {
 						revision: state.graph.revision,
 						description: check.description,
 						affected: added ? [added.id] : check.affected,
+						controlVersion: session.controlVersion,
 						...history(),
 						...state,
 					};

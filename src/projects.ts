@@ -150,16 +150,17 @@ function localProject(onLost?: () => void): Project {
 	}
 	let controlVersion = "";
 	const controlListeners = new Set<() => void>();
+	function adoptControls(version: unknown) {
+		if (typeof version !== "string" || version === controlVersion) return;
+		controlVersion = version;
+		for (const notify of controlListeners) notify();
+	}
 	function monitor() {
 		if (!closed && !stale && onLost)
 			timer = setTimeout(() => {
 				void send("status", { revision: graph.revision }).then(
 					(data) => {
-						const version = data.controlVersion;
-						if (typeof version === "string" && version !== controlVersion) {
-							controlVersion = version;
-							for (const notify of controlListeners) notify();
-						}
+						adoptControls(data.controlVersion);
 						const next = data.graph;
 						if (
 							next &&
@@ -223,6 +224,7 @@ function localProject(onLost?: () => void): Project {
 		historyPosition?: number;
 		canUndo: boolean;
 		canRedo: boolean;
+		controlVersion?: string;
 	}) {
 		menus.clear();
 		({ graph, snapshot, canUndo, canRedo, historyPosition = 0 } = data);
@@ -235,6 +237,7 @@ function localProject(onLost?: () => void): Project {
 			status: "applied",
 		};
 		for (const notify of listeners) notify();
+		adoptControls(data.controlVersion);
 	}
 	// The server can save an edit whose reply never arrived. Read its Code
 	// without running it so a failed reopen shows the newest saved version.
@@ -278,8 +281,7 @@ function localProject(onLost?: () => void): Project {
 
 		const controller = new AbortController();
 		const cancel = () => controller.abort();
-		const deadline = Date.now() + 10000;
-		const timer = setTimeout(cancel, 10000);
+		let timer: ReturnType<typeof setTimeout> | undefined;
 		activeRequests.signal.addEventListener("abort", cancel);
 		signal?.addEventListener("abort", cancel);
 		let acquired = false;
@@ -288,6 +290,8 @@ function localProject(onLost?: () => void): Project {
 				function start() {
 					activeControls++;
 					acquired = true;
+					// Waiting behind other cards does not count towards the deadline.
+					timer = setTimeout(cancel, 10000);
 					done();
 				}
 				controller.signal.addEventListener(
@@ -309,12 +313,16 @@ function localProject(onLost?: () => void): Project {
 				query.revision !== graph.revision
 			)
 				return { kind: "conflict" };
-			if (controller.signal.aborted || Date.now() >= deadline)
+			try {
+				return await send("discover", query, controller.signal);
+			} catch (error) {
+				if (!controller.signal.aborted || signal?.aborted || closed || stale)
+					throw error;
 				return {
 					kind: "unavailable",
 					message: "Choices timed out. Try again.",
 				};
-			return await send("discover", query, controller.signal);
+			}
 		} finally {
 			clearTimeout(timer);
 			activeRequests.signal.removeEventListener("abort", cancel);
@@ -412,7 +420,7 @@ function localProject(onLost?: () => void): Project {
 		},
 		async readWorkflow() {
 			await closing;
-			let data: Parameters<typeof update>[0] & { controlVersion?: string };
+			let data: Parameters<typeof update>[0];
 			try {
 				if (!closed && retryClose) await retryClose();
 				if (closed) throw Error("Project closed.");
@@ -426,7 +434,6 @@ function localProject(onLost?: () => void): Project {
 			}
 			// A newer connection may already hold later Code.
 			if (closed) throw Error("Project closed.");
-			controlVersion = data.controlVersion ?? "";
 			update(data);
 			monitor();
 			return snapshot;

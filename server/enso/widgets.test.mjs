@@ -600,7 +600,37 @@ test("very wide tables cannot produce an unbounded reply", async () => {
 	assert.equal(last.name, "column16");
 	assert.equal(last.editor, null);
 	assert.match(last.message, /too many choices/i);
+	assert.equal(last.retryable, false);
 	// A thousand columns still offer every choice.
 	const usual = await read(names.slice(0, 1000));
 	assert.ok(usual.every((a) => a.editor.choices.length === 1000));
+});
+
+test("controls a card cannot show yet never displace its single choices", async () => {
+	const { decodeCallWidgets } = await import("./widgets.mjs");
+	const names = Array.from({ length: 9000 }, (_, i) => "Column number " + i);
+	const lists = Array.from({ length: 17 }, (_, i) => "list" + i);
+	const labels = [...lists, "column"];
+	const fields = await decodeCallWidgets(
+		{
+			columns: { "": { names } },
+			arguments: labels.map((label) => [
+				label,
+				{
+					widget: {
+						constructor: label === "column" ? "Column_Name" : "Column_Names",
+					},
+				},
+			]),
+		},
+		{ arguments: labels.map((label) => ({ label, editor: "other" })) },
+	);
+	assert.deepEqual(
+		fields.map((f) => f.name),
+		labels,
+	);
+	assert.equal(fields.at(-1).editor.choices.length, 9000);
+	assert.equal(fields[16].editor, null);
+	// Studio shows no control for these, so there is nothing to explain.
+	assert.equal(fields[16].message, undefined);
 });

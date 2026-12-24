@@ -561,6 +561,16 @@ export function liveSuggestions(
 			checkImports();
 		}
 	}
+	function available() {
+		checkImports();
+		return !(
+			failed ||
+			rebuildingUntil ||
+			queued ||
+			index.invalid ||
+			!index.entries.size
+		);
+	}
 	return {
 		receive,
 		refresh() {
@@ -582,7 +592,7 @@ export function liveSuggestions(
 		get controlVersion() {
 			const state = this.refreshing
 				? "loading"
-				: this.snapshot
+				: available()
 					? "ready"
 					: "failed";
 			return state + ":" + suggestionVersion;
@@ -591,15 +601,7 @@ export function liveSuggestions(
 			return suggestionVersion;
 		},
 		get snapshot() {
-			checkImports();
-			if (
-				failed ||
-				rebuildingUntil ||
-				queued ||
-				index.invalid ||
-				!index.entries.size
-			)
-				return undefined;
+			if (!available()) return undefined;
 			return {
 				currentVersion: index.currentVersion,
 				entries: [...index.entries.values()],

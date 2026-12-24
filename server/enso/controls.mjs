@@ -14,7 +14,8 @@ export function controlQueries(session, view, current) {
 		return tail;
 	}
 	function read(query, caller) {
-		const version = session.suggestionVersion;
+		// The search version also counts component groups, which controls ignore.
+		const version = session.controlVersion;
 		const signal = caller
 			? AbortSignal.any([caller, batch.signal])
 			: batch.signal;
@@ -22,7 +23,7 @@ export function controlQueries(session, view, current) {
 		const deadline = AbortSignal.timeout(10000);
 		const stale = () =>
 			signal.aborted ||
-			version !== session.suggestionVersion ||
+			version !== session.controlVersion ||
 			(available && !session.snapshot);
 		const result = tail.then(async () => {
 			if (stale()) return conflict;

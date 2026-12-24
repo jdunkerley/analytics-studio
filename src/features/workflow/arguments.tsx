@@ -162,6 +162,10 @@ export function ArgumentWidget({
 				: field.current
 			)?.focus();
 	}, [submitted, disabled, error, rejected, existing, refreshing]);
+	// Disabling a focused control can move focus away without a blur event.
+	useLayoutEffect(() => {
+		if (!disabled && document.activeElement !== selector.current) expand(false);
+	}, [disabled]);
 	// A label can be reassigned between typing and blur. Keep the output selected at entry time.
 	const typedPort = useRef<PortRef | undefined>(undefined);
 	// Rediscovery may rename the current feed while its replacement is being typed.
@@ -337,9 +341,9 @@ export function ArgumentWidget({
 					{!waitingForOptions &&
 						options.map((v) => (
 							<option key={v} value={v}>
-								{choiceLabel(
-									labels?.get(v) ?? (v === placeholder ? "\\" + v : v),
-								)}
+								{v === placeholder && !labels?.has(v)
+									? "\\" + v
+									: choiceLabel(labels?.get(v) ?? v)}
 							</option>
 						))}
 				</select>
@@ -522,9 +526,19 @@ function useControls(
 					error: message,
 				}));
 		};
-		void discovery.controls(JSON.parse(queryId), abort.signal).then(
-			(r) => {
+		const { controls } = discovery;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const ask = (retries: number): Promise<void> =>
+			controls.call(discovery, JSON.parse(queryId), abort.signal).then((r) => {
 				if (!active) return;
+				// The engine moved on. A new generation usually restarts this query,
+				// but nothing announces a conflict that is already over.
+				if (r.kind === "conflict" && retries) {
+					timer = setTimeout(() => {
+						ask(retries - 1).catch(() => fail());
+					}, 1000);
+					return;
+				}
 				if (r.kind === "controls")
 					set((old) => ({
 						key,
@@ -540,11 +554,11 @@ function useControls(
 					}));
 				else if (r.kind === "unavailable") fail(r.message, r.retryable);
 				else fail();
-			},
-			() => fail(),
-		);
+			});
+		ask(5).catch(() => fail());
 		return () => {
 			active = false;
+			clearTimeout(timer);
 			abort.abort();
 		};
 	}, [key, queryId, enabled, disabled, discovery, attempt, settled]);
@@ -553,7 +567,8 @@ function useControls(
 			? result
 			: undefined;
 	const retry =
-		!!current?.error || current?.items?.some((item) => item.message);
+		!!current?.error ||
+		current?.items?.some((item) => item.message && item.retryable !== false);
 	return {
 		items: result?.key === key ? result.items : undefined,
 		previous:

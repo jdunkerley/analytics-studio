@@ -341,19 +341,25 @@ export async function widgetRequest(
 // Keeps every choice of a 1,000-column table in a method with 17 column pickers.
 const replyLimit = 2_000_000;
 function bounded(fields) {
+	const answer = [...fields];
 	let size = 0;
-	return fields.map((field) => {
-		const length = JSON.stringify(field).length;
-		if (size + length <= replyLimit) {
-			size += length;
-			return field;
+	// Cards show only single choices so far. Other controls take what is left.
+	for (const single of [true, false])
+		for (const [i, field] of fields.entries()) {
+			if ((field.editor?.kind === "single") !== single) continue;
+			const length = JSON.stringify(field).length;
+			if (size + length <= replyLimit) size += length;
+			else
+				answer[i] = {
+					...field,
+					editor: null,
+					...(single && {
+						message: "Too many choices to list. Type a value instead.",
+						retryable: false,
+					}),
+				};
 		}
-		return {
-			...field,
-			editor: null,
-			message: "Too many choices to list. Type a value instead.",
-		};
-	});
+	return answer;
 }
 export async function decodeCallWidgets(raw, descriptor, bindings = new Set()) {
 	const fields = bounded(

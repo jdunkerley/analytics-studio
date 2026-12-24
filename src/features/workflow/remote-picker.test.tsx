@@ -14,7 +14,7 @@ import {
 	Disconnected,
 	type RemotePicker,
 } from "./add-step";
-import { CardArguments } from "./arguments";
+import { ArgumentWidget, CardArguments } from "./arguments";
 import { Calls, useCalls } from "./calls";
 import { callAdapter } from "./graph-edit";
 import { Outputs } from "./outputs";
@@ -2236,4 +2236,122 @@ it("lists a wide table's live choices only while their control is open", async (
 	fireEvent.focus(select);
 	expect(select.options.length).toBe(151);
 	expect(select.value).toBe("10");
+});
+
+it("asks again for live choices after a conflict without a new generation", async () => {
+	const { session, controls } = choiceSession();
+	const load = vi
+		.fn()
+		.mockResolvedValueOnce({ kind: "conflict" })
+		.mockImplementation(controls);
+	canvas({
+		...session,
+		discovery: { ...session.discovery, controls: load },
+	});
+	fireEvent.click(
+		screen.getByRole("button", { name: "Load choices for table" }),
+	);
+	await act(async () => {});
+	expect(screen.queryByText("Could not load choices.")).toBeNull();
+	await screen.findByRole("combobox", { name: "count" }, { timeout: 3000 });
+	expect(load).toHaveBeenCalledTimes(2);
+});
+
+it("offers no retry for a live choices message that cannot change", async () => {
+	const { session } = choiceSession();
+	canvas({
+		...session,
+		discovery: {
+			...session.discovery,
+			controls: async () => ({
+				kind: "controls",
+				arguments: [
+					{
+						name: "count",
+						editor: null,
+						message: "Too many choices",
+						retryable: false,
+					},
+				],
+			}),
+		},
+	});
+	fireEvent.click(
+		screen.getByRole("button", { name: "Load choices for table" }),
+	);
+	await screen.findByText(/Too many choices/);
+	expect(
+		screen.queryByRole("button", { name: /choices for table/ }),
+	).toBeNull();
+});
+
+it("closes a wide live list when focus moves away during an edit", async () => {
+	const labels = new Map(
+		Array.from({ length: 150 }, (_, i) => [String(i), "Column " + i]),
+	);
+	const widget = (disabled: boolean, value: string) => (
+		<>
+			<ArgumentWidget
+				argument={{
+					label: "count",
+					literal: true,
+					choices: [...labels.keys()],
+				}}
+				labels={labels}
+				existing
+				value={value}
+				disabled={disabled}
+				commit={() => {}}
+				cancel={() => {}}
+			/>
+			<button type="button">Elsewhere</button>
+		</>
+	);
+	const { rerender } = render(widget(false, "1"));
+	const select = screen.getByRole<HTMLSelectElement>("combobox");
+	act(() => select.focus());
+	fireEvent.change(select, { target: { value: "2" } });
+	rerender(widget(true, "1"));
+	// Browsers can move focus off a disabled control without a blur event.
+	const quiet = (e: Event) => e.stopImmediatePropagation();
+	window.addEventListener("focusout", quiet, true);
+	screen.getByText("Elsewhere").focus();
+	window.removeEventListener("focusout", quiet, true);
+	expect(select.options.length).toBe(151);
+	rerender(widget(false, "2"));
+	expect(select.options.length).toBe(2);
+});
+
+it("keeps labels distinct for outputs named like the placeholder", () => {
+	render(
+		<ArgumentWidget
+			argument={{
+				label: "right",
+				editor: "feed",
+				choices: ["Connect an output", "\\Connect an output"],
+			}}
+			value=""
+			disabled={false}
+			commit={() => {}}
+			cancel={() => {}}
+		/>,
+	);
+	const labels = screen.getAllByRole("option").map((o) => o.textContent);
+	expect(new Set(labels).size).toBe(3);
+});
+
+it("asks a backend for live choices as a method of its discovery", async () => {
+	const { session, controls } = choiceSession();
+	const discovery = {
+		...session.discovery,
+		answer: controls,
+		controls() {
+			return this.answer();
+		},
+	};
+	canvas({ ...session, discovery });
+	fireEvent.click(
+		screen.getByRole("button", { name: "Load choices for table" }),
+	);
+	await screen.findByRole("combobox", { name: "count" });
 });

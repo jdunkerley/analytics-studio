@@ -7,6 +7,9 @@ const type = "Standard.Table.Table.Table";
 function setup(widgets) {
 	const session = {
 		suggestionVersion: 1,
+		get controlVersion() {
+			return (this.snapshot ? "ready:" : "failed:") + this.suggestionVersion;
+		},
 		snapshot: {
 			entries: [
 				{
@@ -317,6 +320,19 @@ test("rejects a card that is not in the current workflow", async () => {
 	assert.equal(answer.kind, "unavailable");
 	assert.equal(answer.retryable, false);
 	assert.equal(calls, 0);
+});
+
+test("late component groups leave a running control query valid", async () => {
+	const gate = Promise.withResolvers();
+	const { requests, session, query } = setup(() => gate.promise);
+	// The session's search version also counts groups. Controls ignore them.
+	const version = session.controlVersion;
+	Object.defineProperty(session, "controlVersion", { value: version });
+	const answer = requests.read(query);
+	await Promise.resolve();
+	session.suggestionVersion++;
+	gate.resolve([]);
+	assert.equal((await answer).kind, "controls");
 });
 
 test("checks nested choices against the pending draft name", async () => {
