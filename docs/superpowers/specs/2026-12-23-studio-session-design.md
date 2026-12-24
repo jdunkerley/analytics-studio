@@ -462,8 +462,10 @@ The contract suite checks each rule against every adapter.
    while `canEdit` is false for a pending write or a draft. After a lost
    connection they return `rejected` with the reconnect message, because nothing
    is sent. After `close` they return `conflict`. `discover` follows the same rule, with
-   `unavailable` and the reconnect message after a lost connection. A `commit` refuses whatever
-   `preview` refuses, for the same reason, so a caller may skip the preview.
+   `unavailable` and the reconnect message after a lost connection. A `commit` refuses
+   whatever `preview` refuses, for the same reason, so a caller may skip the preview. On a
+   `StudioSession`, an undo or redo called while a redo waits also waits instead of
+   answering `conflict`. See [Incomplete calls](#incomplete-calls).
 3. **No throwing for expected outcomes.** Actions resolve with a result.
    Only `discover` and `controls` may reject, when the backend does not answer or
    the caller aborts. A backend
@@ -670,6 +672,19 @@ server can see asks the user to reopen the project, an unknown outcome says that
 may have been saved, a refused name or expression no longer calls the user back, and card
 controls are disabled in more states. Bike also switches to another project from a refused
 name without asking. [Slice 10](#10-one-host) describes that and decides whether it should.
+
+Slice 7 also changed what the user sees beyond rows 1 and 5. Its
+[decisions](#7-pickers-and-wires) give the reasons.
+
+- A refused new card can take the focus. This is an open question for the owner.
+- An output that already feeds a call which is not confirmed shows a plain dot for that wire,
+  as on Enso. On Bike and Structured it was a "Move … connection" button that led to a failing
+  query, because the backend does not know the call yet.
+- Bike and Structured cannot be left while a wire is being committed.
+- If the graph moves on during a drag, its line disappears. Before, the line stayed and the
+  drop did nothing.
+- If the query of a drag fails, the drag ends and the menu gives the reason, on Enso too.
+- On Enso the focus returns to the output after connecting it, as on Bike and Structured.
 
 ## Reused components
 
@@ -1241,6 +1256,7 @@ Decisions made in this slice:
   graph before and after a call that creates something. Waiting for the promise of
   `calls.start` is too late, because the user's next key can arrive first. That promise only
   moves the focus to a call that waits for input, and never to one that was refused.
+  [Slice 7](#7-pickers-and-wires) changed the last part, subject to the owner's answer.
 - **Incomplete calls on Structured end when another project is opened**, after the question
   that asks about them. The session closes with them. Undo history belongs to the graph and
   stays.
@@ -1301,7 +1317,8 @@ Decisions made in this slice:
   Rejected: answering from the last confirmed graph, because Bike's engine would have to
   plan against a graph that it hides. Also rejected: leaving it open, because then the
   shared UI must handle both.
-- **A refused new card takes the focus only if nothing else has it.** The canvas uses the ID
+- **A refused new card takes the focus only if nothing else has it.** _Open question for the
+  owner, built this way for now._ The canvas uses the ID
   from `calls.start` for a call that waits, as in slice 6, and now for a refused one too.
   The card has to be corrected or discarded, so it is where the user goes next. If they have
   already turned to something else, the focus stays there, as for a refused name. Before
@@ -1312,7 +1329,11 @@ Decisions made in this slice:
 - **The picker starts in search if its components are there at once.** Otherwise it starts on
   **Connect to an input…** and later answers do not move the focus. "At once" means before
   the browser can deliver another key. The picker measures it, so no flag says which backend
-  is slow. On Enso a user who wants to search presses Tab or clicks first.
+  is slow. On Enso a user who wants to search presses Tab or clicks first. When the picker
+  opens on a drop, its first answer is drawn at once, so that no frame shows it empty.
+- **Connecting an output returns the focus to it.** The browser would do that as the menu
+  closes, but the button is still disabled at that moment. The canvas repairs it only if
+  nothing else has the focus. A swap always returns there, as before.
 - **A wire that is being committed counts as a running call on every project**, as it did on
   Enso. On Bike and Structured the project cannot be left until it settles.
 - **An edit that is refused at a new revision leaves the wire menu open** with its reason. Any
@@ -1320,10 +1341,20 @@ Decisions made in this slice:
 - **Structured describes a ready connection by the name of its input.** The menu did this for
   Structured alone. Its planner has no source text to show.
 
-One difference between projects is not in the table and is unchanged. While a name or
-expression is open, Bike's pickers open and ask the user to finish that field first. On
-Structured and Enso the buttons are disabled. The canvas tells them apart by `engine`, which
-slice 8 removes, so slice 8 has to choose one.
+Open questions for the owner. Until they are answered, the canvas behaves as described here:
+
+- **Should a refused new card take the focus** when nothing else has it? See the decision
+  above.
+- **What should the picker buttons do while a name or expression is open?** This difference
+  between projects is not in the table and is unchanged. Bike's pickers open and ask the user
+  to finish that field first. On Structured and Enso the buttons are disabled. The canvas
+  tells them apart by `engine`, which slice 8 removes, so the answer is needed before then.
+- **Where should the focus be while Enso loads the components for Add source?** That picker
+  has no **Connect to an input…**. The focus is on **Cancel** and moves to search when the
+  components arrive, so an Enter meant for **Cancel** at that moment adds a component. Leaving
+  it on **Cancel** removes the risk, but then a user who opens the picker and types has to
+  reach search first, which interaction 1 of the suite does not allow. Another way is to show
+  the search field, with the focus, while the components load.
 
 What the hosts still pass beside the session, and which slice removes it:
 
@@ -1349,7 +1380,21 @@ restricted preview, which needs it unset.
 | `pnpm test:server`                                        | 319 passed, no skips |
 
 Twenty drags on a project with four cards each sent one request. Every answer came in under
-30 ms, and the inputs were marked within 30 ms of the drag starting. A drop before the answer opens the menu, which the suite checks by holding the answer back.
+30 ms, and the inputs were marked within 30 ms of the drag starting. A drop before the answer
+opens the menu, which the suite checks by holding the answer back.
+
+Existing tests that changed:
+
+- `e2e/build.spec.ts` expects the focus on a card that was added on Bike (row 1).
+- `enso-session.test.ts` loses the connection through `controls`, because discovery no longer
+  reaches the server while an edit runs. Its assertions are the same.
+- `alternate.test.tsx` declares `append: true`, because the canvas now reads the capability.
+- `remote-picker.test.tsx`, `calls.test.ts` and `card-controls.test.tsx` supply a session
+  instead of the old props. Their assertions are the same.
+- `bike-controls.test.ts` checks discovery through the session, because the helpers that it
+  called are gone.
+- `discovery.test.ts`, `step-graph.test.ts` and `structured.test.ts` expect `producer`,
+  `typeName` and the description of a ready connection.
 
 ### 8. Card and input menus
 
