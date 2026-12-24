@@ -217,7 +217,8 @@ export class CallSession {
 		const card = removed.at(-1);
 		if (
 			!card ||
-			// A new edit may just have replaced it.
+			// A new edit may just have replaced it. A session never asks then, because its steps
+			// wait until this is empty. It protects other callers of this class.
 			this.unexplained.size ||
 			(this.positions.get(card.id) ?? this.position) > this.position
 		) {
