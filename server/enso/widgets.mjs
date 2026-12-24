@@ -19,26 +19,136 @@ function namedPair(entry) {
 		entry[0].length > 0
 	);
 }
-function choices(values, depth, legacy, groups = []) {
-	if (depth > 12) throw Error("Too many choice groups.");
-	return values.flatMap((c) =>
-		Array.isArray(c.value)
-			? choices(c.value, depth + 1, legacy, [...groups, text(c.label)])
-			: [
-					{
-						label: text(c.label ?? c.value),
-						value: text(c.value),
-						...(groups.length ? { groups } : {}),
-						parameters: c.parameters
-							.filter(namedPair)
-							.map(([name, w]) =>
-								argument(name, { widget: w }, depth + 1, legacy),
-							),
-					},
-				],
+const escapes = { "\n": "\\n", "\r": "\\r", "\t": "\\t" };
+/** An Enso text literal. Backticks would otherwise start an interpolation. */
+function quote(value) {
+	return (
+		"'" +
+		value.replace(
+			// biome-ignore lint/suspicious/noControlCharactersInRegex: Column names can contain control characters.
+			/[\\'`\u0000-\u001f]/g,
+			(c) =>
+				escapes[c] ??
+				(c < " " ? "\\u{" + c.charCodeAt(0).toString(16) + "}" : "\\" + c),
+		) +
+		"'"
 	);
 }
-function editor(raw, depth, legacy) {
+function choice(label, value, parameters = []) {
+	return { label, value, parameters };
+}
+/** The columns of one table in a newer reply, or undefined if it sent none. */
+function columnsFrom(raw, context) {
+	const source = Object.hasOwn(context.columns, raw.from ?? "")
+		? context.columns[raw.from ?? ""]
+		: undefined;
+	if (
+		!Array.isArray(source?.names) ||
+		!source.names.every((n) => typeof n === "string")
+	)
+		return;
+	const kinds = Array.isArray(raw.kinds) ? raw.kinds : [];
+	return {
+		first: source.names[0],
+		// Offer a column whose kind is unknown. Enso reports the mismatch.
+		names: source.names.filter((_, i) => {
+			const kind = source.kinds?.[i];
+			return !kinds.length || !columnKinds.has(kind) || kinds.includes(kind);
+		}),
+	};
+}
+const columnKinds = new Set([
+	"Numeric",
+	"Textual",
+	"Logical",
+	"Date_Only",
+	"Date_And_Time",
+	"Time_Only",
+]);
+const reference = (name) => "(..Name " + quote(name) + ")";
+/** Newer engines name the table to choose columns from instead of listing them. */
+function columnEditor(raw, depth, context) {
+	const columns = columnsFrom(raw, context);
+	const names = (value = quote) =>
+		(columns?.names ?? []).map((name) => choice(name, value(name)));
+	const list = (item, itemDefault) => ({ kind: "list", itemDefault, item });
+	const plain = columns
+		? { kind: "single", choices: names() }
+		: { kind: "text" };
+	switch (raw.constructor) {
+		case "Column_Name": {
+			const extra = choices(raw.extra ?? [], depth, context);
+			if (!columns)
+				return extra.length ? { kind: "single", choices: extra } : plain;
+			if (raw.expression && columns.first !== undefined)
+				extra.push(
+					choice(
+						"<Expression>",
+						"(expr " +
+							quote("[" + columns.first.replaceAll("]", "]]") + "]") +
+							")",
+					),
+				);
+			const listed = names(raw.reference ? reference : quote);
+			return {
+				kind: "single",
+				choices: raw.columns_first
+					? [...listed, ...extra]
+					: [...extra, ...listed],
+			};
+		}
+		case "Column_Names": {
+			const flags = [];
+			if (raw.regex) flags.push(choice("<Regular Expression>", "regex"));
+			if (raw.by_type) flags.push(choice("<By Type>", "(..By_Type ..Integer)"));
+			return columns || flags.length
+				? { kind: "multiple", choices: [...flags, ...names()] }
+				: plain;
+		}
+		case "Column_Vector":
+			return list(plain, plain.choices?.[0]?.value ?? "''");
+		case "Order_By": {
+			if (!columns) return list(plain, "''");
+			const item = raw.name_only
+				? names(reference)
+				: [
+						choice("Name", "..Name", [{ name: "name", editor: plain }]),
+						choice("Index", "..Index", [
+							{ name: "index", editor: { kind: "number" } },
+						]),
+					];
+			return list(
+				{ kind: "single", choices: item },
+				columns.first === undefined ? "''" : reference(columns.first),
+			);
+		}
+	}
+}
+function choices(values, depth, context, groups = []) {
+	if (depth > 12) throw Error("Too many choice groups.");
+	return values.flatMap((c) => {
+		try {
+			return Array.isArray(c.value)
+				? choices(c.value, depth + 1, context, [...groups, text(c.label)])
+				: [
+						{
+							label: text(c.label ?? c.value),
+							value: text(c.value),
+							...(groups.length ? { groups } : {}),
+							parameters: c.parameters
+								.filter(namedPair)
+								.map(([name, w]) =>
+									argument(name, { widget: w }, depth + 1, context),
+								),
+						},
+					];
+		} catch {
+			// One broken choice must not hide the others.
+			return [];
+		}
+	});
+}
+function editor(raw, depth, context) {
 	if (raw === null) return null;
 	if (depth > 12) throw Error("Widget nesting is too deep.");
 	const props = {};
@@ -51,8 +161,10 @@ function editor(raw, depth, legacy) {
 			props.display = "modified";
 			break;
 	}
+	const { legacy } = context;
 	switch (raw.constructor) {
 		case "File_Browse":
+			if (raw.action === "Save") return null;
 			if (
 				raw.action !== "Open" &&
 				!(legacy && !Object.hasOwn(raw, "action") && raw.existing_only === true)
@@ -74,20 +186,30 @@ function editor(raw, depth, legacy) {
 				...props,
 				kind: "list",
 				itemDefault: text(raw.item_default),
-				item: editor(raw.item_editor, depth + 1, legacy),
+				item: editor(raw.item_editor, depth + 1, context),
 			};
 		case "Single_Choice":
-		case "Multiple_Choice":
+		case "Multiple_Choice": {
+			const offered = choices(raw.values, depth, context);
+			if (raw.values.length && !offered.length) throw Error("No valid choice.");
 			return {
 				...props,
 				kind: raw.constructor === "Single_Choice" ? "single" : "multiple",
-				choices: choices(raw.values, depth, legacy),
+				choices: offered,
 			};
+		}
+		case "Column_Name":
+		case "Column_Names":
+		case "Column_Vector":
+		case "Order_By":
+			return { ...props, ...columnEditor(raw, depth, context) };
 		default:
-			throw Error("Unsupported widget.");
+			text(raw.constructor);
+			// Studio has no matching control, so its basic editor stays in place.
+			return null;
 	}
 }
-function argument(name, result, depth, legacy) {
+function argument(name, result, depth, context) {
 	const answer = { name: text(name), editor: null };
 	try {
 		if (result.resolver) {
@@ -96,7 +218,7 @@ function argument(name, result, depth, legacy) {
 		}
 		const reason = result.error ?? result.unavailable;
 		if (reason) answer.message = text(reason.message);
-		else answer.editor = editor(result.widget, depth, legacy);
+		else answer.editor = editor(result.widget, depth, context);
 	} catch {
 		answer.message = "This argument editor is unavailable.";
 	}
@@ -105,9 +227,10 @@ function argument(name, result, depth, legacy) {
 export function decodeWidgets(raw, types = new Map()) {
 	const legacy = Array.isArray(raw);
 	const entries = legacy ? raw : raw?.arguments;
+	const context = { legacy, columns: (!legacy && raw?.columns) || {} };
 	if (!Array.isArray(entries)) throw Error("Invalid widget response.");
 	return entries.filter(namedPair).map(([name, w]) => {
-		const arg = argument(name, legacy ? { widget: w } : w, 0, legacy);
+		const arg = argument(name, legacy ? { widget: w } : w, 0, context);
 		// Older engines annotate a file-compatible union with Text_Input.
 		if (
 			legacy &&
@@ -154,7 +277,8 @@ export async function widgetRequest(
 		revision = "",
 	} = {},
 ) {
-	if (!/^[a-zA-Z_][a-zA-Z_0-9]*$/.test(descriptor.name))
+	const method = descriptor[methodPointer];
+	if (!method || !/^[a-zA-Z_][a-zA-Z_0-9]*$/.test(descriptor.name))
 		throw Error("Unsupported method.");
 	const { ast } = await loadTooling();
 	const literal = (v) => ast.TextLiteral.new(text(v)).code();
@@ -164,8 +288,8 @@ export async function widgetRequest(
 	const module = modern ? queryModule : "Standard.Visualization.Widgets";
 	const args = modern
 		? [
-				literal(descriptor[methodPointer].module),
-				literal(descriptor[methodPointer].definedOnType),
+				literal(method.module),
+				literal(method.definedOnType),
 				literal(descriptor.name),
 				names,
 				dependencies,

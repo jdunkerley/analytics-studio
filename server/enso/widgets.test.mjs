@@ -1,7 +1,141 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { methodPointer, methods } from "./discovery.mjs";
 import { decodeWidgets, widgetRequest } from "./widgets.mjs";
+
+// Replies from Widget_Query.resolve_call in a newer engine, with some choices
+// removed. The table has the columns Trips, Station's and When.
+const replies = JSON.parse(
+	await readFile(new URL("widget-query.fixture.json", import.meta.url), "utf8"),
+);
+const named = (list, name) => list.find((a) => a.name === name);
+const labels = (editor) => editor.choices.map((c) => c.label);
+const values = (editor) => editor.choices.map((c) => c.value);
+const parameter = (editor, value, name) =>
+	named(editor.choices.find((c) => c.value === value).parameters, name).editor;
+
+test("newer column pickers offer the real columns of the subject", () => {
+	const filter = decodeWidgets(replies.filter);
+	const column = named(filter, "column");
+	assert.deepEqual(column.dependencies, ["self"]);
+	assert.deepEqual(labels(column.editor), [
+		"<Expression>",
+		"Trips",
+		"Station's",
+		"When",
+	]);
+	assert.deepEqual(values(column.editor), [
+		"(expr '[Trips]')",
+		"'Trips'",
+		"'Station\\'s'",
+		"'When'",
+	]);
+	const equal = parameter(named(filter, "filter").editor, "..Equal", "to");
+	assert.equal(labels(equal)[0], "<Text Value>");
+	assert.deepEqual(values(equal).slice(-2), [
+		"(..Name 'Station\\'s')",
+		"(..Name 'When')",
+	]);
+});
+
+test("newer pickers respect column kinds and special choices", () => {
+	const on = named(decodeWidgets(replies.join), "on").editor;
+	assert.equal(on.kind, "list");
+	assert.deepEqual(labels(parameter(on.item, "..Equals", "left")), [
+		"Trips",
+		"Station's",
+		"When",
+	]);
+	assert.deepEqual(labels(parameter(on.item, "..Equals_Ignore_Case", "left")), [
+		"Station's",
+	]);
+	const [select] = decodeWidgets(replies.select);
+	assert.equal(select.editor.kind, "multiple");
+	assert.deepEqual(values(select.editor).slice(0, 2), [
+		"regex",
+		"(..By_Type ..Integer)",
+	]);
+	assert.equal(select.editor.choices.length, 5);
+	const [order] = decodeWidgets(replies.order);
+	assert.equal(order.editor.kind, "list");
+	assert.equal(order.editor.itemDefault, "(..Name 'Trips')");
+	assert.deepEqual(labels(parameter(order.editor.item, "..Name", "name")), [
+		"Trips",
+		"Station's",
+		"When",
+	]);
+	assert.equal(parameter(order.editor.item, "..Index", "index").kind, "number");
+	const aggregate = decodeWidgets(replies.aggregate);
+	assert.equal(named(aggregate, "group_by").editor.kind, "multiple");
+	const sum = parameter(
+		named(aggregate, "columns").editor.item,
+		"..Sum",
+		"column",
+	);
+	assert.deepEqual(labels(sum), ["<Expression>", "Trips"]);
+});
+
+test("newer pickers read other tables and fall back when one is missing", () => {
+	const picker = (type, extra = {}) => ({
+		widget: { constructor: type, kinds: [], from: "right", ...extra },
+	});
+	const query = (columns) =>
+		decodeWidgets({
+			arguments: [
+				["name", picker("Column_Name")],
+				["names", picker("Column_Names", { regex: true })],
+				["plain", picker("Column_Names")],
+				["vector", picker("Column_Vector")],
+				["order", picker("Order_By", { name_only: true })],
+				["next", { widget: { constructor: "Text_Input" } }],
+			],
+			columns,
+		}).map((a) => a.editor);
+	const right = {
+		names: ["Region", "a`b]\n"],
+		kinds: ["Textual", "Future_Kind"],
+		type_names: ["Char", ""],
+	};
+	const [name, names, plain, vector, order] = query({ right });
+	assert.deepEqual(values(name), ["'Region'", "'a\\`b]\\n'"]);
+	assert.deepEqual(values(names), ["regex", ...values(name)]);
+	assert.deepEqual(values(plain), values(name));
+	assert.equal(vector.itemDefault, "'Region'");
+	assert.deepEqual(values(order.item)[0], "(..Name 'Region')");
+	for (const columns of [
+		undefined,
+		{},
+		{ right: null },
+		{ right: { names: 1 } },
+	]) {
+		const editors = query(columns);
+		assert.equal(editors[0].kind, "text");
+		assert.deepEqual(values(editors[1]), ["regex"]);
+		assert.equal(editors[2].kind, "text");
+		assert.equal(editors[3].item.kind, "text");
+		assert.equal(editors[4].itemDefault, "''");
+		assert.equal(editors[5].kind, "text");
+	}
+});
+
+test("a control Studio lacks keeps the basic editor without an error", () => {
+	for (const type of ["Date_Input", "Union", "Regex_Input", "Newer_One"])
+		assert.deepEqual(
+			decodeWidgets({ arguments: [["a", { widget: { constructor: type } }]] }),
+			[{ name: "a", editor: null }],
+		);
+	const [broken] = decodeWidgets({ arguments: [["a", { widget: {} }]] });
+	assert.ok(broken.message);
+});
+
+test("one broken choice leaves the others", () => {
+	const widget = {
+		constructor: "Single_Choice",
+		values: [{ label: "bad" }, { value: "'ok'", label: "ok", parameters: [] }],
+	};
+	assert.deepEqual(values(decodeWidgets([["a", widget]])[0].editor), ["'ok'"]);
+});
 
 test("legacy annotations preserve dynamic column labels, expressions and nested vector arguments", () => {
 	const column = {
@@ -193,6 +327,12 @@ test("widget requests serialize the trusted pointer and dependency IDs for both 
 	assert.ok(source.positionalArgumentsExpressions[7].includes("Demo.Key"));
 	assert.equal(source.positionalArgumentsExpressions[8], "'r1'");
 	await assert.rejects(widgetRequest({ ...d, name: "join x" }), /Unsupported/);
+	// A descriptor that came back from the browser has lost its identity.
+	for (const modern of [false, true])
+		await assert.rejects(
+			widgetRequest(JSON.parse(JSON.stringify(d)), { modern }),
+			/Unsupported method/,
+		);
 });
 
 test("a reloading or incomplete suggestion snapshot never pins legacy mode", async () => {
@@ -288,7 +428,7 @@ test("only an explicit Open or confirmed legacy existing file can prompt for a f
 		]) {
 			const arg = read(mode);
 			assert.equal(arg.editor, null, JSON.stringify(mode));
-			assert.ok(arg.message);
+			assert.equal(!!arg.message, mode.action !== "Save");
 		}
 		assert.equal(read({ action: "Open" }).editor.kind, "file");
 		assert.equal(

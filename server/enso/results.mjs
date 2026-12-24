@@ -34,7 +34,8 @@ export async function openResults(session) {
 	const vis = new Visualizations(doc);
 	let closed = false,
 		destroyed = false;
-	let active;
+	const active = new Set();
+	let reading = false;
 	let initialized = false;
 	function disconnected() {
 		if (initialized) invalidate();
@@ -42,7 +43,8 @@ export async function openResults(session) {
 	function invalidate() {
 		if (closed) return;
 		closed = true;
-		active?.reject(Error("Enso visualization session closed."));
+		for (const pending of active)
+			pending.reject(Error("Enso visualization session closed."));
 		provider.off("connection-close", disconnected);
 		unsubscribe();
 	}
@@ -58,9 +60,8 @@ export async function openResults(session) {
 		signal?.throwIfAborted();
 		if (closed || project.visualizationsDoc !== doc)
 			throw Error("Enso visualization session closed.");
-		if (active) throw Error("Enso result read in progress.");
 		const pending = Promise.withResolvers();
-		active = pending;
+		active.add(pending);
 		const abort = () => pending.reject(signal.reason);
 		signal?.addEventListener("abort", abort, { once: true });
 		const ids = [];
@@ -168,7 +169,7 @@ export async function openResults(session) {
 			);
 		} finally {
 			signal?.removeEventListener("abort", abort);
-			active = undefined;
+			active.delete(pending);
 			clearTimeout(timer);
 			clearTimeout(retry);
 			vis.slots.unobserveDeep(check);
@@ -178,6 +179,16 @@ export async function openResults(session) {
 		}
 	}
 	function read(graph, signal) {
+		if (reading) return Promise.reject(Error("Enso result read in progress."));
+		reading = true;
+		const result = readPreviews(graph, signal);
+		const finish = () => {
+			reading = false;
+		};
+		result.then(finish, finish);
+		return result;
+	}
+	function readPreviews(graph, signal) {
 		return visualize(
 			graph.nodes,
 			signal,

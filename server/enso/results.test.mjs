@@ -28,6 +28,7 @@ async function createView(t) {
 	const view = await openResults({
 		indexDoc,
 		contextId: crypto.randomUUID(),
+		snapshot: { entries: [] },
 		attach: () => provider,
 		on: () => () => {},
 	});
@@ -149,6 +150,56 @@ test(
 		} finally {
 			view.close();
 		}
+	},
+);
+test(
+	"argument controls and previews load together and release their slots",
+	upstream,
+	async (t) => {
+		const { methodPointer } = await import("./discovery.mjs");
+		const { view, nodes, vis } = await createView(t);
+		const descriptor = {
+			name: "filter",
+			arguments: [{ label: "column" }],
+			[methodPointer]: { module: "M", definedOnType: "M.T" },
+		};
+		const answer = (id, value) =>
+			vis.recordResponse(id, new TextEncoder().encode(JSON.stringify(value)));
+		const added = async (start) => {
+			const before = new Set(vis.slots.keys());
+			const result = start();
+			while (vis.slots.size === before.size)
+				await new Promise((resolve) => setImmediate(resolve));
+			return {
+				result,
+				ids: [...vis.slots.keys()].filter((k) => !before.has(k)),
+			};
+		};
+		const controls = await added(() => view.widgets(nodes[0].id, descriptor));
+		const slot = vis.getSlot(controls.ids[0]);
+		assert.equal(slot.nodeExternalId, nodes[0].id);
+		assert.equal(slot.request.expression.name, "get_widget_json");
+		// A slow query for controls must not reject the previews an edit needs.
+		const previews = await added(() => view.read({ nodes }));
+		for (const id of previews.ids) answer(id, 42);
+		assert.equal((await previews.result).length, 2);
+		answer(controls.ids[0], [["column", { constructor: "Text_Input" }]]);
+		assert.deepEqual(await controls.result, [
+			{ name: "column", editor: { kind: "text" } },
+		]);
+		assert.equal(vis.slots.size, 0);
+		const abort = new AbortController();
+		const cancelled = await added(() =>
+			view.widgets(nodes[0].id, descriptor, abort.signal),
+		);
+		abort.abort(Error("Moved on"));
+		await assert.rejects(cancelled.result, /Moved on/);
+		const closing = await added(() => view.widgets(nodes[0].id, descriptor));
+		const reading = await added(() => view.read({ nodes }));
+		view.close();
+		await assert.rejects(closing.result, /session closed/);
+		await assert.rejects(reading.result, /session closed/);
+		assert.equal(vis.slots.size, 0);
 	},
 );
 test(
