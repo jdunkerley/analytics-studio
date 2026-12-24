@@ -262,6 +262,17 @@ function lenient() {
 readingContract("Lenient", () => lenient().session);
 editingContract("Lenient", lenient);
 
+it("accepts kept results that are listed in another order", async () => {
+	const { session, hold } = lenient();
+	const before = session.read();
+	const { fail } = hold();
+	session.source?.change("b = 2\na = 1\nc = 3");
+	const landed = session.source?.submit();
+	fail();
+	await landed;
+	expect(session.read().diagnostics?.map((d) => d.nodeId)).toEqual(["c"]);
+	expect(() => expectFailure(session, before)).not.toThrow();
+});
 it("notices a backend that drops the results a failure does not affect", async () => {
 	const { session, edit, hold } = lenient();
 	const before = session.read();

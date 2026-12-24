@@ -197,8 +197,15 @@ export function expectFailure(session: SessionCore, before: SessionState) {
 	}
 	// Every other step still shows what it did. With none to keep, results may be absent.
 	const touched = affected(before.graph, graph, diagnostics);
-	const kept = (state: SessionState) =>
-		state.results?.outputs.filter((o) => !touched.has(o.output.nodeId)) ?? [];
+	// Moving a step changes the order of the list, not what the step did.
+	const kept = ({ results }: SessionState) =>
+		(results?.outputs ?? [])
+			.filter((o) => !touched.has(o.output.nodeId))
+			.map((o) => ({
+				...o,
+				key: JSON.stringify([o.output.nodeId, o.output.portId]),
+			}))
+			.sort((a, b) => (a.key < b.key ? -1 : 1));
 	expect(kept(session.read())).toEqual(kept(before));
 }
 /** Follow one write whose evaluation fails on a backend that commits it anyway. */
