@@ -728,11 +728,12 @@ export async function openSession({
 			ls: `gui-rpc-${randomUUID()}`,
 			data: `gui-data-${randomUUID()}`,
 		};
-		const attach = (doc, room) =>
+		const attach = (doc, room, options) =>
 			new WebsocketProvider(`ws://${host}:${ydocPort}/project`, room, doc, {
 				params,
 				disableBc: true,
 				awareness: provider?.awareness,
+				...options,
 			});
 		ws = new YjsChannel(indexDoc, params.ls);
 
