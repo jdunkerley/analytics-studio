@@ -312,10 +312,7 @@ export type CallAdapter = {
 	writer?: GraphEditor;
 	changed?: () => void;
 	local?: WorkflowSession;
-	discovery?:
-		| RemotePicker["discovery"]
-		| WorkflowSession
-		| CanvasEditor["editor"];
+	discovery?: RemotePicker["discovery"];
 	immediate?: boolean;
 };
 export function callAdapter(

@@ -16,6 +16,7 @@ import {
 	useEffect,
 	useEffectEvent,
 	useLayoutEffect,
+	useMemo,
 	useRef,
 	useState,
 	useSyncExternalStore,
@@ -28,6 +29,8 @@ import {
 	submit,
 } from "./graph-edit";
 import type { CanvasNode } from "./workflow-canvas";
+
+const idleUpdates = { read: () => "", subscribe: () => () => {} };
 export function useCalls(
 	confirmed: readonly CanvasNode[],
 	adapter: CallAdapter,
@@ -35,8 +38,21 @@ export function useCalls(
 	focus: (id: string) => void,
 ) {
 	const { graph, writer, changed, local, discovery, immediate } = adapter;
+	const updates = discovery?.controlUpdates ?? idleUpdates;
+	const watch = useMemo(
+		() => ({
+			subscribe: updates.subscribe.bind(updates),
+			read: updates.read.bind(updates),
+		}),
+		[updates],
+	);
+	const controlVersion = useSyncExternalStore(watch.subscribe, watch.read);
 	const position = adapter.historyPosition ?? 0;
 	const [store] = useState(() => new CallSession(graph, position));
+	const [created, setCreated] = useState<
+		ReadonlyMap<string, Call["liveChoices"]>
+	>(() => new Map());
+	const [editingCondition, setEditingCondition] = useState<string>();
 	const {
 		pending: pendingId,
 		drafts,
@@ -196,12 +212,15 @@ export function useCalls(
 							: undefined,
 						values: c.values,
 					};
-					const edit = request(
-						graph,
-						c.existing
-							? { kind: "configure", nodeId: c.id, ...args }
-							: { kind: "create", name: c.name, ...args },
-					);
+					const edit = {
+						...request(
+							graph,
+							c.existing
+								? { kind: "configure", nodeId: c.id, ...args }
+								: { kind: "create", name: c.name, ...args },
+						),
+						...(c.attachment && { attachment: c.attachment }),
+					};
 					const preview = writer.previewGraphEdit(edit);
 					if (preview.status === "unchanged") {
 						return;
@@ -218,6 +237,9 @@ export function useCalls(
 									retry.set(c.values, g),
 								)
 							: await submit(writer, edit);
+					const createdId = !c.existing && result?.affected[0];
+					if (createdId)
+						setCreated((old) => new Map(old).set(createdId, c.liveChoices));
 					changed?.();
 					if (!c.existing && result?.affected[0] && !local)
 						focus(result.affected[0]);
@@ -235,7 +257,8 @@ export function useCalls(
 		void update({ ...c, submitAfterRefresh: false });
 	});
 	useEffect(() => {
-		if (!graph || blocked) return;
+		// A queued edit would interrupt a condition that is still being built.
+		if (!graph || blocked || editingCondition) return;
 		const ready = drafts.find(
 			(c) =>
 				c.submitAfterRefresh &&
@@ -245,7 +268,7 @@ export function useCalls(
 				(local || immediate || c.choiceGraph === graph),
 		);
 		if (ready) resume(ready);
-	}, [drafts, graph, blocked, local, immediate]);
+	}, [drafts, graph, blocked, editingCondition, local, immediate]);
 	function start(op: Choice) {
 		const id = crypto.randomUUID();
 		const { name, values } = startCall(
@@ -263,10 +286,16 @@ export function useCalls(
 			choiceGraph: graph,
 		});
 	}
-	function change(c: Call, index: number, v: string) {
+	function change(
+		c: Call,
+		index: number,
+		v: string,
+		live = false,
+		file?: File,
+	) {
 		if (c.stale) return;
 		const values = bindArgument(c.op, c.values, index, v, c.choiceGraph, c.id);
-		if (c.values[index] === values[index]) {
+		if (!file && c.values[index] === values[index]) {
 			if (c.error && graph && !blocked && canRetry(c, graph)) {
 				// Unchanged values run once more, not on every Enter.
 				retry.delete(c.values);
@@ -288,8 +317,20 @@ export function useCalls(
 					? feedPort(c.choiceGraph, c.op.arguments[i], value)
 					: undefined,
 		);
+		const liveChoices = new Map(c.liveChoices);
+		const label = c.op.arguments[index]?.label;
+		if (label) {
+			if (live) liveChoices.set(label, v);
+			else liveChoices.delete(label);
+		}
 		void update({
 			...c,
+			liveChoices,
+			attachment: file
+				? { file, index }
+				: c.attachment?.index === index
+					? undefined
+					: c.attachment,
 			error: undefined,
 			ports,
 			values,
@@ -382,6 +423,11 @@ export function useCalls(
 		setWirePending,
 		inlineEdits,
 		trackInline,
+		editingCondition,
+		setEditingCondition,
+		controlVersion,
+		created,
+		controlDiscovery: writer && graph ? discovery : undefined,
 		start,
 		targets,
 		list,

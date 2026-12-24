@@ -69,6 +69,7 @@ editingContract("Enso", async () => {
 	let count = 0;
 	return {
 		session,
+		failedEvaluation: "rejects",
 		edit: () => request(session, rename("orders" + ++count)),
 		refused: () =>
 			request(session, { kind: "setValue", nodeId: "node-1", value: 1 }),

@@ -1,14 +1,27 @@
 import {
+	type ArgumentControl,
+	type ArgumentForm,
 	argumentChoices,
 	booleanArgument,
+	type CallDraft,
+	type ControlRequest,
+	type FormSelection,
 	feedPort,
+	type GraphDiscovery,
 	type GraphSnapshot,
 	missingArguments,
 	type Operation,
 	type PortRef,
 	refreshFeed,
+	selectedFile,
 } from "@analytics-studio/sdk";
-import { useContext, useLayoutEffect, useRef, useState } from "react";
+import {
+	useContext,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { Calls } from "./calls";
 
 // Preserve the exact option value even when HTML collapses whitespace in a label.
@@ -29,9 +42,50 @@ function choiceLabel(v: string) {
 		);
 }
 
+function stringToken(token: string) {
+	try {
+		return typeof JSON.parse(token) === "string";
+	} catch {
+		return false;
+	}
+}
 type Parameter = Operation["arguments"][number];
+function mergeChoices(
+	values: readonly string[],
+	labels?: ReadonlyMap<string, string>,
+) {
+	return labels?.size ? [...new Set([...values, ...labels.keys()])] : values;
+}
+const noLiveChoices: ReadonlyMap<string, string> = new Map();
+function choiceLabels(
+	a: Parameter,
+	editor: ArgumentControl["editor"] | undefined,
+) {
+	return editor?.kind === "single" &&
+		a.editor !== "feed" &&
+		(a.widget !== "string" || a.editor === "text") &&
+		!["date", "time", "datetime"].includes(a.widget ?? "") &&
+		a.widget !== "password" &&
+		a.widget !== "boolean"
+		? new Map(
+				editor.choices
+					.filter(
+						(o) =>
+							!o.parameters.length &&
+							o.value &&
+							!a.feeds?.includes(o.value) &&
+							(a.editor !== "text" || stringToken(o.value)),
+					)
+					.map((o) => [o.value, o.label]),
+			)
+		: undefined;
+}
 export function ArgumentWidget({
 	argument: a,
+	createdChoice,
+	refreshing,
+	waitingForOptions,
+	labels,
 	consumer,
 	choiceGraph,
 	rejected,
@@ -42,6 +96,10 @@ export function ArgumentWidget({
 	cancel,
 }: {
 	argument: Parameter;
+	createdChoice?: string;
+	refreshing?: boolean;
+	waitingForOptions?: boolean;
+	labels?: ReadonlyMap<string, string>;
 	consumer?: string;
 	choiceGraph?: GraphSnapshot;
 	rejected?: boolean;
@@ -59,7 +117,7 @@ export function ArgumentWidget({
 		!a.choices.includes(value);
 	const choices =
 		expanded || deferred
-			? argumentChoices(a, choiceGraph, consumer)
+			? mergeChoices(argumentChoices(a, choiceGraph, consumer), labels)
 			: a.choices;
 	const kind =
 		value &&
@@ -89,7 +147,12 @@ export function ArgumentWidget({
 	const selector = useRef<HTMLSelectElement>(null);
 	const [submitted, setSubmitted] = useState<"field" | "selector">();
 	useLayoutEffect(() => {
-		if (!submitted || disabled) return;
+		if (
+			!submitted ||
+			disabled ||
+			(submitted === "selector" && refreshing && !selector.current)
+		)
+			return;
 		setSubmitted(undefined);
 		// Restoring a feed removes the field that submitted it.
 		const removed = submitted === "field" && !field.current;
@@ -97,14 +160,31 @@ export function ArgumentWidget({
 			(error || rejected || existing || removed) &&
 			document.activeElement === document.body
 		)
-			(submitted === "selector" || removed ? selector : field).current?.focus();
-	}, [submitted, disabled, error, rejected, existing]);
+			(submitted === "selector" || removed
+				? (selector.current ?? field.current)
+				: field.current
+			)?.focus();
+	}, [submitted, disabled, error, rejected, existing, refreshing]);
+	// Disabling a focused control can move focus away without a blur event.
+	useLayoutEffect(() => {
+		if (!disabled && document.activeElement !== selector.current) expand(false);
+	}, [disabled]);
 	// A label can be reassigned between typing and blur. Keep the output selected at entry time.
 	const typedPort = useRef<PortRef | undefined>(undefined);
 	// Rediscovery may rename the current feed while its replacement is being typed.
 	const selected = a.choices.includes(value);
 	// An empty field over a feed keeps the connection, except where empty text is a value.
 	const unfilled = (raw: string) => selected && !raw && kind !== "string";
+	const lastChoice = useRef<string | undefined>(undefined);
+	useLayoutEffect(() => {
+		if (labels?.has(value)) lastChoice.current = value;
+		else if (lastChoice.current !== value) lastChoice.current = undefined;
+	}, [value, labels]);
+	const missingChoice =
+		!!value &&
+		(lastChoice.current === value || createdChoice === value) &&
+		labels &&
+		!selected;
 	useLayoutEffect(() => {
 		if (dirty.current || (selected && field.current?.matches(":focus"))) return;
 		typedPort.current = undefined;
@@ -132,13 +212,7 @@ export function ArgumentWidget({
 		className:
 			"min-w-0 rounded-md border border-line bg-[var(--surface)] px-2 py-1",
 	};
-	if (!selected && /[\r\n]/.test(text))
-		return (
-			<>
-				<pre>{text}</pre>
-				<span>Edit multiline expressions in Code.</span>
-			</>
-		);
+	const multiline = !selected && /[\r\n]/.test(text);
 	if (kind === "password")
 		return (
 			<>
@@ -184,12 +258,27 @@ export function ArgumentWidget({
 		</>
 	);
 	if (booleanControl && !a.choices.length) return booleanControl;
+	// A generation can pass through a failed or unavailable reply before it is ready.
+	// Leave a focused selector mounted, without carrying forward obsolete choices.
+	const emptyFocused =
+		expanded &&
+		a.editor !== "feed" &&
+		a.outputChoicePrefix === undefined &&
+		!choices.length;
+	const busy = waitingForOptions || (emptyFocused && refreshing);
 	const select =
+		emptyFocused ||
+		waitingForOptions ||
 		a.outputChoicePrefix !== undefined ||
 		a.choices.length > 0 ||
 		a.editor === "feed";
 	const literal = a.editor !== "feed" && (!select || a.literal);
 	const placeholder = literal ? "Enter a value" : "Connect an output";
+	// A wide table can repeat a thousand columns in every picker on a card.
+	const options =
+		!expanded && labels && labels.size > longList
+			? choices.filter((v) => v === value || v === entry)
+			: choices;
 	// Only an unprefixed feed can share its spelling with a literal.
 	const typing =
 		literal &&
@@ -205,14 +294,32 @@ export function ArgumentWidget({
 					: "text";
 	return (
 		<>
+			{multiline && (
+				<>
+					<pre>{text}</pre>
+					<span>Edit multiline expressions in Code.</span>
+				</>
+			)}
+			{missingChoice && (
+				<span role="status">Saved choice no longer available.</span>
+			)}
 			{select && (
 				<select
 					ref={selector}
+					aria-busy={busy}
+					aria-disabled={waitingForOptions || emptyFocused}
 					{...attrs}
 					onFocus={() => expand(true)}
 					onBlur={() => expand(false)}
-					value={!typing && choices.includes(entry) ? entry : ""}
+					value={
+						kind === "string" && selected && !editingLiteral
+							? value
+							: !typing && choices.includes(entry)
+								? entry
+								: ""
+					}
 					onChange={(e) => {
+						if (waitingForOptions || emptyFocused) return;
 						const v = e.target.value;
 						typedPort.current = undefined;
 						editLiteral(!v);
@@ -228,16 +335,24 @@ export function ArgumentWidget({
 					}}
 				>
 					<option value="" disabled={!literal && selected}>
-						{placeholder}
+						{busy
+							? "Refreshing choices…"
+							: emptyFocused
+								? "Choices unavailable"
+								: placeholder}
 					</option>
-					{choices.map((v) => (
-						<option key={v} value={v}>
-							{v === placeholder ? "\\" + v : choiceLabel(v)}
-						</option>
-					))}
+					{!waitingForOptions &&
+						options.map((v) => (
+							<option key={v} value={v}>
+								{v === placeholder && !labels?.has(v)
+									? "\\" + v
+									: choiceLabel(labels?.get(v) ?? v)}
+							</option>
+						))}
 				</select>
 			)}
 			{typing &&
+				!multiline &&
 				(booleanControl || (
 					<input
 						ref={field}
@@ -340,6 +455,322 @@ export function ArgumentWidget({
 		</>
 	);
 }
+// Wide tables repeat their columns in every control, so draw long lists on demand.
+const longList = 100;
+const conditionStyle =
+	"min-w-0 max-w-full rounded-md border border-line bg-[var(--surface)] px-2 py-1";
+type PendingCondition = {
+	label: string;
+	form: ArgumentForm;
+	selection: FormSelection;
+	original: string;
+};
+function ConditionFields({
+	draft,
+	set,
+	cancel,
+	waiting,
+	replaces,
+	form,
+	label,
+	disabled,
+	commit,
+}: {
+	draft?: FormSelection;
+	set: (selection?: FormSelection) => void;
+	cancel: () => void;
+	waiting: boolean;
+	replaces: boolean;
+	form: ArgumentForm;
+	label: string;
+	disabled: boolean;
+	commit: (value: string) => void;
+}) {
+	const selector = useRef<HTMLSelectElement>(null);
+	const [open, setOpen] = useState<number>();
+	const current = draft ?? form.selected;
+	const choice = form.choices.find((c) => c.value === current?.choice);
+	const token = draft && !waiting && form.encode(draft);
+	function change(i: number, v: string) {
+		if (!current) return;
+		set({
+			...current,
+			values: current.values.map((old, index) => (index === i ? v : old)),
+		});
+	}
+	function apply() {
+		if (!token || disabled) return;
+		selector.current?.focus();
+		set(undefined);
+		commit(token);
+	}
+	return (
+		<fieldset
+			disabled={disabled}
+			className="flex flex-wrap items-center gap-1 min-w-0"
+			aria-label={label + " settings"}
+			onKeyDown={(e) => {
+				if (e.key === "Escape") {
+					e.preventDefault();
+					e.stopPropagation();
+					if (draft) {
+						set(undefined);
+						selector.current?.focus();
+					} else cancel();
+				}
+				if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
+					e.preventDefault();
+					apply();
+				}
+			}}
+		>
+			<select
+				className={conditionStyle}
+				ref={selector}
+				aria-disabled={waiting}
+				aria-label={label + " condition"}
+				value={current?.choice ?? ""}
+				onChange={(e) => {
+					if (waiting) return;
+					const option = form.choices.find((c) => c.value === e.target.value);
+					set(
+						option
+							? { choice: option.value, values: option.fields.map(() => "") }
+							: undefined,
+					);
+				}}
+			>
+				<option value="">Choose condition</option>
+				{form.choices.map((o) => (
+					<option key={o.value} value={o.value}>
+						{o.label}
+					</option>
+				))}
+			</select>
+			{choice?.fields.map((field, i) => {
+				const value = current?.values[i] ?? "";
+				const numeric =
+					field.numeric && !field.options.some((o) => o.value === value);
+				return (
+					<span
+						className="inline-flex flex-wrap items-center gap-1 max-w-full"
+						key={field.name}
+					>
+						{field.name}
+						{field.options.length > 0 && (
+							<select
+								className={conditionStyle}
+								aria-disabled={waiting}
+								aria-label={
+									label + " " + field.name + (field.numeric ? " source" : "")
+								}
+								value={numeric ? "" : value}
+								onFocus={() => setOpen(i)}
+								onBlur={() => setOpen(undefined)}
+								onChange={(e) => {
+									if (!waiting) change(i, e.target.value);
+								}}
+							>
+								<option value="">{field.numeric ? "Number" : "Choose…"}</option>
+								{(field.options.length > longList && open !== i
+									? field.options.filter((o) => o.value === value)
+									: field.options
+								).map((o) => (
+									<option key={o.value} value={o.value}>
+										{choiceLabel(o.label)}
+									</option>
+								))}
+							</select>
+						)}
+						{numeric && (
+							<input
+								type="number"
+								readOnly={waiting}
+								step="any"
+								className={conditionStyle + " w-24"}
+								aria-label={label + " " + field.name}
+								value={value}
+								onChange={(e) => {
+									if (!waiting) change(i, e.target.value);
+								}}
+							/>
+						)}
+					</span>
+				);
+			})}
+			{draft && replaces && (
+				<span role="status">Applying replaces the current expression.</span>
+			)}
+			{draft && !waiting && !token && draft.values.every(Boolean) && (
+				<span role="status">
+					Choose available values or enter a decimal number.
+				</span>
+			)}
+			{draft && (
+				<button
+					type="button"
+					className="disclosure"
+					onClick={() => {
+						set(undefined);
+						selector.current?.focus();
+					}}
+					aria-label={"Cancel " + label}
+				>
+					Cancel
+				</button>
+			)}
+			{draft && (
+				<button
+					type="button"
+					className="disclosure"
+					aria-label={"Apply " + label}
+					disabled={!token}
+					onClick={apply}
+				>
+					Apply
+				</button>
+			)}
+		</fieldset>
+	);
+}
+function useControls(
+	c: CallDraft | undefined,
+	discovery: GraphDiscovery | undefined,
+	disabled: boolean,
+	created: boolean,
+	version: string,
+) {
+	const [manual, load] = useState({ attempt: 0, key: "" });
+	const { attempt } = manual;
+	const [result, set] = useState<{
+		key: string;
+		queryId: string;
+		retryable?: boolean;
+		attempt: number;
+		items?: readonly ArgumentControl[];
+		error?: string;
+	}>();
+	const graph = c?.choiceGraph;
+	const producer = graph?.nodes.find((n) => n.id === c?.op.producer);
+	let key = "";
+	let queryId = "";
+	if (
+		c &&
+		graph &&
+		producer?.outputs.length === 1 &&
+		producer.outputs[0] &&
+		discovery?.controls &&
+		!c.stale &&
+		c.revision === graph.revision &&
+		c.op.component &&
+		c.op.arguments.length &&
+		!c.op.arguments.some((a) => a.widget === "password")
+	) {
+		const query: ControlRequest = {
+			graphId: graph.graphId,
+			revision: graph.revision,
+			context: {
+				kind: "append",
+				producer: { nodeId: producer.id, portId: producer.outputs[0].id },
+				configureNodeId: c.existing ? c.id : undefined,
+			},
+			controls: {
+				key: c.op.component.key,
+				...(!c.existing && { draftName: c.name }),
+				feeds: c.op.arguments.flatMap((a, i) => {
+					const port = feedPort(graph, a, c.values[i] ?? "");
+					return port ? [{ name: a.label, nodeId: port.nodeId }] : [];
+				}),
+			},
+		};
+		queryId = JSON.stringify(query);
+		key = JSON.stringify([queryId, version]);
+	}
+	const enabled =
+		!!key &&
+		(manual.key === key ||
+			((!c?.existing || created || attempt > 0) &&
+				discovery?.automaticControls));
+	const settled = result?.key === key && result.attempt === attempt;
+	useEffect(() => {
+		if (settled || !enabled || disabled || !discovery?.controls) return;
+		const abort = new AbortController();
+		let active = true;
+		const fail = (message = "Could not load choices.", retryable = true) => {
+			if (active)
+				set((old) => ({
+					key,
+					attempt,
+					queryId,
+					retryable,
+					items: retryable && old?.key === key ? old.items : undefined,
+					error: message,
+				}));
+		};
+		const { controls } = discovery;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const ask = (retries: number): Promise<void> =>
+			controls.call(discovery, JSON.parse(queryId), abort.signal).then((r) => {
+				if (!active) return;
+				// The engine moved on. A new generation usually restarts this query,
+				// but nothing announces a conflict that is already over.
+				if (r.kind === "conflict" && retries) {
+					timer = setTimeout(() => {
+						ask(retries - 1).catch(() => fail());
+					}, 1000);
+					return;
+				}
+				if (r.kind === "controls")
+					set((old) => ({
+						key,
+						attempt,
+						queryId,
+						items: r.arguments.map((item) => {
+							if (
+								!item.message ||
+								item.editor ||
+								item.retryable === false ||
+								old?.key !== key
+							)
+								return item;
+							const previous = old.items?.find((a) => a.name === item.name);
+							return previous?.editor
+								? { ...item, editor: previous.editor }
+								: item;
+						}),
+					}));
+				else if (r.kind === "unavailable") fail(r.message, r.retryable);
+				else fail();
+			});
+		ask(5).catch(() => fail());
+		return () => {
+			active = false;
+			clearTimeout(timer);
+			abort.abort();
+		};
+	}, [key, queryId, enabled, disabled, discovery, attempt, settled]);
+	const current =
+		key && result?.key === key && result.attempt === attempt
+			? result
+			: undefined;
+	const retry =
+		!!current?.error ||
+		current?.items?.some((item) => item.message && item.retryable !== false);
+	return {
+		items: result?.key === key ? result.items : undefined,
+		previous:
+			enabled && result?.queryId === queryId && result.key !== key
+				? result.items
+				: undefined,
+		retry,
+		error: current?.error,
+		loading: enabled && !current,
+		load:
+			key && current?.retryable !== false && (!current?.items || retry)
+				? () => load({ key, attempt: attempt + 1 })
+				: undefined,
+	};
+}
 export function CardArguments({ id }: { id: string }) {
 	const actions = useContext(Calls);
 	const [menu, toggle] = useState(false);
@@ -364,42 +795,338 @@ export function CardArguments({ id }: { id: string }) {
 			focus.current = undefined;
 		}
 	}, [shown]);
-	if (!c || !actions) return null;
+	const controls = useControls(
+		c,
+		actions?.controlDiscovery,
+		!!actions?.blocked,
+		!!actions?.created.has(id),
+		actions?.controlVersion ?? "",
+	);
+	const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
+	const [pending, stage] = useState<PendingCondition>();
+	const setEditing = actions?.setEditingCondition;
+	const staging = !!pending;
+	useLayoutEffect(() => {
+		if (!staging || !setEditing) return;
+		setEditing(id);
+		return () =>
+			setEditing((current) => (current === id ? undefined : current));
+	}, [staging, setEditing, id]);
+	const known = useRef(new Map<string, string>());
+	useLayoutEffect(() => {
+		if (!c) return;
+		for (const [index, a] of c.op.arguments.entries()) {
+			const value = c.values[index] ?? "";
+			if (known.current.get(a.label) !== value) known.current.delete(a.label);
+			const editor = controls.items?.find(
+				(item) => item.name === a.label,
+			)?.editor;
+			if (
+				value &&
+				a.editor === "expression" &&
+				editor &&
+				actions?.controlDiscovery?.argumentForm?.(editor, value)?.selected
+			)
+				known.current.set(a.label, value);
+		}
+	});
+	const focusCondition = useRef<number | undefined>(undefined);
+	useLayoutEffect(() => {
+		const index = focusCondition.current;
+		if (index === undefined || actions?.blocked || controls.loading) return;
+		focusCondition.current = undefined;
+		if (document.activeElement === document.body)
+			ref.current
+				?.querySelector<HTMLSelectElement>(
+					'[data-index="' + index + '"] fieldset select',
+				)
+				?.focus();
+	});
+	const focusLoaded = useRef(false);
+	useLayoutEffect(() => {
+		if (!focusLoaded.current || controls.loading || actions?.blocked) return;
+		focusLoaded.current = false;
+		if (document.activeElement !== document.body) return;
+		const pane = ref.current;
+		const target =
+			pane?.querySelector<HTMLElement>("[data-live] select") ??
+			pane?.querySelector<HTMLElement>("select,input,button") ??
+			pane;
+		target?.focus();
+	});
+	const fileFocus = useRef<HTMLInputElement | null>(null);
+	useLayoutEffect(() => {
+		const target = fileFocus.current;
+		if (!target || actions?.blocked) return;
+		fileFocus.current = null;
+		if (target.isConnected && document.activeElement === document.body)
+			target.focus();
+	});
+	if (!actions) return null;
+	const cancelPending = pending && (
+		<button
+			type="button"
+			className="disclosure"
+			aria-label={"Cancel " + pending.label}
+			onClick={() => stage(undefined)}
+		>
+			Cancel
+		</button>
+	);
+	if (!c)
+		return (
+			pending && (
+				<span role="status">
+					{pending.label} is unavailable. {cancelPending}
+				</span>
+			)
+		);
 	const args = c.op.arguments;
 	const hidden = (i: number) =>
-		args[i]?.optional && !c.values[i] && !shown.includes(i);
-	const disabled = actions.blocked || !!c.stale;
+		pending?.label !== args[i]?.label &&
+		args[i]?.optional &&
+		!c.values[i] &&
+		!shown.includes(i);
+	const blocked =
+		actions.blocked ||
+		!!c.stale ||
+		(!!actions.editingCondition && actions.editingCondition !== id);
+	const disabled = blocked || !!pending;
 	const hide = (i: number) => show((s) => s.filter((x) => x !== i));
 	return (
-		<div ref={ref} className="flex flex-wrap items-center gap-2 text-sm py-1">
-			{args.map((a, i) =>
-				hidden(i) ? null : (
+		<div
+			tabIndex={-1}
+			ref={ref}
+			className="flex flex-wrap items-center gap-2 text-sm py-1"
+		>
+			{pending && (
+				<span role="status">
+					Apply or cancel {pending.label} before editing other arguments.
+					{!args.some((a) => a.label === pending.label) && cancelPending}
+				</span>
+			)}
+			{args.map((a, i) => {
+				const control = controls.items?.find((item) => item.name === a.label);
+				const editor = control?.editor;
+				const labels = choiceLabels(a, editor);
+				const previous = controls.previous?.find(
+					(item) => item.name === a.label,
+				);
+				if (hidden(i)) return null;
+				const available = editor ?? previous?.editor;
+				const fresh =
+					available &&
+					a.editor === "expression" &&
+					(!a.widget || a.widget === "expression")
+						? actions.controlDiscovery?.argumentForm?.(
+								available,
+								c.values[i] ?? "",
+							)
+						: undefined;
+				const staged = pending?.label === a.label ? pending : undefined;
+				const value = c.values[i] ?? "";
+				const oldFields = staged?.form.choices.find(
+					(o) => o.value === staged.selection.choice,
+				)?.fields;
+				const newFields = fresh?.choices.find(
+					(o) => o.value === staged?.selection.choice,
+				)?.fields;
+				const incompatible =
+					!!staged &&
+					(staged.original !== value ||
+						!newFields ||
+						oldFields?.length !== newFields.length ||
+						oldFields?.some((f, j) => f.name !== newFields[j]?.name));
+				const form = incompatible
+					? staged?.form
+					: fresh?.choices.length
+						? fresh
+						: undefined;
+				const missing =
+					!!value &&
+					(fresh?.obsolete || known.current.get(a.label) === value) &&
+					controls.items &&
+					!control?.message &&
+					!fresh?.selected;
+				const cancel = () => {
+					const restored = actions.cancelArgument(c, i);
+					if (a.optional && !(restored ? restored.value : c.values[i])) {
+						focus.current = -1;
+						hide(i);
+					}
+				};
+				const fileName =
+					c.attachment?.index === i
+						? c.attachment.file.name
+						: c.values[i] === c.op.defaults?.[i]
+							? a.file?.name
+							: undefined;
+				const hasCopy = !!a.file?.name || c.attachment?.index === i;
+				const argument = (
+					<ArgumentWidget
+						createdChoice={actions.created.get(id)?.get(a.label)}
+						key={id}
+						labels={
+							labels ??
+							(controls.items && !control?.message ? noLiveChoices : undefined)
+						}
+						refreshing={controls.loading}
+						waitingForOptions={!!choiceLabels(a, previous?.editor)?.size}
+						argument={
+							labels?.size
+								? {
+										...a,
+										choices: mergeChoices(a.choices, labels),
+									}
+								: a
+						}
+						consumer={id}
+						choiceGraph={c.choiceGraph}
+						rejected={!!c.error}
+						existing={c.existing}
+						value={c.values[i] ?? ""}
+						disabled={disabled}
+						cancel={cancel}
+						commit={(v) => actions.change(c, i, v, labels?.has(v))}
+					/>
+				);
+				return (
 					<div
 						key={a.label}
 						data-index={i}
+						data-live={labels?.size || undefined}
 						data-input={a.portId ?? a.label}
 						data-anchor={!c.existing ? a.label : undefined}
 						className="flex flex-wrap items-center gap-1 max-w-full"
 					>
 						<span>{a.label}</span>
-						<ArgumentWidget
-							key={id}
-							argument={a}
-							consumer={id}
-							choiceGraph={c.choiceGraph}
-							rejected={!!c.error}
-							existing={c.existing}
-							value={c.values[i] ?? ""}
-							disabled={disabled}
-							cancel={() => {
-								const restored = actions.cancelArgument(c, i);
-								if (a.optional && !(restored ? restored.value : c.values[i])) {
-									focus.current = -1;
-									hide(i);
+						{missing && (
+							<span role="status">Saved condition no longer available.</span>
+						)}
+						{incompatible && controls.items && !control?.message && (
+							<span role="status">
+								Condition changed. Cancel and choose again.
+							</span>
+						)}
+						{form && (
+							<ConditionFields
+								key={id}
+								draft={staged?.selection}
+								set={(selection) =>
+									stage(
+										selection
+											? { label: a.label, selection, form, original: value }
+											: undefined,
+									)
 								}
-							}}
-							commit={(v) => actions.change(c, i, v)}
-						/>
+								cancel={cancel}
+								waiting={
+									controls.loading ||
+									!editor ||
+									!!control?.message ||
+									!!controls.error ||
+									!!incompatible
+								}
+								replaces={!!value && !form.selected}
+								form={form}
+								label={a.label}
+								disabled={blocked || (!!pending && !staged)}
+								commit={(v) => {
+									focusCondition.current = i;
+									actions.change(c, i, v);
+								}}
+							/>
+						)}
+						{a.file && (
+							<>
+								<label className="csv-picker">
+									<input
+										type="file"
+										className="sr-only"
+										aria-label={
+											(fileName ? "Replace CSV for " : "Choose CSV for ") +
+											a.label
+										}
+										accept={a.file.accept}
+										onKeyDown={(e) => {
+											if (
+												e.key === "Escape" &&
+												c.existing &&
+												c.error &&
+												c.attachment?.index === i
+											) {
+												e.stopPropagation();
+												actions.cancelArgument(c, i);
+											}
+										}}
+										disabled={
+											disabled || (!!c.attachment && c.attachment.index !== i)
+										}
+										onChange={(e) => {
+											const file = e.currentTarget.files?.[0];
+											e.currentTarget.value = "";
+											if (file) {
+												if (c.existing) fileFocus.current = e.currentTarget;
+												actions.change(c, i, selectedFile, false, file);
+											}
+										}}
+									/>
+									{fileName ? "Replace CSV" : "Choose CSV"}
+								</label>
+								{fileName && (
+									<span className="truncate max-w-48" title={fileName}>
+										{fileName}
+									</span>
+								)}
+							</>
+						)}
+						{!a.file && a.editor === "expression" ? (
+							<details
+								open={!form || expanded.has(i) || (!!value && !form.selected)}
+								onFocus={(e) => {
+									if (
+										e.target instanceof HTMLInputElement ||
+										e.target instanceof HTMLSelectElement
+									)
+										setExpanded((previous) => new Set(previous).add(i));
+								}}
+								onToggle={(e) => {
+									if (!e.currentTarget.open)
+										setExpanded((previous) => {
+											const next = new Set(previous);
+											next.delete(i);
+											return next;
+										});
+								}}
+							>
+								<summary
+									hidden={!form}
+									className={form ? "disclosure" : undefined}
+								>
+									Other choices and expression
+								</summary>
+								<div className="flex flex-wrap items-center gap-1 max-w-full">
+									{argument}
+								</div>
+							</details>
+						) : a.file ? (
+							<details open={!hasCopy}>
+								<summary
+									hidden={!hasCopy}
+									className={hasCopy ? "disclosure" : undefined}
+								>
+									Expression
+								</summary>
+								{argument}
+							</details>
+						) : (
+							argument
+						)}
+						{control?.message && (
+							<span role="alert">
+								{a.label} · {control.message}
+							</span>
+						)}
 						{a.optional && (
 							<button
 								className="disclosure"
@@ -423,7 +1150,31 @@ export function CardArguments({ id }: { id: string }) {
 							</button>
 						)}
 					</div>
-				),
+				);
+			})}
+			{controls.error && <span role="alert">{controls.error}</span>}
+			{controls.load && (
+				<button
+					type="button"
+					disabled={blocked}
+					aria-disabled={controls.loading}
+					className="disclosure"
+					onClick={(e) => {
+						if (controls.loading) return;
+						focusLoaded.current = document.activeElement === e.currentTarget;
+						controls.load?.();
+					}}
+					aria-label={
+						(controls.retry ? "Retry choices for " : "Load choices for ") +
+						c.name
+					}
+				>
+					{controls.loading
+						? "Loading choices…"
+						: controls.retry
+							? "Retry"
+							: "Load choices"}
+				</button>
 			)}
 			{args.some((_, i) => hidden(i)) && (
 				<fieldset
@@ -498,7 +1249,10 @@ export function CardArguments({ id }: { id: string }) {
 				<button
 					type="button"
 					className="disclosure"
-					disabled={actions.blocked}
+					disabled={
+						actions.blocked ||
+						(!!actions.editingCondition && actions.editingCondition !== id)
+					}
 					aria-label={"Discard " + c.name}
 					onClick={() => actions.discard(c)}
 				>

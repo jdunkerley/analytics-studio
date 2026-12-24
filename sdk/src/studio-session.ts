@@ -24,6 +24,10 @@ export interface SessionCapabilities {
 	readonly delete?: Availability;
 }
 
+export interface StepDiagnostic {
+	readonly nodeId: string;
+	readonly message: string;
+}
 export interface SourceDraft {
 	readonly source: string;
 	readonly baseRevision: number;
@@ -70,6 +74,9 @@ export interface SessionState {
 	readonly document?: WorkflowSnapshot;
 	/** Results for this graph revision only. */
 	readonly results?: GraphResults;
+	/** Why steps of the confirmed document have no result. Never about a draft.
+	 * Absent or empty unless the backend commits edits whose evaluation failed. */
+	readonly diagnostics?: readonly StepDiagnostic[];
 	readonly logs: readonly string[];
 	/** Unconfirmed Code. Its presence blocks graph edits. */
 	readonly draft?: SourceDraft;
@@ -93,7 +100,8 @@ export interface SessionCore {
 	/** Returns the same object until something changes. */
 	read(): SessionState;
 	subscribe(listener: () => void): () => void;
-	/** Rejects only when the backend cannot be reached. */
+	/** May reject when the backend does not answer. The session publishes `lost` first only
+	 * if that ended it. Otherwise it stays open and the query can be sent again. */
 	discover(request: DiscoveryRequest): Promise<DiscoveryResult>;
 	preview(edit: GraphEdit): Promise<EditPreview>;
 	commit(edit: GraphEdit): Promise<EditResult>;

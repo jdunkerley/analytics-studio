@@ -1,0 +1,235 @@
+# User guide
+
+Step-by-step walkthroughs for the built-in examples. Start with the [README](../README.md) for setup.
+For a local Enso engine see [Local Enso projects](enso-local.md).
+
+## Work on the canvas
+
+The theme control in the header follows the operating system by default.
+Choose Light or Dark to override it in this browser, or System to follow
+OS changes again. Trace a parameter by selecting its connected name.
+Wires end at the named argument or at the receiver dot for a method.
+Outgoing wires start separately at the bottom of the card so the result
+stays clear when you fold the expression or hide the result. Code uses
+the same colors as the cards for names, references, functions, arguments
+and literals.
+
+Select an editable card and press **Delete** or use its trash icon. Downstream
+cards stay in place with missing required inputs. Reconnect them from a
+compatible output. Optional connections reset to their default (an empty
+input in Structured graph, or 200 for the Bike threshold). Choose **Edit**
+then **Undo** to restore the card and all its connections in one action.
+Deleting a filter differs from bypassing it, which keeps the stream connected.
+
+Choose **Structured graph** under **File** to edit a graph without
+Code or execution. Add two tables with **+ Source**, add a Filter and Join
+with the **+** on an output, then drag the second table output to the unbound right
+input and confirm the connection. You can also activate the output with the keyboard and choose the
+input. Use the card’s **+** to reveal **minimum** on Filter or **right**
+on Join. Choose a table for Join. For Filter, enter a number or choose
+**From** followed by the source name. Choose **Enter a value** to replace
+a connection with a number. Remove the argument to leave the input unbound.
+A Number starts at zero. Edit its value on the card and press Enter or
+leave the field to commit. Escape restores the previous value.
+Select a port to swap or insert. Choosing Filter or Join inserts it
+immediately. Use **+** on the new card to add optional inputs.
+The card menu offers delete and, for filters, move and bypass. Moving a filter reconnects
+all its old consumers to the upstream table before inserting it on one wire.
+
+Edits, undo and redo save automatically in this browser, separately from Bike.
+Use the **File** menu to export or open native JSON. Opening a file requires
+confirmation. Reloading restores the current graph and clears undo history.
+If the saved graph is unreadable or storage is temporarily unavailable,
+export any new work. Once storage is available, open a valid project and
+confirm replacement to resume automatic saving.
+
+The graph keeps each main stream anchored at the top. Secondary sources
+and their transformations sit just above their first use. Shared sources
+stay above every consumer, and independent sources start on the top row.
+Extending a stream or fork can push a competing branch to the right.
+Previewing a join can bring a source up to the top row and shift later
+independent sources right. Follow the wires to see which inputs feed each
+card. Tab follows declaration order.
+
+An early frontend for exploring analytics workflows. The app opens a
+read-only example of 855 bike trips across four fictional stations. Try
+folding an expression, hiding its result and opening Code or Logs below
+the workflow. No credentials or services are required.
+
+Select **Filtered bike trips**. Click the italic name to rename a step
+or its expression to edit it in place. Press Enter or leave the field to
+finish, or Escape to cancel. A rename updates its bound references.
+Click a step icon and choose **Show in Code** to select its expression.
+Moving the Code cursor into an expression selects its card.
+
+Open **+ Source**, a bottom **+** or a wire **+** to browse compatible
+components. Search by name or alias (try `where` or `total`), or choose a
+category. Scroll the categories sideways or use the arrows at each end.
+Select **?** beside the highlighted operation for a short description.
+Escape closes that help first. Stars save favourites in this browser. All
+lists compatible favourites first. Search looks across every category and
+accepts spaces for underscores.
+Back keeps the search and category. Use the arrow keys and Enter to select a
+component, or Escape to return without changing the workflow.
+
+Change `minimum = 200` to `minimum = 160` to see three rows and a total
+of 757 instead of 596. Valid Code changes update the project automatically.
+Incomplete Code keeps the last valid results visible. Correct it or press
+Escape to restore the last valid source. **Undo** and **Redo** move between
+valid versions. Local typing history resets when another edit replaces Code.
+
+The filter accepts a non-negative safe integer or a reference. Add a
+second number such as `higher = 300` before the filter in Code.
+Use **at_least** on the Filter card to select a number or choose **Enter a value**
+and type a threshold. Each change has
+its own Undo. Activate an input dot with Enter or a click to focus its
+producer. A member call’s receiver dot follows the first line of the expression.
+Folding moves it to the heading. Editing shows the complete call.
+
+The table and numbers can appear in any order before the filter. Numeric
+IDs follow declaration order. Inserting a number before an existing one
+or removing the first can move a name to a different ID. Review the
+confirmation before applying that change. A literal needs no number card.
+Narrow windows scroll horizontally to preserve
+stream columns. In Code, update references when renaming. Other step IDs follow
+operations across renames. Reusing another step's old name requires
+confirmation. Comments and formatting outside edited ranges
+are preserved.
+
+The editable example loads DuckDB-Wasm on demand in a dedicated worker
+(about 36 MB of Wasm before compression, requires Wasm exception handling).
+The adapter retains the station table and recalculates only the threshold
+and its downstream filter and sum. A formatting-only edit can reuse the
+last calculation. Only a bound number reaches the prepared query.
+The source text stays in the browser. Logs retain the latest evaluation
+or diagnostic, when Escape restores an earlier preview.
+If a card update fails, the form keeps your input and displays the error.
+Correct the value and retry, or cancel to leave the applied document unchanged.
+
+While a draft is incomplete or pending, the last valid results are marked stale.
+
+Each table shows up to 100 rows. Choose **Profile** to see missing and
+distinct counts for all rows, plus minimum, maximum and mean for numeric
+columns. Missing cells are excluded from distinct counts and numeric
+statistics. Zero counts as a value. A dash means the statistic is
+unavailable. Switching views leaves the workflow and results unchanged.
+
+## Build from an empty canvas
+
+From the **File** menu beside the title choose **New Project** and
+**Start empty**. Choose **Add source**, search for **Bike trips** and
+choose **Add**. Use **+ Source** in the next canvas column or a table's
+**+** for compatible steps.
+
+1. Choose **Number**. The `minimum` card starts at 200. Edit its whole-number
+   value directly on the card and press Enter or leave the field.
+2. Search for **Filter** from stations. Keep Trips and select minimum
+   for `at_least`, or choose **Enter a value** and type 200.
+3. Choose **Sum** from busy. The result is 596. Toggle **Profile** on
+   busy to see a mean of 298.
+
+Every applied step has its own Undo. You can save and reopen intermediate
+workflows. The bike adapter offers one table, up to two numbers before
+the filter, one filter and up to two sums. Only operations compatible
+with the current steps appear in search.
+
+## Branch a table
+
+Drag a bottom **+** to a highlighted argument, literal or method receiver.
+Review the old and new values and choose **Connect**. Drag a used dot to
+swap two compatible inputs. The preview shows both changes. A swap must
+keep both inputs valid and each source must precede its consumer in Code.
+One Undo restores both. Escape cancels a drag or preview without editing.
+Drop on blank canvas to browse with the source selected.
+
+For the same actions by keyboard or click, activate the bottom **+** and
+choose **Connect … to an input**, or activate a used dot to move it.
+The list explains unavailable targets. Bike trips supports earlier number
+declarations for thresholds and earlier tables for sums. The filter
+receiver is restricted to the original table.
+
+Each wire starts at a separate dot below its producer. Choose the **+**
+beside the dots to add another consumer in the next available column.
+The first **+** on an unused table continues its column. When a filter
+can be inserted, the **+** on the wire changes just that connection.
+The buttons appear only when compatible operations are available.
+**+ Source** stays in the first row beside the independent inputs.
+
+In the editable example choose **+ Source**, then **Sum · from stations**.
+The new branch totals 855 alongside the filtered total of 596. Choose
+**Remove** from the busy icon menu and confirm stations as the replacement for every
+consumer. Both sums now show 855. Choose **Insert filter** from either sum’s icon menu
+or the wire’s **+**. Selecting the component immediately filters only that input
+with a threshold of 200. Edit the threshold on the new card.
+Select an existing number in **at_least** to connect it. Cancel leaves history unchanged.
+The source cannot be removed without a compatible replacement.
+
+In Code, put the caret inside a table expression and press **Ctrl+Space**
+to see compatible operations. Enter appends the chosen declaration using
+the same catalogue as the graph.
+Sum IDs follow declaration order. A single filter is supported, and all
+numbers must precede it. Insertion is available on a direct sum when
+there is no filter and no number follows that sum.
+
+## Local projects and export
+
+The browser keeps one current workflow in local storage on this origin.
+It includes code, literals, comments and bindings. It excludes external
+rows, results and undo history. Return to **Filtered bike trips** after
+reload to resume. Reconnect external data when prompted. **Download stored workflow**
+exports the local file unchanged before you reconnect or replace it. If storage fails
+or another tab changes the stored project, export a copy before leaving.
+
+Use **Export project** in the **File** menu for a portable JSON download.
+Export before replacing the current workflow with **New Project** or
+**Open Project**. Cancelling or opening a malformed file leaves it intact.
+
+Bike trips files store source, IDs, names and bindings. Workflows with
+a table, a number, a filter and a sum still use version 1. Partial
+workflows and literal filters without a number declaration use version 2.
+A direct sum of stations or a second sum requires version 3. Open these
+files in a build supporting the corresponding operations.
+Code literals and comments are visible in both modes. Keep sensitive text
+out of the source. Workflow-only files omit input rows. The built-in
+sample resolves by ID. **Include data** embeds all input rows in plain
+text. Neither mode exports results, paths from file pickers, logs or undo
+history. Opening validates the document and recalculates in a fresh session.
+
+For a project using `input("Stations")`, reconnect omitted rows with a
+UTF-8 JSON file such as `[["First", 12], ["Second", null]]`. This initial
+adapter accepts up to 5,000 pairs of station text and a finite trip count
+within the safe integer range or null. Files are limited to 2 MB each.
+These limits apply to legacy JSON inputs and project versions 1–3.
+
+## Import a table
+
+In **New Project** or when reconnecting Stations in **Open Project**, choose
+**Import CSV** and select a local UTF-8 comma-separated file. The first row
+contains the headers. Double-quote cells containing commas or line breaks
+and double any quotes inside them. Review the preview and choose **Use table**.
+The browser reads the file only when selected. Cancel keeps the current workflow.
+The same limits, types and operations apply to CSV and paste.
+
+**Include data** embeds the original CSV text in a version 5 download.
+Workflow-only exports and local recovery require explicit reconnection.
+Neither mode needs a file path. Earlier project versions still open.
+
+Choose **New Project** and select **Paste table**. Paste tab-separated
+cells with unique column names in the first row. Use double quotes around
+tabs and line breaks, and double a quote inside a quoted cell. The limits
+are 10,000 data rows, 50 columns and 5 MiB of UTF-8 text. Blank cells
+count as missing. A column needs at least one value and all its nonblank
+values must be finite decimal numbers to infer Number. Otherwise it stays
+Text. Review the types and first five rows before choosing **Use table**.
+Numbers use double precision. Trips values above 9,007,199,254,740,991
+in magnitude or too small to distinguish from zero produce a row error.
+Other columns with out-of-range numbers stay as text.
+
+The bike adapter profiles every column. A numeric `Trips` column enables
+Filter and Sum and starts with a total across all rows. Insert a filter
+before the total to narrow the result. Values never become workflow code.
+
+**Include data** stores the original pasted text in version 4, allowing
+extra space for JSON escaping. Otherwise the existing workflow format
+is preserved. In **Open Project**, paste a replacement table to reconnect
+Stations. The current workflow stays in place until the new one opens.

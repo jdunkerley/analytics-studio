@@ -4,7 +4,8 @@
 canvas. Read one state with `read()`, follow it with `subscribe()` and send
 every change through `preview`, `commit`, `undo` and `redo`. All of them
 return promises, including on local backends. Expected outcomes resolve as
-results. Only an unreachable backend rejects, and only from `discover`.
+results. Only `discover` can reject, when the backend does not answer. Check
+`connection` afterwards. If it is still `open`, the query can be sent again.
 
 The state holds the last confirmed graph with its document, results, history
 and capabilities. Drafts, writes in progress and lost connections appear
@@ -30,7 +31,7 @@ says whether they have agreed, and `consent.authorize()` asks them.
   result lists names that move between steps. Submit again with
   `confirmRenames` to accept them. Code evaluated directly on the engine
   appears as a draft that you can submit or discard.
-- `readOnlySession(graphId, snapshot)` presents an evaluated snapshot. List
+- `readOnlySession(graphId, snapshot)` presents a copy of an evaluated snapshot. List
   steps in dependency order and pass a fresh graph ID for each session. It
   throws if a wire refers to a missing or later step.
 
@@ -38,7 +39,10 @@ The canvas still uses the older interfaces described below while it moves
 to sessions. To check an adapter, call `readingContract` and
 `editingContract` from `@analytics-studio/sdk/session-contract` in its Vitest
 tests. The functions that open a session may be asynchronous. A fixture must
-open with empty history, and the suite closes its session. Supply `batch`
+open with empty history, and the suite closes its session. Set
+`failedEvaluation` to `rejects` if a failed evaluation leaves the document as
+it was. Set it to `commits` if the edit is kept, with a `diagnostics` entry and
+no result for each failed step. Supply `batch`
 only if the backend accepts several commands in one edit, `hold` if its
 writes wait, `code` if it has editable Code, `abandonsCode` if newer text or a discard
 abandons Code that is already running, and
@@ -136,6 +140,24 @@ Supply source, append or insert context to list compatible components.
 Each descriptor key identifies the operation in that context. Pass the
 producer or target alongside the key when constructing an edit.
 
+Live argument choices are optional. Implement `GraphDiscovery.controls` only
+where the backend permits execution. Resolve the component key, receiver
+and feed IDs against the confirmed graph. Ordinary discovery must never run
+a control request. Ask for consent before execution and enable
+`automaticControls` only while that consent applies. Studio offers Load
+choices on existing cards and refreshes newly created cards automatically
+when authorized.
+
+Return `controls` with per-argument editors or messages, `unavailable` with
+recovery advice, or `conflict` for a stale request. Set `retryable` to false when
+the user must take another action before trying again. An argument's own
+message can set it to false too, when asking again would give the same
+message. Retry keeps successful
+sibling choices for the same request. Honor the optional abort signal when a
+card is discarded or its inputs change. Publish a new `controlUpdates`
+snapshot string when metadata changes independently of graph edits.
+Studio discards outdated choices and refreshes authorized cards.
+
 Use `qualifiedName` to distinguish similar labels and `documentation` for
 plain text help. A component with an `unavailable` explanation is visible
 but cannot be submitted. An argument's `type` and `defaultExpression` are
@@ -197,7 +219,10 @@ right input. It has no Code view or evaluator. Use discovery to obtain
 component keys, arguments and defaults. Call `subscribe(listener)` to hear
 about each committed edit, undo and redo before the call returns. A rejected
 edit announces nothing. `undo()` and `redo()` return the restored graph, or
-`undefined` when there is no step to take.
+`undefined` when there is no step to take. Every listener hears each revision
+once. If a listener edits, the edit applies at once. It is announced, and
+becomes readable through `readGraph()`, once every listener has heard the
+earlier revision.
 
 Set an optional input to `unbound` to clear it. Delete resets optional inputs
 and marks required table inputs as `missing` until repaired. Native files
@@ -251,3 +276,17 @@ Removal uses graph bypass for the connected primary source. Other
 advertised replacements go through the adapter’s patch hook after the
 revision check. An unchanged create, insert or bypass leaves the
 form open for retry.
+
+### Additional component search
+
+A components reply with `version` enables additional discovery in the same graph, revision and context. Send that version in `search` with `text`, or empty text and saved `keys` for favourites. Pass `next` as the next `offset` until omitted. The version identifies the ordered index and may change without a graph edit. On conflict, discard stale pages and reopen the picker to refresh discovery.
+
+### Project CSV arguments
+
+An argument with `file.accept` set to `.csv` offers a file chooser. Its optional `file.name` is the display name of the confirmed copy. Studio keeps one selected file on the draft and passes it as `GraphEdit.attachment` with the argument index at submission. The corresponding value is the exported placeholder `selectedFile`. The adapter must check consent, revision and argument support and replace the placeholder with its project reference. Never interpret display names as paths. The current Enso adapter offers this for static source arguments accepting both Text and File. Live control queries use the optional `draftName` to exclude references to the pending binding.
+
+### Nested choices
+
+A discovery adapter can provide `argumentForm(editor, current)` for an expression argument with live metadata. Return labelled choices with ordered fields and an optional exact selection. Each field accepts listed tokens and, when marked numeric, a decimal operand. Return undefined for unsupported editors and from `encode` for incomplete or invalid selections. The shared card submits one encoded value through its normal edit path on Apply. Adapters remain responsible for source validation and readback.
+
+Set `ArgumentForm.obsolete` when a recognized saved selection refers to a missing option. If no choices remain, return an empty choices list with this flag so Studio can show the warning alongside the saved expression.

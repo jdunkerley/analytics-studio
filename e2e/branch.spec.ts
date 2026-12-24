@@ -231,7 +231,7 @@ test("split one sum input and safely restore the shared table", async ({
 	await p.getByRole("searchbox").fill("stations");
 	const entries = await p
 		.getByRole("dialog")
-		.locator(".component-choice strong")
+		.locator(".component-choice")
 		.allTextContents();
 	expect(entries).toEqual(["Filter · from stations", "Sum · from stations"]);
 	await b("Cancel").click();
