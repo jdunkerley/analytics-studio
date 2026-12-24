@@ -47,6 +47,8 @@ function choice(label, value, parameters = []) {
 const tooMany = "Too many choices to list. Type a value instead.";
 // An argument with more choices than this cannot fit in a reply.
 const choiceLimit = 50_000;
+// Cards have no control for the others, so there is nothing to explain.
+const shownWidgets = new Set(["Single_Choice", "Column_Name"]);
 /** Newer replies name columns once, so a small reply can expand without limit. */
 function spend(context, count) {
 	context.spent.choices += count;
@@ -261,10 +263,11 @@ function argument(name, result, depth, context) {
 		else answer.editor = editor(result.widget, depth, context);
 	} catch (error) {
 		if (depth && error.tooMany) throw error;
-		answer.message = error.tooMany
-			? tooMany
-			: "This argument editor is unavailable.";
-		if (error.tooMany) answer.retryable = false;
+		if (!error.tooMany) answer.message = "This argument editor is unavailable.";
+		else if (shownWidgets.has(result.widget.constructor)) {
+			answer.message = tooMany;
+			answer.retryable = false;
+		}
 	}
 	return answer;
 }
