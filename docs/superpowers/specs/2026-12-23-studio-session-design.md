@@ -1084,6 +1084,18 @@ on the canvas and live choices on cards still use the old props. The rules for b
 already exist on `StudioSession` and in the Enso adapter, and only tests use them
 there.
 
+Real engine, 24 December 2026, 2026.1.1-dev on Windows, on 47d3f26. The Playwright
+runs had the editing switch that the owner authorised. `src/enso-engine.test.ts` now
+also starts a call through `createStudioSession`, fills its missing input, undoes it
+and asks the engine for live choices.
+
+| Command                                                   | Result               |
+| --------------------------------------------------------- | -------------------- |
+| `pnpm exec playwright test e2e/session.spec.ts -g "Enso"` | 13 passed, 2 skipped |
+| `pnpm exec playwright test e2e/enso.spec.ts`              | 6 passed, 1 skipped  |
+| `pnpm exec vitest run src/enso-engine.test.ts`            | 1 passed             |
+| `pnpm test:server`                                        | 319 passed, no skips |
+
 ### 6. Cards, history and deletion
 
 Depends on 4 and 5. `WorkflowCanvas`, `StepView` and `StepEdit` read the
