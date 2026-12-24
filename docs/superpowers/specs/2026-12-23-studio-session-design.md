@@ -1347,9 +1347,8 @@ restricted preview, which needs it unset.
 | `pnpm exec vitest run src/enso-engine.test.ts`            | 1 passed             |
 | `pnpm test:server`                                        | 319 passed, no skips |
 
-Twenty drags on a project with four cards each sent one request. It took 15 ms at the
-median and 20 ms at most, and the inputs were marked within 19 ms of the drag starting. A
-drop before the answer opens the menu, which the suite checks by holding the answer back.
+Twenty drags on a project with four cards each sent one request. Every answer came in under
+30 ms, and the inputs were marked within 30 ms of the drag starting. A drop before the answer opens the menu, which the suite checks by holding the answer back.
 
 ### 8. Card and input menus
 
@@ -1468,7 +1467,7 @@ On merged `main`, from the normal Studio entry point:
   microtask. Existing focus tests cover the known cases, including typing
   immediately after adding a source.
 - **More Enso queries.** Highlighting during a drag adds one request per
-  gesture. The server answers from memory, in about 15 ms in
+  gesture. The server answers from memory, in under 30 ms in
   [slice 7](#7-pickers-and-wires). Inputs remain usable while the query is outstanding.
 - **CI time.** A second production build and suite are added to a job with
   a 15-minute limit. [Slice 4](#4-interaction-suite-on-todays-ui) records the
