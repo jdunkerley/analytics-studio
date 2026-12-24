@@ -91,3 +91,20 @@ it("keeps the revision when evaluation fails and refuses a second edit meanwhile
 	expect((await failed).message).toMatch(/previous source was restored/);
 	expect((await send("read")).graph.revision).toBe(0);
 });
+it("moves a receiver to another table and refuses to feed a step from itself", async () => {
+	const { send, commit, graph } = await open();
+	const target = { nodeId: "node-3", portId: "self" };
+	const connect = (nodeId: string) => ({
+		kind: "setInput",
+		target,
+		binding: { kind: "connection", source: { nodeId, portId: "result" } },
+	});
+	expect(await commit(connect("node-3"))).toMatchObject({ status: "rejected" });
+	expect(await commit(connect("node-2"))).toMatchObject({
+		status: "committed",
+	});
+	expect((await send("read")).snapshot.source).toContain(
+		"count = rides.row_count",
+	);
+	expect(graph.nodes).toHaveLength(3);
+});
