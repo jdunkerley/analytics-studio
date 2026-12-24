@@ -1163,9 +1163,14 @@ Decisions made in this slice:
   control that the user chose has the focus, so the check waits for that. Before this slice
   Bike and Structured took the focus back, and Bike sent the value again on every blur.
   That closed the menu which the user had just opened (#95).
-- **Names stay buttons while they cannot be edited.** They are disabled, and so
-  dimmed, during an edit or a Code draft, as on Enso. Bike showed them as plain text at full
-  strength until then. Its dimming usually lasts for a moment, but stays while Code is broken.
+- **Names stay buttons while they cannot be edited.** They are disabled, and so dimmed,
+  whenever the canvas accepts no edits, as on Enso. Bike showed the names and expressions
+  of other cards as plain text at full strength during an edit, and those of every card
+  while Code runs, waits or is broken. On Structured they now also dim while a file loads.
+- **A card's controls are never live when they would do nothing.** The canvas disables them
+  whenever `canEdit` is false, and also while a call waits for its answer after its graph is
+  already shown. Until slice 9 a Code draft on Enso reaches the canvas through `status`
+  instead of `state.draft`, which disables them too.
 - **The focus follows a new card in the commit that draws it.** The canvas compares the
   graph before and after a call that creates something. Waiting for the promise of
   `calls.start` is too late, because the user's next key can arrive first. That promise only
