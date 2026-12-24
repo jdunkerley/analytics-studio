@@ -343,3 +343,13 @@ test("checks nested choices against the pending draft name", async () => {
 	query.controls.draftName = "filtered";
 	assert.equal((await requests.read(query)).kind, "controls");
 });
+
+test("a reply too large to read is not offered for retry", async () => {
+	const { requests, query } = setup(async () => {
+		throw Object.assign(Error("Widget reply too large."), { tooLarge: true });
+	});
+	const answer = await requests.read(query);
+	assert.equal(answer.kind, "unavailable");
+	assert.equal(answer.retryable, false);
+	assert.match(answer.message, /too many choices/i);
+});

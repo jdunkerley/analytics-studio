@@ -44,6 +44,15 @@ function quote(value) {
 function choice(label, value, parameters = []) {
 	return { label, value, parameters };
 }
+const tooMany = "Too many choices to list. Type a value instead.";
+// An argument with more choices than this cannot fit in a reply.
+const choiceLimit = 50_000;
+/** Newer replies name columns once, so a small reply can expand without limit. */
+function spend(context, count) {
+	context.spent.choices += count;
+	if (context.spent.choices > choiceLimit)
+		throw Object.assign(Error(tooMany), { tooMany: true });
+}
 /** The columns of one table in a newer reply, or undefined if it sent none. */
 function columnsFrom(raw, context) {
 	const source = Object.hasOwn(context.columns, raw.from ?? "")
@@ -76,6 +85,7 @@ const reference = (name) => "(..Name " + quote(name) + ")";
 /** Newer engines name the table to choose columns from instead of listing them. */
 function columnEditor(raw, depth, context) {
 	const columns = columnsFrom(raw, context);
+	spend(context, columns?.names.length ?? 0);
 	const names = (value = quote) =>
 		(columns?.names ?? []).map((name) => choice(name, value(name)));
 	const list = (item, itemDefault) => ({ kind: "list", itemDefault, item });
@@ -164,6 +174,7 @@ function choices(values, depth, context, groups = []) {
 						},
 					];
 		} catch (error) {
+			if (error.tooMany) throw error;
 			// One broken choice must not hide the others.
 			context.broken.push(error);
 			return [];
@@ -246,8 +257,12 @@ function argument(name, result, depth, context) {
 		const reason = result.error ?? result.unavailable;
 		if (reason) answer.message = text(reason.message);
 		else answer.editor = editor(result.widget, depth, context);
-	} catch {
-		answer.message = "This argument editor is unavailable.";
+	} catch (error) {
+		if (depth && error.tooMany) throw error;
+		answer.message = error.tooMany
+			? tooMany
+			: "This argument editor is unavailable.";
+		if (error.tooMany) answer.retryable = false;
 	}
 	return answer;
 }
@@ -257,7 +272,10 @@ export function decodeWidgets(raw, types = new Map()) {
 	const context = { legacy, columns: (!legacy && raw?.columns) || {} };
 	if (!Array.isArray(entries)) throw Error("Invalid widget response.");
 	return entries.filter(namedPair).map(([name, w]) => {
-		const arg = argument(name, legacy ? { widget: w } : w, 0, context);
+		const arg = argument(name, legacy ? { widget: w } : w, 0, {
+			...context,
+			spent: { choices: 0 },
+		});
 		// Older engines annotate a file-compatible union with Text_Input.
 		if (
 			legacy &&
@@ -356,7 +374,7 @@ function bounded(fields) {
 					...field,
 					editor: null,
 					...(single && {
-						message: "Too many choices to list. Type a value instead.",
+						message: tooMany,
 						retryable: false,
 					}),
 				};

@@ -1112,3 +1112,40 @@ it("reserves HTTP capacity for status while controls stall and cancels queued re
 		vi.useRealTimers();
 	}
 });
+
+it("keeps the project when an older server refuses live choices", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+	const lost = vi.fn();
+	vi.stubGlobal("fetch", async (url: string) =>
+		url.endsWith("/discover")
+			? new Response("{}", { status: 400 })
+			: Response.json({
+					graph: {
+						graphId: "g",
+						revision: 1,
+						capabilities: { editSource: true },
+					},
+					snapshot: { source: "", steps: [], logs: [] },
+				}),
+	);
+	const { providers } = await import("./projects");
+	const p = providers.enso?.connect(lost);
+	if (!p) throw Error("Missing provider");
+	try {
+		await p.readWorkflow();
+		const answer = await p.discovery.controls?.({
+			graphId: "g",
+			revision: 1,
+			context: { kind: "append", producer: { nodeId: "a", portId: "out" } },
+			controls: { key: "filter", feeds: [] },
+		});
+		expect(answer).toMatchObject({ kind: "unavailable", retryable: false });
+		expect(lost).not.toHaveBeenCalled();
+	} finally {
+		p.close();
+		confirm.mockRestore();
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	}
+});

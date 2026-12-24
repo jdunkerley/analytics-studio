@@ -5,6 +5,11 @@ const unavailable = {
 	kind: "unavailable",
 	message: "Argument controls unavailable.",
 };
+const tooLarge = {
+	kind: "unavailable",
+	retryable: false,
+	message: "This card has too many choices to list. Type values instead.",
+};
 export function controlQueries(session, view, current) {
 	let batch = new AbortController();
 	let tail = Promise.resolve();
@@ -32,8 +37,9 @@ export function controlQueries(session, view, current) {
 				return stale() || current()?.revision !== query.revision
 					? conflict
 					: answer;
-			} catch {
-				return stale() ? conflict : unavailable;
+			} catch (error) {
+				if (stale()) return conflict;
+				return error?.tooLarge ? tooLarge : unavailable;
 			}
 		});
 		tail = result.then(() => {});

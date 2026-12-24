@@ -803,3 +803,47 @@ test("status reports the current control generation", async (t) => {
 		"ready:7",
 	);
 });
+
+test("an engine lost during a control query releases the project", async (t) => {
+	let closed = 0;
+	const project = {
+		disconnected: false,
+		read: () => ({}),
+		async discover() {
+			project.disconnected = true;
+			return { kind: "unavailable", message: "Argument controls unavailable." };
+		},
+		close: async () => {
+			closed++;
+		},
+	};
+	const routes = projectRoutes(async () => project);
+	const server = createServer(routes);
+	server.listen(0, "127.0.0.1");
+	await once(server, "listening");
+	t.after(async () => {
+		server.close();
+		await routes.close();
+	});
+	const origin = "http://127.0.0.1:" + server.address().port;
+	const token = randomUUID();
+	const send = (path, body) =>
+		fetch(origin + path, {
+			method: "POST",
+			headers: {
+				origin,
+				"content-type": "application/json",
+				"x-studio-session": token,
+			},
+			body: JSON.stringify(body),
+		});
+	assert.equal((await send("/open", {})).status, 200);
+	const response = await send("/discover", {
+		graphId: "g",
+		revision: 0,
+		context: { kind: "append", producer: { nodeId: "n", portId: "result" } },
+		controls: { key: "join", feeds: [] },
+	});
+	assert.equal(response.status, 409);
+	assert.equal(closed, 1);
+});
