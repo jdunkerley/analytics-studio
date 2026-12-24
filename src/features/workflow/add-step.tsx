@@ -487,6 +487,7 @@ export function AddStep({
 						)}
 						{!onlyConnections && (options.length > 0 || browser) && (
 							<ComponentBrowser
+								failed={!!error}
 								initialCount={menu?.length}
 								firstAdded={page?.firstAdded}
 								paging={!disconnected && !page?.status && page?.next === offset}

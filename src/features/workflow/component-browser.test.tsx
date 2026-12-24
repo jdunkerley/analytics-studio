@@ -211,6 +211,18 @@ it("needs a second tap even on the overload highlighted by default", async () =>
 	});
 	expect(entries[2]?.select).toHaveBeenCalledOnce();
 });
+it("counts opening help as inspecting a same-name component", async () => {
+	const { entries, user } = browserCases(["join", "join"]);
+	const touch = (target: Element) => user.pointer({ keys: "[TouchA]", target });
+	await touch(screen.getByRole("button", { name: "Help for join" }));
+	await screen.findByText("No description available.");
+	await user.keyboard("{Escape}");
+	expect(entries[0]?.select).not.toHaveBeenCalled();
+	const [row] = screen.getAllByRole("button", { name: "join" });
+	if (!row) throw Error("Missing overload");
+	await touch(row);
+	expect(entries[0]?.select).toHaveBeenCalledOnce();
+});
 it("tells apart same-name components in help by their full name and receiver", async () => {
 	const entry = (module: string, label: string) => ({
 		id: module + label,

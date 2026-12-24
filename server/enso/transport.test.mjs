@@ -98,6 +98,7 @@ test("local project routes isolate owners, cap bodies and never forward client p
 	assert.equal(rejection.status, "rejected");
 	assert.match(rejection.message, /ran.*preview/);
 	assert.match(rejection.message, /may have run again/);
+	assert.match(rejection.message, /external effects/i);
 	assert.equal(closed, 0);
 	assert.equal((await (await send("commit", edit)).json()).status, "committed");
 	assert.equal(

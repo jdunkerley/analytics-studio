@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
 import { editAction } from "./menus";
 
@@ -978,6 +979,70 @@ async function browseSources(page: Page) {
 		desktop.locator(".component-row[data-selected=true] [hidden]"),
 	).toContainText(following.components[0].qualifiedName);
 	await page.keyboard.press("Escape");
+	await page.getByLabel("File", { exact: true }).click();
+	await button("Bike trips").click();
+	await expect(
+		page.getByRole("article", { name: "stations", exact: true }),
+	).toBeVisible();
+}
+
+test("live editing uses exported module and type sources from Add source", async ({
+	page,
+}) => {
+	test.skip(!editing);
+	test.setTimeout(200000);
+	await withEnsoCleanup(page, addExportedSources);
+});
+async function addExportedSources(page: Page) {
+	page.on("dialog", (d) => d.accept());
+	const file = test.info().outputPath("order sample.csv");
+	await writeFile(file, "SKU,Units\n101,12\n102,4\n");
+	const button = (name: string) =>
+		page.getByRole("button", { name, exact: true });
+	await page.goto("/");
+	await page.getByLabel("File", { exact: true }).click();
+	await button("Enso tables").click();
+	async function add(label: string, id: string) {
+		await button("Add source").click({ timeout: 80000 });
+		const dialog = page.getByRole("dialog");
+		await dialog.getByRole("searchbox").fill(label);
+		await dialog.getByRole("button", { name: label, exact: true }).click();
+		await expect(dialog).toHaveCount(0);
+		const path = page
+			.getByRole("article")
+			.filter({ has: page.getByLabel(/^Name for /) })
+			.getByRole("textbox", { name: "path", exact: true });
+		await expect(path).toBeVisible();
+
+		const name = page.getByLabel(/^Name for /);
+		await name.fill(id);
+		await name.blur();
+		await path.fill(JSON.stringify(file.replaceAll("\\", "/")));
+		await path.press("Enter");
+	}
+	await add("Data.read", "orders");
+	const table = page
+		.getByRole("article", { name: "orders", exact: true })
+		.getByRole("table");
+	await expect(table).toContainText("101", { timeout: 35000 });
+	await editAction(page, "Undo");
+	await expect(table).toHaveCount(0, { timeout: 35000 });
+	await editAction(page, "Redo");
+	await expect(table).toContainText("102", { timeout: 35000 });
+	await add("File.new", "csv_file");
+	await expect(
+		page.getByRole("article", { name: "csv_file", exact: true }).locator("p"),
+	).toContainText("order sample.csv", { timeout: 30000 });
+	await expect(button("Add step from csv_file")).toBeEnabled({
+		timeout: 30000,
+	});
+	await button("Add step from csv_file").click();
+	const dialog = page.getByRole("dialog");
+	await dialog.getByRole("searchbox").fill("read");
+	await button("read · from csv_file").click();
+	await expect(
+		page.getByRole("article", { name: "read", exact: true }).getByRole("table"),
+	).toContainText("101", { timeout: 35000 });
 	await page.getByLabel("File", { exact: true }).click();
 	await button("Bike trips").click();
 	await expect(

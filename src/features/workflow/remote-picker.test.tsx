@@ -1399,6 +1399,8 @@ it("keeps the typed search when a refresh fails with no initial components", asy
 	state.fail = true;
 	await refresh();
 	expect(screen.getByRole("searchbox")).toBe(field);
+	expect(screen.getByRole("alert").textContent).toContain("Could not load");
+	expect(screen.queryByText("No matching operations")).toBeNull();
 	state.fail = false;
 	await refresh();
 	expect(screen.getByRole("searchbox")).toBe(field);

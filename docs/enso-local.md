@@ -78,7 +78,11 @@ draft and try again. Both views share **Edit → Undo** and **Redo**.
 Keep imports followed by a single argumentless `main` block with named
 assignments and a final result. Cards support direct receivers, aliases and direct argument connections.
 Studio rejects dependencies it cannot represent. Keep results to the
-sample's supported tables and integers. The picker uses live methods and constructors in scope.
+sample's supported tables, numbers, text and File paths. The picker uses live methods and constructors in scope.
+**+ Source** also offers static methods on public modules and types that the
+sample's Standard.Base and Standard.Table imports re-export, such as
+**Data.read** and **File.new**. A source that shares its short name with
+another in scope is refused. Qualify it in Code.
 Choose **zip** from the output **+** on **trips**. Its card appears
 with the receiver connected and **right** empty. Add **drop** from **trips**,
 then drag the output **+** on **drop** onto **right** or choose it from
