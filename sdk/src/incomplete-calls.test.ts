@@ -430,6 +430,22 @@ it("keeps a complete call queued while it is held", async () => {
 	releaseOther();
 	expect(edits).toHaveLength(1);
 });
+it("does not send a refused call again when the hold that queued it ends", async () => {
+	const { calls, edits, publish, graph, only, refuse } = open();
+	const id = await calls.start(choose(take));
+	const release = calls.hold();
+	publish({ graph: { ...graph() } });
+	await calls.change(id, 0, "2");
+	await vi.waitFor(() => expect(only().choiceGraph).toBe(graph()));
+	expect(edits).toEqual([]);
+	// A complete change still runs at once, and takes the queued values with it.
+	void calls.change(id, 1, "Trips");
+	expect(edits).toHaveLength(1);
+	await refuse({ status: "rejected", message: "No." });
+	release();
+	expect(edits).toHaveLength(1);
+	expect(only()).toMatchObject({ error: "No.", values: ["2", "Trips"] });
+});
 it("runs nothing when a hold ends after disconnecting, until it connects again", async () => {
 	const { calls, edits, publish, graph, only, leave } = open();
 	const id = await calls.start(choose(take));

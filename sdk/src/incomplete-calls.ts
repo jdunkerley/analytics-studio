@@ -277,7 +277,7 @@ export class IncompleteCalls implements CallActions {
 					c.revision === graph.revision &&
 					c.choiceGraph === graph,
 			);
-		if (ready) void this.update({ ...ready, submitAfterRefresh: false });
+		if (ready) void this.update(ready);
 	}
 	hold() {
 		let holding = true;
@@ -294,7 +294,8 @@ export class IncompleteCalls implements CallActions {
 		const graph = this.editable();
 		if (!graph) return card.id;
 		return this.store.update(
-			card,
+			// Submitting takes a queued call out of the queue. Waiting puts it back.
+			{ ...card, submitAfterRefresh: false },
 			async ({ show, created }) => {
 				const { op, values, attachment } = card;
 				const call = {
