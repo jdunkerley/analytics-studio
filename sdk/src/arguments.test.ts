@@ -145,22 +145,26 @@ it("orders draft undo and redo around confirmed wire edits despite rediscovery",
 	const last = { ...refreshed, id: "last" };
 	await session.update(last, never);
 	session.discard(refreshed);
-	expect(session.restore()).toBe(true);
+	expect(session.restore({})).toBe(true);
 	expect(session.undo()).toBe(true);
 	expect(session.read().drafts).toEqual([refreshed]);
 	expect(session.undo()).toBe(false);
 	session.sync({ ...graph, revision: 3 }, 2);
-	expect(session.restore()).toBe(false);
+	const refused = {};
+	expect(session.restore(refused)).toBe(false);
+	session.endRedo(refused);
 	expect(session.undo()).toBe(true);
-	expect(session.restore()).toBe(true);
-	expect(session.restore()).toBe(false);
+	expect(session.restore({})).toBe(true);
+	const redo = {};
+	expect(session.restore(redo)).toBe(false);
 	session.sync({ ...graph, revision: 4 }, 3);
-	expect(session.restore()).toBe(true);
+	session.endRedo(redo, 4);
+	expect(session.restore({})).toBe(true);
 	expect(session.read().drafts).toEqual([refreshed, last]);
 	expect(session.undo()).toBe(true);
 	session.sync({ ...graph, revision: 5 }, 4);
 	expect(session.read().removed).toEqual([]);
-	expect(session.restore()).toBe(false);
+	expect(session.restore({})).toBe(false);
 });
 it("observes incomplete cards, local history and one pending write through a conflict", async () => {
 	const graph = {
@@ -185,7 +189,7 @@ it("observes incomplete cards, local history and one pending write through a con
 	await session.update(card, write);
 	session.undo();
 	expect(session.read().removed).toEqual([card]);
-	session.restore();
+	session.restore({});
 	expect(runs).toBe(0);
 	const ready = { ...card, values: ["tail", ""] };
 	const saving = session.update(ready, write);
@@ -367,7 +371,7 @@ it("keeps an empty card ID pending through overlapping edits and history actions
 	session.refresh(graph, card, { ...card, name: "changed" });
 	session.discard(card);
 	session.undo();
-	session.restore();
+	session.restore({});
 	expect(session.read()).toBe(pending);
 	finish();
 	await saving;
@@ -399,7 +403,7 @@ it("cancels only the rejected field on an existing call without creating a redo 
 	session.cancelArgument(failed, 1);
 	expect(session.read().drafts).toEqual([]);
 	expect(session.read().removed).toEqual([]);
-	expect(session.restore()).toBe(false);
+	expect(session.restore({})).toBe(false);
 	await session.update({ ...existing, values: ["other", '"bad"'] }, reject);
 	const both = rejectedDraft();
 	expect(session.cancelArgument(both, 1)).toMatchObject({ value: "" });

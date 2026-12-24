@@ -72,10 +72,12 @@ One canvas and one card component serve every backend.
 | File                                                                    | Responsibility                                                  |
 | ----------------------------------------------------------------------- | --------------------------------------------------------------- |
 | [workspace.tsx](../src/features/workflow/workspace.tsx)                 | Opens the active project and mounts its view.                   |
+| [studio.ts](../src/features/workflow/studio.ts)                         | Opens, follows and closes a `StudioSession`.                    |
 | [workflow.tsx](../src/features/workflow/workflow.tsx)                   | Canvas host, Inspector, Code and Logs drawer, live Code drafts. |
 | [workflow-canvas.tsx](../src/features/workflow/workflow-canvas.tsx)     | Card list, undo and redo, delete, empty state.                  |
 | [graph.tsx](../src/features/workflow/graph.tsx)                         | Layout rules, wire drawing, input ports.                        |
 | [step-view.tsx](../src/features/workflow/step-view.tsx)                 | The card.                                                       |
+| [step-edit.tsx](../src/features/workflow/step-edit.tsx)                 | Names and expressions edited in place.                          |
 | [arguments.tsx](../src/features/workflow/arguments.tsx)                 | Argument widgets shown on a card.                               |
 | [calls.ts](../src/features/workflow/calls.ts)                           | Subscribes the canvas to its incomplete calls in the SDK.       |
 | [outputs.tsx](../src/features/workflow/outputs.tsx)                     | Output ports, drag to connect, connection choices.              |
@@ -170,8 +172,8 @@ route changes so a clean checkout can type-check immediately.
    revision.
 4. Subscribers re-read the session. Cards show the previews attached to
    the new revision. Results that belong to an older revision are dropped.
-   Results are marked stale while a draft is pending or invalid, or when
-   the connection is lost.
+   Results are marked stale while an edit or history step runs, while a
+   draft is pending or invalid, or when the connection is lost.
 5. If evaluation fails, the previous document stays in place. The Enso
    adapter restores the previous module, which can run it again.
 

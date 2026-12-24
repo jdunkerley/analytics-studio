@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { Shell } from "@/features/shell/shell";
-import { Disconnected } from "./add-step";
+import { viewSession } from "@/test/remote-session";
 import { Workflow } from "./workflow";
 
 Object.assign(Range.prototype, {
@@ -30,8 +30,11 @@ const snapshot = {
 		},
 	] as const,
 };
+const session = viewSession(snapshot);
+const disconnected = { ...session.read(), connection: "lost" as const };
+const lost = { ...session, read: () => disconnected };
 it("does not offer range navigation without an editor", () => {
-	render(<Workflow snapshot={snapshot} />);
+	render(<Workflow session={session} snapshot={snapshot} />);
 	expect(screen.queryByRole("button", { name: "Actions for n" })).toBeNull();
 	fireEvent.click(screen.getByRole("button", { name: "Code" }));
 	expect(document.querySelector("pre")?.textContent).toBe(snapshot.source);
@@ -44,15 +47,12 @@ async function startDraft(consent?: {
 	const applySource =
 		vi.fn<import("@analytics-studio/sdk").SourceDraftEditor["applySource"]>();
 	const props = {
+		session,
 		snapshot,
 		sourceEditor: { applySource, consent },
 		sourceRevision: 7,
 	};
-	const ui = render(
-		<Disconnected.Provider value={false}>
-			<Workflow {...props} />
-		</Disconnected.Provider>,
-	);
+	const ui = render(<Workflow {...props} />);
 	fireEvent.click(screen.getByRole("button", { name: "Code" }));
 	const view = EditorView.findFromDOM(
 		await screen.findByRole("textbox", { name: "Workflow source" }),
@@ -99,13 +99,11 @@ it("retains typing while a write is pending", async () => {
 		expect(view.state.sliceDoc()).toBe("n = 3");
 		expect(applySource).toHaveBeenCalledOnce();
 		ui.rerender(
-			<Disconnected.Provider value={false}>
-				<Workflow
-					{...props}
-					sourceRevision={8}
-					snapshot={{ ...snapshot, source: "n = 2" }}
-				/>
-			</Disconnected.Provider>,
+			<Workflow
+				{...props}
+				sourceRevision={8}
+				snapshot={{ ...snapshot, source: "n = 2" }}
+			/>,
 		);
 		await act(() => vi.advanceTimersByTimeAsync(1));
 		expect(applySource).toHaveBeenLastCalledWith("n = 3", 8);
@@ -116,11 +114,7 @@ it("retains typing while a write is pending", async () => {
 
 it("prevents writes to a newer revision without dropping the draft", async () => {
 	const { view, props, ui } = await startDraft();
-	ui.rerender(
-		<Disconnected.Provider value={false}>
-			<Workflow {...props} sourceRevision={8} />
-		</Disconnected.Provider>,
-	);
+	ui.rerender(<Workflow {...props} sourceRevision={8} />);
 	await new Promise((resolve) => setTimeout(resolve, 500));
 	expect(props.sourceEditor.applySource).not.toHaveBeenCalled();
 	expect(view.state.sliceDoc()).toBe("n = 2");
@@ -137,11 +131,7 @@ it("guards navigation only while dirty", async () => {
 
 it("blocks writes after disconnect but keeps the draft available", async () => {
 	const { view, ui, props } = await startDraft();
-	ui.rerender(
-		<Disconnected.Provider value={true}>
-			<Workflow {...props} />
-		</Disconnected.Provider>,
-	);
+	ui.rerender(<Workflow {...props} session={lost} />);
 	await new Promise((resolve) => setTimeout(resolve, 500));
 	expect(props.sourceEditor.applySource).not.toHaveBeenCalled();
 	expect(view.state.sliceDoc()).toBe("n = 2");
@@ -152,13 +142,11 @@ it("retains local undo and the cursor after automatic confirmation", async () =>
 	act(() => view.dispatch({ selection: { anchor: 4 } }));
 	applySource.mockImplementation(async (source) => {
 		ui.rerender(
-			<Disconnected.Provider value={false}>
-				<Workflow
-					{...props}
-					snapshot={{ ...snapshot, source }}
-					sourceRevision={8}
-				/>
-			</Disconnected.Provider>,
+			<Workflow
+				{...props}
+				snapshot={{ ...snapshot, source }}
+				sourceRevision={8}
+			/>,
 		);
 		return { snapshot: { ...snapshot, source }, revision: 8 };
 	});
@@ -178,6 +166,7 @@ it("keeps the current project if the user cancels leaving a draft", async () => 
 		render(
 			<Shell>
 				<Workflow
+					session={session}
 					snapshot={snapshot}
 					sourceEditor={{ applySource: vi.fn() }}
 					sourceRevision={1}
@@ -228,6 +217,7 @@ it("links a mapped member expression to Code even with a hidden local form", asy
 				<form />
 			</div>
 			<Workflow
+				session={viewSession({ source, steps, logs: [] })}
 				snapshot={{ source, steps, logs: [] }}
 				sourceEditor={{ applySource: vi.fn() }}
 				sourceRevision={7}

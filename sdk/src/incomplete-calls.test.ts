@@ -1,6 +1,6 @@
 import { expect, it, onTestFinished, vi } from "vitest";
+import { type CallBackend, IncompleteCalls } from "./incomplete-calls";
 import {
-	type CallBackend,
 	type CallChoice,
 	type ComponentDescriptor,
 	type DiscoveryRequest,
@@ -8,7 +8,6 @@ import {
 	type EditResult,
 	type GraphEdit,
 	type GraphSnapshot,
-	IncompleteCalls,
 	type SessionState,
 	selectedFile,
 } from "./index";
@@ -446,6 +445,19 @@ it("does not send a refused call again when the hold that queued it ends", async
 	expect(edits).toHaveLength(1);
 	expect(only()).toMatchObject({ error: "No.", values: ["2", "Trips"] });
 });
+it("leaves queued calls waiting when whatever held them goes away", async () => {
+	const { calls, edits, publish, graph, only } = open();
+	const id = await calls.start(choose(take));
+	const release = calls.hold();
+	publish({ graph: { ...graph() } });
+	await calls.change(id, 0, "2");
+	await vi.waitFor(() => expect(only().choiceGraph).toBe(graph()));
+	release({ resume: false });
+	expect(edits).toEqual([]);
+	// The hold has ended, so the next view to end one can run them.
+	calls.hold()();
+	expect(edits).toHaveLength(1);
+});
 it("runs nothing when a hold ends after disconnecting, until it connects again", async () => {
 	const { calls, edits, publish, graph, only, leave } = open();
 	const id = await calls.start(choose(take));
@@ -514,7 +526,10 @@ it("explains each way that an edit can end without being confirmed", async () =>
 	const { calls, refuse, only } = open();
 	const unconfirmed: [EditResult, string][] = [
 		[{ status: "rejected", message: "No." }, "No."],
-		[{ status: "unknown", message: "Reopen." }, "Reopen."],
+		[
+			{ status: "unknown", message: "Reopen." },
+			"Reopen. Your change may have been saved.",
+		],
 		[
 			{ status: "conflict", revision: 0 },
 			"Workflow changed. Start the edit again.",
@@ -555,7 +570,7 @@ it("restores one refused argument and lets the others be sent again", async () =
 	expect(calls.cancelArgument("first", 0)).toBeUndefined();
 });
 it("takes back waiting calls and wire edits in the order they were made", async () => {
-	const { calls, advance, only } = open();
+	const { calls, advance, graph, only } = open();
 	const first = await calls.start(choose(take));
 	advance();
 	await vi.waitFor(() => expect(only().revision).toBe(1));
@@ -568,11 +583,13 @@ it("takes back waiting calls and wire edits in the order they were made", async 
 	advance(0);
 	expect(calls.undo()).toBe(true);
 	expect(drafts()).toEqual([]);
-	expect(calls.redo()).toBe(true);
+	expect(calls.redo({})).toBe(true);
 	expect(drafts()).toEqual([first]);
-	expect(calls.redo()).toBe(false);
+	const redo = {};
+	expect(calls.redo(redo)).toBe(false);
 	advance(1);
-	expect(calls.redo()).toBe(true);
+	calls.endRedo(redo, graph().revision);
+	expect(calls.redo({})).toBe(true);
 	expect(drafts()).toEqual([first, second]);
 });
 it("forgets the calls that undo took away when a new edit is confirmed", async () => {
@@ -652,5 +669,67 @@ it("explains a value that the argument does not offer and keeps the old one", as
 	});
 	await calls.change(id, 1, "outer");
 	expect(only().error).toBeUndefined();
+	expect(edits).toEqual([]);
+});
+/** Leave an existing card with an explanation and nothing else. */
+async function explained() {
+	const fixture = open({
+		nodes: [
+			node("trips"),
+			node("other", { ...zip, defaults: ["trips", "inner"] }),
+		],
+	});
+	await fixture.calls.change("other", 0, "nothing");
+	expect(fixture.only()).toMatchObject({
+		existing: true,
+		values: ["trips", "inner"],
+		error: "Choose a compatible output.",
+	});
+	return fixture;
+}
+it("drops an explanation when the card's current value is chosen again", async () => {
+	const { calls, edits } = await explained();
+	expect(await calls.change("other", 1, "inner")).toBe("other");
+	expect(calls.read().drafts).toEqual([]);
+	expect(calls.read().removed).toEqual([]);
+	expect(edits).toEqual([]);
+});
+it.each<[string, Partial<SessionState>]>([
+	["the connection is lost", { connection: "lost" }],
+	["another write runs", { pending: { kind: "edit" } }],
+	[
+		"Code is a draft",
+		{ draft: { source: "", baseRevision: 0, status: "editing" } },
+	],
+])("keeps an explanation while %s", async (_, blocked) => {
+	const { calls, publish, only } = await explained();
+	publish(blocked);
+	const before = only();
+	await calls.change("other", 1, "inner");
+	expect(calls.cancelArgument("other", 0)).toBeUndefined();
+	expect(only()).toBe(before);
+});
+it("drops an explanation on Escape", async () => {
+	const { calls } = await explained();
+	expect(calls.cancelArgument("other", 0)).toBe("trips");
+	expect(calls.read().drafts).toEqual([]);
+});
+it("drops an explanation when the workflow moves on, instead of marking it stale", async () => {
+	const { calls, advance } = await explained();
+	advance();
+	await vi.waitFor(() => expect(calls.read().drafts).toEqual([]));
+	expect(calls.read().cards).toMatchObject([{ id: "other", revision: 1 }]);
+	expect(calls.read().cards[0]).not.toHaveProperty("error");
+});
+it("recovers a waiting call whose producer was removed once it is back", async () => {
+	const { calls, edits, advance, graph, only } = open();
+	await calls.start(choose({ ...take, defaults: ["", "Trips"] }));
+	const { nodes } = graph();
+	const without = nodes.filter((n) => n.id !== "trips");
+	advance(1, { graph: { ...graph(), revision: 1, nodes: without } });
+	await vi.waitFor(() => expect(only().stale).toBe(true));
+	advance(0, { graph: { ...graph(), revision: 2, nodes } });
+	await vi.waitFor(() => expect(only().stale).toBe(false));
+	expect(only()).toMatchObject({ values: ["", "Trips"], error: undefined });
 	expect(edits).toEqual([]);
 });

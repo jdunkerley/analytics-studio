@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { ArgumentWidget } from "./arguments";
 
 it.each([
@@ -437,3 +437,29 @@ it.each([
 		expect([...select.options].map((o) => o.value)).not.toContain(b);
 	},
 );
+it("keeps an untouched value open over a connected output through a window switch", () => {
+	render(
+		<ArgumentWidget
+			argument={{
+				label: "count",
+				choices: ["feed"],
+				literal: true,
+				widget: "integer",
+			}}
+			value="feed"
+			disabled={false}
+			commit={vi.fn()}
+			cancel={vi.fn()}
+		/>,
+	);
+	fireEvent.change(screen.getByRole("combobox"), { target: { value: "" } });
+	const number = screen.getByRole("spinbutton");
+	number.focus();
+	const focused = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+	onTestFinished(() => focused.mockRestore());
+	fireEvent.blur(number);
+	expect(number.isConnected).toBe(true);
+	focused.mockReturnValue(true);
+	fireEvent.blur(number);
+	expect(screen.queryByRole("spinbutton")).toBeNull();
+});

@@ -12,6 +12,7 @@ sent again.
 if nothing was saved. `unknown` means that the reply was lost, or that the session
 closed first, and the backend may have saved the change. Open the project again to
 find out. `commit` refuses whatever `preview` refuses, so the preview is optional.
+`editProblem(result)` gives the text to show for a result that was not confirmed.
 
 The state holds the last confirmed graph with its document, results, history
 and capabilities. Drafts, writes in progress and lost connections appear
@@ -55,9 +56,9 @@ function it returns afterwards.
   steps in dependency order and pass a fresh graph ID for each session. It
   throws if a wire refers to a missing or later step.
 
-The canvas still uses the older interfaces described below while it moves
-to sessions. To check an adapter, call `readingContract` and
-`editingContract` from `@analytics-studio/sdk/session-contract` in its Vitest
+The canvas reads cards, history and lost connections from a session. Pickers, wires,
+menus and Code still use the older interfaces described below while they move. To
+check an adapter, call `readingContract` and `editingContract` from `@analytics-studio/sdk/session-contract` in its Vitest
 tests. The functions that open a session may be asynchronous. A fixture must
 open with empty history, and the suite closes its session. Set
 `failedEvaluation` to `rejects` if a failed evaluation leaves the document as

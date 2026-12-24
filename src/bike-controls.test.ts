@@ -1,14 +1,17 @@
-import { WorkflowSession, type WorkflowSnapshot } from "@analytics-studio/sdk";
+import {
+	createStudioSession,
+	type StudioSession,
+	sourceSession,
+	WorkflowSession,
+} from "@analytics-studio/sdk";
 import { evaluateBikeTrips } from "@analytics-studio/sdk/example";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createElement, createRef, useSyncExternalStore } from "react";
+import { createElement, createRef } from "react";
 import { expect, it, vi } from "vitest";
 import { CardArguments } from "@/features/workflow/arguments";
 import { Calls, useCalls } from "@/features/workflow/calls";
 import {
-	appendStep,
-	callAdapter,
 	changeStep,
 	graphChoices,
 	pickerOptions,
@@ -16,53 +19,13 @@ import {
 } from "@/features/workflow/graph-edit";
 import { Outputs } from "@/features/workflow/outputs";
 import { StreamAction } from "@/features/workflow/stream-action";
-import { planBikeEdit } from "./bike-edits";
 import { bikeGraph } from "./bike-graph";
-import {
-	bikeComponents,
-	bikeOperations,
-	describeBikeComponents,
-} from "./bike-operations";
-import { parseBikeSource } from "./bike-source";
-import { bikeSteps } from "./bike-steps";
+import { bikeComponents } from "./bike-operations";
+import { bikeEngine } from "./test/bike-fixture";
 
-function setup(source = evaluateBikeTrips(200).source) {
-	const table = evaluateBikeTrips(200).steps[0]?.result;
-	function snapshot(text: string): WorkflowSnapshot {
-		if (!table) throw Error("No sample");
-		return {
-			source: text,
-			logs: [],
-			steps: bikeSteps(parseBikeSource(text)).map((step) => ({
-				...step,
-				replacements: step.id === "busy" ? ["stations"] : undefined,
-				insert:
-					step.id === "total" && step.bindings[0]?.stepId === "stations"
-						? {
-								argument: "table",
-								label: "Insert filter",
-								defaultValue: "200",
-								component: bikeComponents.Filter,
-							}
-						: undefined,
-				result:
-					step.result.kind === "table" ? table : { kind: "scalar", value: 0 },
-			})),
-		};
-	}
-	const evaluate = vi.fn(async (text: string) => snapshot(text));
-	const session = new WorkflowSession(snapshot(source), {
-		graph: (s) => bikeGraph("sample", s),
-		components: (s, c) => describeBikeComponents(s, c, true),
-		operations: bikeOperations,
-		planConnection() {
-			throw Error("Legacy path");
-		},
-		patch: (s) => s,
-		planGraphEdit: (s, c) => planBikeEdit(s, c, true),
-		evaluate,
-		close() {},
-	});
+/** The shared Bike engine, with its discovery watched. */
+function setup(source?: string) {
+	const { engine: session, evaluate } = bikeEngine(source);
 	const discover = vi.spyOn(session, "discover");
 	return { session, discover, evaluate };
 }
@@ -82,50 +45,51 @@ it("discovers one batch for a wire and commits its previewed command only at the
 	expect(evaluate).toHaveBeenCalledTimes(1);
 });
 
-it("uses source and append descriptors and rejects stale menu and card submissions", async () => {
-	const { session, discover, evaluate } = setup("");
+it("uses source and append descriptors", async () => {
+	const { session, discover } = setup("");
 	const source = pickerOptions(session, session.operations ?? []).find(
 		(op) => op.component?.key === "bike.trips",
 	);
 	if (!source) throw Error("Expected a source");
 	expect(discover).toHaveBeenCalledTimes(1);
-	await appendStep(session, source, "stations", [], { current: 0 });
-	const revision = session.read().revision;
+	await session.commitGraphEdit({
+		graphId: "bike",
+		baseRevision: 0,
+		commands: [
+			{
+				kind: "create",
+				operationId: "bike.trips",
+				name: source.name,
+				values: [],
+			},
+		],
+	});
 	discover.mockClear();
 	const operations = pickerOptions(session, session.operations ?? []);
 	expect(discover.mock.calls.map(([q]) => q.context.kind).sort()).toEqual([
 		"append",
 		"source",
 	]);
-	const sum = operations.find((op) => op.component?.key === "bike.sum");
-	if (!sum) throw Error("Expected Sum");
-	await changeStep(
-		session,
-		{ id: "stations", name: "allStations" },
-		{ current: revision },
-	);
-	await expect(
-		appendStep(session, sum, "total", ["Trips"], { current: revision }),
-	).rejects.toThrow(/Workflow changed/);
-	await expect(
-		changeStep(session, { id: "stations", name: "old" }, { current: revision }),
-	).rejects.toThrow(/Workflow changed/);
-	expect(evaluate).toHaveBeenCalledTimes(2);
-	expect(session.read().source).toContain("allStations = ");
+	expect(operations.map((op) => op.component?.key)).toContain("bike.sum");
 });
 
+const threshold = (literal: string) => ({
+	id: "busy",
+	name: "busy",
+	reconnect: { argument: "at_least", literal },
+});
 it("lets only the submitting form retry a rejected evaluation", async () => {
 	const { session, evaluate } = setup();
 	const form = { current: 0 };
-	const edit = { id: "minimum", name: "minimum", value: "201" };
+	const edit = threshold("201");
 	evaluate.mockRejectedValueOnce(Error("Query failed"));
 	await expect(changeStep(session, edit, form)).rejects.toThrow("Query failed");
 	expect(form.current).toBe(1);
 	await expect(changeStep(session, edit, { current: 0 })).rejects.toThrow(
 		"Workflow changed",
 	);
-	await changeStep(session, { ...edit, value: "202" }, form);
-	expect(session.read().source).toContain("minimum = 202");
+	await changeStep(session, threshold("202"), form);
+	expect(session.read().source).toContain("at_least=202");
 	expect(evaluate).toHaveBeenCalledTimes(2);
 	session.undo();
 	expect(session.read().source).toBe(evaluateBikeTrips(200).source);
@@ -133,7 +97,7 @@ it("lets only the submitting form retry a rejected evaluation", async () => {
 it("does not refresh a form when a pending submission is discarded", async () => {
 	const { session } = setup();
 	const form = { current: 0 };
-	const edit = { id: "minimum", name: "minimum", value: "201" };
+	const edit = threshold("201");
 	const pending = changeStep(session, edit, form);
 	session.discard();
 	await expect(pending).rejects.toThrow("Workflow changed");
@@ -253,14 +217,8 @@ it.each([true, false])(
 		}
 	},
 );
-function NumberCard({ session }: { session: WorkflowSession }) {
-	const state = useSyncExternalStore(session.subscribe, () => session.read());
-	const calls = useCalls(
-		[],
-		callAdapter(session),
-		state.status !== "applied",
-		() => {},
-	);
+function NumberCard({ session }: { session: StudioSession }) {
+	const calls = useCalls([], session, false, () => {});
 	return createElement(
 		Calls.Provider,
 		{ value: calls },
@@ -272,7 +230,8 @@ it("keeps the typed card value for an in-place retry after evaluation fails", as
 	const step = session.read().snapshot.steps.find((s) => s.id === "minimum");
 	if (!step) throw Error("Expected minimum");
 	evaluate.mockRejectedValueOnce(Error("Query failed"));
-	render(createElement(NumberCard, { session }));
+	const studio = createStudioSession(sourceSession(session));
+	render(createElement(NumberCard, { session: studio }));
 	const user = userEvent.setup();
 
 	const input = screen.getByLabelText("Value") as HTMLInputElement;
@@ -347,24 +306,6 @@ it("preserves an advertised non-primary replacement through the adapter patch", 
 	expect(patch).toHaveBeenCalledWith(snapshot.source, edit);
 });
 
-it("rejects an unchanged creation so the form can retry", async () => {
-	const { session, evaluate } = setup("");
-	const operation = pickerOptions(session, session.operations ?? []).find(
-		(op) => op.component?.key === "bike.trips",
-	);
-	if (!operation) throw Error("Expected source");
-	const form = { current: 0 };
-	vi.spyOn(session, "commitGraphEdit").mockResolvedValueOnce({
-		status: "unchanged",
-	});
-	await expect(
-		appendStep(session, operation, "stations", [], form),
-	).rejects.toThrow(/not created/);
-	expect(evaluate).not.toHaveBeenCalled();
-	await appendStep(session, operation, "stations", [], form);
-	expect(session.read().snapshot.steps[0]?.name).toBe("stations");
-});
-
 it.each(["insert", "bypass"])(
 	"keeps an unchanged %s open for retry",
 	async (kind) => {
@@ -412,12 +353,13 @@ it.each(["minimum", "stations"])(
 			await gate;
 			return run(text);
 		});
-		render(createElement(NumberCard, { session }));
+		const studio = createStudioSession(sourceSession(session));
+		render(createElement(NumberCard, { session: studio }));
 		const field = screen.getByLabelText("Value") as HTMLInputElement;
 		let pending: Promise<unknown> | undefined;
 		act(() => {
 			pending = session.commitGraphEdit({
-				graphId: "sample",
+				graphId: "bike",
 				baseRevision: 0,
 				commands: [{ kind: "rename", nodeId, name: "changed" }],
 			});

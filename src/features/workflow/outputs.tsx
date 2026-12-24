@@ -570,10 +570,7 @@ export function Outputs({
 										try {
 											if (!enabled) throw Error("Input unavailable.");
 											if (item.edit) {
-												const { graph, writer, changed } = callAdapter(
-													session,
-													remote,
-												);
+												const { graph, writer } = callAdapter(session, remote);
 												if (!writer) throw Error("Input unavailable.");
 												if (
 													graph?.graphId !== item.edit.graphId ||
@@ -583,7 +580,6 @@ export function Outputs({
 														"Workflow changed. Start the connection again.",
 													);
 												await submit(writer, item.edit);
-												changed?.();
 											} else if (session && "read" in session)
 												await session.connect(item.connection, item.revision);
 											else throw Error("Input unavailable.");

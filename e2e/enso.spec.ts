@@ -124,10 +124,8 @@ async function editLiveProject(page: Page) {
 	await button("Change expression for sample").click();
 	const sampleInput = page.getByLabel("Expression", { exact: true });
 	await sampleInput.fill("7");
+	// Leaving the field commits, as on every project.
 	await sampleInput.press("Tab");
-	await expect(sampleInput).toBeEnabled();
-	await sampleInput.focus();
-	await sampleInput.press("Enter");
 	await expect(card("sample").locator("p")).toHaveText("7", { timeout: 40000 });
 	await checkSwitchDuringWrite("undo", () => editAction(page, "Undo"));
 	await expect(card("sample").getByRole("table")).toContainText("30", {

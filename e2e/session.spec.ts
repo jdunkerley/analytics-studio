@@ -74,14 +74,6 @@ const differences: readonly Difference[] = [
 		slice: 7,
 	},
 	{
-		id: "mark results stale during edit",
-		studio: "Enso",
-		interaction: 4,
-		today: "Results look current while a card edit runs.",
-		row: 6,
-		slice: 6,
-	},
-	{
 		id: "keep the focus while components load",
 		studio: "Enso",
 		interaction: 7,
@@ -95,22 +87,6 @@ const differences: readonly Difference[] = [
 		today: "Inputs are checked only after the drop.",
 		row: 5,
 		slice: 7,
-	},
-	{
-		id: "commit a name on blur",
-		studio: "Enso",
-		interaction: 9,
-		today: "The field stays open until Enter.",
-		row: 11,
-		slice: 6,
-	},
-	{
-		id: "mark results stale during history",
-		studio: "Enso",
-		interaction: 10,
-		today: "Results look current while undo runs.",
-		row: 6,
-		slice: 6,
 	},
 	{
 		id: "name the wire's button",
@@ -181,7 +157,7 @@ const differences: readonly Difference[] = [
 		studio: "Bike",
 		interaction: 15,
 		today:
-			"Choosing another project does nothing while the refused name is open.",
+			"The project switches at once. The text is still in its field on return.",
 		slice: 10,
 	},
 	{
@@ -208,18 +184,14 @@ interface Interaction {
 
 /** Row 6: results count as stale while an edit or history step runs. */
 async function goesStale(
-	{ desk, studio, behaves, expect }: Context,
+	{ desk, studio, expect }: Context,
 	kind: "edit" | "history",
 	edit: () => Promise<void>,
 ) {
 	if (!studio.runs.includes(kind)) return edit();
 	const wentStale = await desk.watchStale();
 	await edit();
-	const seen = await wentStale();
-	await behaves(`mark results stale during ${kind}`, {
-		approved: async () => expect(seen).toBe(true),
-		today: async () => expect(seen).toBe(false),
-	});
+	expect(await wentStale()).toBe(true);
 }
 /** Row 1: a card that was just added takes the focus. */
 function focusesCard({ desk, behaves }: Context, card: string) {
@@ -532,8 +504,9 @@ const interactions: readonly Interaction[] = [
 	},
 	{
 		title:
-			"rename a card with Enter and with blur, and reject a duplicate name",
-		async run({ desk, studio, expect, behaves }) {
+			"rename a card and change an expression with Enter and with blur, and reject a duplicate name",
+		async run(context) {
+			const { desk, studio, expect } = context;
 			await studio.open(desk, "full");
 			const { card, taken } = studio.rename;
 			const name = desk.page.getByLabel("Name", { exact: true });
@@ -544,24 +517,41 @@ const interactions: readonly Interaction[] = [
 			await desk.button("Rename renamed").click();
 			await name.fill("again");
 			await name.blur();
-			const committed = await behaves("commit a name on blur", {
-				approved: (check) => check(desk.button("Rename again")).toBeEnabled(),
-				// A name that was sent also keeps its text, in a disabled field, until the reply.
-				today: async (check) => {
-					await check(name).toBeEnabled();
-					await check(name).toHaveValue("again");
-					await check(desk.card("renamed")).toBeVisible();
-				},
-			});
-			if (!committed) await name.press("Enter");
 			await expect(desk.button("Rename again")).toBeEnabled();
 			await desk.button("Rename again").click();
 			await name.fill(taken);
 			await name.press("Enter");
 			await expect(desk.card("again").getByRole("alert")).toBeVisible();
+			await expect(name).toBeFocused();
+			// Row 12: only an open field fades the names that it keeps from opening.
+			await expect(desk.button(`Rename ${taken}`)).toBeDisabled();
+			await expect(desk.button(`Rename ${taken}`)).toHaveCSS("opacity", "0.45");
+			await name.press("Escape");
+			await desk.button("Rename again").click();
+			await name.fill(taken);
+			// The refusal must not take the focus back, because that closes the menu.
+			await desk.page.getByLabel("File", { exact: true }).click();
+			await expect(desk.card("again").getByRole("alert")).toBeVisible();
+			await expect(desk.button("Bike trips")).toBeVisible();
+			await desk.page.keyboard.press("Escape");
 			await expect(name).toHaveValue(taken);
 			await name.press("Escape");
 			await expect(desk.button("Rename again")).toBeEnabled();
+
+			const change = desk.button(/^Change expression for /);
+			if (!studio.expression) return expect(change).toHaveCount(0);
+			const { card: changed, values, reads } = studio.expression;
+			const open = desk.button(`Change expression for ${changed}`);
+			const field = desk.page.getByLabel("Expression", { exact: true });
+			for (const [i, value] of values.entries())
+				await goesStale(context, "edit", async () => {
+					await open.click();
+					await field.fill(value);
+					if (i) await field.blur();
+					else await field.press("Enter");
+					await expect(open).toHaveText(reads[i] ?? "");
+					await expect(open).toBeEnabled();
+				});
 		},
 	},
 	{
@@ -716,6 +706,15 @@ const interactions: readonly Interaction[] = [
 			await expect(drawer.getByRole("alert")).toBeVisible();
 			await expect(desk.canvas).toHaveAttribute("data-stale", "true");
 			expect(await desk.graph()).toEqual(before);
+			// Row 12: nothing can be edited until Code is fixed, but it can be read.
+			const texts = desk.canvas.getByRole("button", {
+				name: /^(Rename|Change expression for) /,
+			});
+			await expect(texts).not.toHaveCount(0);
+			for (const text of await texts.all()) {
+				await expect(text).toBeDisabled();
+				await expect(text).toHaveCSS("opacity", "1");
+			}
 			const status = page
 				.getByRole("status")
 				.filter({ hasText: "Stale results · Esc to restore" });
@@ -793,15 +792,20 @@ const interactions: readonly Interaction[] = [
 					await check(name).toHaveValue(taken);
 				},
 				today: async (check) => {
-					if (studio.name === "Bike") {
-						await check(project).toHaveText(opened);
-						await check(name).toHaveValue(taken);
-					} else await check(project).toHaveText("Bike trips");
+					await check(project).toHaveText("Bike trips");
 					check(desk.asked).toHaveLength(before);
 				},
 			});
-			if ((await project.innerText()) === opened) await name.press("Escape");
-			else await desk.file(opened);
+			const left = (await project.innerText()) !== opened;
+			if (left) await desk.file(opened);
+			// Only Bike stays loaded behind another project, with the field still open.
+			if (left && studio.name !== "Bike")
+				await expect(desk.card(renamed)).toBeVisible();
+			else {
+				await expect(name).toHaveValue(taken);
+				await name.press("Escape");
+			}
+			await expect(name).toHaveCount(0);
 			await expect(desk.button(`Rename ${renamed}`)).toBeEnabled();
 
 			const { card, rejected } = studio.argument;

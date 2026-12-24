@@ -1,13 +1,19 @@
-import { WorkflowSession, type WorkflowSnapshot } from "@analytics-studio/sdk";
+import {
+	type ComponentDescriptor,
+	stepGraph,
+	WorkflowSession,
+	type WorkflowSnapshot,
+} from "@analytics-studio/sdk";
 import { isolateHistory, undoDepth } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { expect, it, vi } from "vitest";
+import { viewSession } from "@/test/remote-session";
 import { Expression } from "./step-edit";
 import { Workflow } from "./workflow";
-import { Live } from "./workspace";
+import { bikeProject, Live } from "./workspace";
 
 function snapshot(source: string): WorkflowSnapshot {
 	const expression = source.slice(6);
@@ -26,6 +32,66 @@ function snapshot(source: string): WorkflowSnapshot {
 		],
 	};
 }
+const copy: ComponentDescriptor = {
+	key: "copy",
+	label: "Copy",
+	name: "copy",
+	category: "",
+	aliases: [],
+	result: "",
+	arguments: [],
+	defaults: [],
+};
+/** A project in another syntax, whose single number can be edited and copied. */
+function arrow(
+	initial: string,
+	evaluate: (source: string) => Promise<WorkflowSnapshot> = async (source) =>
+		snapshot(source),
+) {
+	const session = new WorkflowSession(snapshot(initial), {
+		graph: (doc) => stepGraph("arrow", doc, { history: true }),
+		capabilities: () => ({
+			code: "draft",
+			execution: true,
+			history: true,
+			rename: true,
+			setExpression: true,
+		}),
+		components: (_, { kind }) => (kind === "append" ? [copy] : []),
+		planGraphEdit(doc, [command]) {
+			if (command?.kind === "setValue")
+				return {
+					source: "n <-  " + command.value,
+					description: "Edit n",
+					affected: ["n"],
+				};
+			if (command?.kind !== "create") throw Error("Unsupported.");
+			return {
+				source: doc.source + "\n" + command.name + " <- n",
+				description: "Copy n",
+				affected: [command.name],
+			};
+		},
+		operations: () => [
+			{
+				...copy,
+				id: "copy",
+				component: copy,
+				producer: "n",
+				validate: () => undefined,
+				append: () => "",
+			},
+		],
+		evaluate,
+		close: () => {},
+	});
+	return { session, project: bikeProject(session) };
+}
+/** For tests of Code and menus alone, whose engine plans no graph edits. */
+const codeOnly = (engine: WorkflowSession) => ({
+	engine,
+	session: viewSession(engine.read().snapshot),
+});
 // jsdom has no layout. CodeMirror measures text ranges during animation frames.
 Object.assign(Range.prototype, {
 	getClientRects: () => [],
@@ -59,7 +125,7 @@ it.each([undefined, "Decimal places"])(
 				close: () => {},
 			},
 		);
-		const { container } = render(<Live session={session} />);
+		const { container } = render(<Live project={codeOnly(session)} />);
 		expect(container.querySelector("[data-insert]")).toBeNull();
 		const user = userEvent.setup();
 		await user.click(screen.getByRole("button", { name: "Actions for n" }));
@@ -80,13 +146,9 @@ it.each([undefined, "Decimal places"])(
 );
 
 it("selects and edits through an adapter using arrow syntax", async () => {
-	const session = new WorkflowSession(snapshot("n <-  160"), {
-		patch: (_, edit) => `${edit.name} <-  ${edit.value}`,
-		evaluate: async (source) => snapshot(source),
-		close: () => {},
-	});
+	const { project } = arrow("n <-  160");
 	const user = userEvent.setup();
-	render(<Live session={session} />);
+	render(<Live project={project} />);
 	const editor = await screen.findByRole("textbox", {
 		name: "Workflow source",
 	});
@@ -118,7 +180,7 @@ it("retains CRLF during edits and clears local undo on workflow Undo", async () 
 		evaluate: async (source) => snapshot(source),
 		close: () => {},
 	});
-	render(<Live session={session} />);
+	render(<Live project={codeOnly(session)} />);
 	const view = EditorView.findFromDOM(await screen.findByRole("textbox"));
 	if (!view) throw new Error("Missing editor");
 	for (const insert of ["300", "161"]) {
@@ -141,24 +203,20 @@ it("retains CRLF during edits and clears local undo on workflow Undo", async () 
 
 it.each([
 	["Query failed", "Query failed"],
-	["", "Evaluation failed"],
+	["", "Unable to apply edit."],
 ])(
 	"retains Code history and card input after rejection: %s",
 	async (message, diagnostic) => {
 		let fail!: (reason: Error) => void;
-		const session = new WorkflowSession(snapshot("n <-  200"), {
-			patch: (_, edit) => `n <-  ${edit.value}`,
-			evaluate: async (source) => {
-				if (source.endsWith("300"))
-					return new Promise<WorkflowSnapshot>((_, reject) => {
-						fail = reject;
-					});
-				return snapshot(source);
-			},
-			close: () => {},
+		const { session, project } = arrow("n <-  200", async (source) => {
+			if (source.endsWith("300"))
+				return new Promise<WorkflowSnapshot>((_, reject) => {
+					fail = reject;
+				});
+			return snapshot(source);
 		});
 		const user = userEvent.setup();
-		render(<Live session={session} />);
+		render(<Live project={project} />);
 		const editor = await screen.findByRole("textbox");
 		const view = EditorView.findFromDOM(editor);
 		if (!view) throw new Error("Missing editor");
@@ -202,27 +260,37 @@ it.each(["success", "failure"])(
 			resolve: () => void;
 			reject: (error: Error) => void;
 		}> = [];
-		const session = new WorkflowSession(snapshot("n <-  160"), {
-			patch: (_, edit) => `n <-  ${edit.value}`,
-			evaluate: (source) =>
+		const { session, project } = arrow(
+			"n <-  160",
+			(source) =>
 				new Promise((resolve, reject) => {
 					replies.push({ resolve: () => resolve(snapshot(source)), reject });
 				}),
-			close: () => {},
-		});
+		);
 		const user = userEvent.setup();
-		render(<Live session={session} />);
+		render(<Live project={project} />);
 		await screen.findByRole("textbox");
 		const click = (name: string) =>
 			user.click(screen.getByRole("button", { name }));
-		await click("Change expression for n");
-		const value = screen.getByLabelText("Value");
-		for (const input of ["300", "212"]) {
+		async function submit(input: string) {
+			await click("Change expression for n");
+			const value = screen.getByLabelText("Value");
 			await user.clear(value);
 			await user.type(value, input);
 			await user.keyboard("{Enter}");
-			if (input === "300") act(() => session.discard());
+			return value;
 		}
+		const discarded = await submit("300");
+		act(() => session.discard());
+		// The field was disabled meanwhile. jsdom takes the focus from it in the next frame, as
+		// browsers do, so a user has to go back to it first.
+		await user.click(discarded);
+		await user.keyboard("{Enter}");
+		// The workflow has moved on, so the text stays and the edit starts again.
+		expect(screen.getByRole("alert").textContent).toContain("Workflow changed");
+		expect(screen.getByDisplayValue("300")).toBe(discarded);
+		await user.keyboard("{Escape}");
+		const value = await submit("212");
 		expect(replies).toHaveLength(2);
 		await act(async () => {
 			if (outcome === "success") replies[0]?.resolve();
@@ -265,7 +333,7 @@ it.each(["move only", "old first", "new first"])(
 				}),
 			close: () => {},
 		});
-		render(<Live session={session} />);
+		render(<Live project={codeOnly(session)} />);
 		const view = EditorView.findFromDOM(await screen.findByRole("textbox"));
 		if (!view) throw new Error("Missing editor");
 		await userEvent
@@ -296,26 +364,15 @@ it.each(["move only", "old first", "new first"])(
 );
 it("retains the new card and attempted name after a delayed append failure", async () => {
 	let reject!: (error: Error) => void;
-	const session = new WorkflowSession(snapshot("n <-  160"), {
-		operations: () => [
-			{
-				id: "copy",
-				name: "copy",
-				producer: "n",
-				label: "Copy",
-				arguments: [],
-				validate: () => undefined,
-				append: (name) => "n <-  160\n" + name + " <- n",
-			},
-		],
-		evaluate: () =>
+	const { project } = arrow(
+		"n <-  160",
+		() =>
 			new Promise((_, fail) => {
 				reject = fail;
 			}),
-		close: () => {},
-	});
+	);
 	const user = userEvent.setup();
-	render(<Live session={session} />);
+	render(<Live project={project} />);
 	const add = screen.getByRole("button", { name: "Add step from n" });
 	const dialog = add.parentElement?.querySelector<HTMLDialogElement>(
 		'dialog[aria-label="Add step"]',
@@ -368,25 +425,24 @@ it("keeps the heading anchor only for the argument missing an offset", () => {
 			expression: "1",
 			result: { kind: "scalar" as const, value: 1 },
 		});
-		const { container } = render(
-			<Workflow
-				snapshot={{
-					source: "",
-					logs: [],
-					steps: [
-						scalar("a"),
-						scalar("b"),
-						{
-							...scalar("c"),
-							expression: "combine(a, b)",
-							bindings: [
-								{ kind: "scalar", argument: "first", stepId: "a", offset: 8 },
-								{ kind: "scalar", argument: "second", stepId: "b" },
-							],
-						},
+		const document: WorkflowSnapshot = {
+			source: "",
+			logs: [],
+			steps: [
+				scalar("a"),
+				scalar("b"),
+				{
+					...scalar("c"),
+					expression: "combine(a, b)",
+					bindings: [
+						{ kind: "scalar", argument: "first", stepId: "a", offset: 8 },
+						{ kind: "scalar", argument: "second", stepId: "b" },
 					],
-				}}
-			/>,
+				},
+			],
+		};
+		const { container } = render(
+			<Workflow session={viewSession(document)} snapshot={document} />,
 		);
 		const anchors = container.querySelectorAll<HTMLElement>(".heading-anchor");
 		expect(Array.from(anchors, (a) => a.style.display)).toEqual(["none", ""]);

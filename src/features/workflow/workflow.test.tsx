@@ -3,11 +3,12 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import { Workflow } from "@/features/workflow/workflow";
+import { viewSession } from "@/test/remote-session";
 
 it("folds one expression independently of its result and the source drawer", async () => {
 	const user = userEvent.setup();
 	const snapshot = await exampleClient.readWorkflow();
-	render(<Workflow snapshot={snapshot} />);
+	render(<Workflow session={viewSession(snapshot)} snapshot={snapshot} />);
 	const code = screen.getByRole("button", { name: "Expression for stations" });
 	await user.click(code);
 	expect(code.getAttribute("aria-expanded")).toBe("false");

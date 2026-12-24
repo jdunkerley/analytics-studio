@@ -7,12 +7,12 @@ import {
 	type ControlRequest,
 	type FormSelection,
 	feedPort,
-	type GraphDiscovery,
 	type GraphSnapshot,
 	missingArguments,
 	type Operation,
 	type PortRef,
 	refreshFeed,
+	type StudioSession,
 	selectedFile,
 } from "@analytics-studio/sdk";
 import {
@@ -23,6 +23,7 @@ import {
 	useState,
 } from "react";
 import { Calls } from "./calls";
+import { windowLeft } from "./window-focus";
 
 // Preserve the exact option value even when HTML collapses whitespace in a label.
 function choiceLabel(v: string) {
@@ -416,7 +417,7 @@ export function ArgumentWidget({
 							}
 						}}
 						onBlur={(e) => {
-							if (disabled) return;
+							if (disabled || windowLeft()) return;
 							if (!dirty.current) {
 								// Keep a rejected draft until it is changed or cancelled.
 								if (selected && !error) {
@@ -635,7 +636,8 @@ function ConditionFields({
 }
 function useControls(
 	c: CallDraft | undefined,
-	discovery: GraphDiscovery | undefined,
+	lookUp: StudioSession["controls"],
+	automatic: boolean,
 	disabled: boolean,
 	created: boolean,
 	version: string,
@@ -659,7 +661,7 @@ function useControls(
 		graph &&
 		producer?.outputs.length === 1 &&
 		producer.outputs[0] &&
-		discovery?.controls &&
+		lookUp &&
 		!c.stale &&
 		c.revision === graph.revision &&
 		c.op.component &&
@@ -689,11 +691,10 @@ function useControls(
 	const enabled =
 		!!key &&
 		(manual.key === key ||
-			((!c?.existing || created || attempt > 0) &&
-				discovery?.automaticControls));
+			((!c?.existing || created || attempt > 0) && automatic));
 	const settled = result?.key === key && result.attempt === attempt;
 	useEffect(() => {
-		if (settled || !enabled || disabled || !discovery?.controls) return;
+		if (settled || !enabled || disabled || !lookUp) return;
 		const abort = new AbortController();
 		let active = true;
 		const fail = (message = "Could not load choices.", retryable = true) => {
@@ -707,10 +708,9 @@ function useControls(
 					error: message,
 				}));
 		};
-		const { controls } = discovery;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const ask = (retries: number): Promise<void> =>
-			controls.call(discovery, JSON.parse(queryId), abort.signal).then((r) => {
+			lookUp(JSON.parse(queryId), abort.signal).then((r) => {
 				if (!active) return;
 				// The engine moved on. A new generation usually restarts this query,
 				// but nothing announces a conflict that is already over.
@@ -748,7 +748,7 @@ function useControls(
 			clearTimeout(timer);
 			abort.abort();
 		};
-	}, [key, queryId, enabled, disabled, discovery, attempt, settled]);
+	}, [key, queryId, enabled, disabled, lookUp, attempt, settled]);
 	const current =
 		key && result?.key === key && result.attempt === attempt
 			? result
@@ -797,7 +797,8 @@ export function CardArguments({ id }: { id: string }) {
 	}, [shown]);
 	const controls = useControls(
 		c,
-		actions?.controlDiscovery,
+		actions?.controls,
+		!!actions?.authorized,
 		!!actions?.blocked,
 		!!actions?.created.has(id),
 		actions?.controlVersion ?? "",
@@ -825,7 +826,7 @@ export function CardArguments({ id }: { id: string }) {
 				value &&
 				a.editor === "expression" &&
 				editor &&
-				actions?.controlDiscovery?.argumentForm?.(editor, value)?.selected
+				actions?.argumentForm?.(editor, value)?.selected
 			)
 				known.current.set(a.label, value);
 		}
@@ -918,10 +919,7 @@ export function CardArguments({ id }: { id: string }) {
 					available &&
 					a.editor === "expression" &&
 					(!a.widget || a.widget === "expression")
-						? actions.controlDiscovery?.argumentForm?.(
-								available,
-								c.values[i] ?? "",
-							)
+						? actions.argumentForm?.(available, c.values[i] ?? "")
 						: undefined;
 				const staged = pending?.label === a.label ? pending : undefined;
 				const value = c.values[i] ?? "";
@@ -1241,7 +1239,8 @@ export function CardArguments({ id }: { id: string }) {
 						}
 					}}
 					onBlur={(e) => {
-						if (e.target.value !== c.name) actions.rename(c, e.target.value);
+						if (!windowLeft() && e.target.value !== c.name)
+							actions.rename(c, e.target.value);
 					}}
 				/>
 			)}

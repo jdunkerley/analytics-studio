@@ -7,7 +7,7 @@ import {
 } from "./arguments";
 import { type CallChoice, type CallDraft, CallSession } from "./calls";
 import type { TargetChoice } from "./discovery";
-import { type ArgumentFile, selectedFile } from "./edits";
+import { type ArgumentFile, editProblem, selectedFile } from "./edits";
 import { type GraphSnapshot, type PortRef, singleOutput } from "./graph";
 import {
 	type CallActions,
@@ -74,6 +74,8 @@ export class IncompleteCalls implements CallActions {
 	/** Refused values that may be sent once more unchanged, and the graph to send them to. */
 	private readonly retry = new WeakMap<CallDraft["values"], GraphSnapshot>();
 	private connected = false;
+	private closed = false;
+	private leave = () => {};
 	private following = false;
 	private holders = 0;
 	/** What the outstanding refreshes were started for. Any change replaces them all. */
@@ -96,6 +98,7 @@ export class IncompleteCalls implements CallActions {
 	read = () => this.state;
 	/** Hears about every change to the backend as well, once the calls have followed it. */
 	subscribe = (listener: () => void) => {
+		if (this.closed) return () => {};
 		this.listeners.add(listener);
 		return () => {
 			this.listeners.delete(listener);
@@ -105,12 +108,29 @@ export class IncompleteCalls implements CallActions {
 	connect() {
 		const leave = this.backend.subscribe(() => this.follow());
 		this.connected = true;
-		this.follow();
-		return () => {
+		this.leave = () => {
 			leave();
 			this.connected = false;
 			this.stopRefreshing();
 		};
+		this.follow();
+		return this.leave;
+	}
+	/** Stop for good and tell nobody. A call that is still running is no longer shown,
+	 * because only the promise of its action can say how it ended. */
+	close() {
+		if (this.closed) return;
+		this.leave();
+		this.closed = true;
+		this.listeners.clear();
+		const { pending, drafts } = this.stored;
+		if (pending === undefined) return;
+		this.stored = {
+			...this.stored,
+			pending: undefined,
+			drafts: drafts.filter((c) => c.id !== pending),
+		};
+		this.state = this.project();
 	}
 
 	private project(): CallState {
@@ -133,6 +153,7 @@ export class IncompleteCalls implements CallActions {
 		this.changed();
 	}
 	private changed() {
+		if (this.closed) return;
 		const next = this.store.read();
 		if (next !== this.stored) {
 			if (next.graph && next.graph !== this.stored.graph)
@@ -187,6 +208,7 @@ export class IncompleteCalls implements CallActions {
 		if (this.refreshing !== run) return;
 		const { graph } = run;
 		const key = operationId(card);
+		if (this.store.settle(card)) return;
 		try {
 			if (card.existing && card.error && this.canRetry(card, graph))
 				return this.store.refresh(graph, card, {
@@ -282,11 +304,11 @@ export class IncompleteCalls implements CallActions {
 	hold() {
 		let holding = true;
 		this.holders++;
-		return () => {
+		return ({ resume = true }: { readonly resume?: boolean } = {}) => {
 			if (!holding) return;
 			holding = false;
 			this.holders--;
-			this.resume();
+			if (resume) this.resume();
 		};
 	}
 
@@ -316,27 +338,17 @@ export class IncompleteCalls implements CallActions {
 				// A backend that applies edits at once is already past this one.
 				if (this.backend.read().pending) show();
 				const result = await answer;
-				switch (result.status) {
-					case "committed": {
-						const [id] = result.affected;
-						if (!card.existing && id) created(id);
-						return;
-					}
-					case "unchanged":
-						return;
-					case "conflict":
-						throw Error("Workflow changed. Start the edit again.");
-					case "rejected":
-						if (card.existing && result.restored !== undefined)
-							this.retry.set(values, { ...graph, revision: result.restored });
-						throw Error(result.message);
-					case "unknown":
-						throw Error(result.message);
-					default:
-						// Never take an outcome that this does not know for success.
-						result satisfies never;
-						throw Error("Could not apply the edit.");
-				}
+				if (
+					result.status === "rejected" &&
+					card.existing &&
+					result.restored !== undefined
+				)
+					this.retry.set(values, { ...graph, revision: result.restored });
+				const problem = editProblem(result);
+				if (problem) throw Error(problem);
+				if (result.status !== "committed" || card.existing) return;
+				const [id] = result.affected;
+				if (id) created(id);
 			},
 			card.choiceGraph !== graph,
 		);
@@ -387,7 +399,8 @@ export class IncompleteCalls implements CallActions {
 		}
 		if (!file && card.values[index] === values[index]) {
 			const graph = this.editable();
-			if (!card.error || !graph || !this.canRetry(card, graph)) return id;
+			if (!graph || this.store.settle(card)) return id;
+			if (!card.error || !this.canRetry(card, graph)) return id;
 			// Unchanged values run once more, not on every Enter.
 			this.retry.delete(card.values);
 			return this.update({ ...card, error: undefined });
@@ -450,11 +463,15 @@ export class IncompleteCalls implements CallActions {
 		return this.store.undo();
 	}
 	/** Pass `request` to tell this step from others that can overlap it. */
-	redo(request?: object) {
+	redo(request: object) {
 		return this.store.restore(request);
 	}
-	/** The confirmed redo did not happen, so the next edit is a new one. */
-	cancelRedo(request?: object) {
-		this.store.cancelRedo(request);
+	/** Wait for a redo that has landed to say so. Returns nothing if there is none. */
+	explained() {
+		return this.store.explained();
+	}
+	/** Say where that step landed, or nothing if it did not happen. */
+	endRedo(request: object, landed?: number) {
+		this.store.endRedo(request, landed);
 	}
 }

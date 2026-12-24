@@ -1,74 +1,56 @@
 import {
 	type CallDraft as Call,
 	type CallChoice as Choice,
-	IncompleteCalls,
+	canEdit,
+	type StudioSession,
 	singleOutput,
 } from "@analytics-studio/sdk";
-import {
-	createContext,
-	useLayoutEffect,
-	useMemo,
-	useRef,
-	useState,
-	useSyncExternalStore,
-} from "react";
-import { CanvasBackend } from "./canvas-backend";
-import type { CallAdapter } from "./graph-edit";
+import { createContext, useLayoutEffect, useRef, useState } from "react";
+import { useStudio } from "./studio";
 import type { CanvasNode } from "./workflow-canvas";
 
-const idleUpdates = { read: () => "", subscribe: () => () => {} };
-/** Subscribe the canvas to its incomplete calls. The rules are in the SDK. */
+/** The cards of a session, and what the canvas adds while the user works on them.
+ * `locked` says that something on the canvas must not be interrupted. `focus` hears of a
+ * call that waits for its input. `fieldOpen` says that a name or expression is open. */
 export function useCalls(
 	confirmed: readonly CanvasNode[],
-	adapter: CallAdapter,
+	session: StudioSession,
 	locked: boolean,
 	focus: (id: string) => void,
+	fieldOpen = false,
 ) {
-	const { graph, writer, discovery } = adapter;
-	const updates = discovery?.controlUpdates ?? idleUpdates;
-	const watch = useMemo(
-		() => ({
-			subscribe: updates.subscribe.bind(updates),
-			read: updates.read.bind(updates),
-		}),
-		[updates],
-	);
-	const controlVersion = useSyncExternalStore(watch.subscribe, watch.read);
-	const [{ backend, session }] = useState(() => {
-		const backend = new CanvasBackend(adapter, focus);
-		return { backend, session: new IncompleteCalls(backend) };
-	});
+	const state = useStudio(session);
+	const { graph } = state;
 	const {
 		cards: list,
 		drafts,
 		removed,
 		created,
 		pending: pendingId,
-	} = useSyncExternalStore(session.subscribe, session.read);
+	} = state.calls;
 	const [editingCondition, setEditingCondition] = useState<string>();
 	const [inlineEdits, trackInline] = useState(0);
 	const [wirePending, setWirePending] = useState(false);
 	const pending = pendingId !== undefined;
-	const blocked = locked || pending || wirePending;
+	const blocked = locked || pending || wirePending || !canEdit(state);
+	/** The canvas accepts no edits, and not just because the user is making one. */
+	const paused = blocked && !fieldOpen && editingCondition === undefined;
 	// A queued edit would interrupt a condition that is still being built.
 	const held = locked || wirePending || editingCondition !== undefined;
-	useLayoutEffect(() => session.connect(), [session]);
-	const release = useRef<() => void>(undefined);
 	useLayoutEffect(() => {
-		// Nothing queued may run between the old props and the new ones.
-		if (held) release.current ??= session.hold();
-		backend.update(adapter, focus);
-		if (held) return;
-		release.current?.();
-		release.current = undefined;
-	});
+		const release = session.calls.hold();
+		if (!held) return release();
+		// This also runs when the canvas goes, while its session is still open. The user may
+		// have agreed to discard what is queued, so only a canvas that stays runs it.
+		return () => release({ resume: false });
+	}, [session, held]);
 	function start(op: Choice) {
 		if (blocked) return;
-		const known = new Set(drafts.map((c) => c.id));
-		void session.start(op);
-		const now = session.read();
-		const waiting = now.drafts.find((c) => !known.has(c.id));
-		if (waiting && now.pending === undefined) focus(waiting.id);
+		void session.calls.start(op).then((id) => {
+			const card = session.read().calls.drafts.find((c) => c.id === id);
+			// A call that was refused leaves the focus where it is.
+			if (card && !card.error) focus(id);
+		});
 	}
 	function change(
 		c: Call,
@@ -77,10 +59,10 @@ export function useCalls(
 		live = false,
 		file?: File,
 	) {
-		if (!blocked) void session.change(c.id, index, file ?? v, { live });
+		if (!blocked) void session.calls.change(c.id, index, file ?? v, { live });
 	}
 	function cancelArgument(c: Call, index: number) {
-		const value = session.cancelArgument(c.id, index);
+		const value = session.calls.cancelArgument(c.id, index);
 		return value === undefined ? undefined : { value };
 	}
 	const nodes: readonly CanvasNode[] = [
@@ -116,11 +98,11 @@ export function useCalls(
 	>(() => {});
 	useLayoutEffect(() => {
 		latestDrop.current = (id, node, port, revision) => {
-			if (graph?.revision !== revision || blocked) return;
+			if (graph.revision !== revision || blocked) return;
 			const source = confirmed.find((n) => n.id === id);
 			const c = list.find((x) => x.id === node);
 			if (!source || !c) return;
-			const current = session
+			const current = session.calls
 				.targets(singleOutput(graph, id))
 				.find(({ target }) => target.nodeId === node && target.portId === port);
 			if (current?.preview.status === "ready")
@@ -133,8 +115,8 @@ export function useCalls(
 	});
 	function targets(id: string) {
 		const source = confirmed.find((n) => n.id === id);
-		if (!source || blocked || !graph) return [];
-		return session
+		if (!source || blocked) return [];
+		return session.calls
 			.targets(singleOutput(graph, id))
 			.map(({ target, name, preview }) => ({
 				name,
@@ -164,26 +146,27 @@ export function useCalls(
 		trackInline,
 		editingCondition,
 		setEditingCondition,
-		controlVersion,
+		controlVersion: state.controlVersion,
 		created,
-		controlDiscovery: writer && graph ? discovery : undefined,
+		controls: session.controls,
+		argumentForm: session.argumentForm,
+		/** Live choices can be looked up without asking the user first. */
+		authorized: state.authorized !== false,
 		start,
 		targets,
 		list,
 		blocked,
+		paused,
 		pending: pending || wirePending,
 		pendingId,
 		change,
-		discard: (c: Call) => session.discard(c.id),
+		discard: (c: Call) => session.calls.discard(c.id),
 		nodes,
 		drafts,
 		removed,
-		undo: () => session.undo(),
-		restore: () => session.redo(),
 		cancelArgument,
-		cancelRedo: () => session.cancelRedo(),
 		rename: (c: Call, name: string) => {
-			if (!blocked) void session.rename(c.id, name);
+			if (!blocked) void session.calls.rename(c.id, name);
 		},
 	};
 }

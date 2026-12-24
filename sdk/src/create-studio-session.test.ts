@@ -1,5 +1,6 @@
 import { expect, it, onTestFinished, vi } from "vitest";
 import { evaluateBikeTrips } from "./example";
+import type { IncompleteCalls } from "./incomplete-calls";
 import {
 	type CallChoice,
 	type ComponentDescriptor,
@@ -56,8 +57,20 @@ readingContract("Studio over read-only", () =>
 	createStudioSession(readOnlySession("trips", evaluateBikeTrips(200))),
 );
 readingContract("Studio over Structured", () => open().session);
-editingContract("Studio over Structured", () => {
-	const { session } = open();
+editingContract("Studio over Structured", async () => {
+	const graph = StructuredGraph.create("structured");
+	await graph.commitGraphEdit({
+		graphId: "structured",
+		baseRevision: 0,
+		commands: [
+			{ kind: "create", operationId: "number", name: "limit", values: ["1"] },
+		],
+	});
+	// Opened from its file, so there is nothing to undo.
+	const session = createStudioSession(
+		structuredSession(StructuredGraph.open(graph.save())),
+	);
+	const [card] = session.read().graph.nodes;
 	let count = 0;
 	const request = (...commands: GraphCommand[]) => {
 		const { graphId, revision } = session.read().graph;
@@ -76,6 +89,10 @@ editingContract("Studio over Structured", () => {
 		refused: () =>
 			request({ kind: "rename", nodeId: "missing", name: "other" }),
 		batch: () => request(create(), create()),
+		cards: {
+			session,
+			change: () => session.calls.change(card?.id ?? "", 0, "2"),
+		},
 	};
 });
 
@@ -228,6 +245,204 @@ it("keeps an undone call when a subscriber redoes as soon as a redo is refused",
 	expect(session.read().calls.removed).toHaveLength(1);
 	expect(session.read().history.canRedo).toBe(true);
 });
+it("keeps an undone call when two redos overlap on a backend that is slow to show the first", async () => {
+	let arrive = () => {};
+	let running = false;
+	const { session, add } = open((core) => ({
+		async redo() {
+			// It answers for itself before anything in its state shows the step.
+			if (running) return { status: "conflict", revision: 0 };
+			running = true;
+			await new Promise<void>((done) => {
+				arrive = done;
+			});
+			running = false;
+			return core.redo();
+		},
+	}));
+	await add();
+	await session.calls.start(choice);
+	await session.undo();
+	await session.undo();
+	const first = session.redo();
+	expect(session.read().pending).toBeUndefined();
+	expect((await session.redo()).status).toBe("conflict");
+	arrive();
+	expect((await first).status).toBe("committed");
+	expect(session.read().calls.removed).toHaveLength(1);
+	expect((await session.redo()).status).toBe("committed");
+	expect(session.read().calls.drafts).toHaveLength(1);
+});
+it("drops an undone call when a new edit lands before a redo is refused", async () => {
+	const answers: (() => void)[] = [];
+	const { session, add } = open(() => ({
+		async redo() {
+			await new Promise<void>((done) => {
+				answers.push(done);
+			});
+			return { status: "rejected", message: "Engine busy." };
+		},
+	}));
+	const kept = await session.calls.start(choice);
+	await add();
+	await session.calls.start(choice);
+	await session.undo();
+	await session.undo();
+	const redo = session.redo();
+	await add();
+	// This waits to know what the edit replaced, and may not bring any of that back.
+	const again = session.redo();
+	expect(session.read().calls.drafts.map((c) => c.id)).toEqual([kept]);
+	// Taken away after the edit landed, so the edit did not replace it.
+	session.calls.discard(kept);
+	for (const answer of answers) answer();
+	expect((await redo).status).toBe("rejected");
+	expect((await again).status).toBe("committed");
+	expect(session.read().calls.drafts.map((c) => c.id)).toEqual([kept]);
+	expect(session.read().calls.removed).toEqual([]);
+	expect(session.read().graph.nodes).toHaveLength(1);
+});
+it("keeps an undone call when two redos before it overlap and both land", async () => {
+	const answers: (() => void)[] = [];
+	const { session, add } = open((core) => ({
+		async redo() {
+			await new Promise<void>((done) => {
+				answers.push(done);
+			});
+			return core.redo();
+		},
+	}));
+	await add();
+	await add();
+	await session.calls.start(choice);
+	for (let i = 0; i < 3; i++) await session.undo();
+	const redos = [session.redo(), session.redo()];
+	for (const answer of answers) answer();
+	for (const redo of redos) expect((await redo).status).toBe("committed");
+	expect(session.read().graph.nodes).toHaveLength(2);
+	expect(session.read().calls.removed).toHaveLength(1);
+	expect((await session.redo()).status).toBe("committed");
+	expect(session.read().calls.drafts).toHaveLength(1);
+});
+it("keeps an undone call when the first of two redos lands alone", async () => {
+	const answers: (() => void)[] = [];
+	const { session, add } = open((core) => ({
+		async redo() {
+			const first = !answers.length;
+			await new Promise<void>((done) => {
+				answers.push(done);
+			});
+			return first ? core.redo() : { status: "conflict", revision: 0 };
+		},
+	}));
+	await add();
+	await session.calls.start(choice);
+	await session.undo();
+	await session.undo();
+	const [first, second] = [session.redo(), session.redo()];
+	answers[1]?.();
+	expect((await second).status).toBe("conflict");
+	answers[0]?.();
+	expect((await first).status).toBe("committed");
+	expect(session.read().calls.removed).toHaveLength(1);
+});
+/** An edit, then a waiting call, then another edit, all undone. */
+async function undoneAroundCall(
+	patch?: (core: SessionCore) => Partial<SessionCore>,
+) {
+	const { session, add } = open(patch);
+	await add();
+	await session.calls.start(choice);
+	await add();
+	for (let i = 0; i < 3; i++) await session.undo();
+	/** Confirmed edits and waiting calls that are back. */
+	const back = () => {
+		const { graph, calls } = session.read();
+		return [graph.nodes.length, calls.drafts.length];
+	};
+	expect(back()).toEqual([0, 0]);
+	return { session, back };
+}
+it("redoes a call between two edits in order when two redos overlap", async () => {
+	const { session, back } = await undoneAroundCall();
+	const redos = [session.redo(), session.redo()];
+	for (const redo of redos) expect((await redo).status).toBe("committed");
+	expect(back()).toEqual([1, 1]);
+	expect((await session.redo()).status).toBe("committed");
+	expect(back()).toEqual([2, 1]);
+});
+it("keeps that order when a redo has landed and its answer comes later", async () => {
+	let answer = () => {};
+	const { session, back } = await undoneAroundCall((core) => ({
+		async redo() {
+			const result = await core.redo();
+			await new Promise<void>((done) => {
+				answer = done;
+			});
+			return result;
+		},
+	}));
+	const redos = [session.redo()];
+	await vi.waitFor(() => expect(back()).toEqual([1, 0]));
+	redos.push(session.redo());
+	answer();
+	for (const redo of redos) expect((await redo).status).toBe("committed");
+	expect(back()).toEqual([1, 1]);
+	const last = session.redo();
+	await vi.waitFor(() => expect(back()).toEqual([2, 1]));
+	answer();
+	expect((await last).status).toBe("committed");
+});
+it("keeps that order when the backend refuses a redo while another is on its way", async () => {
+	let arrive = () => {};
+	let running = false;
+	const { session, back } = await undoneAroundCall((core) => ({
+		async redo() {
+			if (running) return { status: "conflict", revision: 0 };
+			running = true;
+			await new Promise<void>((done) => {
+				arrive = done;
+			});
+			running = false;
+			return core.redo();
+		},
+	}));
+	const first = session.redo();
+	expect((await session.redo()).status).toBe("conflict");
+	arrive();
+	expect((await first).status).toBe("committed");
+	expect((await session.redo()).status).toBe("committed");
+	expect(back()).toEqual([1, 1]);
+});
+it("restores a call for a subscriber that redoes on hearing of the edit before it", async () => {
+	const { session, back } = await undoneAroundCall();
+	let again: ReturnType<typeof session.redo> | undefined;
+	const leave = session.subscribe(() => {
+		again ??= session.redo();
+	});
+	await session.redo();
+	leave();
+	expect((await again)?.status).toBe("committed");
+	expect(back()).toEqual([1, 1]);
+});
+it("forgets a redo that failed without an answer", async () => {
+	let fail = true;
+	const { session, add } = open((core) => ({
+		async redo() {
+			if (!fail) return core.redo();
+			fail = false;
+			throw Error("Engine gone.");
+		},
+	}));
+	await add();
+	await session.calls.start(choice);
+	await session.undo();
+	await session.undo();
+	await expect(session.redo()).rejects.toThrow("Engine gone.");
+	// Nothing is being redone, so this edit is new and replaces what was undone.
+	await add();
+	expect(session.read().calls.removed).toEqual([]);
+});
 it("leaves calls alone when the session does not accept edits", async () => {
 	let blocked = false;
 	const { session } = open((core) => {
@@ -282,6 +497,32 @@ it("offers the backend's live choices", async () => {
 	});
 	expect(session.argumentForm?.({ kind: "text" }, "")).toBe(form);
 	expect(open().session).not.toHaveProperty("controls");
+});
+it("tells nobody about its calls after closing", async () => {
+	let answer = () => {};
+	const { session } = open(() => ({
+		commit: () =>
+			new Promise((resolve) => {
+				answer = () => resolve({ status: "rejected", message: "Too late." });
+			}),
+	}));
+	// The actions are the object that announces the calls, although their type hides it.
+	const calls = session.calls as IncompleteCalls;
+	let heard = 0;
+	calls.subscribe(() => heard++);
+	const running = session.calls.start({ ...choice, defaults: ["1"] });
+	expect(heard).toBeGreaterThan(0);
+	expect(session.read().calls.pending).toBeDefined();
+	session.close();
+	heard = 0;
+	calls.subscribe(() => heard++);
+	answer();
+	await running;
+	expect(heard).toBe(0);
+	expect(session.read().calls).toMatchObject({
+		pending: undefined,
+		drafts: [],
+	});
 });
 it("changes nothing after closing, whatever the calls were waiting for", async () => {
 	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

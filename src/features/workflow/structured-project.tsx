@@ -1,19 +1,29 @@
 import {
 	type ComponentContext,
 	type ComponentDescriptor,
+	editProblem,
 	type GraphCommand,
 	type GraphNode,
 	type PortRef,
 	StructuredGraph,
 	singleOutput,
+	structuredSession,
 	type TargetChoice,
 } from "@analytics-studio/sdk";
-import { useContext, useLayoutEffect, useRef, useState } from "react";
+import {
+	useContext,
+	useEffectEvent,
+	useLayoutEffect,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import { createPortal } from "react-dom";
 import { FileSlot, LeaveGuard } from "@/features/shell/shell";
 import { projectLimit } from "@/import-table";
 import { ComponentBrowser } from "./component-browser";
-import { request, submit } from "./graph-edit";
+import { request } from "./graph-edit";
+import { useOpenSession } from "./studio";
 import { WorkflowCanvas } from "./workflow-canvas";
 
 type InsertContext = Extract<ComponentContext, { kind: "insert" }>;
@@ -103,7 +113,15 @@ export function StructuredProject({ active }: { active: boolean }) {
 	const [editor, replace] = useState(initial.editor);
 
 	const trigger = useRef<HTMLButtonElement>(null);
-	const [graph, refresh] = useState(editor.readGraph);
+	const graph = useSyncExternalStore(editor.subscribe, editor.readGraph);
+	// Undo history belongs to the graph. Calls that were left incomplete do not outlive a
+	// switch to another project, because the user was asked about them.
+	const session = useOpenSession(
+		active ? editor : undefined,
+		structuredSession,
+	);
+	const saveChange = useEffectEvent(() => changed());
+	useLayoutEffect(() => editor.subscribe(() => saveChange()), [editor]);
 	const [panel, show] = useState<Panel>();
 	const [error, report] = useState("");
 	const dialog = useRef<HTMLDialogElement>(null);
@@ -159,7 +177,6 @@ export function StructuredProject({ active }: { active: boolean }) {
 	function changed(next = editor) {
 		report("");
 		unsaved.current = true;
-		refresh(next.readGraph());
 		// Preserve unreadable data until the user confirms a replacement.
 		if (initial.failed && next === initial.editor) return;
 		const write = ++latestWrite.current;
@@ -185,7 +202,7 @@ export function StructuredProject({ active }: { active: boolean }) {
 		}
 		void persist();
 	}
-	const controls = { editor, changed, locked };
+	const controls = { editor, locked };
 	function open(next: Panel) {
 		if (next.kind !== "connect" || next.choices.length) report("");
 		show(next);
@@ -216,15 +233,17 @@ export function StructuredProject({ active }: { active: boolean }) {
 		return [];
 	}
 	async function commit(command: GraphCommand) {
-		if (locked) return;
+		if (locked || !session) return;
 		setBusy(true);
 		try {
-			await submit(editor, request(graph, command));
-			changed();
+			const result = await session.commit(request(graph, command));
+			const problem = editProblem(result);
+			if (problem) return report(problem);
 			show(undefined);
 			report("");
-		} catch (e) {
-			report(e instanceof Error ? e.message : "Edit failed.");
+		} catch (error) {
+			const reason = error instanceof Error && error.message.trim();
+			report(reason || "Edit failed.");
 		} finally {
 			setBusy(false);
 		}
@@ -490,28 +509,31 @@ export function StructuredProject({ active }: { active: boolean }) {
 				)}
 			{warning && <p role="alert">{warning}</p>}
 			{!panel && error && <p role="alert">{error}</p>}
-			<WorkflowCanvas
-				session={controls}
-				addTrigger={trigger}
-				onForm={register}
-				onCalls={onCalls}
-				nodes={nodes.map((node) => ({
-					...projectNode(node),
-					kind: node.outputs[0]?.type === "table" ? "table" : "scalar",
-					label: label(node),
-					inputs: node.inputs.filter(
-						(p) =>
-							!(
-								p.required &&
-								p.binding.kind === "literal" &&
-								inlineArgument(node, p.id)
-							),
-					),
-					onActions: () => open({ kind: "node", node }),
-					onInput: (target) => open({ kind: "input", target }),
-					onInsert: (target) => pick({ kind: "insert", target }),
-				}))}
-			/>
+			{session && (
+				<WorkflowCanvas
+					session={session}
+					legacy={controls}
+					addTrigger={trigger}
+					onForm={register}
+					onCalls={onCalls}
+					nodes={nodes.map((node) => ({
+						...projectNode(node),
+						kind: node.outputs[0]?.type === "table" ? "table" : "scalar",
+						label: label(node),
+						inputs: node.inputs.filter(
+							(p) =>
+								!(
+									p.required &&
+									p.binding.kind === "literal" &&
+									inlineArgument(node, p.id)
+								),
+						),
+						onActions: () => open({ kind: "node", node }),
+						onInput: (target) => open({ kind: "input", target }),
+						onInsert: (target) => pick({ kind: "insert", target }),
+					}))}
+				/>
+			)}
 			<dialog
 				ref={dialog}
 				className="component-panel structured-dialog"

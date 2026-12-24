@@ -7,6 +7,7 @@ import {
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
+import { viewSession } from "@/test/remote-session";
 import { Workflow } from "./workflow";
 
 function adapter(values: (number | null)[]): WorkflowClient {
@@ -39,7 +40,7 @@ it("shows 100 rows while the profile and sum cover 150", async () => {
 	const snapshot = await adapter(
 		Array.from({ length: 150 }, (_, i) => i + 1),
 	).readWorkflow();
-	render(<Workflow snapshot={snapshot} />);
+	render(<Workflow session={viewSession(snapshot)} snapshot={snapshot} />);
 	expect(screen.getByText("100 of 150 rows · Current")).toBeDefined();
 	expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(
 		101,
@@ -52,7 +53,8 @@ it("shows 100 rows while the profile and sum cover 150", async () => {
 	expect(screen.getByText(snapshot.source)).toBeDefined();
 });
 it("keeps missing cells distinct from zero", async () => {
-	render(<Workflow snapshot={await adapter([0, null, 4]).readWorkflow()} />);
+	const snapshot = await adapter([0, null, 4]).readWorkflow();
+	render(<Workflow session={viewSession(snapshot)} snapshot={snapshot} />);
 	expect(screen.getByText("Missing")).toBeDefined();
 	expect(screen.getByText("0")).toBeDefined();
 });
@@ -137,6 +139,7 @@ it.each([
 		}
 		render(
 			<Workflow
+				session={viewSession(snapshot)}
 				snapshot={snapshot}
 				editing={{ session, state: session.read() }}
 			/>,
@@ -163,7 +166,8 @@ it.each([
 	},
 );
 it("inspects results without edit history", async () => {
-	render(<Workflow snapshot={await adapter([1, 2, 3, 4]).readWorkflow()} />);
+	const snapshot = await adapter([1, 2, 3, 4]).readWorkflow();
+	render(<Workflow session={viewSession(snapshot)} snapshot={snapshot} />);
 	await userEvent.click(screen.getByRole("button", { name: "Inspector" }));
 	expect(
 		screen.getByRole("complementary", { name: "Inspector" }).textContent,

@@ -46,22 +46,30 @@ function sameDraft(a: SourceDraft | undefined, b: SourceDraft | undefined) {
 	);
 }
 
-/** Open an Enso project and present it as a session. The connection keeps its own transport. */
-export async function openEnsoSession(
-	provider: Provider,
-): Promise<SessionCore> {
+/** Connect to an Enso project. Closing `project` abandons an `open` that is under way.
+ * Pickers, wires and Code still use the project beside its session, until slices 7 and 9 of
+ * docs/superpowers/specs/2026-12-23-studio-session-design.md. */
+export function connectEnso(provider: Provider) {
 	let disconnect = () => {};
 	const project = provider.connect(() => disconnect());
-	try {
-		await project.readWorkflow();
-	} catch (error) {
-		project.close();
-		throw error;
-	}
-	return present(project, provider.label, (listener) => {
-		disconnect = listener;
-	});
+	return {
+		project,
+		async open(): Promise<SessionCore> {
+			try {
+				await project.readWorkflow();
+			} catch (error) {
+				project.close();
+				throw error;
+			}
+			return present(project, provider.label, (listener) => {
+				disconnect = listener;
+			});
+		},
+	};
 }
+/** Open an Enso project and present it as a session. The connection keeps its own transport. */
+export const openEnsoSession = (provider: Provider) =>
+	connectEnso(provider).open();
 
 function present(
 	project: Project,
@@ -229,15 +237,21 @@ function present(
 	}
 	async function settle(write: Promise<EditResult>) {
 		const mine = pending;
+		const { revision } = confirmed.graph;
 		const result = await write.catch(failure);
 		if (closed()) return mayHaveSaved(result) ? result : conflict();
+		// The write suited the revision shown here, so the server has left it. This page
+		// cannot fetch the newer project, and every later write would conflict too.
+		const overtaken =
+			result.status === "conflict" && project.readGraph().revision === revision;
+		if (overtaken) connection = "lost";
 		// A confirmed write has already been announced without its pending state.
-		if (mine && pending === mine) {
+		if (overtaken || (mine && pending === mine)) {
 			pending = undefined;
 			publish();
 		}
 		// The client gives other reasons when the write had not been sent yet.
-		if (connection === "lost" && result.status === "rejected")
+		if (connection === "lost" && (overtaken || result.status === "rejected"))
 			return { status: "rejected" as const, ...lost };
 		// Report the revision that is readable here, not the one the server has reached.
 		return result.status === "conflict" ? conflict() : result;

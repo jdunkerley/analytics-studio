@@ -3,6 +3,7 @@ import type {
 	Preview,
 	SourceDraftEditor,
 	Step,
+	StudioSession,
 	WorkflowSession,
 	WorkflowSnapshot,
 } from "@analytics-studio/sdk";
@@ -23,7 +24,7 @@ import { createPortal } from "react-dom";
 import { LeaveGuard, StatusSlot } from "@/features/shell/shell";
 import { DisclosureButton } from "@/ui/disclosure-button";
 import { CodeXml, Terminal } from "@/ui/icons";
-import { Disconnected } from "./add-step";
+import { useStudio } from "./studio";
 import { highlights } from "./syntax";
 import { WorkflowCanvas } from "./workflow-canvas";
 
@@ -108,12 +109,18 @@ function cardResults(
 const noopSubscribe = () => () => {};
 const noState = () => undefined;
 export function Workflow({
+	session: studio,
+	active,
 	snapshot,
 	editing,
 	sourceEditor,
 	sourceRevision,
 }: {
+	session: StudioSession;
+	/** False while another project covers this one. */
+	active?: boolean;
 	snapshot: WorkflowSnapshot;
+	/** For Code, results and the menus that slices 7 to 9 of the session spec move. */
 	editing?: { session: WorkflowSession; state: EvaluationState };
 	sourceEditor?: SourceDraftEditor;
 	sourceRevision?: number;
@@ -135,9 +142,10 @@ export function Workflow({
 		session && editorState?.status !== "applied" ? editorState : undefined;
 	const pending = draft?.status === "pending";
 	const error = editorState?.diagnostic;
-	const [moving, setMoving] = useState(false);
+	const { connection, pending: writing } = useStudio(studio);
+	const moving = writing?.kind === "history";
 	const [form, setForm] = useState<HTMLFormElement | null>(null);
-	const lost = useContext(Disconnected);
+	const lost = connection === "lost";
 	const conflict = !!draft && sourceRevision !== draft.revision;
 	const [, refreshConsent] = useState(0);
 	const consent = sourceEditor?.consent;
@@ -214,7 +222,6 @@ export function Workflow({
 			<WorkflowCanvas
 				onCalls={setCalls}
 				onForm={canDraft ? setForm : undefined}
-				onHistoryPending={setMoving}
 				nodes={snapshot.steps.map((source) => ({
 					id: source.id,
 					name: source.name,
@@ -223,7 +230,9 @@ export function Workflow({
 					preview: previewFor(source),
 					source,
 				}))}
-				session={editing?.session}
+				session={studio}
+				legacy={editing?.session}
+				active={active}
 				status={status}
 				pendingStepId={editing?.state.pendingStepId}
 				addTrigger={addTrigger}

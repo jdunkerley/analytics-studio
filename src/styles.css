@@ -97,6 +97,10 @@ button:disabled {
 	opacity: 0.45;
 	cursor: default;
 }
+/* A name or expression while the canvas accepts no edits and no field is open. */
+button[data-paused]:disabled {
+	opacity: 1;
+}
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,

@@ -39,13 +39,17 @@ export function createStudioSession(core: SessionCore): StudioSession {
 	const leave = calls.subscribe(() => {
 		if (update()) notifySubscribers(listeners);
 	});
-	const disconnect = calls.connect();
+	calls.connect();
 	const closed = () => state.connection === "closed";
 
 	async function step(
 		action: "undo" | "redo",
 		confirm: () => Promise<EditResult>,
 	): Promise<EditResult> {
+		// While a step forward is not known to be a redo, neither is what comes next.
+		if (action === "redo")
+			for (let wait = calls.explained(); wait; wait = calls.explained())
+				await wait;
 		const { revision } = state.graph;
 		// Marks the confirmed redo that this step asks for, if a removed call waits for it.
 		const request = {};
@@ -64,10 +68,15 @@ export function createStudioSession(core: SessionCore): StudioSession {
 					affected: [],
 				};
 		}
-		const result = await confirm();
-		// Steps can overlap, so this must not cancel what another one asked for.
-		if (result.status !== "committed") calls.cancelRedo(request);
-		return result;
+		let landed: number | undefined;
+		try {
+			const result = await confirm();
+			if (result.status === "committed") landed = result.revision;
+			return result;
+		} finally {
+			// Another edit can land while this waits, so name the step that was this one.
+			if (action === "redo") calls.endRedo(request, landed);
+		}
 	}
 	return {
 		calls,
@@ -91,7 +100,7 @@ export function createStudioSession(core: SessionCore): StudioSession {
 		close() {
 			if (closed()) return;
 			leave();
-			disconnect();
+			calls.close();
 			listeners.clear();
 			core.close();
 			update();

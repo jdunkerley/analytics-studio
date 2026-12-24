@@ -3,13 +3,13 @@ import type {
 	DiscoveryResult,
 	EditResult,
 	GraphEdit,
+	StudioSession,
 } from "@analytics-studio/sdk";
 import { act, renderHook } from "@testing-library/react";
 import { StrictMode } from "react";
-import { expect, it, onTestFinished, vi } from "vitest";
-import type { RemotePicker } from "./add-step";
+import { expect, it, vi } from "vitest";
+import { type Remote, useRemoteSession } from "@/test/remote-session";
 import { useCalls } from "./calls";
-import { callAdapter } from "./graph-edit";
 
 const take: ComponentDescriptor = {
 	key: "take",
@@ -31,7 +31,7 @@ function mount() {
 	);
 	const edits: GraphEdit[] = [];
 	let answer!: (result: EditResult) => void;
-	let remote: RemotePicker = {
+	let remote: Remote = {
 		graph: {
 			graphId: "g",
 			revision: 0,
@@ -53,15 +53,24 @@ function mount() {
 			},
 		},
 	};
+	let session!: StudioSession;
 	const hook = renderHook(
-		(r: RemotePicker) =>
-			useCalls([], callAdapter(undefined, r), false, () => {}),
+		(r: Remote) => {
+			session = useRemoteSession(r);
+			return useCalls([], session, false, () => {});
+		},
 		{ initialProps: remote, wrapper: StrictMode },
 	);
+	/** Render with the graph at another revision, or with new metadata. */
+	async function move(revision: number) {
+		remote = { ...remote, graph: { ...remote.graph, revision } };
+		await act(async () => hook.rerender(remote));
+	}
 	return {
 		discover,
 		edits,
 		calls: () => hook.result.current,
+		session: () => session,
 		unmount: hook.unmount,
 		start: () =>
 			act(() =>
@@ -77,26 +86,20 @@ function mount() {
 			if (!draft) throw Error("Missing draft.");
 			act(() => hook.result.current.change(draft, 0, value));
 		},
-		/** Render with the graph at another revision, or with new metadata. */
-		async move(revision: number) {
-			remote = { ...remote, graph: { ...remote.graph, revision } };
-			await act(async () => hook.rerender(remote));
-		},
-		/** Confirm the edit, and only then render its graph. */
-		land: () =>
-			act(async () => {
-				const revision = remote.graph.revision + 1;
+		move,
+		/** Confirm the edit. A session shows its graph before it answers. */
+		async land() {
+			const revision = remote.graph.revision + 1;
+			await move(revision);
+			await act(async () =>
 				answer({
 					status: "committed",
 					revision,
 					description: "Add",
 					affected: ["new"],
-				});
-				// React renders nothing until this function ends.
-				for (let i = 0; i < 20; i++) await undefined;
-				remote = { ...remote, graph: { ...remote.graph, revision } };
-				hook.rerender(remote);
-			}),
+				}),
+			);
+		},
 	};
 }
 
@@ -107,7 +110,7 @@ it("refreshes a waiting call under StrictMode, which connects twice", async () =
 	expect(discover).toHaveBeenCalledOnce();
 	expect(calls().drafts).toMatchObject([{ revision: 1, stale: false }]);
 });
-it("runs a queued call against the revision that the canvas shows by then", async () => {
+it("runs a queued call against the revision that the first one made", async () => {
 	const { start, fill, move, land, edits, discover } = mount();
 	start();
 	start();
@@ -124,25 +127,27 @@ it("runs a queued call against the revision that the canvas shows by then", asyn
 	expect(edits).toEqual([]);
 	await act(async () => load({ kind: "components", components: [take] }));
 	expect(edits.map((e) => e.baseRevision)).toEqual([0]);
-	// The reply is known before the canvas renders the graph that came with it.
 	await land();
 	expect(edits.map((e) => e.baseRevision)).toEqual([0, 1]);
 });
-it("stops asking for components once the canvas is gone", async () => {
-	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-	onTestFinished(() => {
-		vi.useRealTimers();
-	});
-	const { start, move, discover, unmount } = mount();
-	discover.mockResolvedValue({
-		kind: "unavailable",
-		message: "Loading.",
-		retryable: true,
-	});
+it("ends its hold without running anything when the canvas goes", async () => {
+	const { start, fill, move, edits, calls, discover, session, unmount } =
+		mount();
 	start();
-	await move(1);
-	const { length } = discover.mock.calls;
+	let load!: (result: DiscoveryResult) => void;
+	discover.mockReturnValue(
+		new Promise((resolve) => {
+			load = resolve;
+		}),
+	);
+	await move(0);
+	fill(0, "1");
+	act(() => calls().setEditingCondition("another card"));
+	await act(async () => load({ kind: "components", components: [take] }));
+	expect(edits).toEqual([]);
 	unmount();
-	await vi.advanceTimersByTimeAsync(5000);
-	expect(discover).toHaveBeenCalledTimes(length);
+	expect(edits).toEqual([]);
+	// The session can outlive the canvas, and nothing holds its calls any more.
+	session().calls.hold()();
+	expect(edits).toHaveLength(1);
 });

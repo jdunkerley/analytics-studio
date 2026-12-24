@@ -69,9 +69,10 @@ readingContract(
 	"Enso preview",
 	async () => (await open({ editable: false })).session,
 );
-async function editing(wrap: (core: SessionCore) => SessionCore) {
-	const { session: core, server } = await open();
-	const session = wrap(core);
+function editing(
+	session: SessionCore,
+	{ server }: Awaited<ReturnType<typeof open>>,
+) {
 	let count = 0;
 	return {
 		session,
@@ -85,8 +86,22 @@ async function editing(wrap: (core: SessionCore) => SessionCore) {
 		released: () => server.sent("close").length,
 	};
 }
-editingContract("Enso", () => editing((core) => core));
-editingContract("Studio over Enso", () => editing(createStudioSession));
+editingContract("Enso", async () => {
+	const opened = await open();
+	return editing(opened.session, opened);
+});
+editingContract("Studio over Enso", async () => {
+	const opened = await open({ source: original + "\nrest = trips.drop 2" });
+	const session = createStudioSession(opened.session);
+	const card = session.read().graph.nodes.find((n) => n.name === "rest");
+	return {
+		...editing(session, opened),
+		cards: {
+			session,
+			change: () => session.calls.change(card?.id ?? "", 0, "1"),
+		},
+	};
+});
 
 it("describes what trusted editing and the restricted preview allow", async () => {
 	const { session } = await open();
@@ -251,17 +266,122 @@ it("sends exactly the requests that the client sends without the adapter", async
 	]);
 	expect(sent(adapted, graphId)).toEqual(expected);
 });
-it("reports a conflict that only the server can see and keeps typed Code", async () => {
+it.each(["commit", "undo"] as const)(
+	"has to be reopened after a conflict that only the server can see (%s)",
+	async (write) => {
+		const { session, server } = await open();
+		await session.commit(request(session, rename("orders")));
+		const { graph } = session.read();
+		const seen: unknown[] = [];
+		session.subscribe(() => {
+			const { connection, pending } = session.read();
+			seen.push([connection, pending?.kind]);
+		});
+		server.conflict();
+		// The server refused it, so nothing was saved and the outcome is known.
+		const refused = {
+			status: "rejected",
+			message:
+				"Connection lost. Switch projects and reopen Enso tables from File.",
+		};
+		expect(
+			write === "commit"
+				? await session.commit(request(session, rename("other")))
+				: await session.undo(),
+		).toEqual(refused);
+		expect(seen).toEqual([
+			["open", write === "commit" ? "edit" : "history"],
+			["lost", undefined],
+		]);
+		expect(session.read().graph).toBe(graph);
+		expect(canEdit(session.read())).toBe(false);
+		const { length } = server.sent("commit");
+		expect(await session.commit(request(session, rename("other")))).toEqual(
+			refused,
+		);
+		expect(server.sent("commit")).toHaveLength(length);
+	},
+);
+it.each(["commit", "undo"] as const)(
+	"stays open when the server is busy with Code that the session did not send (%s)",
+	async (write) => {
+		await open();
+		const { providers } = await import("./projects");
+		const { connectEnso } = await import("./enso-session");
+		if (!providers.enso) throw Error("Missing local provider");
+		const server = ensoDouble();
+		vi.stubGlobal("fetch", server.fetch);
+		const { project, open: start } = connectEnso(providers.enso);
+		const session = await start();
+		onTestFinished(async () => {
+			session.close();
+			await server.stop();
+		});
+		await session.commit(request(session, rename("orders")));
+		// Until slice 9 the editor submits Code to the client directly.
+		const { release } = server.hold();
+		const running = project.applySource(changed, 1);
+		await vi.waitFor(() => expect(server.sent("commit")).toHaveLength(2));
+		expect(
+			write === "commit"
+				? await session.commit(request(session, rename("other")))
+				: await session.undo(),
+		).toEqual({ status: "rejected", message: "An edit is in progress." });
+		expect(session.read()).toMatchObject({
+			connection: "open",
+			pending: undefined,
+		});
+		release();
+		await running;
+		expect(session.read().document?.source).toBe(changed);
+		expect((await session.undo()).status).toBe("committed");
+	},
+);
+it.each(["undo", "redo"] as const)(
+	"does not call the server busy when Code lands before a step is answered (%s)",
+	async (action) => {
+		await open();
+		const { providers } = await import("./projects");
+		const { connectEnso } = await import("./enso-session");
+		if (!providers.enso) throw Error("Missing local provider");
+		const server = ensoDouble();
+		let pass = () => {};
+		const passed = new Promise<void>((done) => {
+			pass = done;
+		});
+		vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+			if (url.endsWith("/" + action)) await passed;
+			return server.fetch(url, init);
+		});
+		const { project, open: start } = connectEnso(providers.enso);
+		const session = await start();
+		onTestFinished(async () => {
+			session.close();
+			await server.stop();
+		});
+		await session.commit(request(session, rename("orders")));
+		if (action === "redo") {
+			await session.undo();
+		}
+		const { revision } = session.read().graph;
+		const { release } = server.hold();
+		const running = project.applySource(changed, revision);
+		const step = session[action]();
+		release();
+		await running;
+		pass();
+		// Nothing runs any more. The step was for the revision before the Code.
+		expect(await step).toEqual({
+			status: "conflict",
+			revision: revision + 1,
+		});
+		expect(session.read().connection).toBe("open");
+		expect((await session.undo()).status).toBe("committed");
+	},
+);
+it("reports a conflict in Code that only the server can see and keeps the text", async () => {
 	const { session, code, server } = await openCode();
-	const conflict = { status: "conflict", revision: 0 };
-	server.conflict();
-	expect(await session.commit(request(session, rename("orders")))).toEqual(
-		conflict,
-	);
-	expect(session.read().pending).toBeUndefined();
 	await session.commit(request(session, rename("orders")));
-	server.conflict();
-	expect(await session.undo()).toEqual({ status: "conflict", revision: 1 });
 	code.change(changed);
 	server.conflict();
 	expect(await code.submit()).toEqual({ status: "conflict", revision: 1 });
