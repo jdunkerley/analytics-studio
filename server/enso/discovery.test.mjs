@@ -339,6 +339,7 @@ test("sources follow a wildcard import of a deeper module and skip broken owners
 		snapshot: snapshot(
 			{ type: "type", name: "Broken" },
 			{ type: "module" },
+			{ type: "module", module: "Broken.Export", reexport: 42 },
 			{
 				...method,
 				module: "Standard.Base.Internal.Foo",

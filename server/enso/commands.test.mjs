@@ -838,53 +838,55 @@ test("wires on a source follow the picker when its short name is ambiguous", () 
 			[star],
 			"rejected",
 		],
-	]) {
-		const db = { snapshot: { entries } };
-		const g = {
-			...graph,
-			imports: ["Standard.Base"],
-			importBindings: bindings,
-			capabilities: { editSource: true, createSource: true, connect: true },
-			nodes: [
-				...["left", "other"].map((id) => ({
-					id,
-					name: id,
-					inputs: [],
-					outputs: [{ id: "result", type }],
-				})),
-				{
-					id: "pair",
-					name: "pair",
-					call: { callee: "Data.read", args: [{ name: "path", code: "left" }] },
-					inputs: [
-						{
-							id: "path",
-							type,
-							binding: {
-								kind: "connection",
-								source: { nodeId: "left", portId: "result" },
+	])
+		for (const name of ["path", undefined]) {
+			const portId = name ?? "#1";
+			const db = { snapshot: { entries } };
+			const g = {
+				...graph,
+				imports: ["Standard.Base"],
+				importBindings: bindings,
+				capabilities: { editSource: true, createSource: true, connect: true },
+				nodes: [
+					...["left", "other"].map((id) => ({
+						id,
+						name: id,
+						inputs: [],
+						outputs: [{ id: "result", type }],
+					})),
+					{
+						id: "pair",
+						name: "pair",
+						call: { callee: "Data.read", args: [{ name, code: "left" }] },
+						inputs: [
+							{
+								id: portId,
+								type,
+								binding: {
+									kind: "connection",
+									source: { nodeId: "left", portId: "result" },
+								},
 							},
-						},
-					],
-					outputs: [{ id: "result", type }],
-				},
-			],
-		};
-		const { status } = adapter.plan(db, g, {
-			...edit,
-			commands: [
-				{
-					kind: "setInput",
-					target: { nodeId: "pair", portId: "path" },
-					binding: {
-						kind: "connection",
-						source: { nodeId: "other", portId: "result" },
+						],
+						outputs: [{ id: "result", type }],
 					},
-				},
-			],
-		});
-		assert.equal(status, expected, reason);
-	}
+				],
+			};
+			const { status } = adapter.plan(db, g, {
+				...edit,
+				commands: [
+					{
+						kind: "setInput",
+						target: { nodeId: "pair", portId },
+						binding: {
+							kind: "connection",
+							source: { nodeId: "other", portId: "result" },
+						},
+					},
+				],
+			});
+			assert.equal(status, expected, reason + " " + portId);
+		}
 });
 
 test("positional and receiver wires accept sibling types but respect method overrides", () => {

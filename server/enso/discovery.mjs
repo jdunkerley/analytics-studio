@@ -122,7 +122,7 @@ function sourceOwners(snapshot, modules, bindings = []) {
 		const exports = [s.reexport, ...(s.reexports ?? [])];
 		const visible = exports.some((m) => roots.has(m));
 		for (const path of exports) {
-			if (!path) continue;
+			if (typeof path !== "string" || !path) continue;
 			const key =
 				path.replace(/^([^.]+\.[^.]+)\.Main$/, "$1") +
 				"." +
@@ -617,21 +617,23 @@ export function wireSources(snapshot, graph) {
 		}
 		return cache.get(node.id);
 	}
-	let owners;
+	let owners, labels;
 	// The picker refuses these sources, so their arguments cannot be trusted.
 	function ambiguousSource(callee) {
-		const modules = graph.imports ?? [];
-		owners ??= sourceOwners(snapshot, modules, graph.importBindings);
-		return (
-			owners.ambiguous.has(callee.split(".")[0]) ||
-			methods(snapshot, {
+		if (!owners) {
+			const modules = graph.imports ?? [];
+			owners = sourceOwners(snapshot, modules, graph.importBindings);
+			labels = new Map();
+			for (const { label } of methods(snapshot, {
 				sources: true,
 				includePrivate: true,
 				receivers: [],
 				modules,
 				owners,
-			}).filter((d) => d.label === callee).length > 1
-		);
+			}))
+				labels.set(label, (labels.get(label) ?? 0) + 1);
+		}
+		return owners.ambiguous.has(callee.split(".")[0]) || labels.get(callee) > 1;
 	}
 	return (node, descriptor) => {
 		const input = node.inputs.find((p) => p.id === "self");
