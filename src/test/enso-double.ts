@@ -250,6 +250,43 @@ function openProject(editable: boolean, evaluate: () => Promise<void>) {
 	};
 }
 
+/** Send a browser request to the server's handler without opening a port. */
+export function requestInProcess(
+	routes: (request: unknown, response: unknown) => Promise<void>,
+	url: string,
+	init: RequestInit,
+) {
+	const { signal } = init;
+	signal?.throwIfAborted();
+	const host = "127.0.0.1:4174";
+	// A browser adds the last two headers itself.
+	const headers = Object.fromEntries(new Headers(init.headers));
+	const request = Object.assign(
+		(async function* () {
+			yield Buffer.from(String(init.body));
+		})(),
+		{
+			url: url.replace("/api/studio", ""),
+			method: init.method,
+			headers: { ...headers, host, origin: "http://" + host },
+			socket: { remoteAddress: "127.0.0.1", localPort: 4174 },
+		},
+	);
+	return new Promise<Response>((resolve, reject) => {
+		signal?.addEventListener("abort", () => reject(signal.reason));
+		let status = 500;
+		const response = {
+			writeHead(code: number) {
+				status = code;
+			},
+			end(text: string) {
+				resolve(new Response(text, { status }));
+			},
+		};
+		routes(request, response).catch(reject);
+	});
+}
+
 /** A stand-in for the local server. Pass `fetch` to the client under test. */
 export function ensoDouble({ editable = true } = {}) {
 	const requests: { method: string; body: unknown }[] = [];
@@ -264,43 +301,14 @@ export function ensoDouble({ editable = true } = {}) {
 		});
 		return project;
 	});
-	const host = "127.0.0.1:4174";
 	async function fetch(url: string, init: RequestInit) {
 		const method = url.replace("/api/studio/", "");
-		const body = String(init.body);
-		requests.push({ method, body: JSON.parse(body) });
+		requests.push({ method, body: JSON.parse(String(init.body)) });
 		if (stale) {
 			stale = false;
 			return Response.json({ status: "conflict", revision: 9 });
 		}
-		const { signal } = init;
-		signal?.throwIfAborted();
-		// A browser adds these headers itself.
-		const headers = Object.fromEntries(new Headers(init.headers));
-		const request = Object.assign(
-			(async function* () {
-				yield Buffer.from(body);
-			})(),
-			{
-				url: "/" + method,
-				method: init.method,
-				headers: { ...headers, host, origin: "http://" + host },
-				socket: { remoteAddress: "127.0.0.1", localPort: 4174 },
-			},
-		);
-		return new Promise<Response>((resolve, reject) => {
-			signal?.addEventListener("abort", () => reject(signal.reason));
-			let status = 500;
-			const response = {
-				writeHead(code: number) {
-					status = code;
-				},
-				end(text: string) {
-					resolve(new Response(text, { status }));
-				},
-			};
-			routes(request, response).catch(reject);
-		});
+		return requestInProcess(routes, url, init);
 	}
 	return {
 		fetch,

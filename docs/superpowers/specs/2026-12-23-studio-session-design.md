@@ -668,7 +668,8 @@ Depends on 1.
 - [ ] Every existing test in `projects.test.ts` still passes.
 - [ ] Recorded requests are identical to those sent before the change, except
       where the adapter already knows the answer: an edit known to be stale,
-      insert discovery, and undo or redo with nothing to restore.
+      insert discovery, undo or redo with nothing to restore, and any write
+      while another write is pending or a Code draft exists.
 - [ ] Declined consent and oversized edits send nothing and never pend.
 
 Decisions, provisional until the owner approves this spec:
@@ -712,20 +713,52 @@ its own:
 - Its logs are always empty, as the server's are. Log assertions therefore
   prove nothing for Enso.
 
-**Merge gate.** This slice does not merge until these have been exercised
-through the adapter against a real engine:
+Known limit: for a few microtasks between a Code run landing and its draft
+settling, a `change()` made in a promise continuation announces the newer text
+as `conflict` at the old revision, and then corrects it to `editing`. Typing
+arrives as its own task, so it cannot fall into that gap.
 
-- [ ] The live scenarios in `e2e/enso.spec.ts`, in both modes.
-- [ ] Discovery, `create`, `configure` and `setInput` from real suggestions.
-      No test sends the first two through the adapter.
+Losing the connection is announced once during a card edit or history step.
+During a Code run it is announced twice: first `lost` with the draft
+`editing`, then `lost` with the draft `invalid` and its reason.
+
+**Merge gate.** This slice does not merge until these have been exercised
+against a real engine. Nothing in the app uses the adapter yet, so opening
+Enso tables in Studio does not test it. There are three separate runs.
+
+_The existing UI_, which proves the client and server but not the adapter. Set
+`ENSO_BIN` and `ENSO_IDE_ROOT`, then run `e2e/enso.spec.ts` twice:
+
+- [ ] With `STUDIO_ENSO_EDIT=1`, for the two live editing scenarios.
+- [ ] With it unset, for the restricted preview.
+
+_The adapter_, with the same two variables set:
+`pnpm exec vitest run src/enso-engine.test.ts`. It opens a project through
+`openEnsoSession`, the real client and the real server. **It has never run
+against an engine**, so its own expectations may need correcting. Without the
+variables it reports a skip. It covers:
+
+- [ ] `create`, `configure` and `setInput` from real suggestions. No other
+      test sends these through the adapter. `setInput` is otherwise sent only
+      straight to the double. Discovery itself is covered by the request test,
+      but only against a double without suggestions.
 - [ ] `results` present for every card. The adapter expects each output to be
       called `result`, as `server/enso/graph.mjs` names it.
-- [ ] An edit that fails and is reverted, and one that runs but whose preview
-      fails. Both keep the revision and show the server's reason.
+- [ ] An edit that Enso cannot evaluate keeps the revision and gives a reason.
+- [ ] Code that changes only whitespace. Record which answer arrives. The
+      server answers `unchanged` only if the module is identical byte for
+      byte, so `committed` with a new revision is more likely.
+
+_By hand_, by extending that test or calling the server, because each needs
+timing or a fault that the test does not create:
+
+- [ ] An edit that runs but whose preview fails, which keeps the revision and
+      shows the server's reason.
 - [ ] A rollback that fails, which ends the session as a lost connection.
-- [ ] Code that changes only whitespace and is answered `unchanged`.
 - [ ] Status checks during a run longer than five seconds.
-- [ ] A second write while one runs, answered "An edit is in progress."
+- [ ] A second write through the adapter while one runs, which is refused with
+      `conflict` and sends nothing. Separately, a second `/commit` sent
+      straight to the server, which answers "An edit is in progress."
 - [ ] Closing during a run, then reopening with the saved source.
 
 ### 4. Interaction suite on today's UI
@@ -752,6 +785,10 @@ empty until then, and whether sessions need a hook for subscriber errors.
 
 Depends on 4 and 5. `WorkflowCanvas`, `StepView` and `StepEdit` read the
 session. Lost connections come from state.
+
+Decide here what a conflict that only the server can see should do to a card
+edit or undo. Today the session stays open and `canEdit` stays true, although
+every later edit would conflict too.
 
 - [ ] Rename, expression, undo, redo and delete use one path.
 - [ ] `step-edit.tsx` has no property tests.
@@ -791,10 +828,15 @@ Backends differ while Code runs, so the editor must follow `state.draft`:
 | First `submit` once newer text exists and its run succeeds | `superseded`                        | `committed`, with the newer text still a draft |
 | Draft afterwards                                           | `editing` at the current revision   | `editing` at the current revision              |
 
-The editor submits whenever the draft becomes `editing` and the delay has
-passed. It must not infer from a result that no draft remains, or treat that
-`conflict` as final. Only `draft.status: "conflict"` means that the text
-cannot be submitted.
+While the connection is open, the editor submits whenever the draft becomes
+`editing` and the delay has passed. It must not infer from a result that no
+draft remains, or treat that `conflict` as final. Only
+`draft.status: "conflict"` means that the text cannot be submitted.
+
+That status covers two cases. If an edit in the same page changed the
+document, a discard clears it. If the server reported the conflict, nothing
+clears it short of reopening the project. The UI can tell them apart only by
+the diagnostic. Decide here whether the contract should expose the difference.
 
 - [ ] `SourceEditor` has one path for drafts, Escape and completions.
 - [ ] Cards and Inspector use the same results lookup on every project.
