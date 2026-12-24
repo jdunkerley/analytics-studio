@@ -212,6 +212,9 @@ export function AddStep({
 					choose(undefined);
 					setMenu([]);
 					setVersion(undefined);
+					// The next successful refresh repeats the search from its start.
+					requestPage({ offset: 0 });
+					setExtra(undefined);
 				}
 				if (active)
 					report(

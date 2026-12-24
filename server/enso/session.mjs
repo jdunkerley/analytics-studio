@@ -124,10 +124,12 @@ export async function sendRpc(
 /** Groups only organise the picker. Wait briefly, then accept a late reply. */
 export function componentGroups(request, limit = 1000) {
 	let current = [];
+	let version = 0;
 	const loaded = request("runtime/getComponentGroups").then(
 		(result) => {
-			if (Array.isArray(result?.componentGroups))
-				current = result.componentGroups;
+			if (!Array.isArray(result?.componentGroups)) return;
+			current = result.componentGroups;
+			version++;
 		},
 		(error) => console.warn("Enso component groups unavailable", error.name),
 	);
@@ -139,6 +141,9 @@ export function componentGroups(request, limit = 1000) {
 		ready: Promise.race([loaded, waited]).finally(() => clearTimeout(timer)),
 		get current() {
 			return current;
+		},
+		get version() {
+			return version;
 		},
 	};
 }
@@ -836,7 +841,8 @@ export async function openSession({
 			},
 			refreshSuggestions: live.refresh,
 			get suggestionVersion() {
-				return live.suggestionVersion;
+				// Either change can reorder search results.
+				return live.suggestionVersion + groups.version;
 			},
 			get snapshot() {
 				const snapshot = live.snapshot;

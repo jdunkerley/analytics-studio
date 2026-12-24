@@ -1284,16 +1284,19 @@ function searchPicker() {
 		qualifiedName: "Other." + name,
 		unavailable: "Import required.",
 	});
-	const state = { version: 7 };
+	const state = { version: 7, fail: false };
 	const discover = vi.fn<RemotePicker["discovery"]["discover"]>(
-		async ({ search }) => ({
-			kind: "components",
-			version: state.version,
-			next: search && !search.offset ? 1 : undefined,
-			components: search
-				? [entry(search.offset ? "find_more" : "find")]
-				: [{ ...entry("near"), unavailable: undefined }],
-		}),
+		async ({ search }) => {
+			if (state.fail) throw Error("Could not load components. Try again.");
+			return {
+				kind: "components",
+				version: state.version,
+				next: search && !search.offset ? 1 : undefined,
+				components: search
+					? [entry(search.offset ? "find_more" : "find")]
+					: [{ ...entry("near"), unavailable: undefined }],
+			};
+		},
 	);
 	const discovery = { discover };
 	const trigger = createRef<HTMLButtonElement>();
@@ -1362,6 +1365,30 @@ it("keeps search pages and open details while controls refresh at one suggestion
 	expect(screen.queryByRole("button", { name: "find_more" })).toBeNull();
 	expect(await screen.findByRole("button", { name: "find" })).toBeTruthy();
 	expect(searches()).toBe(3);
+});
+
+it("shows each search result once after a refresh fails and then recovers", async () => {
+	const { state, refresh } = searchPicker();
+	fireEvent.change(await screen.findByRole("searchbox"), {
+		target: { value: "find" },
+	});
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Show more results" }),
+	);
+	await screen.findByRole("button", { name: "find_more" });
+	state.fail = true;
+	await refresh();
+	state.fail = false;
+	await refresh();
+	expect(await screen.findAllByRole("button", { name: "find" })).toHaveLength(
+		1,
+	);
+	expect(
+		screen.queryAllByRole("button", { name: "find_more" }).length,
+	).toBeLessThanOrEqual(1);
+	expect(
+		screen.getByRole("button", { name: "Show more results" }),
+	).toBeTruthy();
 });
 
 it("clears the search when the workflow changes under an open picker", async () => {

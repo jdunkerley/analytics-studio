@@ -319,10 +319,13 @@ test("component groups never hold up a project and still arrive late", async (t)
 	t.mock.timers.tick(1);
 	await waiting;
 	assert.deepEqual(groups.current, []);
+	// Search ranks by group, so pages from before and after must not mix.
+	const before = groups.version;
 	const found = [{ library: "Standard.Base", name: "Selections" }];
 	reply.resolve({ componentGroups: found });
 	await new Promise((resolve) => setImmediate(resolve));
 	assert.deepEqual(groups.current, found);
+	assert.ok(groups.version > before);
 });
 
 test("missing or malformed component groups fall back to none", async (t) => {

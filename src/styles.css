@@ -802,6 +802,11 @@ dialog :is(input, select),
 	gap: 6px;
 	height: clamp(100px, calc(var(--picker-room, 100dvh) - 170px), 302px);
 }
+.component-panel .connect-input {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
 .connect-input ~ .catalogue .component-layout {
 	height: clamp(100px, calc(var(--picker-room, 100dvh) - 228px), 302px);
 }
