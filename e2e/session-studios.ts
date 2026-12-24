@@ -52,6 +52,12 @@ export interface Studio {
 	readonly swap: { readonly first: Input; readonly second: Input };
 	/** A card in `full` to rename, and a name that is taken. */
 	readonly rename: { readonly card: string; readonly taken: string };
+	/** A card in `full` whose expression can be replaced, and how the card shows each value. */
+	readonly expression?: {
+		readonly card: string;
+		readonly values: readonly [string, string];
+		readonly reads: readonly [string, string];
+	};
 	/** A card in `full` whose removal leaves an input of another card missing. */
 	readonly remove?: { readonly card: string; readonly consumer: string };
 	/** The wire in `stream`, and the component that fits on it. */
@@ -324,6 +330,11 @@ export const bike: Studio = {
 		second: { card: "otherTotal", input: "table", from: "stations" },
 	},
 	rename: { card: "minimum", taken: "busy" },
+	expression: {
+		card: "total",
+		values: ['sum(stations, column="Trips")', 'sum(busy, column="Trips")'],
+		reads: ['sum(stations, column="Trips")', 'sum(busy, column="Trips")'],
+	},
 	remove: { card: "busy", consumer: "total" },
 	insert: { from: "stations", to: "total", choice: "Filter", card: "busy" },
 	inspect: { card: "stations", result: "4 rows" },
@@ -495,6 +506,12 @@ export const enso: Studio = {
 		second: { card: "both", input: "right", from: "rest" },
 	},
 	rename: { card: "count", taken: "rest" },
+	// The wire shows the receiver, so the card leaves it out.
+	expression: {
+		card: "rest",
+		values: ["trips.drop 1", "trips.drop 3"],
+		reads: ["drop 1", "drop 3"],
+	},
 	inspect: { card: "trips", result: "4 rows" },
 };
 
