@@ -345,8 +345,8 @@ export interface CallActions {
 	discard(id: string): void;
 	/** Argument slots that accept this output, including on waiting calls. */
 	targets(producer: PortRef): readonly TargetChoice[];
-	/** Keep complete calls queued while the user builds something a run would interrupt. */
-	hold(held: boolean): void;
+	/** Keep queued calls waiting while a run would interrupt the user. Returns its end. */
+	hold(): () => void;
 }
 
 export interface CallState {
@@ -461,7 +461,8 @@ The contract suite checks each rule against every adapter.
    should not end a session. The session then stays open and the same query
    can be sent again.
 4. **Atomicity.** `rejected` and `conflict` say that nothing was saved. A write that
-   was sent and never answered is `unknown` instead, for commits, history and Code
+   was saved answers `committed`, even if a subscriber closes the session on hearing
+   of it. A write that was sent and never answered is `unknown` instead, for commits, history and Code
    alike. The state keeps the last confirmed document. A **rejected** commit leaves the document and history as they
    were. It may advance the revision, and then reports `restored`. A backend
    may instead commit an edit whose evaluation failed. The new document then
@@ -785,9 +786,15 @@ Depends on 1.
 - [ ] Every existing test in `projects.test.ts` still passes.
 - [ ] Recorded requests are identical to those sent before the change, except
       where the adapter already knows the answer: an edit known to be stale,
-      insert discovery, undo or redo with nothing to restore, and any write
-      while another write is pending or a Code draft exists.
+      insert discovery, undo or redo with nothing to restore, any write
+      while another write is pending or a Code draft exists, and, since slice 5,
+      an edit whose preview is refused or unchanged.
 - [ ] Declined consent and oversized edits send nothing and never pend.
+
+An Enso `create` needs a discovery without `search` for the same producer at the
+same revision first. The client's preview looks the method up in that menu and
+refuses one that it does not find with "Choose an available method." A search
+alone does not fill the menu.
 
 Decisions, approved with this spec:
 
@@ -1060,6 +1067,21 @@ Decisions made in this slice:
   producer as a node ID. Slice 7 narrows it to a descriptor with `producer`.
 - **`hold` is part of `CallActions`.** A queued call must not run while the user
   builds a condition, has a form open or connects a wire. Only the UI knows that.
+  Each hold ends on its own, so that two views of a session cannot release each
+  other's. A complete `start` or `change` still runs at once.
+- **A value that an argument does not offer is explained on its card.** `change`
+  resolves, as rule 3 requires. Before this slice it threw in the event handler and
+  the user saw nothing. The controls only offer valid values, so this needs a menu
+  that went out of date between two renders.
+- **A stale waiting call can recover on every project.** If its function returns at a
+  later revision, the call is refreshed and keeps its values. It runs only if it was
+  already queued. Enso behaved this way before. Bike and Structured kept such a call
+  stale until it was discarded, for no reason that a user could see. Nothing reaches
+  this there today except a refused new card whose function then disappears.
+- **A consent prompt can open a moment earlier.** A queued call now runs as soon as its
+  refresh lands, and not after the canvas has drawn it. The prompt can therefore
+  appear before the refreshed card. It is the same for every project that asks for
+  consent, so the suite does not list it as a difference.
 - **Live choices are two members of the session and one of its state.**
   `controls` and `argumentForm` keep their signatures from `GraphDiscovery`.
   `controlUpdates` becomes `state.controlVersion`, so there is still one way to hear
@@ -1082,10 +1104,11 @@ The canvas does not receive a session until slice 6. Until then `useCalls` gives
 same SDK class its props through `canvas-backend.ts`, which slice 6 deletes. History
 on the canvas and live choices on cards still use the old props. The rules for both
 already exist on `StudioSession` and in the Enso adapter, and only tests use them
-there.
+there. The SDK exports `IncompleteCalls` and `CallBackend` only for that file, so
+slice 6 can withdraw both.
 
-Real engine, 24 December 2026, 2026.1.1-dev on Windows, on 47d3f26. The Playwright
-runs had the editing switch that the owner authorised. `src/enso-engine.test.ts` now
+Real engine, 24 December 2026, 2026.1.1-dev on Windows, on the final code of this
+slice. The Playwright runs had the editing switch that the owner authorised. `src/enso-engine.test.ts` now
 also starts a call through `createStudioSession`, fills its missing input, undoes it
 and asks the engine for live choices.
 
@@ -1100,6 +1123,14 @@ and asks the engine for live choices.
 
 Depends on 4 and 5. `WorkflowCanvas`, `StepView` and `StepEdit` read the
 session. Lost connections come from state.
+
+`canvas-backend.ts` also holds two focus rules, which move to the canvas:
+
+- A card created on Bike does not take the focus, until slice 7 brings row 1.
+- The focus follows the node that a commit created, or a call that waits for an
+  input. The file does not use the ID that `calls.start` resolves with. That ID also
+  names a new card whose edit was refused, and today such a card does not take the
+  focus. Whoever adopts the promise has to exclude it.
 
 Decide here what a conflict that only the server can see should do to a card
 edit or undo. Today the session stays open and `canEdit` stays true, although

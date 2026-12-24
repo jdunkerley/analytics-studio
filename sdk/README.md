@@ -32,7 +32,8 @@ edits cards that are not complete enough to run. It refreshes them when the grap
 moves on and submits them once nothing is missing. `state.calls` lists them beside
 the confirmed cards. `undo` and `redo` then take incomplete calls and confirmed
 edits in the order they were made. Pass a file as the value of an argument that takes
-one, and call `calls.hold(true)` while a run would interrupt the user.
+one. While a queued run would interrupt the user, call `calls.hold()`, and call the
+function it returns afterwards.
 
 - `structuredSession(graph)` presents a `StructuredGraph`. It
   follows edits made directly on the graph too. An edit publishes before
