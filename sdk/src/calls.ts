@@ -235,11 +235,10 @@ export class CallSession {
 		if (incomplete || waiting) {
 			this.publish({
 				removed: [],
+				// A submitted card is out of the queue. Only a complete one goes back into it.
 				drafts: upsert(
 					drafts,
-					incomplete && !card.submitAfterRefresh
-						? card
-						: { ...card, submitAfterRefresh: !incomplete },
+					incomplete ? card : { ...card, submitAfterRefresh: true },
 				),
 			});
 			return card.id;
