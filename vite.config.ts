@@ -7,6 +7,8 @@ import type { PreviewServer, ViteDevServer } from "vite";
 import { defineConfig } from "vitest/config";
 
 const local = Boolean(process.env.ENSO_BIN && process.env.ENSO_IDE_ROOT);
+// Tests can list Enso tables under File and answer /api/studio themselves.
+const client = process.env.STUDIO_ENSO_CLIENT === "1";
 const editEnabled = (host: unknown) =>
 	process.env.STUDIO_ENSO_EDIT === "1" && host === "127.0.0.1";
 function localProjectPlugin(): import("vite").Plugin {
@@ -53,7 +55,7 @@ function localProjectPlugin(): import("vite").Plugin {
 }
 
 export default defineConfig({
-	define: { "import.meta.env.STUDIO_LOCAL": JSON.stringify(local) },
+	define: { "import.meta.env.STUDIO_LOCAL": JSON.stringify(local || client) },
 	plugins: [
 		local && localProjectPlugin(),
 		tanstackRouter({ target: "react", autoCodeSplitting: true }),
