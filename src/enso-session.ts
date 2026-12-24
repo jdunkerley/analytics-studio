@@ -176,8 +176,7 @@ function present(
 		// The draft waits before consent and size checks. Show that only once it is sent.
 		if (syncing || (drafts.read().status === "pending" && !running)) return;
 		// Leaving text as it was, or discarding nothing, is not a change.
-		if (state.graph === confirmed.graph && sameDraft(state.draft, draft()))
-			return;
+		if (sameDraft(state.draft, draft())) return;
 		publish();
 	});
 	onLost(() => {
@@ -246,9 +245,9 @@ function present(
 			if (closed() || state.pending) return conflict();
 			const { draft } = state;
 			if (!draft) return { status: "unchanged" };
-			// A submission waits in the draft before it is sent, which the state does not show.
-			if (draft.status === "conflict" || drafts.read().status === "pending")
+			if (draft.status === "conflict" || draft.status === "pending")
 				return conflict();
+			// Stays empty if another submission is still being checked.
 			let outcome: SourceResult | undefined;
 			report = (result) => {
 				outcome = result;

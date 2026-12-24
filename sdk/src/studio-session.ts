@@ -45,11 +45,15 @@ export interface SourceCompletion {
 export interface SourceDrafts {
 	/** Milliseconds without typing before the editor submits. */
 	readonly submitDelay: number;
-	/** Replace the draft text. Never runs code. */
+	/** Replace the draft text. Never runs code. Follow `state.draft` rather than the
+	 * result of submit: a draft can remain after `committed`, and becomes
+	 * `editing` when it can be submitted. */
 	change(source: string): void;
 	submit(options?: {
 		readonly confirmRenames?: boolean;
 	}): Promise<SourceResult>;
+	/** Drop the draft. A run that cannot be abandoned keeps its own text until it ends,
+	 * and a conflict that only reopening can resolve stays. */
 	discard(): void;
 	complete?(selection: {
 		readonly from: number;

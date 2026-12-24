@@ -407,7 +407,7 @@ The contract suite checks each rule against every adapter.
    shows no diagnostic or log. On such a backend a discard during a run
    removes only text typed since, because the run cannot be cancelled. The
    running text stays as a pending draft, and if it fails its reason is shown
-   with it. A fixture sets `abandonsCode` only if its backend can abandon
+   with it until the user discards it. A fixture sets `abandonsCode` only if its backend can abandon
    running Code.
 9. **Observers.** A throwing subscriber cannot stop a commit or starve
    other subscribers.
@@ -666,7 +666,9 @@ Depends on 1.
 
 - [ ] The suite passes over the stubbed transport.
 - [ ] Every existing test in `projects.test.ts` still passes.
-- [ ] Recorded requests are identical to those sent before the change.
+- [ ] Recorded requests are identical to those sent before the change, except
+      where the adapter already knows the answer: an edit known to be stale,
+      insert discovery, and undo or redo with nothing to restore.
 - [ ] Declined consent and oversized edits send nothing and never pend.
 
 Decisions, provisional until the owner approves this spec:
@@ -685,15 +687,46 @@ Decisions, provisional until the owner approves this spec:
 The shared suite now covers the draft half of rule 2, and both late outcomes
 for backends that cannot abandon Code.
 
-The test double (`src/test/enso-double.ts`) runs the server's own routing,
-request limits, ownership and planning rules in process. It simulates only
-evaluation and the projection of a one-line-per-binding source, and it can
-apply `rename`, `setExpression`, a receiver `setInput` and `setSource`. It
-does not cover Enso syntax, suggestions, real results, timing or cleanup.
-Those still need the real engine:
+The request test compares the adapter with the same client at this commit.
+That the client itself still sends what it did before rests on
+`projects.test.ts` and the small diff to `src/projects.ts`.
 
-- [ ] Run the live scenarios in `e2e/enso.spec.ts` and open the adapter
-      against a real engine before this slice merges.
+A conflict that the server reports for Code is final. Its project has moved on
+and this page cannot fetch the new version, so every later edit would conflict
+too. The draft stays as `conflict` with "Reopen the project" even after a
+discard, as `DraftSession` does today. One tab owns a project, so this is not
+expected to happen. Conflicts caused by an edit in the same page still clear on
+discard.
+
+The test double (`src/test/enso-double.ts`) uses the server's own code for
+routing, request limits, ownership, `plan` and `discover`. Everything else is
+its own:
+
+- Evaluation is simulated on a source with one binding per line. It can apply
+  `rename`, `setExpression`, a receiver `setInput` and `setSource`.
+- The busy flag, history stacks, reply shapes, history conflicts and status
+  refresh are a hand copy of `openProject` in `server/enso/project.mjs`. They
+  can drift from it without a test failing.
+- It has no suggestions, and does not simulate a rollback that fails and ends
+  the session (HTTP 503).
+- Its logs are always empty, as the server's are. Log assertions therefore
+  prove nothing for Enso.
+
+**Merge gate.** This slice does not merge until these have been exercised
+through the adapter against a real engine:
+
+- [ ] The live scenarios in `e2e/enso.spec.ts`, in both modes.
+- [ ] Discovery, `create`, `configure` and `setInput` from real suggestions.
+      No test sends the first two through the adapter.
+- [ ] `results` present for every card. The adapter expects each output to be
+      called `result`, as `server/enso/graph.mjs` names it.
+- [ ] An edit that fails and is reverted, and one that runs but whose preview
+      fails. Both keep the revision and show the server's reason.
+- [ ] A rollback that fails, which ends the session as a lost connection.
+- [ ] Code that changes only whitespace and is answered `unchanged`.
+- [ ] Status checks during a run longer than five seconds.
+- [ ] A second write while one runs, answered "An edit is in progress."
+- [ ] Closing during a run, then reopening with the saved source.
 
 ### 4. Interaction suite on today's UI
 
@@ -729,6 +762,9 @@ session. Lost connections come from state.
 Depends on 6. `AddStep` and `Outputs` use asynchronous discovery only.
 Adds `ComponentDescriptor.producer`.
 
+Decide here what discovery answers while `canEdit` is false. Bike returns
+`conflict`, because its engine hides the graph. Enso asks the server.
+
 - [ ] `add-step.tsx` and `outputs.tsx` have no property tests.
 - [ ] One query serves a whole drag, and an early drop still completes.
 - [ ] Bike's canvas picker still lists "Filter · from stations".
@@ -746,6 +782,19 @@ Depends on 7. Shared menu from `actions`, `sources` and `insertable`.
 
 Depends on 6. `Workflow` and `SourceEditor` read the session. Adds
 `SourceDrafts.complete`.
+
+Backends differ while Code runs, so the editor must follow `state.draft`:
+
+|                                                            | Bike                                | Enso                                           |
+| ---------------------------------------------------------- | ----------------------------------- | ---------------------------------------------- |
+| Newer text typed during a run                              | `editing`, can be submitted at once | `pending`, and `submit` returns `conflict`     |
+| First `submit` once newer text exists and its run succeeds | `superseded`                        | `committed`, with the newer text still a draft |
+| Draft afterwards                                           | `editing` at the current revision   | `editing` at the current revision              |
+
+The editor submits whenever the draft becomes `editing` and the delay has
+passed. It must not infer from a result that no draft remains, or treat that
+`conflict` as final. Only `draft.status: "conflict"` means that the text
+cannot be submitted.
 
 - [ ] `SourceEditor` has one path for drafts, Escape and completions.
 - [ ] Cards and Inspector use the same results lookup on every project.

@@ -5,8 +5,12 @@ import type {
 	GraphSnapshot,
 	WorkflowSnapshot,
 } from "@analytics-studio/sdk";
-// The double runs the server's own routing, limits and planning rules. Only
-// evaluation is simulated, because it needs an Enso engine.
+// Routing, request limits, ownership and planning are the server's own code.
+// Evaluation is simulated, because it needs an Enso engine. The rest of
+// openProject is copied by hand from server/enso/project.mjs and can drift: the
+// busy flag, history stacks, reply shapes, history conflicts and status refresh.
+// It does not simulate a rollback that fails (HTTP 503), and its logs are always
+// empty, as the server's are, so log assertions prove nothing here.
 // @ts-expect-error The server is plain JavaScript.
 import { discover, plan } from "../../server/enso/commands.mjs";
 // @ts-expect-error The server is plain JavaScript.
