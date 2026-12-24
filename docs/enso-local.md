@@ -143,8 +143,9 @@ recomputes a slow saved module at startup. If that module no longer runs,
 Studio shows the last Code the server saved so you can copy it. This never
 runs it and includes an edit whose reply was lost. If the server cannot be
 reached, Studio shows the last Code this page received. Copy it before you
-retry, because a restarted server opens the sample instead. Reload the page
-to reset to the sample and lose the temporary edits.
+retry, because a restarted server opens the sample, or an empty blank
+project, instead. Reloading the page does the same and loses the temporary
+edits.
 Run the editing scenario with
 `pnpm exec playwright test e2e/enso.spec.ts -g "live editing"` with all
 three variables set. Unset `STUDIO_ENSO_EDIT` for the preview suite.

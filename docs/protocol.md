@@ -31,7 +31,7 @@ page as a description, not a stable contract.
 
 | Endpoint    | Request body                              | Success body                                                                                                                          |
 | ----------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `/open`     | `{}`                                      | [Project state](#project-state). If the project key has saved source, opening runs that source again, including its external effects. |
+| `/open`     | `{ blank? }`                              | [Project state](#project-state). If the project key has saved source, opening runs that source again, including its external effects. |
 | `/read`     | `{}`                                      | Project state. The client does not call this today.                                                                                   |
 | `/status`   | `{ revision? }`                           | `{ controlVersion?, graph? }`. `graph` appears when argument metadata changed for that revision.                                      |
 | `/source`   | `{}`                                      | `{ source }`, or `{}` before any edit is saved. The last saved source for the project key. Never starts, runs or closes a session.    |
@@ -43,6 +43,10 @@ page as a description, not a stable contract.
 
 Unknown keys in a request body return 400. Both header values must be
 36 characters of lowercase hexadecimal digits and hyphens.
+
+`{ "blank": true }` opens a project without the sample. Only a server that
+allows editing accepts it. Others return 400, as does any other value. If
+the project key has saved source, that opens instead.
 
 `context.kind` in `/discover` is `source`, `append` or `targets`. See
 [discovery.ts](../sdk/src/discovery.ts) for the shapes. `search` pages

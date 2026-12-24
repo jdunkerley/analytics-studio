@@ -63,6 +63,7 @@ evaluation status there.
 | **Filtered bike trips** | The same data with a threshold, a filter and a total of 596, editable in the graph and in Code. Runs DuckDB-Wasm in a worker. |
 | **Structured graph**    | A graph with tables, filters and joins and no code or execution.                                                              |
 | **Enso tables**         | A disposable project on a local Enso engine. Appears only when the engine is configured.                                      |
+| **Blank Enso project**  | The same with no cards to start. Appears only when editing is enabled on the local server.                                    |
 
 A first tour of **Filtered bike trips**:
 

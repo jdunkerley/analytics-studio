@@ -1286,3 +1286,53 @@ it("explains a selected file that can no longer be read", async () => {
 		vi.unstubAllEnvs();
 	}
 });
+
+it("asks before reopening only the project whose Code may have been saved", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	vi.stubEnv("STUDIO_BLANK", "1");
+	const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+	vi.stubGlobal("fetch", async () =>
+		Response.json({
+			status: "unchanged",
+			graph: { graphId: "g", revision: 0, capabilities: { editSource: true } },
+			snapshot: { source: "", logs: [], steps: [] },
+		}),
+	);
+	try {
+		const { providers } = await import("./projects");
+		const { blank, enso } = providers;
+		if (!blank || !enso) throw Error("Missing project");
+		const edited = blank.connect();
+		await edited.readWorkflow();
+		await edited.commitGraphEdit({
+			graphId: "g",
+			baseRevision: 0,
+			commands: [{ kind: "setSource", source: "main = 1" }],
+		});
+		edited.close();
+		confirm.mockClear();
+		const untouched = enso.connect();
+		await untouched.readWorkflow();
+		untouched.close();
+		expect(confirm).not.toHaveBeenCalled();
+		const reopened = blank.connect();
+		await reopened.readWorkflow();
+		reopened.close();
+		expect(confirm).toHaveBeenCalledOnce();
+	} finally {
+		confirm.mockRestore();
+		vi.unstubAllEnvs();
+		vi.unstubAllGlobals();
+	}
+});
+
+it("offers the blank project only when the server allows editing", async () => {
+	vi.stubEnv("STUDIO_LOCAL", "1");
+	vi.stubEnv("STUDIO_BLANK", "");
+	try {
+		const { providers } = await import("./projects");
+		expect(Object.keys(providers)).toEqual(["enso"]);
+	} finally {
+		vi.unstubAllEnvs();
+	}
+});
