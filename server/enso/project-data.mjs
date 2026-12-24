@@ -5,16 +5,19 @@ import { selectedFile } from "../../sdk/src/edits.ts";
 import { inputLimit, parseRecords, readCsv } from "../../src/import-table.ts";
 
 const reference = /enso_project\.data \/ "[a-f0-9-]{36}\.csv"/g;
-/** Which copies these sources can read. Code that builds a path may read any. */
-function readers(sources) {
-	const any = sources.some((s) =>
-		s.replace(reference, "").includes("enso_project"),
-	);
-	return (id) => any || sources.some((s) => s.includes(id));
-}
 export async function projectData(project, saved = []) {
 	const dir = join(project, "data");
 	const files = new Map();
+	// Copies that a successful edit has named. Others belong to an edit in progress.
+	const confirmed = new Set(saved.map((f) => f.id));
+	/** Which copies these sources can read. Code that builds a path may read any confirmed one. */
+	function readers(sources) {
+		const any = sources.some((s) =>
+			s.replace(reference, "").includes("enso_project"),
+		);
+		return (id) =>
+			(any && confirmed.has(id)) || sources.some((s) => s.includes(id));
+	}
 	const cleanupFailed = new Set();
 	const partial = new Map();
 	// At capacity keep displaced Redo copies in memory until the edit settles.
@@ -111,6 +114,8 @@ export async function projectData(project, saved = []) {
 			return displaced.size > 0;
 		},
 		async prune(history) {
+			for (const { id } of files.values())
+				if (history.some((source) => source.includes(id))) confirmed.add(id);
 			const reads = readers(history);
 			let failure;
 			for (const id of partial.keys()) {

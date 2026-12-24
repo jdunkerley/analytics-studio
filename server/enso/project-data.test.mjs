@@ -277,6 +277,8 @@ test("code that works out a file's path keeps every copy", async (t) => {
 	const files = await data.projectData(await directory(t));
 	const used = await files.add(name, bytes);
 	const other = await files.add(name, bytes);
+	// Both have been part of a successful edit.
+	await files.prune([used, other]);
 	const count = (source) => files.snapshot(source).length;
 	assert.equal(count("orders = Data.read " + used), 1);
 	assert.equal(count("both = [" + used + ", " + other + "]"), 2);
@@ -290,7 +292,9 @@ test("code that works out a file's path keeps every copy", async (t) => {
 		assert.equal(files.label(other), name, source);
 	}
 	// Room is never made by removing a copy that such code may read.
-	for (let i = 0; i < 62; i++) await files.add(name, bytes);
+	const more = [];
+	for (let i = 0; i < 62; i++) more.push(await files.add(name, bytes));
+	await files.prune([used, other, ...more]);
 	await assert.rejects(
 		files.add(name, bytes, ["all = enso_project.data.list"]),
 		/full/,
@@ -298,4 +302,40 @@ test("code that works out a file's path keeps every copy", async (t) => {
 	await files.prune([used]);
 	assert.equal(files.label(other), undefined);
 	assert.equal(files.label(used), name);
+});
+
+test("a failed upload is removed even when code reads files by path", async (t) => {
+	const root = await directory(t);
+	const files = await data.projectData(root);
+	const kept = await files.add(name, bytes);
+	const source = "all = enso_project.data.list";
+	await files.prune([kept]);
+	for (let i = 0; i < 70; i++) {
+		const failed = await files.add(name, bytes, [source]);
+		await files.prune([source]);
+		assert.equal(files.label(failed), undefined);
+	}
+	assert.equal(files.label(kept), name);
+	assert.equal(files.snapshot(source).length, 1);
+	// A reopened project has only confirmed copies.
+	const reopened = await data.projectData(
+		await directory(t),
+		files.snapshot(source),
+	);
+	await reopened.prune([source]);
+	assert.equal(reopened.label(kept), name);
+});
+test("a failed upload at capacity restores a redo copy beside code that reads by path", async (t) => {
+	const files = await data.projectData(await directory(t));
+	const past = [];
+	for (let i = 0; i < 64; i++) past.push(await files.add(name, bytes));
+	await files.prune(past);
+	const redo = past.pop();
+	const future = [redo, "all = enso_project.data.list"];
+	const failed = await files.add(name, bytes, past);
+	assert.equal(files.needsRestore, true);
+	await files.prune([...past, ...future]);
+	assert.equal(files.needsRestore, false);
+	assert.equal(files.label(redo), name);
+	assert.equal(files.label(failed), undefined);
 });

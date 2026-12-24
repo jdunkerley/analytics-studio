@@ -102,6 +102,8 @@ your originals. The server can hold them in memory until it stops, even
 after the tab closes. A chosen file needs the sample's wildcard
 `Standard.Base` import. Code that works out a path from `enso_project`
 keeps every copy in the project, because Studio cannot tell which it reads.
+Those copies count towards the limits until that code is removed and the
+project is reopened through **File**.
 
 To start without the sample, choose **File → Blank Enso project**. It opens
 with no cards and keeps its history and CSV copies separate from **Enso
