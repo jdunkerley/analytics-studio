@@ -427,6 +427,42 @@ describe.each(cases)("%s", (name, project) => {
 			expect(document.activeElement).toBe(output);
 		},
 	);
+	it.each([true, false])(
+		"goes to the first choice after a refused connection only if nothing else has the focus (%s)",
+		async (free) => {
+			const { session } = await show(project);
+			const output = button(`Add step from ${project.wire.from}`);
+			output.focus();
+			fireEvent.click(output);
+			await settle();
+			fireEvent.click(button(/^Connect .* to an input…$/));
+			await settle();
+			let refuse = () => {};
+			vi.spyOn(session, "commit").mockReturnValueOnce(
+				new Promise((resolve) => {
+					refuse = () => resolve({ status: "rejected", message: "Not now." });
+				}),
+			);
+			const [first] = screen.getAllByRole("button", { name: /^Connect · / });
+			const { to } = project.wire;
+			const choice = button(RegExp(`^Connect · .*${to[0]}.${to[1]}`));
+			choice.focus();
+			fireEvent.click(choice);
+			await settle();
+			// A browser takes the focus from a button that it disables.
+			choice.blur();
+			const elsewhere = screen.getByRole("dialog");
+			elsewhere.tabIndex = -1;
+			if (!free) elsewhere.focus();
+			await act(async () => refuse());
+			await settle();
+			expect(screen.getByRole("alert").textContent).toBe("Not now.");
+			expect(document.activeElement).toBe(free ? first : elsewhere);
+			fireEvent.click(button("Cancel"));
+			await settle();
+			expect(document.activeElement).toBe(output);
+		},
+	);
 	it("returns to the output when Escape closes its connections", async () => {
 		await show(project);
 		const output = button(`Add step from ${project.wire.from}`);

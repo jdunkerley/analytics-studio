@@ -208,8 +208,11 @@ export function Outputs({
 	}, [enabled, cancel, revision]);
 	useLayoutEffect(() => {
 		if (menu) {
-			if (!dialog.current?.open) dialog.current?.showModal();
-			else if (menu.length)
+			if (!dialog.current?.open) {
+				// A commit can succeed after a lost connection has closed its menu.
+				done.current = undefined;
+				dialog.current?.showModal();
+			} else if (menu.length)
 				dialog.current
 					.querySelector<HTMLButtonElement>(".connection-option:enabled")
 					?.focus();
@@ -220,6 +223,14 @@ export function Outputs({
 			add.current?.focus();
 		done.current = undefined;
 	}, [menu]);
+	// The choice loses the focus while its edit runs. After a refusal the user goes on in the
+	// menu, at its first choice or at Cancel if there is none.
+	useLayoutEffect(() => {
+		if (error && !pending && dialog.current?.open && nothingFocused())
+			dialog.current
+				.querySelector<HTMLButtonElement>("button:enabled")
+				?.focus();
+	}, [error, pending]);
 	const closeMenu = useCallback(() => {
 		// The dialog says that it has closed in a later task. An answer can come before it.
 		asked.current?.cancel();
