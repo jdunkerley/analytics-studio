@@ -47,8 +47,24 @@ function choice(label, value, parameters = []) {
 const tooMany = "Too many choices to list. Type a value instead.";
 // An argument with more choices than this cannot fit in a reply.
 const choiceLimit = 50_000;
-// Cards have no control for the others, so there is nothing to explain.
-const shownWidgets = new Set(["Single_Choice", "Column_Name", "Vector_Editor"]);
+/** Cards have no control for the others, so there is nothing to explain. */
+function shownOnCards(raw) {
+	switch (raw.constructor) {
+		case "Single_Choice":
+		case "Column_Name":
+			return true;
+		case "Order_By":
+			return !raw.name_only;
+		case "Vector_Editor":
+			// A list becomes a condition when its choices take parameters.
+			return (
+				raw.item_editor?.constructor === "Single_Choice" &&
+				Array.isArray(raw.item_editor.values) &&
+				raw.item_editor.values.some((c) => c?.parameters?.length)
+			);
+	}
+	return false;
+}
 /** Newer replies name columns once, so a small reply can expand without limit. */
 function spend(context, count) {
 	context.spent.choices += count;
@@ -264,7 +280,7 @@ function argument(name, result, depth, context) {
 	} catch (error) {
 		if (depth && error.tooMany) throw error;
 		if (!error.tooMany) answer.message = "This argument editor is unavailable.";
-		else if (shownWidgets.has(result.widget.constructor)) {
+		else if (shownOnCards(result.widget)) {
 			answer.message = tooMany;
 			answer.retryable = false;
 		}

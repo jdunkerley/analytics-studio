@@ -783,3 +783,42 @@ test("a control cards never show says nothing when it has too many choices", asy
 	assert.equal(hidden.message, undefined);
 	assert.match(shown.message, /too many choices/i);
 });
+
+test("only lists that become conditions explain too many choices", async () => {
+	const { decodeCallWidgets } = await import("./widgets.mjs");
+	const names = Array.from({ length: 50001 }, (_, i) => "c" + i);
+	const column = { constructor: "Column_Name" };
+	const list = (item_editor) => ({
+		constructor: "Vector_Editor",
+		item_default: "",
+		item_editor,
+	});
+	const widgets = {
+		conditions: list({
+			constructor: "Single_Choice",
+			values: [
+				{ label: "Equals", value: "..Equals", parameters: [["left", column]] },
+			],
+		}),
+		order: { constructor: "Order_By" },
+		plain: list(column),
+		names: { constructor: "Order_By", name_only: true },
+	};
+	const labels = Object.keys(widgets);
+	const fields = await decodeCallWidgets(
+		{
+			columns: { "": { names } },
+			arguments: labels.map((label) => [label, { widget: widgets[label] }]),
+		},
+		{ arguments: labels.map((label) => ({ label, editor: "other" })) },
+	);
+	assert.ok(fields.every((f) => f.editor === null));
+	assert.deepEqual(
+		fields.filter((f) => f.message).map((f) => f.name),
+		["conditions", "order"],
+	);
+	for (const f of fields.slice(0, 2)) {
+		assert.match(f.message, /too many choices/i);
+		assert.equal(f.retryable, false);
+	}
+});
