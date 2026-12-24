@@ -35,7 +35,7 @@ page as a description, not a stable contract.
 | `/read`     | `{}`                                      | Project state. The client does not call this today.                                                                                   |
 | `/status`   | `{ revision? }`                           | `{ controlVersion?, graph? }`. `graph` appears when argument metadata changed for that revision.                                      |
 | `/source`   | `{}`                                      | `{ source }`, or `{}` before any edit is saved. The last saved source for the project key. Never starts, runs or closes a session.    |
-| `/discover` | `{ graphId, revision, context, search? }` | A `DiscoveryResult` from the SDK, or a `ControlResult` for [live choices](#live-argument-choices).                                                                                                     |
+| `/discover` | `{ graphId, revision, context, search? }` | A `DiscoveryResult` from the SDK, or a `ControlResult` for [live choices](#live-argument-choices).                                    |
 | `/commit`   | `{ graphId, baseRevision, commands }`     | An [edit result](#edit-results). See [commands](#commands) for what is accepted.                                                      |
 | `/undo`     | `{ graphId, baseRevision }`               | An edit result.                                                                                                                       |
 | `/redo`     | `{ graphId, baseRevision }`               | An edit result.                                                                                                                       |
@@ -53,10 +53,11 @@ previous result with every later page.
 
 `/discover` also accepts `controls` with an `append` context, and then no
 `search`. It holds the component `key`, the `feeds` already connected as
-`{ name, nodeId }` and, for a card not yet added, an optional `draftName`. The answer is a
-`ControlResult` from [discovery.ts](../sdk/src/discovery.ts). The engine
-evaluates code to answer, so the client asks for consent first. Closing the
-request cancels it. An edit cancels every running one.
+`{ name, nodeId }` and, for a card not yet added, an optional `draftName`.
+The answer is a `ControlResult` from
+[discovery.ts](../sdk/src/discovery.ts). The engine evaluates code to
+answer, so the client asks for consent first. Closing the request cancels
+it. An edit cancels every running one.
 
 `controlVersion` in `/open`, `/status` and committed edits changes whenever
 earlier choices may be out of date.
@@ -71,8 +72,8 @@ position must be the SDK's `selectedFile` placeholder. The server never uses
 the name as a path.
 
 The line is limited to 64 KiB and the file to 5 MiB. Going over either
-limit returns 413. A body without the newline returns 400. Only the current owner can upload. Anyone else gets 409 before the
-body is read.
+limit returns 413. A body without the newline returns 400. Only the current
+owner can upload. Anyone else gets 409 before the body is read.
 
 ### Project state
 
