@@ -279,20 +279,23 @@ The suite expects a backend that can add two sources, add a component to an outp
 inputs, edit an argument and refuse a value, rename, and undo. Only these interactions can be skipped,
 because only they can check that a skip still holds: 3 (a call with a missing input), 6 (an optional
 argument), 11 (delete a card that another one uses), 12 (insert and bypass), 13 (Code), 17 (files) and 18 (an
-edit that takes a while). A backend that has what one of them checks has to run it.
+edit that takes a while). A backend that has what one of them checks has to run it. Interaction 19 (leave a
+changed argument for another control) needs a `leave` entry: an argument with a selector before its text
+field, the button after it, and a field on another card.
 
 A backend without wires, like the example, passes 1, 4, 5, 14, 15 and 16, and can skip 3, 6, 12, 13, 17 and
 18 if they do not apply. These it cannot run, and cannot skip either:
 
-| Interaction                     | Needs                                                                                                      |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| 2 and 10                        | A **+** on an output, and components for it                                                                |
-| 7 and 8                         | Outputs and inputs that can be connected                                                                   |
-| 9                               | More than two **+** buttons on the canvas, so also one on an output                                        |
-| 3, if a component needs a value | A missing input that an output can fill. The check behind the skip takes any "Missing …" on a card for one |
-| 11, if it can delete            | A card whose deletion leaves an input of another card missing                                              |
+| Interaction                     | Needs                                                                                                                               |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 2 and 10                        | A **+** on an output, and components for it                                                                                         |
+| 7 and 8                         | Outputs and inputs that can be connected                                                                                            |
+| 9                               | More than two **+** buttons on the canvas, so also one on an output                                                                 |
+| 3, if a component needs a value | A missing input that an output can fill. The check behind the skip takes any "Missing …" on a card for one                          |
+| 11, if it can delete            | A card whose deletion leaves an input of another card missing                                                                       |
+| 19                              | An argument with a selector before its text field, a button after it, and a field on another card. The example has no such argument |
 
-To include such a backend, make `table`, `components`, `connect`, `swap` and the `consumer` of `remove`
+To include such a backend, make `table`, `components`, `connect`, `swap`, `leave` and the `consumer` of `remove`
 optional in `Studio`, and let these interactions leave out what a project does not have, or give them a
 `possible` check. The checks behind the skips of 3 and 11 also read `table`, and that of 11 needs a card to
 select, so give them another card there. Do that once for every project, in the same pull request. Until then, use the backend on

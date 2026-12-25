@@ -769,6 +769,77 @@ function useControls(
 				: undefined,
 	};
 }
+/** Leaving a changed argument starts an edit, which disables every control of the canvas
+ * before the one that the user moved to has the focus. Give it the focus once the edit has
+ * ended, unless the user has turned to something else. */
+function useNextFocus(
+	pane: React.RefObject<HTMLElement | null>,
+	blocked: boolean,
+	loading: boolean,
+) {
+	const tabbed = useRef(false);
+	const [next, setNext] = useState<{
+		readonly control: HTMLElement;
+		readonly argument?: string;
+		readonly byTab: boolean;
+	}>();
+	useLayoutEffect(() => {
+		if (!next) return;
+		// A click on nothing leaves no control with the focus, but the user has moved on.
+		const forget = () => setNext(undefined);
+		document.addEventListener("pointerdown", forget, true);
+		return () => document.removeEventListener("pointerdown", forget, true);
+	}, [next]);
+	useLayoutEffect(() => {
+		if (!next || blocked) return;
+		// By the next frame the browser has moved the focus itself, if nothing was disabled,
+		// and the card has the controls that the edit left it with.
+		const frame = requestAnimationFrame(() => {
+			let target: HTMLElement | undefined = next.control;
+			if (!target.isConnected) {
+				// The edit can replace the controls of an argument, or load its choices again.
+				if (loading) return;
+				// Its place can belong to another argument by now, and its port can have another
+				// id, so look for it by label.
+				const label = target.getAttribute("aria-label");
+				const row = [
+					...(pane.current?.querySelectorAll<HTMLElement>("[data-label]") ??
+						[]),
+				].find((r) => r.dataset.label === next.argument);
+				const controls = [
+					...(row?.querySelectorAll<HTMLElement>(
+						":is(select,input,button):enabled",
+					) ?? []),
+				];
+				target =
+					controls.find((c) => c.getAttribute("aria-label") === label) ??
+					controls[0];
+			}
+			setNext(undefined);
+			if (!nothingFocused()) return;
+			target?.focus();
+			// Tab selects the text of a field, so that typing replaces it.
+			if (next.byTab && target instanceof HTMLInputElement) target.select();
+		});
+		return () => cancelAnimationFrame(frame);
+	}, [next, blocked, loading, pane]);
+	return {
+		onKeyDownCapture(e: React.KeyboardEvent) {
+			tabbed.current = e.key === "Tab";
+		},
+		onBlur({ relatedTarget: control }: React.FocusEvent) {
+			const byTab = tabbed.current;
+			tabbed.current = false;
+			if (!(control instanceof HTMLElement)) return;
+			const row = control.closest<HTMLElement>("[data-label]");
+			setNext({
+				control,
+				argument: pane.current?.contains(row) ? row?.dataset.label : undefined,
+				byTab,
+			});
+		},
+	};
+}
 export function CardArguments({ id }: { id: string }) {
 	const actions = useContext(Calls);
 	const [menu, toggle] = useState(false);
@@ -801,6 +872,7 @@ export function CardArguments({ id }: { id: string }) {
 		!!actions?.created.has(id),
 		actions?.controlVersion ?? "",
 	);
+	const leaving = useNextFocus(ref, !!actions?.blocked, controls.loading);
 	const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
 	const [pending, stage] = useState<PendingCondition>();
 	const setEditing = actions?.setEditingCondition;
@@ -895,6 +967,7 @@ export function CardArguments({ id }: { id: string }) {
 		<div
 			tabIndex={-1}
 			ref={ref}
+			{...leaving}
 			className="flex flex-wrap items-center gap-2 text-sm py-1"
 		>
 			{pending && (
@@ -991,6 +1064,7 @@ export function CardArguments({ id }: { id: string }) {
 						data-index={i}
 						data-live={labels?.size || undefined}
 						data-input={a.portId ?? a.label}
+						data-label={a.label}
 						data-anchor={!c.existing ? a.label : undefined}
 						className="flex flex-wrap items-center gap-1 max-w-full"
 					>
