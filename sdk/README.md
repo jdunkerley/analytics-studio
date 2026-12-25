@@ -63,6 +63,18 @@ component browser, Code, the Inspector and the project dialogs. If one of them l
 that your backend needs, extend it once for all backends. Do not add a control or a branch for
 yours.
 
+[session-shape.test.ts](../src/features/session-shape.test.ts) reads the source of the shared features and
+fails if they
+
+- import anything outside a short list, which has no adapter and no engine in it,
+- use an export of this package that belongs to one kind of backend,
+- test for a property or a class of a session, or
+- name a backend or a project of the File menu, in a text, an identifier or a regular expression.
+
+You have nothing to do for it. It takes the names of the projects from the File menu, and refuses an
+import of your adapter without knowing it. If your backend has a word of its own, such as the name
+of its engine, add it to `backends` there, so that the test finds it in other names too.
+
 [number-session.ts](../src/test/number-session.ts) is a complete backend of about 200 lines, which
 holds a list of numbers in memory. [Its test](../src/number-session.test.tsx) takes the steps below,
 and then uses it on the real canvas. Copy it as a start.
@@ -100,14 +112,17 @@ A `GraphEdit` names the graph, the revision that it was made for, and one or mor
 function that checks the whole edit and works out the next version. Use it in `preview` and in
 `commit`, so that both refuse the same things.
 
-| Answer      | When                                                                                       |
-| ----------- | ------------------------------------------------------------------------------------------ |
-| `conflict`  | Another graph or revision, a write or a draft that blocks edits, or a closed session.      |
-| `rejected`  | The edit is not possible. `message` is shown to the user, so write it for them.            |
-| `unchanged` | It would change nothing.                                                                   |
-| `ready`     | From `preview` only, with a description and the nodes that it affects.                     |
-| `committed` | From `commit`, with the new revision.                                                      |
-| `unknown`   | The edit was sent and no answer came. Use it only if the backend may have saved it anyway. |
+| Answer      | When                                                                                                  |
+| ----------- | ----------------------------------------------------------------------------------------------------- |
+| `conflict`  | Another graph or revision, a write or a draft that blocks edits, or a closed session.                 |
+| `rejected`  | The edit is not possible. `message` is shown to the user, so write it for them.                       |
+| `unchanged` | It would change nothing.                                                                              |
+| `ready`     | From `preview` only, with a description and the nodes that it affects.                                |
+| `committed` | From `commit`, with the new revision and the nodes that it created, changed or removed in `affected`. |
+| `unknown`   | The edit was sent and no answer came. Use it only if the backend may have saved it anyway.            |
+
+A `create` names its new node first in `affected`. A call is replaced by the card with that ID, and
+`calls.start` resolves with it. Without it the card is there, but nothing connects it to the call.
 
 Replace the whole state at once and call `notifySubscribers(listeners)` once, before the promise
 resolves. If the backend has to wait, publish `pending` first and refuse other writes until it has
@@ -139,21 +154,41 @@ the adapter inside `createStudioSession`, which is what the canvas gets.
 
 ```ts
 import {
+	createStudioSession,
+	type GraphCommand,
+	type SessionCore,
+} from "@analytics-studio/sdk";
+import {
 	editingContract,
 	readingContract,
 } from "@analytics-studio/sdk/session-contract";
+import { numberSession } from "@/test/number-session"; // Your adapter.
 
-readingContract("Numbers", () => numberSession("numbers"));
-editingContract("Numbers", () => {
-	const session = numberSession("numbers");
+let count = 0;
+const create = (): GraphCommand => ({
+	kind: "create",
+	operationId: "number",
+	name: `number${++count}`,
+	values: ["1"],
+});
+function fixture(session: SessionCore) {
+	const edit = (...commands: GraphCommand[]) => {
+		const { graphId, revision } = session.read().graph;
+		return { graphId, baseRevision: revision, commands };
+	};
 	return {
 		session,
-		failedEvaluation: "rejects",
-		// Each call gives a new edit for the revision that is readable now.
-		edit: () => edit(session, create()),
-		refused: () => edit(session, { kind: "delete", nodeIds: ["absent"] }),
+		failedEvaluation: "rejects" as const,
+		edit: () => edit(create()),
+		refused: () => edit({ kind: "delete", nodeIds: ["absent"] }),
+		batch: () => edit(create(), create()),
 	};
-});
+}
+readingContract("Numbers", () => numberSession("numbers"));
+editingContract("Numbers", () => fixture(numberSession("numbers")));
+editingContract("Numbers in Studio", () =>
+	fixture(createStudioSession(numberSession("numbers"))),
+);
 ```
 
 The functions that open a session may be asynchronous. A fixture must
@@ -179,8 +214,9 @@ that commits failed evaluations. Lint rejects both in the app outside tests.
 
 ## 6. Register a provider
 
-Add an entry to [studio-providers.ts](../src/studio-providers.ts). It is the only file outside your
-adapter that names it.
+Add an entry to [studio-providers.ts](../src/studio-providers.ts). No other file of the app names your
+backend. One browser test lists the entries of the File menu, in
+[enso-client.spec.ts](../e2e/enso-client.spec.ts), so add the label there as well.
 
 ```ts
 {
@@ -221,10 +257,28 @@ Every other member is optional. The interface follows from what you supply.
 
 ## 8. Run the shared interactions
 
-`e2e/session.spec.ts` runs one list of interactions on every project through the File menu. Describe your
-project in [session-studios.ts](../e2e/session-studios.ts): names and values, never behaviour. An
-interaction that it has no capability or component for goes in the list of skips, with the reason. The
-suite tries every skip and fails once it is possible.
+[session.spec.ts](../e2e/session.spec.ts) runs one list of interactions on every project through the File
+menu. To add yours, change three files:
+
+1. [session-suite.ts](../e2e/session-suite.ts): add its name to `StudioName`.
+2. [session-studios.ts](../e2e/session-studios.ts): describe it as a `Studio`. That holds names and values,
+   never behaviour. `open` has to bring up each of the four starting workflows.
+3. [session.spec.ts](../e2e/session.spec.ts): add it to the loop at the end, and what it cannot do to
+   `skips`, with the reason. The suite tries every skip and fails once it is possible.
+
+A project with a server also needs something that answers for it in continuous integration, as
+`serveDouble` does for Enso.
+
+The suite expects a backend that can add sources, add a component to an output, connect and swap inputs,
+edit an argument and refuse a value, rename, and undo. Only these interactions can be skipped, because
+only they can check that a skip still holds: 3 (a call with a missing input), 6 (an optional argument),
+11 (delete), 12 (insert and bypass), 13 (Code), 17 (files) and 18 (an edit that takes a while).
+
+A backend without wires, like the example, cannot run it yet. Interactions 2, 7, 8 and 10 need an output
+that takes components, and `Studio` requires `table`, `components`, `connect` and `swap`. To include such
+a backend, make those members optional and give the interactions a `possible` check, as the seven above
+have. Until then, use it on the canvas in a unit test, as
+[number-session.test.tsx](../src/number-session.test.tsx) does.
 
 # Code
 
@@ -248,7 +302,8 @@ A project that can be saved supplies `files`. `serialize()` gives the confirmed 
 and `prepare(text)` checks a file before anything is replaced. It throws with a message for the user if
 the text is not such a project, and says in `missingInput` if the user has to supply data. `storageKey`
 says where the browser keeps it, and `fileName` how an export is called. `create` starts an empty project,
-and `csv` and `paste` start one from a table. Every session that `files` opens belongs to the caller, who
+and `csv` and `paste` start one from a table. `dataLabel`, `dataNote` and `pasteExample` are the texts about
+data in the dialogs, which only your project can word. Every session that `files` opens belongs to the caller, who
 closes it. A project without `files` shows no file controls.
 
 The project bar does the rest for every project: it saves after each edit under a browser lock, never
