@@ -126,7 +126,7 @@ it("guards a disconnected write until it settles, then permits discarding the dr
 	);
 	/** Whether the user can leave. Agreeing to that discards the draft. */
 	const leave = () => {
-		let left: boolean | undefined;
+		let left: boolean | "busy" | undefined;
 		act(() => {
 			left = guard.current?.();
 		});
@@ -152,7 +152,7 @@ it("guards a disconnected write until it settles, then permits discarding the dr
 		if (!input.form) throw Error("Missing form");
 		fireEvent.submit(input.form);
 		ui.rerender(view(true));
-		expect(leave()).toBe(false);
+		expect(leave()).toBe("busy");
 		expect(confirm).not.toHaveBeenCalled();
 		fail(Error("Connection lost"));
 		await screen.findByText("Connection lost");

@@ -81,7 +81,7 @@ it("cannot be left while an edit from a menu runs", async () => {
 		}),
 	);
 	await press("Delete");
-	expect(guard.current?.()).toBe(false);
+	expect(guard.current?.()).toBe("busy");
 	await act(async () => refuse());
 	expect(guard.current).toBeNull();
 	expect(screen.getByRole("alert").textContent).toBe("Not now.");

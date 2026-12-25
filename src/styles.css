@@ -621,6 +621,23 @@ dialog :is(input, select),
 		max-width: 27vw;
 	}
 }
+.switch-refusal {
+	position: absolute;
+	inset: 60px 0 auto;
+	z-index: 60;
+	display: grid;
+	justify-items: center;
+	pointer-events: none;
+}
+.switch-refusal > p {
+	max-width: min(440px, 90vw);
+	padding: 8px 14px;
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: 9px;
+	box-shadow: 0 6px 24px var(--shadow-color);
+	font-size: 13px;
+}
 .project-bar > [role="alert"] {
 	position: absolute;
 	top: 40px;

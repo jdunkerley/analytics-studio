@@ -6,17 +6,21 @@ import {
 } from "@analytics-studio/sdk";
 import type { CanvasNode } from "./workflow-canvas";
 
-/** What feeds an input, in words. */
-export function inputText(
+type Named = Pick<GraphNode, "id" | "name">;
+/** The step that feeds an input. None if the backend names one that it does not list. */
+export const inputSource = (
 	{ binding }: GraphInput,
-	nodes: readonly Pick<GraphNode, "id" | "name">[],
-) {
+	nodes: readonly Named[],
+) =>
+	binding.kind === "connection"
+		? nodes.find((n) => n.id === binding.source.nodeId)
+		: undefined;
+/** What feeds an input, in words. */
+export function inputText(input: GraphInput, nodes: readonly Named[]) {
+	const { binding } = input;
 	switch (binding.kind) {
 		case "connection":
-			// A backend may name a step that it does not list.
-			return (
-				nodes.find((n) => n.id === binding.source.nodeId)?.name ?? "Missing"
-			);
+			return inputSource(input, nodes)?.name ?? "Missing";
 		case "literal":
 			return String(binding.value);
 		case "missing":

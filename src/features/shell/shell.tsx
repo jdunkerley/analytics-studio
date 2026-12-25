@@ -1,10 +1,12 @@
 import {
 	createContext,
 	type ReactNode,
+	useEffect,
 	useLayoutEffect,
 	useRef,
 	useState,
 } from "react";
+import { useProblem } from "@/features/workflow/problem";
 import type { StudioProvider } from "@/studio-providers";
 import { ChartNoAxesCombined, Monitor, Moon, Sun } from "@/ui/icons";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/ui/select";
@@ -13,10 +15,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from "@/ui/select";
 export const ActiveProvider = createContext<StudioProvider | undefined>(
 	undefined,
 );
-/** Asks the user, if necessary, before another project is shown. False means to stay. Null
- * for a project that is not on show. */
+/** Asks the user, if necessary, before another project is shown. `current` is only set while
+ * there is work that is not finished. False means that the user stays, and "busy" that
+ * something runs, which nobody can leave. Null for a project that is not on show. */
 export const LeaveGuard = createContext<{
-	current: (() => boolean) | null;
+	current: (() => boolean | "busy") | null;
 } | null>(null);
 /** Where a project puts what the header shows about its files. */
 export const ProjectSlot = createContext<HTMLDivElement | null>(null);
@@ -151,8 +154,24 @@ export function Shell({
 	providers: readonly StudioProvider[];
 	children: ReactNode;
 }) {
-	const guard = useRef<(() => boolean) | null>(null);
+	const guard = useRef<(() => boolean | "busy") | null>(null);
 	const [active, activate] = useState(providers[0]);
+	const [refusal, refuse] = useProblem();
+	useEffect(() => {
+		if (!refusal) return;
+		const timer = setTimeout(refuse, 8000);
+		return () => clearTimeout(timer);
+	}, [refusal, refuse]);
+	function choose(provider: StudioProvider) {
+		if (provider === active) return;
+		const answer = guard.current?.() ?? true;
+		refuse(
+			answer === "busy"
+				? "A change is still running. Switch projects once it has finished."
+				: undefined,
+		);
+		if (answer === true) activate(provider);
+	}
 	const [project, setProject] = useState<HTMLDivElement | null>(null);
 	const [file, setFile] = useState<HTMLDivElement | null>(null);
 	const [edit, setEdit] = useState<HTMLDivElement | null>(null);
@@ -179,10 +198,7 @@ export function Shell({
 								type="button"
 								key={provider.label}
 								aria-current={provider === active ? "true" : undefined}
-								onClick={() => {
-									if (provider !== active && guard.current?.() !== false)
-										activate(provider);
-								}}
+								onClick={() => choose(provider)}
 							>
 								{provider.label}
 							</button>
@@ -196,6 +212,9 @@ export function Shell({
 				{active?.note && <span className="text-muted">{active.note}</span>}
 				<ThemeControl />
 			</header>
+			<div aria-live="polite" className="switch-refusal">
+				{refusal && <p key={refusal.attempt}>{refusal.text}</p>}
+			</div>
 			<main className="flex min-h-0 flex-1 flex-col">
 				<ActiveProvider.Provider value={active}>
 					<FileSlot.Provider value={file}>

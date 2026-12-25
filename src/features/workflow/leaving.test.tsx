@@ -1,5 +1,6 @@
 import type { StudioSession } from "@analytics-studio/sdk";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { EditSlot, LeaveGuard } from "@/features/shell/shell";
 import { button, card, settle } from "@/test/canvas";
@@ -51,7 +52,9 @@ const cases = [
 const cardQuestion = "Discard the unsaved card edit and switch projects?";
 const codeQuestion = "Discard unsaved changes in Code and switch projects?";
 function show(session: StudioSession) {
-	const guard: { current: (() => boolean) | null } = { current: null };
+	const guard: ComponentProps<typeof LeaveGuard.Provider>["value"] & object = {
+		current: null,
+	};
 	const confirm = vi.spyOn(window, "confirm");
 	confirm.mockClear();
 	onTestFinished(() => confirm.mockRestore());
@@ -67,7 +70,7 @@ function show(session: StudioSession) {
 		leave(answer: boolean) {
 			confirm.mockClear();
 			confirm.mockReturnValue(answer);
-			let left = true;
+			let left: boolean | "busy" = true;
 			act(() => {
 				left = guard.current?.() ?? true;
 			});
@@ -267,7 +270,7 @@ it("does not leave while an edit runs", async () => {
 	const name = screen.getByLabelText<HTMLInputElement>("Name");
 	fireEvent.change(name, { target: { value: "limit" } });
 	await act(async () => name.form?.requestSubmit());
-	expect(leave(true)).toEqual({ asked: [], left: false });
+	expect(leave(true)).toEqual({ asked: [], left: "busy" });
 	await act(async () => release());
 	await settle();
 	expect(leave(false)).toEqual({ asked: [], left: true });

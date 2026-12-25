@@ -103,7 +103,7 @@ export function Workflow({ session }: { session: StudioSession }) {
 		}
 		if (guard)
 			guard.current = () => {
-				if (running) return false;
+				if (running) return "busy";
 				if (!window.confirm(`Discard ${work} and switch projects?`))
 					return false;
 				session.discard();
