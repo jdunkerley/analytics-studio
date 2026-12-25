@@ -657,7 +657,7 @@ result for each is below. Everything not listed stays as it is.
 | 11  | Changed name and expression text commits on Enter and on blur on Bike and Structured. Enso needs Enter.   | Commit on Enter and on blur.                                                                                                                       |
 | 12  | Names and expressions dim whenever they cannot be edited. Bike shows most of them as plain text.          | Full strength while the canvas accepts no edits. They dim only while another field is open.                                                        |
 | 13  | Switching window or tab commits an open field: arguments on all, names on Bike and Structured.            | Commit nothing. The field stays open and commits on Enter or when it is left in Studio.                                                            |
-| 14  | Bike starts with Code open. Every other project starts with it closed.                                    | Start with Code closed. **Awaiting the owner. Built in slice 10 as a commit of its own, which can be dropped.**                                    |
+| 14  | Bike starts with Code open. Every other project starts with it closed.                                    | Start with Code closed. The owner approved this on 25 December 2026, after slice 10 built it.                                                      |
 | 15  | Choosing another project while something runs closes the File menu and does nothing else.                 | A short message says why, and screen readers announce it: "A change is still running. Switch projects once it has finished."                       |
 
 Row 11 in detail:
@@ -792,7 +792,7 @@ of slices 6 to 9 had left to it. The [decisions](#10-one-host) give the reasons.
   be there on return.
 - If both a card and Code are unfinished, the question names both. Before, it named only the card.
 - Agreeing also drops calls that Redo could still return, such as one that was undone before. The
-  question names only what is unfinished. **Awaiting the owner.**
+  question names only what is unfinished. The owner approved this on 25 December 2026.
 - Bike cannot be left while Code is being evaluated, or while the edit of a name or an expression
   runs, as on Enso. That takes some milliseconds.
 - On Bike the browser also warns before a reload about Code that has not run yet, as while text is
@@ -800,8 +800,8 @@ of slices 6 to 9 had left to it. The [decisions](#10-one-host) give the reasons.
 - After agreeing on Bike, folded cards are open again on return.
 - Structured keeps what the user had revealed or opened on its cards when they switch away and
   back, as Bike does. Redo can then also bring back a call that was undone before leaving.
-- On Bike, Code is closed at the start and after another project has replaced it (row 14, awaiting
-  the owner). It then stays as the user leaves it.
+- On Bike, Code is closed at the start and after another project has replaced it (row 14). It
+  then stays as the user leaves it.
 - After a file has replaced a Structured graph, the focus goes to **File** if nothing else has it.
   Before, it went to **Add source**.
 
@@ -1730,7 +1730,7 @@ Decisions made in this slice:
 - **An engine that reports no results shows "Result unavailable".** The cards used to fall back on
   the results in the steps. No project in the app relies on that.
 - **Bike still opens with Code shown and Enso without it.** The host says so with `showCode`,
-  which no capability implies. See the open question below.
+  which no capability implies. See the question below, which the owner has since answered.
 - **Leaving with a draft still depended on the host.** A project that stays loaded behind another one
   kept its draft and its open field, so Bike did not ask. [Slice 10](#10-one-host) changed that.
 - **After a refusal the focus returns to the card**, not to the control that was used, which
@@ -1747,9 +1747,9 @@ Decisions made in this slice:
   while it opens still has to release the project at once. A project that opened but cannot be shown
   is released as well, so that **Retry** can open it.
 
-Open question for the owner: should every project start with Code open, or closed? Bike opened it
-and Enso did not, as before this slice. [Slice 10](#10-one-host) builds closed, as row 14, and still
-waits for the answer.
+Question for the owner: should every project start with Code open, or closed? Bike opened it
+and Enso did not, as before this slice. [Slice 10](#10-one-host) builds closed, as row 14, which the
+owner approved on 25 December 2026.
 
 Limits:
 
@@ -1820,8 +1820,8 @@ Decisions made in this slice:
   not see it, no other project behaves that way, and a hidden draft blocks every edit on return.
 - **Agreeing discards.** `StudioSession.discard()` drops the draft and the calls, and the canvas
   starts anew, because text in a field exists only there. Calls that Redo could return go as well,
-  since a discarded edit must not come back. Whether they should is a question for the owner,
-  because the user is not told. Calls go before the draft, or a queued one would run
+  since a discarded edit must not come back. The user is not told, and the owner approved this on
+  25 December 2026. Calls go before the draft, or a queued one would run
   as soon as the draft no longer holds it back. A call that is already running goes on, and comes
   back with its reason if it is refused. Studio never gets there, because it does not leave while
   something runs. Rejected: closing the session and opening another,
@@ -1939,15 +1939,16 @@ Decisions made in this slice:
 - **An empty project in place of one that cannot be read can be used, and is not saved.** Structured
   worked like this, and without it a user who has no other file would be stuck. A sample is still
   not shown, because it could be taken for the lost work. The host decides this from the graph, so
-  no flag says which project it is. **Awaiting the owner**, because Structured could also offer
-  **New Project** and hide the canvas until then, as Bike does. Built as on `main`, and as both
-  reviewers recommend.
+  no flag says which project it is. Structured could also offer **New Project** and hide the canvas
+  until then, as Bike does. Built as on `main`, as both reviewers recommend, and approved by the
+  owner on 25 December 2026.
 - **Bike holds back Open and New while a value is refused**, as Structured did on `main`. Built as
-  both reviewers recommend, **awaiting the owner**.
+  both reviewers recommend, and approved by the owner on 25 December 2026.
 - **Structured has no New Project**, as before. `files.create` is optional.
 - **Warnings about saving stand above the canvas**, where Structured had them. Bike's lay over the
   canvas and were cut off in a narrow window, which the screenshots of this slice showed. The header
-  has no slot for projects any more. Built as both reviewers recommend, **awaiting the owner**.
+  has no slot for projects any more. Built as both reviewers recommend, and approved by the owner
+  on 25 December 2026.
 - **`LeaveGuard` says what is unfinished.** It is set exactly while leaving would ask or be
   refused, and it tells `ProjectBar` whether a change runs, a field is open or another edit is not
   confirmed. The bar follows it while its dialog is open and needs no other signal from the canvas. Rejected: asking the
@@ -2071,6 +2072,10 @@ Decisions made in this slice:
 - **The example in the SDK README is a backend that the tests run** (`src/test/number-session.ts`). It passes
   the contract suite and is used on the real canvas, so the walk-through cannot go out of date without a
   test failing.
+- **An approval of reused names counts each rename once.** `approves` in `sdk/src/source-session.ts`
+  compared the approved list with the one shown by length and by membership. If two steps shared a
+  name, one approved rename could stand for two, and a mapping that the user had not seen could be
+  applied. No backend in the repository produces such names. The review of slice 9 found it.
 
 What the user sees, beyond the table of [visible differences](#visible-differences):
 
@@ -2309,15 +2314,16 @@ Recorded in a slice, and no longer true:
 By design, and not to be followed up: Bike cannot move its filter. Structured has no expressions, Code or results, and
 applies every edit at once, so it never shows a stale result or a refused switch.
 
-Questions that still wait for the owner:
+No question waits for the owner. On 25 December 2026 the owner approved, as built, the seven
+behaviours that slices 8, 10 and 11 had built ahead of an answer:
 
-- Does an inserted step take the focus?
-- Should the focus go to **Add source** after a bypass on Bike?
-- Does every project start with Code closed (row 14)?
-- May agreeing to leave drop calls that Redo could still return?
-- May the empty project in place of an unreadable Structured graph be used without being saved?
-- Should Bike hold back **Open Project** and **New Project** while a value is refused?
-- Do warnings about saving stay above the canvas?
+- An inserted step takes the focus.
+- The focus goes to **Add source** after a bypass on Bike.
+- Every project starts with Code closed (row 14).
+- Agreeing to leave drops calls that Redo could still return.
+- The empty project in place of an unreadable Structured graph can be used without being saved.
+- Bike holds back **Open Project** and **New Project** while a value is refused.
+- Warnings about saving stand above the canvas.
 
 ## Risks
 

@@ -20,13 +20,20 @@ function results(engine: WorkflowSession): GraphResults | undefined {
 }
 
 /** Whether the user approved exactly these renames, in any order. */
-function approves(approved: readonly Rename[], renames: readonly Rename[]) {
-	return (
-		approved.length === renames.length &&
-		renames.every(({ from, to }) =>
-			approved.some((pair) => pair.from === from && pair.to === to),
-		)
-	);
+export function approves(
+	approved: readonly Rename[],
+	renames: readonly Rename[],
+) {
+	if (approved.length !== renames.length) return false;
+	// Each approved pair counts once: two steps may share a name, so the same
+	// pair can appear twice.
+	const left = [...approved];
+	return renames.every(({ from, to }) => {
+		const at = left.findIndex((pair) => pair.from === from && pair.to === to);
+		if (at < 0) return false;
+		left.splice(at, 1);
+		return true;
+	});
 }
 
 /** Present a source-backed engine as a session. It also follows edits made directly on the engine. */
