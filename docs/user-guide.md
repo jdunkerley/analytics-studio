@@ -196,7 +196,8 @@ The browser keeps one current workflow in local storage on this origin.
 It includes code, literals, comments and bindings. It excludes external
 rows, results and undo history. Return to **Filtered bike trips** after
 reload to resume. Reconnect external data when prompted. **Download stored workflow**
-exports the local file unchanged before you reconnect or replace it. If storage fails
+exports the local file unchanged before you reconnect or replace it. Its name ends in
+`-stored`, so that you can tell it from a project that you export. If storage fails
 or another tab changes the stored project, export a copy before leaving.
 
 If storage was unavailable when you opened Studio, a warning says so. Once it returns, your
@@ -206,7 +207,8 @@ file, which replaces the saved project. **Download stored workflow** in the same
 keeps a copy of it first.
 
 **Open Project** and **New Project** replace the project on show and clear its undo
-history. Finish or discard a card edit first. The same holds for a structured graph,
+history. Finish or discard a card edit or a Code draft first. If a change is still running,
+the dialog waits for it and says when it has finished. The same holds for a structured graph,
 which is saved apart from the Bike project.
 
 Use **Export project** in the **File** menu for a portable JSON download.

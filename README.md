@@ -24,15 +24,15 @@ connection to a local Enso engine.
 
 ### Where it stands
 
-| Area                | Today                                                                                                                                                 |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Graph               | Add, connect, swap, insert, bypass, move, delete and rename with undo. Each backend offers a subset. Automatic layout.                                |
-| Code                | CodeMirror editor linked to the graph. Live for the Bike example, and for Enso when trusted editing is on.                                            |
-| Chat, data explorer | Not started.                                                                                                                                          |
-| Evaluation          | Every committed edit evaluates. No pause, progress, cancel or output control yet.                                                                     |
-| Widgets             | Boolean, integer, float, string, date, time, datetime, choices and connections. Which ones appear depends on the backend. File and array are missing. |
-| Visualisations      | Table preview with a column profile, and scalar values.                                                                                               |
-| Engines             | DuckDB-Wasm in the browser, a structured graph with no execution, and a local Enso engine.                                                            |
+| Area                | Today                                                                                                                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Graph               | Add, connect, swap, insert, bypass, move, delete and rename with undo. Each backend offers a subset. Automatic layout.                                                                |
+| Code                | CodeMirror editor linked to the graph. Live for the Bike example, and for Enso when trusted editing is on.                                                                            |
+| Chat, data explorer | Not started.                                                                                                                                                                          |
+| Evaluation          | Every committed edit evaluates. No pause, progress, cancel or output control yet.                                                                                                     |
+| Widgets             | Boolean, integer, float, string, date, time, datetime, choices and connections. Which ones appear depends on the backend. File and array are missing.                                 |
+| Visualisations      | Table preview with a column profile, and scalar values.                                                                                                                               |
+| Engines             | DuckDB-Wasm in the browser, a structured graph with no execution, and a local Enso engine. Each one reaches the interface as the same kind of session, checked by one contract suite. |
 
 [Architecture](docs/architecture.md) explains the structure, the
 decisions behind it and the gaps against each goal.
@@ -98,26 +98,36 @@ security model, session limits and cleanup.
 
 ## Project structure
 
-| Location                                           | Responsibility                                                                          |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| [sdk](sdk/README.md)                               | Framework-independent contracts for graphs, edits, discovery, results and sessions.     |
-| [src/features/shell](src/features/shell)           | Header, File and Edit menus, theme and project selection.                               |
-| [src/features/workflow](src/features/workflow)     | Canvas, cards, wires, component browser, argument widgets, Code and Inspector.          |
-| [src/components](src/components), [src/ui](src/ui) | Shared views and Base UI controls. [styles.css](src/styles.css) holds the theme tokens. |
-| [src/bike-\*.ts](src/bike-session.ts)              | The Bike adapter. Source grammar, edit planner, DuckDB queries and project files.       |
-| [src/structured-files.ts](src/structured-files.ts) | Opens, saves and exports a structured graph.                                            |
-| [src/studio-providers.ts](src/studio-providers.ts) | The entries of the File menu. Each one opens a session.                                 |
-| [src/projects.ts](src/projects.ts)                 | Browser client for a remote engine.                                                     |
-| [server/enso](server/enso)                         | Enso adapter. Runs inside the Vite development and preview servers.                     |
-| [src/routes](src/routes)                           | TanStack file routes. Commit `src/routeTree.gen.ts` with route changes.                 |
-| [e2e](e2e)                                         | Playwright tests against the production bundle.                                         |
-| [experiments](experiments)                         | The editor, graph and runtime comparisons behind the first build.                       |
-| [docs](docs/README.md)                             | Architecture, protocol, guides and design specs.                                        |
+| Location                                                                       | Responsibility                                                                                                            |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| [sdk](sdk/README.md)                                                           | Framework-independent contracts for graphs, edits, discovery, results and sessions, and the suite that checks an adapter. |
+| [src/features/shell](src/features/shell)                                       | Header, File and Edit menus, theme and project selection.                                                                 |
+| [src/features/workflow](src/features/workflow)                                 | Canvas, cards, wires, component browser, argument widgets, Code and Inspector.                                            |
+| [src/components](src/components), [src/ui](src/ui)                             | Shared views and Base UI controls. [styles.css](src/styles.css) holds the theme tokens.                                   |
+| [src/bike-\*.ts](src/bike-session.ts)                                          | The Bike adapter. Source grammar, edit planner, DuckDB queries and project files.                                         |
+| [src/structured-files.ts](src/structured-files.ts)                             | Opens, saves and exports a structured graph.                                                                              |
+| [src/studio-providers.ts](src/studio-providers.ts)                             | The entries of the File menu. Each one opens a session.                                                                   |
+| [src/projects.ts](src/projects.ts), [src/enso-session.ts](src/enso-session.ts) | Browser client for a remote engine, and the session that presents it.                                                     |
+| [server/enso](server/enso)                                                     | Enso adapter. Runs inside the Vite development and preview servers.                                                       |
+| [src/routes](src/routes)                                                       | TanStack file routes. Commit `src/routeTree.gen.ts` with route changes.                                                   |
+| [e2e](e2e)                                                                     | Playwright tests against the production bundle.                                                                           |
+| [experiments](experiments)                                                     | The editor, graph and runtime comparisons behind the first build.                                                         |
+| [docs](docs/README.md)                                                         | Architecture, protocol, guides and design specs.                                                                          |
 
 The app and SDK share workspace tooling and disable registry publishing.
 The SDK exports TypeScript source for the app build.
-[Architecture](docs/architecture.md#add-a-backend-or-a-screen) explains
-how to add a backend or a screen.
+
+## Add a backend
+
+The canvas, cards, menus, Code and project dialogs are the same for every
+engine. They work on one interface, `StudioSession`, and show what its
+capabilities allow. To add an engine, implement `SessionCore` in an adapter,
+run the contract suite on it and register a provider in
+[src/studio-providers.ts](src/studio-providers.ts).
+[How to add a backend](sdk/README.md#how-to-add-a-backend) goes through each
+step with a complete example, and
+[Architecture](docs/architecture.md#add-a-backend-or-a-screen) shows where
+it fits.
 
 ## Documentation
 

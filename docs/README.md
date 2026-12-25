@@ -1,12 +1,12 @@
 # Documentation
 
-| Page                                 | Contents                                                              |
-| ------------------------------------ | --------------------------------------------------------------------- |
-| [Architecture](architecture.md)      | Goals, layers, contracts, decisions and known gaps.                   |
-| [Studio HTTP protocol](protocol.md)  | The wire format between the browser and a remote engine.              |
-| [SDK](../sdk/README.md)              | Graph snapshots, edits, discovery, results and the structured graph.  |
-| [User guide](user-guide.md)          | Walkthroughs for the built-in examples.                               |
-| [Local Enso projects](enso-local.md) | Setup, trusted editing and session behaviour for a local Enso engine. |
+| Page                                 | Contents                                                                                                 |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| [Architecture](architecture.md)      | Goals, layers, contracts, decisions and known gaps.                                                      |
+| [Studio HTTP protocol](protocol.md)  | The wire format between the browser and a remote engine.                                                 |
+| [SDK](../sdk/README.md)              | The session interface, how to add a backend, and the reference for graphs, edits, discovery and results. |
+| [User guide](user-guide.md)          | Walkthroughs for the built-in examples.                                                                  |
+| [Local Enso projects](enso-local.md) | Setup, trusted editing and session behaviour for a local Enso engine.                                    |
 
 ## Design specs
 
@@ -21,9 +21,9 @@ table says so.
 | 2026-12-21 | [Shared Enso editing](superpowers/specs/2026-12-21-shared-enso-editing-design.md)         | Delivered. Its explicit Apply and Discard for Code were replaced by Live Enso Code.                                                                     |
 | 2026-12-21 | [Live Enso Code](superpowers/specs/2026-12-21-live-enso-code-design.md)                   | Delivered.                                                                                                                                              |
 | 2026-12-21 | [Enso function inputs](superpowers/specs/2026-12-21-enso-function-inputs-design.md)       | Delivered. Its setup form was replaced by Inline argument widgets.                                                                                      |
-| 2026-12-21 | [Inline argument widgets](superpowers/specs/2026-12-21-inline-argument-widgets-design.md) | Mostly delivered. Shared components still branch on the session shape. Password binding is unavailable.                                                 |
+| 2026-12-21 | [Inline argument widgets](superpowers/specs/2026-12-21-inline-argument-widgets-design.md) | Mostly delivered. Its one canvas contract came with One session interface. Password binding is unavailable.                                             |
 | 2026-12-21 | [Theme dropdown](superpowers/specs/2026-12-21-theme-dropdown-design.md)                   | Delivered.                                                                                                                                              |
-| 2026-12-23 | [One session interface](superpowers/specs/2026-12-23-studio-session-design.md)            | Approved. Being delivered in slices under #82.                                                                                                          |
+| 2026-12-23 | [One session interface](superpowers/specs/2026-12-23-studio-session-design.md)            | Delivered in twelve slices under #82. It ends with the evidence and with what is left.                                                                  |
 
 ## Experiments
 
