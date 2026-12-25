@@ -44,6 +44,27 @@ const backends = new Set(["bike", "enso", "structured", "duckdb"]);
 /** What a step has says something about its card, and not about the session. */
 const ofSteps = new Set(["member", "result"]);
 const session = /^(session|core|engine|backend|adapter)$/i;
+/** `in` may ask what the browser offers. Any other object can hold a session under another
+ * name, which the text alone does not show, so `in` is refused for all of them. */
+const platform = new Set([
+	"window",
+	"document",
+	"navigator",
+	"event",
+	"nativeEvent",
+]);
+/** Functions of `Object` and `Reflect` that tell what an object has or is. */
+const questions = new Set([
+	"entries",
+	"getOwnPropertyDescriptor",
+	"getOwnPropertyDescriptors",
+	"getOwnPropertyNames",
+	"get",
+	"getPrototypeOf",
+	"has",
+	"keys",
+	"values",
+]);
 
 type Syntax = { type: string; start: number; end: number } & Record<
 	string,
@@ -60,14 +81,15 @@ function nameOf(value: unknown): string {
 	if (value.type === "ParenthesizedExpression") return nameOf(value.expression);
 	return text(value.name) || text(value.value);
 }
-/** Whether a word of this text, or a part of a name such as `isBike`, belongs to a backend. */
+/** Whether a word of this text, or a part of a name such as `isBike`, belongs to a backend.
+ * Two parts can make one word, as in `useDuckDB`. */
 function namesBackend(words: string, projects: readonly string[]) {
 	// A function of the platform.
 	const known = words.replaceAll("structuredClone", "");
-	const parts = [
-		...(known.match(/[A-Za-z]+/g) ?? []),
-		...(known.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+/g) ?? []),
-	];
+	const parts = (known.match(/[A-Za-z]+/g) ?? []).flatMap((word) => {
+		const split = word.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+/g) ?? [];
+		return [word, ...split, ...split.map((part, i) => part + split[i + 1])];
+	});
 	return (
 		parts.some((part) => backends.has(part.toLowerCase())) ||
 		projects.some((name) => ` ${known.trim()} `.includes(` ${name} `))
@@ -92,13 +114,19 @@ function offences(
 			return report(node, "imports a path that is not written out");
 		const path = nameOf(from);
 		if (
+			// A path that climbs out of an allowed folder can lead anywhere.
+			path.split("/").includes("..") ||
 			!imports.some((allowed) =>
 				allowed.endsWith("/") ? path.startsWith(allowed) : path === allowed,
 			)
 		)
 			report(node, `imports ${path}`);
 		// Its types describe any provider. Its values name them.
-		if (path === "@/studio-providers" && node.importKind !== "type")
+		const names = Array.isArray(node.specifiers) ? node.specifiers : [];
+		const types =
+			node.importKind === "type" ||
+			(names.length > 0 && names.every((s) => s.importKind === "type"));
+		if (path === "@/studio-providers" && !types)
 			report(node, "imports the providers");
 	}
 	function check(node: Syntax) {
@@ -106,6 +134,7 @@ function offences(
 			case "BinaryExpression":
 				if (
 					node.operator === "in" &&
+					!platform.has(nameOf(node.right)) &&
 					!(ofSteps.has(nameOf(node.left)) && nameOf(node.right) === "step")
 				)
 					report(node, "tests for a property");
@@ -116,11 +145,13 @@ function offences(
 				break;
 			case "CallExpression": {
 				// `Object.keys` of anything else is fine.
-				const lists = ["Object", "Reflect"].includes(
-					isSyntax(node.callee) ? nameOf(node.callee.object) : "",
-				);
+				const { callee } = node;
+				const asks =
+					isSyntax(callee) &&
+					["Object", "Reflect"].includes(nameOf(callee.object)) &&
+					questions.has(nameOf(callee.property));
 				const [first] = Array.isArray(node.arguments) ? node.arguments : [];
-				if (lists && session.test(nameOf(first)))
+				if (asks && session.test(nameOf(first)))
 					report(node, "tests for a property");
 				break;
 			}
@@ -243,12 +274,20 @@ it.each([
 	['export * from "@/python-files";', "imports @/python-files"],
 	['type A = import("@/python-files").A;', "imports @/python-files"],
 	['import { Engine } from "some-engine";', "imports some-engine"],
+	['import { A } from "./../../python-session";', "imports ./../../python"],
+	['import { A } from "@/ui/../python-session";', "imports @/ui/../python"],
+	['import { A } from "@/features/../python-session";', "imports @/features/"],
+	['import { type A, b } from "@/studio-providers";', "the providers"],
 	["const a = import(path);", "imports a path that is not written out"],
 	['import { studioProviders } from "@/studio-providers";', "the providers"],
 	['const a = label === "Structured graph";', "names a backend"],
 	["const a = `On Enso`;", "names a backend"],
 	["const a = provider.isBike;", "names a backend"],
 	["const a = env.ENSO_BIN;", "names a backend"],
+	["const a = provider.isDuckDB;", "names a backend"],
+	["const a = useDuckDBWorker();", "names a backend"],
+	["const a = Object.getPrototypeOf(session);", "tests for a property"],
+	['const a = "editor" in props;', "tests for a property"],
 	["const a = <p>Starting DuckDB</p>;", "names a backend"],
 	["const a = /enso/i.test(provider.label);", "names a backend"],
 ])("notices %s", (line, reason) => {
@@ -275,6 +314,11 @@ it.each([
 	"const sensor = 1;",
 	'const a = "unstructured";',
 	"const a = Object.keys(values);",
+	"const a = Object.assign(session, { name });",
+	'const a = "touches" in event;',
+	'const a = "ResizeObserver" in window;',
+	'import { type StudioProvider } from "@/studio-providers";',
+	"const a = duckDuckGo;",
 	"const a = Object.values(edits).some(Boolean);",
 	"class A { constructor() {} }",
 ])("accepts %s", (line) => {

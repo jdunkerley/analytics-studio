@@ -41,6 +41,23 @@ editingContract("Numbers", () => fixture(numberSession("numbers")));
 editingContract("Numbers in Studio", () =>
 	fixture(createStudioSession(numberSession("numbers"))),
 );
+// The suite cannot choose a value itself, so the fixture supplies the edit.
+editingContract("Numbers without a default", () => {
+	const session = numberSession("numbers");
+	const { edit, ...rest } = fixture({
+		...session,
+		async discover(request) {
+			const found = await session.discover(request);
+			return found.kind === "components"
+				? {
+						...found,
+						components: found.components.map((c) => ({ ...c, defaults: [""] })),
+					}
+				: found;
+		},
+	});
+	return { ...rest, edit, create: edit };
+});
 
 const press = (name: string) =>
 	act(async () => {

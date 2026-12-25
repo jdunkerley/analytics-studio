@@ -223,6 +223,9 @@ export interface EditingFixture {
 	refused(): GraphEdit;
 	/** A new edit with several commands. Omit if the backend takes one at a time. */
 	batch?(): GraphEdit;
+	/** A new edit with one `create` command. Supply it if every component needs a value from
+	 * the user. Otherwise the suite finds a component that needs none. */
+	create?(): GraphEdit;
 	/** Pause the next write until it is released or its evaluation fails. Omit if
 	 * the backend applies every edit at once. */
 	hold?(): { release(): void; fail(): void };
@@ -413,22 +416,33 @@ function named(command: GraphCommand): readonly string[] {
 			return [command.nodeId];
 	}
 }
-/** Commit an edit, and check that its answer names what it created and changed. */
-async function commitNamed(session: SessionCore, edit: GraphEdit) {
-	const ids = () => session.read().graph.nodes.map((n) => n.id);
-	const before = ids();
+/** Commit an edit, and check that its answer names the nodes that it created and removed, and
+ * those that its commands name and that it changed. An adapter may name others that changed
+ * with them. Exported for the suite's own tests. */
+export async function commitNamed(session: SessionCore, edit: GraphEdit) {
+	const read = () =>
+		new Map(
+			session.read().graph.nodes.map((n) => [n.id, JSON.stringify(n)] as const),
+		);
+	const before = read();
 	const result = await session.commit(edit);
 	if (result.status !== "committed") throw Error(JSON.stringify(result));
-	const after = ids();
-	const created = after.filter((id) => !before.includes(id));
+	const after = read();
+	const created = [...after.keys()].filter((id) => !before.has(id));
+	const removed = [...before.keys()].filter((id) => !after.has(id));
+	const changed = edit.commands
+		.flatMap(named)
+		.filter((id) => before.get(id) !== after.get(id));
 	expect(result.affected).toEqual(
-		expect.arrayContaining([...edit.commands.flatMap(named), ...created]),
+		expect.arrayContaining([...created, ...removed, ...changed]),
 	);
-	for (const id of result.affected) expect([...before, ...after]).toContain(id);
+	for (const id of result.affected)
+		expect([...before.keys(), ...after.keys()]).toContain(id);
 	return { affected: result.affected, created };
 }
-/** A component that can be added now without a value from the user. */
-async function complete(session: SessionCore) {
+/** A component that can be added now without a value from the user, if there is one. Exported
+ * for the suite's own tests. */
+export async function complete(session: SessionCore) {
 	const { graphId, revision, nodes } = session.read().graph;
 	for (const context of [
 		{ kind: "source" } as const,
@@ -451,7 +465,6 @@ async function complete(session: SessionCore) {
 			return { component, name, values };
 		}
 	}
-	throw Error("Expected a component that needs no value.");
 }
 
 /** Rules for every session that accepts graph edits. Each call opens a new one. */
@@ -482,32 +495,42 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		if (batch) await commitNamed(session, batch());
 	});
 	it(`${name}: names a node that it creates first, so that a call finds its card`, async (test) => {
-		const { session } = await open();
+		const { session, create } = await open();
 		const { createSource, append } = session.read().capabilities;
 		if (createSource !== true && append !== true)
 			return test.skip("This backend creates no cards.");
-		const { component, name: nodeName, values } = await complete(session);
 		const { graphId, revision } = session.read().graph;
-		const { affected, created } = await commitNamed(session, {
-			graphId,
-			baseRevision: revision,
-			commands: [
-				{
-					kind: "create",
-					operationId: component.key,
-					producer: component.producer,
-					name: nodeName,
-					values,
-				},
-			],
-		});
+		const found = create ? undefined : await complete(session);
+		const edit =
+			create?.() ??
+			(found && {
+				graphId,
+				baseRevision: revision,
+				commands: [
+					{
+						kind: "create" as const,
+						operationId: found.component.key,
+						producer: found.component.producer,
+						name: found.name,
+						values: found.values,
+					},
+				],
+			});
+		if (!edit)
+			return test.skip(
+				"Every component needs a value. Supply `create` to check this.",
+			);
+		expect(edit.commands.map((c) => c.kind)).toEqual(["create"]);
+		const { affected, created } = await commitNamed(session, edit);
 		expect(created).toHaveLength(1);
 		expect(affected[0]).toBe(created[0]);
-		// What the canvas does with it.
 		await session.undo();
+		// What the canvas does with it. A call that needs a value would only wait.
 		const studio = createStudioSession(session);
 		onTestFinished(() => studio.close());
-		const id = await studio.calls.start((await complete(studio)).component);
+		const next = await complete(studio);
+		if (!next) return;
+		const id = await studio.calls.start(next.component);
 		const { graph, calls } = studio.read();
 		expect(graph.nodes.map((n) => n.id)).toContain(id);
 		expect([...calls.created.keys()]).toEqual([id]);

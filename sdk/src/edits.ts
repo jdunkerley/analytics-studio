@@ -71,9 +71,11 @@ export interface GraphEdit {
 
 export interface EditSummary {
 	readonly description: string;
-	/** The nodes that a committed edit created, changed or removed. A `create` names its new
-	 * node first, which is how a call finds the card that replaces it. A preview may leave
-	 * out a node that has no ID yet. Undo, redo and Code leave this empty. */
+	/** The nodes that a committed edit created and removed, and those that its commands name
+	 * and that it changed. Others that changed with them may be here too. An edit with a single
+	 * `create` names the new node first, because a call finds the card that replaces it that
+	 * way. In any other edit the order says nothing. A preview may leave out a node that has no
+	 * ID yet. Undo, redo and Code leave this empty. */
 	readonly affected: readonly string[];
 }
 
