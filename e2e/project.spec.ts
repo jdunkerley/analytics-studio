@@ -268,6 +268,45 @@ test("a competing tab cannot overwrite a project during replacement", async ({
 	).toBe(false);
 	await other.close();
 });
+test("shows a warning about saving in full at any width, without covering the canvas", async ({
+	page: p,
+}) => {
+	await start(p);
+	await openExample(p, "structured");
+	await button(p, "Add source").click();
+	await button(p, "Table").click();
+	await p.evaluate(() =>
+		navigator.locks.request("studio.structured", () => {
+			localStorage.setItem("studio.structured", "newer work");
+			localStorage.setItem("studio.current", "newer work");
+		}),
+	);
+	for (const [example, card] of [
+		["structured", "table"],
+		["filter", "minimum"],
+	] as const) {
+		await openExample(p, example);
+		await button(p, `Rename ${card}`).click();
+		await p.getByLabel("Name", { exact: true }).fill("renamed");
+		await p.keyboard.press("Enter");
+		const warning = p
+			.getByText(/Project changed in another tab/)
+			.filter({ visible: true });
+		await expect(warning).toBeVisible();
+		for (const width of [390, 1280]) {
+			await p.setViewportSize({ width, height: 780 });
+			await expect
+				.poll(async () => {
+					const box = await warning.boundingBox();
+					const canvas = await p.locator(".canvas:visible").boundingBox();
+					if (!box || !canvas) return "hidden";
+					if (box.x < 0 || box.x + box.width > width) return "cut off";
+					return box.y + box.height > canvas.y ? "covers the canvas" : "clear";
+				})
+				.toBe("clear");
+		}
+	}
+});
 test("opens what an earlier Studio saved in the browser and exported", async ({
 	page: p,
 }) => {

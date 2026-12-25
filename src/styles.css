@@ -131,8 +131,7 @@ body {
 	padding: 18px 3.8vw 8px;
 }
 .studio-heading,
-.history-tools,
-.project-bar {
+.history-tools {
 	display: flex;
 	align-items: center;
 	gap: 9px;
@@ -246,10 +245,6 @@ body {
 }
 .history-tools {
 	right: calc(3.8vw + 42px);
-}
-.project-bar {
-	position: relative;
-	z-index: 40;
 }
 .studio-menu {
 	position: relative;
@@ -637,15 +632,6 @@ dialog :is(input, select),
 	border-radius: 9px;
 	box-shadow: 0 6px 24px var(--shadow-color);
 	font-size: 13px;
-}
-.project-bar > [role="alert"] {
-	position: absolute;
-	top: 40px;
-	left: 0;
-	width: min(400px, 80vw);
-	padding: 5px 12px;
-	border-radius: 8px;
-	font-size: 12px;
 }
 .inspector {
 	width: 28%;

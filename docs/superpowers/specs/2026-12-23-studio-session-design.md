@@ -806,8 +806,8 @@ On Structured:
   once. It now also waits for an open name to be finished, as on Bike.
 - **Open Project** comes before **Export project** in the menu, and is no longer disabled while a
   card edit is unfinished. The dialog says what to finish first.
-- The warnings about saving are in the header, in the words that Bike uses. The one about a graph
-  that cannot be read stays above the canvas, in the words of the shared host.
+- The warnings about saving and about a graph that cannot be read have the words of the shared bar
+  and host. They stay above the canvas.
 - The text that cannot be read can be downloaded as it is.
 - After a file with an empty graph, the focus is on **Add source**, as on Bike.
 
@@ -821,6 +821,9 @@ On Bike:
 - Opening a file says that it clears the undo history.
 - After a project has been replaced, the focus goes to **File** if nothing else has it. Before,
   nothing had it.
+
+- The warnings about saving are above the canvas, like every other message of the host. Before, they
+  lay over it, and a narrow window cut them off.
 
 On every project:
 
@@ -1914,6 +1917,9 @@ Decisions made in this slice:
   no flag says which project it is. **Awaiting the owner**, because Structured could also offer
   **New Project** and hide the canvas until then, as Bike does.
 - **Structured has no New Project**, as before. `files.create` is optional.
+- **Warnings about saving stand above the canvas**, where Structured had them. Bike's lay over the
+  canvas and were cut off in a narrow window, which the screenshots of this slice showed. The header
+  has no slot for projects any more.
 - **`LeaveGuard.current` says whether work is unfinished.** It is set exactly while leaving would
   ask or be refused, so `ProjectBar` needs no other signal from the canvas. Rejected: asking the
   question about leaving here too. The user has just been told that the project is replaced, and

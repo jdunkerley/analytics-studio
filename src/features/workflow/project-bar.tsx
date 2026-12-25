@@ -12,12 +12,7 @@ import {
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
-import {
-	FileSlot,
-	focusMenu,
-	LeaveGuard,
-	ProjectSlot,
-} from "@/features/shell/shell";
+import { FileSlot, focusMenu, LeaveGuard } from "@/features/shell/shell";
 import { projectLimit } from "@/import-table";
 import { ImportTable } from "./import-table";
 import type { OpenProject } from "./open-project";
@@ -72,22 +67,15 @@ export function ProjectBar({
 	/** Show another project in its place, and close this one. */
 	replace: (next: StudioSession) => void;
 }) {
-	const header = useContext(ProjectSlot);
-	const shown = !!useContext(FileSlot);
 	const { files } = project.session;
 	return (
-		files &&
-		header &&
-		createPortal(
-			<div hidden={!shown}>
-				<Bar
-					key={project.replaced}
-					{...project}
-					files={files}
-					replace={replace}
-				/>
-			</div>,
-			header,
+		files && (
+			<Bar
+				key={project.replaced}
+				{...project}
+				files={files}
+				replace={replace}
+			/>
 		)
 	);
 }
@@ -291,8 +279,12 @@ function Bar({
 	const primary =
 		"rounded-md bg-brand px-4 py-2 font-medium text-white cursor-pointer disabled:opacity-50";
 	return (
-		<div className="project-bar flex items-center gap-2 text-sm">
-			{storageError && <span role="alert">{storageError}</span>}
+		<div className="project-bar">
+			{storageError && (
+				<p role="alert" className="px-5 py-2">
+					{storageError}
+				</p>
+			)}
 			{menu &&
 				createPortal(
 					<>

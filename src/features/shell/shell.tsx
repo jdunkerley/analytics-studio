@@ -21,8 +21,6 @@ export const ActiveProvider = createContext<StudioProvider | undefined>(
 export const LeaveGuard = createContext<{
 	current: (() => boolean | "busy") | null;
 } | null>(null);
-/** Where a project puts what the header shows about its files. */
-export const ProjectSlot = createContext<HTMLDivElement | null>(null);
 /** Where the project puts its entries of the File menu. Null while another one covers it. */
 export const FileSlot = createContext<HTMLDivElement | null>(null);
 /** Where the project puts its entries of the Edit menu. Null while it has no place there,
@@ -172,7 +170,6 @@ export function Shell({
 		);
 		if (answer === true) activate(provider);
 	}
-	const [project, setProject] = useState<HTMLDivElement | null>(null);
 	const [file, setFile] = useState<HTMLDivElement | null>(null);
 	const [edit, setEdit] = useState<HTMLDivElement | null>(null);
 	return (
@@ -208,7 +205,6 @@ export function Shell({
 				<Menu name="Edit">
 					<div ref={setEdit} />
 				</Menu>
-				<div className="contents" ref={setProject} />
 				{active?.note && <span className="text-muted">{active.note}</span>}
 				<ThemeControl />
 			</header>
@@ -219,11 +215,9 @@ export function Shell({
 				<ActiveProvider.Provider value={active}>
 					<FileSlot.Provider value={file}>
 						<EditSlot.Provider value={edit}>
-							<ProjectSlot.Provider value={project}>
-								<LeaveGuard.Provider value={guard}>
-									{children}
-								</LeaveGuard.Provider>
-							</ProjectSlot.Provider>
+							<LeaveGuard.Provider value={guard}>
+								{children}
+							</LeaveGuard.Provider>
 						</EditSlot.Provider>
 					</FileSlot.Provider>
 				</ActiveProvider.Provider>
