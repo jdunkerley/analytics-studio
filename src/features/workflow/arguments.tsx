@@ -780,7 +780,7 @@ function useNextFocus(
 	const tabbed = useRef(false);
 	const [next, setNext] = useState<{
 		readonly control: HTMLElement;
-		readonly input?: string;
+		readonly argument?: string;
 		readonly byTab: boolean;
 	}>();
 	useLayoutEffect(() => {
@@ -799,12 +799,13 @@ function useNextFocus(
 			if (!target.isConnected) {
 				// The edit can replace the controls of an argument, or load its choices again.
 				if (loading) return;
-				// Its place can belong to another argument by now, so look for it by name.
+				// Its place can belong to another argument by now, and its port can have another
+				// id, so look for it by label.
 				const label = target.getAttribute("aria-label");
 				const row = [
-					...(pane.current?.querySelectorAll<HTMLElement>("[data-input]") ??
+					...(pane.current?.querySelectorAll<HTMLElement>("[data-argument]") ??
 						[]),
-				].find((r) => r.dataset.input === next.input);
+				].find((r) => r.dataset.argument === next.argument);
 				const controls = [
 					...(row?.querySelectorAll<HTMLElement>(
 						":is(select,input,button):enabled",
@@ -830,10 +831,12 @@ function useNextFocus(
 			const byTab = tabbed.current;
 			tabbed.current = false;
 			if (!(control instanceof HTMLElement)) return;
-			const row = control.closest<HTMLElement>("[data-input]");
+			const row = control.closest<HTMLElement>("[data-argument]");
 			setNext({
 				control,
-				input: pane.current?.contains(row) ? row?.dataset.input : undefined,
+				argument: pane.current?.contains(row)
+					? row?.dataset.argument
+					: undefined,
 				byTab,
 			});
 		},
@@ -1063,6 +1066,7 @@ export function CardArguments({ id }: { id: string }) {
 						data-index={i}
 						data-live={labels?.size || undefined}
 						data-input={a.portId ?? a.label}
+						data-argument={a.label}
 						data-anchor={!c.existing ? a.label : undefined}
 						className="flex flex-wrap items-center gap-1 max-w-full"
 					>

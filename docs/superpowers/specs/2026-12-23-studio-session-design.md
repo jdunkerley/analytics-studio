@@ -2277,7 +2277,7 @@ Fixed since, in #99:
   that Tab, Shift+Tab or a click went to, on any card, and gives it the focus once the edit has ended,
   also after a refusal. It does not if something else has the focus or the user has clicked since.
   Keys that are pressed while the edit runs still go nowhere. Interaction 19 checks it on every project.
-  If the edit replaced the control, it is found again by the name of its argument, on the same card only.
+  If the edit replaced the control, it is found again by the label of its argument, on the same card only.
   A field that is clicked can come back with a selection that it had before. It was checked in Chromium,
   and on Enso with the test double only.
 
