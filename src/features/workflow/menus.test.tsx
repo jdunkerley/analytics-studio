@@ -14,7 +14,7 @@ import {
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LeaveGuard } from "@/features/shell/shell";
-import { button, Canvas, card, settle, stubDialogs } from "@/test/canvas";
+import { button, Canvas, card, gate, settle, stubDialogs } from "@/test/canvas";
 import { openBike, openEnso, openStructured } from "@/test/real-sessions";
 
 import { Workflow } from "./workflow";
@@ -290,6 +290,11 @@ describe.each(cases)(
 				expect(document.querySelector(".step-actions")).toBeNull();
 				await refuse();
 				expect(canvasAlert().textContent).toBe("Not now.");
+				await settle();
+				// Only a user who has gone nowhere else is taken back to the card.
+				expect(document.activeElement).toBe(
+					how === "a click elsewhere" ? button("Elsewhere") : card(fixed),
+				);
 				// The next edit starts without it.
 				await openMenu(fixed);
 				expect(menu().querySelector("[role=alert]")).toBeNull();
@@ -334,6 +339,77 @@ describe.each(cases)(
 			await refuse();
 			expect(canvasAlert().textContent).toBe("Not now.");
 		});
+		it.each(["the key", "the icon"])(
+			"goes back to the card when its deletion by %s is refused",
+			async (how) => {
+				const session = await open();
+				render(<Canvas session={session} />);
+				act(() => card(fixed).focus());
+				const { refuse } = holdCommit(session);
+				if (how === "the key")
+					fireEvent.keyDown(card(fixed), { key: "Delete" });
+				else {
+					button(`Delete ${fixed}`).focus();
+					fireEvent.click(button(`Delete ${fixed}`));
+				}
+				await settle();
+				await refuse();
+				await settle();
+				expect(canvasAlert().textContent).toBe("Not now.");
+				expect(document.activeElement).toBe(card(fixed));
+			},
+		);
+		it("takes a refusal off the canvas once any later edit succeeds", async () => {
+			const session = await open();
+			render(<Canvas session={session} />);
+			act(() => card(fixed).focus());
+			const { refuse } = holdCommit(session);
+			fireEvent.keyDown(card(fixed), { key: "Delete" });
+			await refuse();
+			expect(canvasAlert().textContent).toBe("Not now.");
+			// This one comes from the card itself, and is refused first.
+			fireEvent.click(button(`Rename ${from}`));
+			const name = screen.getByLabelText<HTMLInputElement>("Name");
+			fireEvent.change(name, { target: { value: to } });
+			await act(async () => name.form?.requestSubmit());
+			await settle();
+			expect(screen.getByText("Not now.")).toBeTruthy();
+			fireEvent.change(name, { target: { value: "renamed" } });
+			await act(async () => name.form?.requestSubmit());
+			await waitFor(() => expect(card("renamed")).toBeTruthy());
+			expect(screen.queryByText("Not now.")).toBeNull();
+		});
+		it.each([true, false])(
+			"goes to a step whose picker was forced shut only if the user went nowhere else (elsewhere: %s)",
+			async (elsewhere) => {
+				const session = await open();
+				render(
+					<>
+						<Canvas session={session} />
+						<button type="button">Elsewhere</button>
+					</>,
+				);
+				fireEvent.click(button(`Insert between ${from} and ${to}`));
+				await settle();
+				const commit = session.commit;
+				let run = () => {};
+				vi.spyOn(session, "commit").mockImplementationOnce(
+					(edit) =>
+						new Promise((resolve) => {
+							run = () => void commit(edit).then(resolve);
+						}),
+				);
+				await act(async () => fireEvent.click(button(choice)));
+				act(() => screen.getByRole<HTMLDialogElement>("dialog").close());
+				if (elsewhere) act(() => button("Elsewhere").focus());
+				await act(async () => run());
+				await waitFor(() => expect(card(added)).toBeTruthy());
+				await settle();
+				expect(document.activeElement).toBe(
+					elsewhere ? button("Elsewhere") : card(added),
+				);
+			},
+		);
 		it("counts an edit from a menu as running, so that nothing else can start", async () => {
 			const session = await open();
 			render(<Canvas session={session} />);
@@ -570,6 +646,22 @@ describe("Structured's own actions", () => {
 		await act(async () => fireEvent.click(choice()));
 		expect(alert()).not.toBe(first);
 	});
+});
+it("says so too when Code changes before a menu has its choices", async () => {
+	const { session } = openBike();
+	render(<Canvas session={session} onSelect={() => {}} />);
+	const { release } = gate(session);
+	await openMenu("busy");
+	expect(menu().textContent).toContain("Loading actions…");
+	act(() => session.source?.change("stations = "));
+	expect(menu().textContent).toContain("Nothing can be edited right now.");
+	expect(screen.queryByText("Loading actions…")).toBeNull();
+	// The ranges of the document no longer fit what Code shows.
+	expect(screen.queryByRole("button", { name: "Show in Code" })).toBeNull();
+	act(() => session.source?.discard());
+	await release();
+	expect(screen.queryByText("Nothing can be edited right now.")).toBeNull();
+	expect(entry("Bypass")).toBeTruthy();
 });
 it("lets the canvas hear that the user went from the menu to Code", async () => {
 	const { session } = openBike();

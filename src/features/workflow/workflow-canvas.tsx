@@ -56,6 +56,8 @@ type Props = {
 	onCalls?: (state: "idle" | "draft" | "pending") => void;
 	onForm?: (form: HTMLFormElement | null) => void;
 };
+const cardIn = (canvas: HTMLElement | null, id = "") =>
+	canvas?.querySelector<HTMLElement>(`[data-node="${CSS.escape(id)}"]`);
 export function WorkflowCanvas({
 	nodes: confirmed,
 	session,
@@ -78,6 +80,13 @@ export function WorkflowCanvas({
 	const canvas = useRef<HTMLElement>(null);
 	const [active, activate] = useState<string>();
 	const [problem, report] = useProblem();
+	const { position } = history;
+	// Any edit that lands is newer than a refusal that is still on show. A refused one can
+	// move the revision, but never the position.
+	useLayoutEffect(() => {
+		void position;
+		report();
+	}, [position, report]);
 	const acting = useRef(false);
 	const editable = capabilities.delete === true && accepts && !form && !locked;
 	function canRemove(id: string) {
@@ -97,7 +106,13 @@ export function WorkflowCanvas({
 		if (!editable || acting.current) return;
 		const { graph } = session.read();
 		const command = { kind: "delete", nodeIds: [id] } as const;
-		if (await act(command, graph, () => false)) activate(undefined);
+		const done = await act(
+			command,
+			graph,
+			() => false,
+			cardIn(canvas.current, id),
+		);
+		if (done) activate(undefined);
 	}
 	async function commit(command: GraphCommand, graph: GraphSnapshot) {
 		if (acting.current) return "An edit is in progress.";
@@ -125,18 +140,22 @@ export function WorkflowCanvas({
 		from?: HTMLElement | null,
 	) {
 		report();
+		const id = from?.closest<HTMLElement>("[data-node]")?.dataset.node;
 		const refused = await commit(command, graph);
-		if (refused) {
-			if (!tell(refused)) report(refused);
-			return false;
-		}
+		if (refused && tell(refused)) return false;
+		if (refused) report(refused);
 		// The control that was used can have gone with its card, or was disabled meanwhile.
 		requestAnimationFrame(() => {
 			if (!nothingFocused()) return;
 			const there = from?.isConnected && !from.matches(":disabled");
-			(there ? from : addTrigger.current)?.focus();
+			const next = refused
+				? cardIn(canvas.current, id)
+				: there
+					? from
+					: addTrigger.current;
+			next?.focus();
 		});
-		return true;
+		return !refused;
 	}
 	const picker = useRef<PickerHandle>(null);
 	const inputs = useRef<InputMenuHandle>(null);
@@ -211,9 +230,7 @@ export function WorkflowCanvas({
 		focusAdded(undefined);
 		// Move focus in the commit that renders the new card. A later frame
 		// could interrupt the user's next keyboard activation.
-		canvas.current
-			?.querySelector<HTMLElement>('[data-node="' + CSS.escape(added) + '"]')
-			?.focus();
+		cardIn(canvas.current, added)?.focus();
 	}, [added]);
 	const paused = locked || !accepts || !!form || !!calls.editingCondition;
 	const add = capabilities.createSource && (

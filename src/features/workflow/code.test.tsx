@@ -150,6 +150,21 @@ describe.each(cases)(
 			expect(session.read().draft).toBeUndefined();
 			expect(text()).toBe(later);
 		});
+		it("runs the same text again if it was discarded and typed anew during its run", async () => {
+			const { session, hold } = await open();
+			const { box, write } = await show(session);
+			const { release } = hold();
+			write(changed);
+			await waitFor(() => expect(session.read().draft?.status).toBe("pending"));
+			fireEvent.keyDown(box, { key: "Escape" });
+			write(changed);
+			await act(async () => release());
+			await waitFor(() =>
+				expect(session.read().document?.source).toBe(changed),
+			);
+			expect(session.read().draft).toBeUndefined();
+			expect(session.read().history.position).toBe(1);
+		});
 		it("does not submit refused Code again until it changes", async () => {
 			const { session } = await open();
 			const submit = vi.spyOn(session.source ?? never(), "submit");
