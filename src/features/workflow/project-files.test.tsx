@@ -27,8 +27,7 @@ const startBike: OpenBike = async (
 	external = false,
 ) => {
 	const { session } = openBike(source);
-	const code = () => session.read().document?.source ?? "";
-	const files = bikeFiles(code, { table, external }, startBike);
+	const files = bikeFiles(session, { table, external }, startBike);
 	return Object.assign(session, { files });
 };
 const files = (session: StudioSession) => session.files as SessionFiles;
@@ -262,7 +261,10 @@ describe.each(cases)("%s files", (_, project) => {
 		async (which) => {
 			await open("limit");
 			await press("Open Project");
-			// A browser takes the focus from a control that becomes disabled. jsdom does not.
+			const elsewhere = document.body.appendChild(
+				document.createElement("button"),
+			);
+			onTestFinished(() => elsewhere.remove());
 			const picker = dialog().getByLabelText<HTMLInputElement>("Workflow file");
 			picker.focus();
 			const contents = new TextEncoder().encode(await text("other"));
@@ -275,12 +277,18 @@ describe.each(cases)("%s files", (_, project) => {
 			await act(async () => {
 				fireEvent.change(picker, { target: { files: [file] } });
 			});
-			if (which === "takes") picker.blur();
+			if (which === "leaves") elsewhere.focus();
+			// The picker is disabled meanwhile. A browser then takes its focus away at the next
+			// frame, and so does jsdom.
+			await settle();
+			expect(document.activeElement).toBe(
+				which === "takes" ? document.body : elsewhere,
+			);
 			await act(async () => loaded());
 			await settle();
 			expect(button("Open workflow").disabled).toBe(false);
 			expect(document.activeElement).toBe(
-				which === "takes" ? button("Cancel") : picker,
+				which === "takes" ? button("Cancel") : elsewhere,
 			);
 		},
 	);
