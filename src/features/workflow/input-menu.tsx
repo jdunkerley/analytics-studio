@@ -125,7 +125,7 @@ export function InputMenu({
 	return (
 		<dialog
 			ref={dialog}
-			className="component-panel structured-dialog"
+			className="component-panel input-dialog"
 			aria-label="Graph actions"
 			onCancel={(e) => {
 				if (busy) e.preventDefault();

@@ -1064,14 +1064,14 @@ button.output-slot:is(:hover, :focus-visible) .output-dot {
 	padding: 10px;
 }
 
-.structured-dialog {
+.input-dialog {
 	inset: 0;
 	margin: auto;
 }
-.structured-dialog::backdrop {
+.input-dialog::backdrop {
 	background: rgb(12 23 38 / 30%);
 }
-.structured-dialog h2 {
+.input-dialog h2 {
 	font-weight: 600;
 	font-size: 16px;
 }
