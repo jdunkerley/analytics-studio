@@ -666,7 +666,19 @@ export interface ArgumentDescriptor {
 export type ValueType = { readonly widget?: string } & (
 	| { readonly kind: "boolean" }
 	| {
-			readonly kind: "integer" | "decimal" | "float";
+			readonly kind: "integer";
+			readonly min?: string;
+			readonly max?: string;
+			readonly step?: string;
+	  }
+	| {
+			readonly kind: "decimal";
+			readonly min?: string;
+			readonly max?: string;
+			readonly step?: string;
+	  }
+	| {
+			readonly kind: "float";
 			readonly min?: string;
 			readonly max?: string;
 			readonly step?: string;
@@ -785,7 +797,7 @@ whose options hold variants.
   no unknown names, and no required one missing.
 - An unlisted value that no other type accepts is refused with "No longer available", unless `more`
   is set. Then the engine decides. An option picked from search results counts as listed.
-- An `expression` is accepted only if the types list `expression`. As a part of a list or variant, an
+- An `expression` is accepted only if the types list `expression`, or if it is a listed option. As a part of a list or variant, an
   `expression` or `opaque` that the argument already held is also accepted.
 
 A value that is already held is never blocked by `checkValue`. The message is shown beside it.

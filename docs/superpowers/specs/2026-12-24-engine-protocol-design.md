@@ -434,7 +434,7 @@ interface WireNode {
 	name: string;
 	/** Kind of step to show when there is no expression. */
 	label?: string;
-	/** Display text. */
+	/** Display text. Required for every node of a project that has `source`. */
 	expression?: string;
 	/** The node's current call, with its values in `defaults`. */
 	parameters?: WireComponent;
@@ -513,6 +513,8 @@ Everything positional is here, and nothing positional is on a node. A project ha
 UTF-16 matches the browser and C#. A Python engine must convert, because Python
 counts code points. An example containing an emoji checks this.
 
+A project that has `source` sends an `expression` for every node, because `Step.expression` is required and
+`sourceSteps` takes it from the node. A reply that leaves one out is invalid.
 Where a node has both, `text.slice(range.from, range.to)` equals its `expression`.
 `callFrom` is where the method name starts. A collapsed call shows
 `text.slice(callFrom, range.to)`. `receiver` also describes `df.head(2)` in Python
