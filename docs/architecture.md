@@ -103,9 +103,14 @@ or zoom.
 
 **Leaving a project.** Choosing another project asks once if a card edit or
 Code is unfinished, and agreeing discards it. The rule is the same for
-every project. A project whose provider says that it `stays`, such as Bike
-or Structured, is then hidden and keeps its session and undo history. An
-Enso project closes, because its server opens one at a time.
+every project. Nobody can leave while a change runs, and a message
+says so. A project whose provider says that it `stays`, such as Bike or
+Structured, is then hidden and keeps its session and undo history. An Enso
+project closes, because its server opens one at a time.
+
+**Files.** `ProjectBar` saves, exports and replaces every project that has
+`files`. It writes under a browser lock, and only over text that this page
+knows. Text that cannot be read stays until the user agrees to replace it.
 
 **Code.** CodeMirror 6 with a small regular-expression tokeniser in
 [syntax.ts](../src/features/workflow/syntax.ts). The Bike example applies
@@ -151,12 +156,12 @@ Three rules hold across the SDK.
 
 ### Backends
 
-| Backend          | Where                                                               | Source text | Execution               | Persistence                                                                     |
-| ---------------- | ------------------------------------------------------------------- | ----------- | ----------------------- | ------------------------------------------------------------------------------- |
-| Example client   | [example.ts](../sdk/src/example.ts)                                 | Read-only   | None. A fixed snapshot  | None                                                                            |
-| Bike adapter     | [bike-session.ts](../src/bike-session.ts) and siblings              | Yes         | DuckDB-Wasm in a worker | Browser storage and JSON export                                                 |
-| Structured graph | [structured.ts](../sdk/src/structured.ts)                           | No          | None                    | Browser storage and JSON export                                                 |
-| Enso             | [projects.ts](../src/projects.ts) and [server/enso](../server/enso) | Yes         | Local Enso engine       | Disposable project. Last saved source for up to eight projects in server memory |
+| Backend          | Where                                                                                        | Source text | Execution               | Persistence                                                                     |
+| ---------------- | -------------------------------------------------------------------------------------------- | ----------- | ----------------------- | ------------------------------------------------------------------------------- |
+| Example client   | [example.ts](../sdk/src/example.ts)                                                          | Read-only   | None. A fixed snapshot  | None                                                                            |
+| Bike adapter     | [bike-session.ts](../src/bike-session.ts) and siblings                                       | Yes         | DuckDB-Wasm in a worker | Browser storage and JSON export                                                 |
+| Structured graph | [structured.ts](../sdk/src/structured.ts), [structured-files.ts](../src/structured-files.ts) | No          | None                    | Browser storage and JSON export                                                 |
+| Enso             | [projects.ts](../src/projects.ts) and [server/enso](../server/enso)                          | Yes         | Local Enso engine       | Disposable project. Last saved source for up to eight projects in server memory |
 
 The example client backs the read-only **Bike trips** project. The Bike
 adapter backs **Filtered bike trips**. It owns its source grammar, planner
@@ -230,7 +235,7 @@ until they are complete.
 | Widgets              | Partial | Boolean, integer, float, string, date, time, datetime, enum choices and connections. Most kinds are only supplied by the Enso adapter with trusted editing on. Bike supplies integer and Structured supplies float. File and array are missing. Values travel as strings.                                   |
 | Expression editor    | Later   | A single-line text field stands in.                                                                                                                                                                                                                                                                         |
 | Visualisations       | Missing | Results are a table or a scalar chosen by a fixed branch. There is no registry.                                                                                                                                                                                                                             |
-| One implementation   | Partial | One host, canvas, card, widget, Inspector and set of menus. The Structured example still has its own file controls.                                                                                                                                                                                         |
+| One implementation   | Partial | One host, canvas, card, widget, Inspector, project bar and set of menus. The engine behind Bike still has methods that nothing uses.                                                                                                                                                                        |
 | One look and feel    | Partial | Colour tokens cover light and dark. Controls mix Base UI, native selects, native dialogs and `details` menus.                                                                                                                                                                                               |
 
 ## Known structural gaps
@@ -241,20 +246,17 @@ These are the changes that most affect the goals above.
    `StudioSession`. The engine behind Bike still has methods that nothing
    uses. The [session spec](superpowers/specs/2026-12-23-studio-session-design.md)
    lists what is left.
-2. **Structured files.** [structured-project.tsx](../src/features/workflow/structured-project.tsx)
-   has its own File items, confirmation and persistence. It should use the
-   shared project bar.
-3. **Typed protocol.** The server is untyped JavaScript and the client
+2. **Typed protocol.** The server is untyped JavaScript and the client
    reads responses without validation. The wire format needs a shared
    schema, a version and a structured error.
-4. **Typed values.** Arguments are strings with reserved tokens such as
+3. **Typed values.** Arguments are strings with reserved tokens such as
    `boolean:true`. Arrays, files and nested values need a typed value
    model.
-5. **Execution state per node.** The contract has no way to say that one
+4. **Execution state per node.** The contract has no way to say that one
    node failed, is running or carries warnings.
-6. **Visualisation contract.** A node needs to offer several views, and a
+5. **Visualisation contract.** A node needs to offer several views, and a
    view needs to request its own data.
-7. **Deployable engine service.** The Enso adapter only exists inside
+6. **Deployable engine service.** The Enso adapter only exists inside
    Vite and depends on a compiled Enso IDE checkout. Continuous
    integration covers its transport, ownership, cleanup and discovery
    logic. Tests that need the compiled IDE checkout or a real engine are

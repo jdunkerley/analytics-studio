@@ -27,7 +27,7 @@ submitted and invalid Code. **Cancel** takes you back to it. If you agree, the
 unfinished part is discarded and everything confirmed stays. **Filtered bike
 trips** and **Structured graph** stay loaded with their undo history while you
 look at another project. An Enso project closes. While an edit is still running
-you cannot switch.
+you cannot switch, and a message says so.
 
 Open **Inspector** to see the selected card in detail. It shows the expression
 and the result, or for a structured graph the type and inputs.
@@ -51,11 +51,11 @@ An entry that is not possible says why. Moving a filter reconnects
 all its old consumers to the upstream table before inserting it on one wire.
 
 Edits, undo and redo save automatically in this browser, separately from Bike.
-Use the **File** menu to export or open native JSON. Opening a file requires
-confirmation. Reloading restores the current graph and clears undo history.
-If the saved graph is unreadable or storage is temporarily unavailable,
-export any new work. Once storage is available, open a valid project and
-confirm replacement to resume automatic saving.
+Use the **File** menu to export the graph as JSON or to open such a file, in the
+same dialogs as for Bike. Reloading restores the current graph and clears undo
+history. If the saved graph cannot be read you can work in an empty one, which
+is not saved. Export it if you want to keep it. **Export project** also offers
+the saved text as it is. Open a valid project to resume automatic saving.
 
 The graph keeps each main stream anchored at the top. Secondary sources
 and their transformations sit just above their first use. Shared sources
@@ -197,7 +197,13 @@ It includes code, literals, comments and bindings. It excludes external
 rows, results and undo history. Return to **Filtered bike trips** after
 reload to resume. Reconnect external data when prompted. **Download stored workflow**
 exports the local file unchanged before you reconnect or replace it. If storage fails
-or another tab changes the stored project, export a copy before leaving.
+or another tab changes the stored project, export a copy before leaving. If the browser
+already holds a project that Studio could not read earlier, open your copy. The dialog
+says that it overwrites the saved one.
+
+**Open Project** and **New Project** replace the project on show and clear its undo
+history. Finish or discard a card edit first. The same holds for a structured graph,
+which is saved apart from the Bike project.
 
 Use **Export project** in the **File** menu for a portable JSON download.
 Export before replacing the current workflow with **New Project** or

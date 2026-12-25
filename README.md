@@ -105,6 +105,7 @@ security model, session limits and cleanup.
 | [src/features/workflow](src/features/workflow)     | Canvas, cards, wires, component browser, argument widgets, Code and Inspector.          |
 | [src/components](src/components), [src/ui](src/ui) | Shared views and Base UI controls. [styles.css](src/styles.css) holds the theme tokens. |
 | [src/bike-\*.ts](src/bike-session.ts)              | The Bike adapter. Source grammar, edit planner, DuckDB queries and project files.       |
+| [src/structured-files.ts](src/structured-files.ts) | Opens, saves and exports a structured graph.                                            |
 | [src/studio-providers.ts](src/studio-providers.ts) | The entries of the File menu. Each one opens a session.                                 |
 | [src/projects.ts](src/projects.ts)                 | Browser client for a remote engine.                                                     |
 | [server/enso](server/enso)                         | Enso adapter. Runs inside the Vite development and preview servers.                     |
