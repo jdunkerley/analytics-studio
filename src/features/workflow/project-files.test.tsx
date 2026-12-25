@@ -554,6 +554,67 @@ async function openEmpty(saved: string) {
 	const { structured } = entries();
 	await renderStudio([structured]);
 }
+it("lets only the project that replaces a saved one use the user's consent", async () => {
+	const key = "studio.current";
+	const saved = await bike("saved");
+	localStorage.setItem(key, saved);
+	const get = vi.spyOn(Storage.prototype, "getItem");
+	get.mockImplementation(() => {
+		throw Error("offline");
+	});
+	onTestFinished(() => get.mockRestore());
+	const sessions: StudioSession[] = [];
+	const { original, bike: chosen } = entries(async () => {
+		const session = await startBike();
+		sessions.push(session);
+		return session;
+	});
+	const { choose } = await renderStudio([original, chosen]);
+	await choose(chosen);
+	await settle();
+	get.mockRestore();
+	// Another tab holds the lock, so a save has to wait for it.
+	const waiting: (() => void)[] = [];
+	const release = () => {
+		for (const run of waiting.splice(0)) run();
+	};
+	Object.defineProperty(navigator, "locks", {
+		value: {
+			request: (_: string, run: () => void) =>
+				new Promise<void>((done) => {
+					waiting.push(() => {
+						run();
+						done();
+					});
+				}),
+		},
+		configurable: true,
+	});
+	await rename("minimum", "mine");
+	expect(waiting).toHaveLength(1);
+	// The host closes the project on show once the user has agreed, and before its bar has
+	// gone. The lock comes free at that moment.
+	const [outgoing] = sessions;
+	if (!outgoing) throw Error("Expected the project on show.");
+	const close = outgoing.close.bind(outgoing);
+	let between: string | null = null;
+	outgoing.close = () => {
+		release();
+		between = localStorage.getItem(key);
+		close();
+	};
+	const other = await bike("other");
+	await press("Open Project");
+	await pick(other);
+	await press("Open workflow");
+	await settle();
+	release();
+	await settle();
+	expect(between).toBe(saved);
+	expect(card("other")).toBeTruthy();
+	expect(localStorage.getItem(key)).toBe(other);
+	expect(screen.queryByRole("alert")).toBeNull();
+});
 it("lets the user work in the empty project that opens in place of an unreadable one, and saves nothing", async () => {
 	const { texts } = downloads();
 	await openEmpty("broken");

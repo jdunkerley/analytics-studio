@@ -1959,6 +1959,11 @@ Decisions made in this slice:
   question about leaving here too. The user has just been told that the project is replaced, and
   can finish the edit first.
 - **The host gives the focus back after a replacement**, not the bar, whose dialog has gone.
+- **Only the project that comes in may use the agreement to replace a saved one.** The agreement is
+  kept with the stored text, which the bar of the project on show can still read until it has gone.
+  A save of that project which still waited for the lock could therefore have written it over the
+  saved copy that was found later. The bar now gives up its own saves as soon as the user agrees.
+  The review of the pull request found it.
 - **The guard answers "busy" while something runs**, which is not a refusal by the user. The shell
   shows the message, so that no project has one of its own. It goes when the user switches, and
   otherwise after 8 seconds. Rejected: taking it away when the change ends. On Bike that is after
