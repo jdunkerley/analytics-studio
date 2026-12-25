@@ -473,6 +473,10 @@ export class IncompleteCalls implements CallActions {
 		const card = this.find(id);
 		if (card && this.editable()) this.store.discard(card);
 	}
+	/** Forget every call that is not confirmed, also those that Redo could return. */
+	clear() {
+		this.store.clear();
+	}
 	targets(producer: PortRef): readonly TargetChoice[] {
 		const graph = this.editable();
 		return graph ? argumentTargets(graph, producer, this.state.cards) : [];

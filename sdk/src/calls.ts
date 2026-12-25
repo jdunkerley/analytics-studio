@@ -176,6 +176,12 @@ export class CallSession {
 				removed: [...removed, card],
 			});
 	};
+	/** Forget every call for good, unless one of them is running. */
+	clear() {
+		const { drafts, removed, pending } = this.state;
+		if (pending === undefined && (drafts.length || removed.length))
+			this.publish({ drafts: [], removed: [] });
+	}
 	/** Return false to route this step to confirmed history. */
 	undo = () => {
 		const card = [...this.state.drafts]

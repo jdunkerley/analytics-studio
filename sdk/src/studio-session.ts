@@ -70,8 +70,10 @@ export interface SourceDrafts {
 	 * can remain after `committed`, and becomes `editing` when it can be submitted.
 	 * `confirm` lists the names that would move to other steps. Pass that list back as
 	 * `confirmRenames` to approve it. A draft with any other list asks again.
-	 * Text that was `rejected` must stay as `invalid`, not as `editing`, because an editor
-	 * submits every new `editing` draft and would send the same text for ever. */
+	 * Text whose evaluation was refused must stay as `invalid`, not as `editing`, because an
+	 * editor submits every new `editing` draft and would send the same text for ever. A
+	 * submission can also be `rejected` because nothing was sent, as after a lost connection.
+	 * Then the draft may stay as it was. */
 	submit(options?: {
 		readonly confirmRenames?: readonly Rename[];
 	}): Promise<SourceResult>;
@@ -203,6 +205,10 @@ export interface StudioState extends SessionState {
 export interface StudioSession extends SessionCore {
 	read(): StudioState;
 	readonly calls: CallActions;
+	/** Give up all work that is not confirmed: Code, and calls that wait, were refused or
+	 * could still be redone. Confirmed edits and their history stay. For a user who agreed to
+	 * it on leaving the project. An edit that is running is not affected. */
+	discard(): void;
 }
 
 /** The only rule for whether a new graph edit can be submitted. */

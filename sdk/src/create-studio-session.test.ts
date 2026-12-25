@@ -662,3 +662,50 @@ it("changes nothing after closing, whatever the calls were waiting for", async (
 	await session.calls.start(take);
 	expect(session.read()).toBe(closed);
 });
+it("gives up calls and Code for good when the user discards them", async () => {
+	const discard = vi.fn();
+	const { session, commit } = open(() => ({
+		source: {
+			submitDelay: 0,
+			change() {},
+			submit: async () => ({ status: "unchanged" }),
+			discard,
+		},
+	}));
+	// Queued calls would run as soon as no draft holds them back.
+	discard.mockImplementation(() =>
+		expect(session.read().calls.drafts).toEqual([]),
+	);
+	await commit({ kind: "create", operationId: "table", name: "t", values: [] });
+	await session.calls.start(take);
+	await session.calls.start(take);
+	await session.undo();
+	expect(session.read().calls).toMatchObject({
+		drafts: [{}],
+		removed: [{}],
+	});
+	session.discard();
+	expect(discard).toHaveBeenCalledOnce();
+	expect(session.read().calls).toMatchObject({ drafts: [], removed: [] });
+	expect(session.read().history).toMatchObject({
+		canUndo: true,
+		canRedo: false,
+	});
+	expect(await session.redo()).toEqual({ status: "unchanged" });
+	expect((await session.undo()).status).toBe("committed");
+	expect(session.read().graph.nodes).toEqual([]);
+});
+it("closes a backend that it cannot present, because nobody else could", () => {
+	const core = structuredSession(StructuredGraph.create("structured"));
+	const close = vi.spyOn(core, "close");
+	const state = core.read();
+	// Nothing checks the reply of a server. This card has arguments but no list of inputs.
+	const card = { id: "a", name: "a", outputs: [], parameters: {} };
+	const graph = { ...state.graph, nodes: [card] } as never;
+	expect(() =>
+		createStudioSession(
+			Object.assign(core, { read: () => ({ ...state, graph }) }),
+		),
+	).toThrow();
+	expect(close).toHaveBeenCalledOnce();
+});
