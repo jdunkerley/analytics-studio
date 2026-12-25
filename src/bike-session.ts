@@ -14,7 +14,7 @@ import wasm from "@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url";
 import { bikeCapabilities } from "./bike-capabilities";
 import { planBikeConnection } from "./bike-connection";
 import { planBikeEdit } from "./bike-edits";
-import { bikeFiles, confirmedSource } from "./bike-files";
+import { bikeFiles } from "./bike-files";
 import { bikeGraph } from "./bike-graph";
 import { bikeCompletions, describeBikeComponents } from "./bike-operations";
 import type { Table } from "./bike-project";
@@ -198,11 +198,7 @@ export async function openBikeSession(
 		const core = sourceSession(engine);
 		return createStudioSession({
 			...core,
-			files: bikeFiles(
-				confirmedSource(core),
-				{ table, external },
-				openBikeSession,
-			),
+			files: bikeFiles(core, { table, external }, openBikeSession),
 		});
 	} catch (error) {
 		close();
