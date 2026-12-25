@@ -1095,9 +1095,9 @@ history. An option without fields still commits as soon as it is picked.
 | Alt+Up or Alt+Down | –                                                                   | Move a list item                                   |
 
 After a commit, focus returns to the control that made it. If that control has gone, it goes to the
-source picker. If the user has already moved on with Tab, focus belongs on the field that they moved to. Today it can
-get lost there, which is being fixed separately
-([#99](https://github.com/jdunkerley/analytics-studio/issues/99)). `useDraftField` takes over the fixed rule.
+source picker. If the user has already moved on with Tab, focus belongs on the field that they moved to. It could
+get lost there until the fix of [#99](https://github.com/jdunkerley/analytics-studio/issues/99). `useDraftField`
+takes over the fixed rule.
 
 ### Shared controls
 
