@@ -59,7 +59,7 @@ it("lets the user shorten an oversized Code request without reconnecting", async
 				/too large/i,
 			);
 			expect(lost).not.toHaveBeenCalled();
-			expect(project.read().revision).toBe(1);
+			expect(project.readGraph().revision).toBe(1);
 			expect((await project.applySource("short", 1)).revision).toBe(2);
 		} finally {
 			project.close();
@@ -161,7 +161,6 @@ it("keeps free-form edits local until permission is granted and shares it across
 		await project.commitGraphEdit(edit);
 		expect(commits).toHaveLength(2);
 		expect(updated).toHaveBeenCalledTimes(2);
-		expect(project.read().snapshot).toBe(project.snapshot());
 		expect(confirm).toHaveBeenCalledTimes(2);
 		project.close();
 	} finally {
@@ -420,7 +419,7 @@ it("refreshes missing controls on a heartbeat only for the confirmed graph and r
 			expect(notify).not.toHaveBeenCalled();
 			await vi.advanceTimersByTimeAsync(5000);
 			expect(project.readGraph()).toEqual(ready);
-			expect(project.read().source).toBe("confirmed");
+			expect(project.snapshot().source).toBe("confirmed");
 			expect(notify).toHaveBeenCalledTimes(1);
 		} finally {
 			project.close();

@@ -1,3 +1,4 @@
+import type { SourceDraft } from "@analytics-studio/sdk";
 import {
 	act,
 	fireEvent,
@@ -74,14 +75,10 @@ function fixture(expression = "table.take 2") {
 }
 function setup(expression?: string) {
 	const { source, downstream, remote, writer, changed } = fixture(expression);
-	const view = (
-		lost = false,
-		revision = 2,
-		status: "draft" | "applied" = "applied",
-	) => (
+	const view = (lost = false, revision = 2, draft?: SourceDraft) => (
 		<RemoteStudio
 			lost={lost}
-			remote={{ ...remote, graph: { ...remote.graph, revision } }}
+			remote={{ ...remote, graph: { ...remote.graph, revision }, draft }}
 		>
 			{(session) => (
 				<WorkflowCanvas
@@ -91,7 +88,6 @@ function setup(expression?: string) {
 						{ ...downstream, source: downstream, kind: "scalar" },
 					]}
 					addTrigger={createRef()}
-					status={status}
 				/>
 			)}
 		</RemoteStudio>
@@ -116,22 +112,15 @@ it("guards a disconnected write until it settles, then permits discarding the dr
 		.spyOn(window, "confirm")
 		.mockReturnValueOnce(false)
 		.mockReturnValue(true);
-	const snapshot = {
+	const document = {
 		steps: [source],
 		source: "trips = table.take 2",
 		logs: [],
 	};
 	const view = (lost: boolean) => (
 		<LeaveGuard.Provider value={guard}>
-			<RemoteStudio lost={lost} remote={remote}>
-				{(session) => (
-					<Workflow
-						session={session}
-						snapshot={snapshot}
-						sourceRevision={2}
-						sourceEditor={{ applySource: vi.fn() }}
-					/>
-				)}
+			<RemoteStudio lost={lost} remote={{ ...remote, document }}>
+				{(session) => <Workflow session={session} />}
 			</RemoteStudio>
 		</LeaveGuard.Provider>
 	);
@@ -198,7 +187,7 @@ it("keeps multiline expressions out of single-line fields", () => {
 it("offers source discovery and locks remote writes during Code drafts", () => {
 	const { view, rerender } = setup();
 	expect(button("Add source").disabled).toBe(false);
-	rerender(view(false, 2, "draft"));
+	rerender(view(false, 2, { source: "", baseRevision: 2, status: "editing" }));
 	for (const name of ["Add source", "Add step from trips", "Undo"])
 		expect(button(name).disabled).toBe(true);
 });
@@ -579,7 +568,6 @@ function inlineCanvas(initial = "2") {
 					session={session}
 					nodes={[{ ...source, source, kind: "scalar" }]}
 					addTrigger={createRef()}
-					status="applied"
 					onCalls={onCalls}
 				/>
 			)}
@@ -752,7 +740,6 @@ it.each(["escape", "refreshed", "retype"])(
 						session={session}
 						nodes={[{ ...source, source, kind: "scalar" }]}
 						addTrigger={trigger}
-						status="applied"
 					/>
 				)}
 			</RemoteStudio>
@@ -853,8 +840,8 @@ it("fades a name for as long as a field is open, and only then", async () => {
 		await act(async () => answer());
 		expect(fades()).toEqual([refused, true]);
 	}
-	// Enso's Code draft reaches the canvas beside the session until slice 9.
-	rerender(view(false, 2, "draft"));
+	// A Code draft pauses the names without fading them.
+	rerender(view(false, 2, { source: "", baseRevision: 2, status: "editing" }));
 	expect(fades()).toEqual([true, false]);
 	rerender(view(true));
 	expect(fades()).toEqual([true, false]);

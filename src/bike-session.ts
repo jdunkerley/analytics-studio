@@ -12,7 +12,7 @@ import { bikeCapabilities } from "./bike-capabilities";
 import { planBikeConnection } from "./bike-connection";
 import { planBikeEdit } from "./bike-edits";
 import { bikeGraph } from "./bike-graph";
-import { bikeOperations, describeBikeComponents } from "./bike-operations";
+import { bikeCompletions, describeBikeComponents } from "./bike-operations";
 import { readBikeProject, serializeBike, type Table } from "./bike-project";
 import { declarations, parseBikeSource, patchBikeSource } from "./bike-source";
 import { bikeSteps } from "./bike-steps";
@@ -196,8 +196,8 @@ export async function openBikeSession(
 				planBikeEdit(snapshot, commands, numeric),
 			graph: (snapshot) => bikeGraph(graphId, snapshot),
 			planConnection: planBikeConnection,
-			operations: (snapshot) =>
-				bikeOperations(snapshot).filter((op) => numeric || !op.producer),
+			complete: (snapshot, selection) =>
+				bikeCompletions(snapshot, selection, numeric),
 			reconnect: true,
 			files: {
 				paste: (text) => importTable(text, "tsv"),

@@ -11,26 +11,25 @@ import {
 	useContext,
 	useEffect,
 	useLayoutEffect,
-	useMemo,
 	useRef,
 	useState,
-	useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
-import { connectEnso } from "@/enso-session";
+import { openEnsoSession } from "@/enso-session";
 import {
 	ActiveProvider,
 	ProjectSlot,
 	StructuredExample,
 } from "@/features/shell/shell";
-import type { Project, Provider } from "@/projects";
+import type { Provider } from "@/projects";
 import { ProjectBar } from "./project-bar";
 import { StructuredProject } from "./structured-project";
 import { useOpenSession, useStudio } from "./studio";
 import { ReadOnlyCode, Workflow } from "./workflow";
 
-/** A Bike project. The engine still serves Code and files beside its session.
- * Closing the session closes the engine. */
+/** A Bike project. The engine still serves files beside its session, until slice 10 of
+ * docs/superpowers/specs/2026-12-23-studio-session-design.md. Closing the session closes
+ * the engine. */
 export interface BikeProject {
 	readonly engine: WorkflowSession;
 	readonly session: StudioSession;
@@ -44,53 +43,17 @@ export function bikeProject(engine: WorkflowSession): BikeProject {
 		throw Error("Could not open this project for editing.", { cause });
 	}
 }
-export function Live({
-	project: { engine, session },
-	active,
-}: {
-	project: BikeProject;
-	active?: boolean;
-}) {
-	const state = useSyncExternalStore(engine.subscribe, engine.read);
-	return (
-		<Workflow
-			session={session}
-			active={active}
-			snapshot={state.snapshot}
-			editing={{ session: engine, state }}
-		/>
-	);
-}
 const example = (snapshot: WorkflowSnapshot) =>
 	readOnlySession(crypto.randomUUID(), snapshot);
 
-interface Connection {
-	readonly project: Project;
-	readonly session: StudioSession;
-}
 function Connected({
-	connection: { project, session },
+	session,
 	label,
 }: {
-	connection: Connection;
+	session: StudioSession;
 	label: string;
 }) {
-	const state = useSyncExternalStore(project.subscribe, project.read);
 	const lost = useStudio(session).connection === "lost";
-	const graph = project.readGraph();
-	const code = useMemo(
-		() => ({
-			applySource: project.applySource,
-			// Cards hear about consent from the session, however it was given.
-			consent: {
-				get authorized() {
-					return session.read().authorized === true;
-				},
-				authorize: () => session.consent?.authorize() === true,
-			},
-		}),
-		[project, session],
-	);
 	return (
 		<>
 			{lost && (
@@ -99,47 +62,47 @@ function Connected({
 					{label} to reconnect.
 				</p>
 			)}
-			<Workflow
-				session={session}
-				snapshot={state.snapshot}
-				sourceEditor={graph.capabilities.editSource ? code : undefined}
-				sourceRevision={state.revision}
-			/>
+			<Workflow session={session} />
 		</>
 	);
 }
 function ProjectView({ provider }: { provider: Provider }) {
-	const [active, setActive] = useState<Connection>();
+	const [active, setActive] = useState<StudioSession>();
 	const [error, setError] = useState<string>();
 	const [attempt, retry] = useState(1);
 	// A later cleanup would leave the session open after its canvas has gone.
 	useLayoutEffect(() => {
 		if (!attempt) return;
-		let disposed = false;
-		let close: (() => void) | undefined;
+		// Leaving while it opens has to release the project at once, so that it can be
+		// opened again.
+		const opening = new AbortController();
+		const { signal } = opening;
+		let session: StudioSession | undefined;
 		setActive(undefined);
 		setError(undefined);
 		queueMicrotask(async () => {
-			if (disposed) return;
+			if (signal.aborted) return;
 			try {
-				const { project, open } = connectEnso(provider);
-				// Leaving while it opens has to release the project at once, so that it can
-				// be opened again.
-				close = project.close;
-				const session = createStudioSession(await open());
-				close = session.close;
-				if (disposed) session.close();
-				else setActive({ project, session });
+				const core = await openEnsoSession(provider, signal);
+				try {
+					session = createStudioSession(core);
+				} catch (cause) {
+					// Nobody else would release the project, and Retry has to open it again.
+					core.close();
+					throw cause;
+				}
+				if (signal.aborted) session.close();
+				else setActive(session);
 			} catch (error) {
-				if (!disposed)
+				if (!signal.aborted)
 					setError(
 						error instanceof Error ? error.message : "Could not open project.",
 					);
 			}
 		});
 		return () => {
-			disposed = true;
-			close?.();
+			opening.abort();
+			session?.close();
 		};
 	}, [provider, attempt]);
 	if (error) {
@@ -171,7 +134,7 @@ function ProjectView({ provider }: { provider: Provider }) {
 		);
 	}
 	return active ? (
-		<Connected connection={active} label={provider.label} />
+		<Connected session={active} label={provider.label} />
 	) : (
 		<p role="status" className="p-5 text-muted">
 			Opening {provider.label}…
@@ -269,7 +232,7 @@ export function Workspace({
 						: "flex min-h-0 flex-1 flex-col"
 				}
 			>
-				{viewed && <Workflow session={viewed} snapshot={original} />}
+				{viewed && <Workflow session={viewed} />}
 			</div>
 			<div className={editable ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
 				{bike ? (
@@ -290,7 +253,7 @@ export function Workspace({
 								menu,
 							)}
 						{recovery === undefined ? (
-							<Live project={bike} active={editable} />
+							<Workflow session={bike.session} active={editable} showCode />
 						) : (
 							<p className="p-6 text-muted">
 								{recovery

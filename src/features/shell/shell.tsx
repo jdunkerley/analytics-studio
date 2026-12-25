@@ -14,7 +14,6 @@ export const LeaveGuard = createContext<{
 	current: (() => boolean) | null;
 } | null>(null);
 export const ProjectSlot = createContext<HTMLDivElement | null>(null);
-export const StatusSlot = createContext<HTMLDivElement | null>(null);
 export const StructuredExample = createContext(false);
 export const EditableExample = createContext(false);
 
@@ -143,7 +142,6 @@ function ThemeControl() {
 export function Shell({ children }: { children: ReactNode }) {
 	const guard = useRef<(() => boolean) | null>(null);
 	const [menu, setMenu] = useState<HTMLDivElement | null>(null);
-	const [slot, setSlot] = useState<HTMLDivElement | null>(null);
 	const [example, setExample] = useState<keyof typeof examples>("original");
 	const [file, setFile] = useState<HTMLDivElement | null>(null);
 	const [edit, setEdit] = useState<HTMLDivElement | null>(null);
@@ -189,11 +187,6 @@ export function Shell({ children }: { children: ReactNode }) {
 					)}
 				</Menu>
 				<div hidden={!editable} ref={setMenu} />
-				<div
-					ref={setSlot}
-					className="flex items-center gap-2 text-muted text-sm"
-					role="status"
-				/>
 				{example === "original" && (
 					<span className="text-muted">Read-only</span>
 				)}
@@ -205,15 +198,13 @@ export function Shell({ children }: { children: ReactNode }) {
 					<EditSlot.Provider value={edit}>
 						<EditableExample.Provider value={editable}>
 							<ProjectSlot.Provider value={menu}>
-								<StatusSlot.Provider value={editable ? slot : null}>
-									<StructuredExample.Provider value={example === "structured"}>
-										<ActiveProvider.Provider value={provider}>
-											<LeaveGuard.Provider value={guard}>
-												{children}
-											</LeaveGuard.Provider>
-										</ActiveProvider.Provider>
-									</StructuredExample.Provider>
-								</StatusSlot.Provider>
+								<StructuredExample.Provider value={example === "structured"}>
+									<ActiveProvider.Provider value={provider}>
+										<LeaveGuard.Provider value={guard}>
+											{children}
+										</LeaveGuard.Provider>
+									</ActiveProvider.Provider>
+								</StructuredExample.Provider>
 							</ProjectSlot.Provider>
 						</EditableExample.Provider>
 					</EditSlot.Provider>

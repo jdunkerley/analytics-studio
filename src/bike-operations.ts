@@ -2,6 +2,8 @@ import type {
 	ComponentContext,
 	ComponentDescriptor,
 	Operation,
+	SourceCompletion,
+	SourceSelection,
 	Step,
 	WorkflowSnapshot,
 } from "@analytics-studio/sdk";
@@ -161,6 +163,30 @@ export function bikeOperations({
 		}
 	}
 	return ops;
+}
+
+/** What can be added to the end of Code. Inside an expression, only what extends its step. */
+export function bikeCompletions(
+	document: WorkflowSnapshot | BikePlanDocument,
+	{ from, to }: SourceSelection,
+	numeric: boolean,
+): SourceCompletion[] {
+	const { source, steps } = document;
+	const inside = steps.find(
+		({ range }) => range && from >= range.from && to <= range.to,
+	);
+	return bikeOperations(document).flatMap((op) => {
+		const producer = steps.find((s) => s.id === op.producer);
+		if (!op.defaults || (producer && !numeric)) return [];
+		if (inside && inside !== producer) return [];
+		const next = op.append(op.name, op.defaults);
+		// A step can also have to come before one that waits for it.
+		if (!next.startsWith(source)) return [];
+		return {
+			label: op.label + (producer ? " · from " + producer.name : ""),
+			append: next.slice(source.length),
+		};
+	});
 }
 
 /** A filter fits on the wire of a sum of all stations, unless there is one already. Any

@@ -409,8 +409,12 @@ export interface SourceDrafts {
 	readonly submitDelay: number;
 	/** Replace the draft text. Never runs code. */
 	change(source: string): void;
-	submit(options?: { confirmRenames?: boolean }): Promise<SourceResult>;
+	/** `confirmRenames` is the list that a `confirm` result gave. Any other mapping asks again. */
+	submit(options?: {
+		confirmRenames?: readonly Rename[];
+	}): Promise<SourceResult>;
 	discard(): void;
+	/** Offsets are in the confirmed source. Offers nothing while `canEdit` is false. */
 	complete?(selection: {
 		from: number;
 		to: number;
@@ -731,6 +735,36 @@ It changed more than the table lists. The [decisions](#8-card-and-input-menus) g
 - The reason for a refused connection goes when its menu closes. Before, it stayed beside the
   output's **+**. The same reason twice is announced twice.
 
+Slice 9 delivered rows 7, 8 and 10. The drawer has one set of texts on every project, so
+some of them are new to one. It changed more than the table lists. The
+[decisions](#9-code-results-and-inspector) give the reasons.
+
+- The status is always in the drawer when Code can be edited, also before the user has agreed to
+  run code on Enso ("Live editing paused"). The green dot moved there from Bike's header, so Enso
+  has it too.
+- Bike says "Updating…" where it said "Evaluating", and Enso says it during a card edit or
+  history step as well. Before, Enso kept saying "Live".
+- The Inspector marks its result "· Stale" whenever the cards do: also during a card edit or
+  history step and after a lost connection. Before, Enso hid the result once the connection was
+  lost.
+- A Code conflict that only Enso's server could see says "Project changed. Copy your draft before
+  pressing Esc.", as other conflicts do. Before, it said "Stale results · Esc to restore". Once
+  the draft is gone the status is "Project changed", with the reason and its remedy below, and
+  leaving the project does not ask about unsaved Code any more.
+- A conflict whose draft is the same as the newer document says "Project changed · Esc to
+  continue". Before, it asked the user to copy a draft that the project already had. Nothing in the
+  app leads there today, because Code cannot be typed in while another edit runs.
+- On Bike, **Show in Code** stays in the menu of a card while an edit runs, as on Enso. The menu
+  says "Nothing can be edited right now." until its other entries can be asked for.
+- On Bike the cards keep the last confirmed document while the user answers the question about
+  reused names. Before, they already showed the new one.
+- A completion in Code that would not go to the end of the text is not offered. Before, choosing
+  it did nothing.
+- After a refusal that the canvas shows, the focus returns to the card if nothing else has it. The
+  refusal goes when any later edit succeeds.
+- A step whose picker was forced shut does not take the focus from where the user went.
+- An input of Structured has no **+** once the document has used up its node IDs or revisions.
+
 ## Reused components
 
 `Shell`, File and Edit menus, `Workflow`, `WorkflowCanvas`, `Graph` and
@@ -874,10 +908,10 @@ Known limits, unchanged for now:
 - Submitting the same text again while its first run is outstanding, after
   typing something else in between, answers `superseded` to the newest call.
   The first call then commits that text, and its `confirmRenames` decides
-  whether reused names need confirming.
-- `confirmRenames` approves whatever mapping the submitted text has, not the one
-  that the user was shown. Accepted for now. Slice 9 fixes it by making the
-  confirming call name the mapping.
+  whether reused names need confirming. The editor does not do this since slice 9. It
+  waits for the first answer before it submits the same text again.
+- `confirmRenames` approved whatever mapping the submitted text had, not the one
+  that the user was shown. Slice 9 fixed it: the confirming call names the mapping.
 - A revision is announced once per backend change. If a subscriber of a
   Bike session itself commits during a notification, subscribers after it hear
   the newest state twice. `notifySubscribers` already behaved this way.
@@ -1061,22 +1095,21 @@ Depends on 3. Adds the CI build and the suite before the canvas changes.
 Skips and known differences are lists at the top of `e2e/session.spec.ts`. The
 suite checks today's behaviour of each listed difference and that the approved
 one does not hold yet, so the slice that changes it has to remove the entry. The table
-lists what is left after slice 8.
+lists what is left after slice 9.
 
-| Interaction | Project    | Difference today                           | Row | Slice |
-| ----------- | ---------- | ------------------------------------------ | --- | ----- |
-| 13          | Bike       | Live status is in the header               | 7   | 9     |
-| 13          | Bike, Enso | The Inspector does not label stale results | 8   | 9     |
-| 14          | Structured | There is no Inspector                      | 9   | 10    |
-| 15          | Bike       | A refused name is left without a question  | –   | 10    |
-| 15          | Structured | A refused name is left without a question  | –   | 10    |
+| Interaction | Project    | Difference today                          | Row | Slice |
+| ----------- | ---------- | ----------------------------------------- | --- | ----- |
+| 14          | Structured | There is no Inspector                     | 9   | 10    |
+| 15          | Bike       | A refused name is left without a question | –   | 10    |
+| 15          | Structured | A refused name is left without a question | –   | 10    |
 
 What today's UI showed that the list of interactions did not say:
 
 - Bike undoes by restoring an earlier result without running anything, so row 6
   has nothing to mark there. The suite checks undo only on Enso.
-- No interaction covers row 10. Slice 9 adds that check when it changes the behaviour.
-  Slice 6 added the expression half of row 11 to interaction 9.
+- No interaction covered row 10. Slice 9 added that check to interaction 13. It composes
+  text through the browser, so it needs Chromium. Slice 6 added the expression half of row
+  11 to interaction 9.
 - Interaction 15 leaves a rejected value on a card, because that asks before
   switching on every project. Other unsaved work does not. Structured switches at
   once from a refused name and loses the text. Bike also switches at once, since slice 6,
@@ -1244,13 +1277,10 @@ Decisions made in this slice:
   is only busy is still at the revision that this was sent for and says so in its reply, so
   that is an ordinary refusal and the session stays open.
 
-  One gap is left while Code still goes to the client directly. If Code finishes on the
-  server just before an undo, redo or commit arrives, the reply carries the new revision. If
-  that reply reaches the page before the one for the Code, the session ends although the page
-  was about to follow. For undo and redo the same can happen in the moment after an edit when
-  the server already shows the new revision but is still busy. A commit is refused as busy
-  then, whatever the revision. The canvas offers none of these while Code runs, and slice 9
-  closes the gap by sending Code through the session.
+  One gap was left while Code still went to the client directly. If Code finished on the
+  server just before an undo, redo or commit arrived, the session could end although the page
+  was about to follow. Slice 9 closed it by sending Code through the session, which refuses
+  the others with `conflict` until the Code is answered.
 
   Rejected: leaving the session open, which invites the user to start again in vain. Also
   rejected: a new state for it, because the only remedy is the same as for a lost connection,
@@ -1580,6 +1610,103 @@ whatever `state.draft` holds, with its diagnostic.
 - [ ] The call that confirms reused names carries the mapping it approves, and a
       different mapping asks again.
 - [ ] Rows 7, 8 and 10 hold. The interaction suite also checks row 10.
+
+`Workflow` takes a session and nothing about a backend. `documentCards` in `cards.ts` joins the
+steps of the document with their results and diagnostics, for the cards and the Inspector.
+`useCode` in `use-code.ts` decides when Code is submitted. `SourceEditor` only edits text.
+
+Decisions made in this slice:
+
+- **The contract does not say whether a discard can clear a conflict.** The issue asked this slice
+  to decide. The user does the same thing in both cases: copy the text, then press Escape. What
+  happens next is in the state. Either the draft goes, or a `conflict` stays whose text is that of
+  the document, and its `diagnostic` says to reopen the project. The editor can tell the two apart
+  by that, so its status then no longer speaks of a draft to copy, and leaving the project asks
+  nothing. A conflict whose text happens to be that of the newer document has no `diagnostic`, and
+  its status says that Escape clears it. Rejected: a flag on the draft,
+  which nothing would act on before the discard. Also rejected: publishing `lost` for such a
+  conflict, as [slice 6](#6-cards-history-and-deletion) does for a card edit. Code keeps its rule
+  from slice 3, because the text would then have to stay after Escape as well.
+- **The editor submits a text once.** It submits whenever the draft becomes `editing`, but a
+  question about reused names also leaves the draft as `editing`. So it does not submit a text that
+  is still waiting for its answer, or a draft that is unchanged since the last one. This relies
+  on a rejected text staying `invalid`, which the contract now says and the suite checks.
+- **The editor reports a composition, not the host around it.** CodeMirror deletes a selection of
+  several lines as a composition starts, before React hears of it. On Bike the empty text
+  ran first, and the cards vanished. Only a browser shows this, so the interaction suite
+  checks it.
+- **Local undo is only divided where submissions follow a pause.** A project whose `submitDelay` is
+  0 submits every keystroke, and dividing there would undo single letters.
+- **Completions are asked for with offsets in the source itself.** The editor converts them, because
+  it counts every line break as one character. Bike's adapter supplies `complete` through a hook of
+  that name on the engine's adapter. `WorkflowSession.operations` is gone. The adapter's own
+  `operations` hook stays until slice 12, for `append`, which only tests call.
+- **"Stale" means that `canEdit` is false**, for cards and the Inspector alike. The three things that
+  block an edit are the three that make results stale.
+- **An engine that reports no results shows "Result unavailable".** The cards used to fall back on
+  the results in the steps. No project in the app relies on that.
+- **Bike still opens with Code shown and Enso without it.** The host says so with `showCode`,
+  which no capability implies. See the open question below.
+- **Leaving with a draft still depends on the host.** A project that stays loaded behind another one
+  keeps its draft and its open field, so Bike does not ask. [Slice 10](#10-one-host) decides that.
+- **After a refusal the focus returns to the card**, not to the control that was used, which
+  has often gone or was closed on purpose.
+- **A refusal on the canvas is cleared when the history position moves.** A refused edit can move
+  Bike's revision, but never that.
+- **A step whose picker was forced shut takes the focus only if the user went nowhere else**, as
+  the card menu does. Row 1 still applies to everyone who waited.
+- **"Nothing can be edited right now." can appear in the card menu in two states**: when it is opened
+  while an edit runs on Bike, and when Code changes before the first choices arrive. It gives way to
+  the choices in both. The input menu cannot show it. Only Structured has that menu, and it never
+  has a pending edit or a draft.
+- **Opening an Enso project takes an `AbortSignal`** instead of handing out the client. Leaving
+  while it opens still has to release the project at once. A project that opened but cannot be shown
+  is released as well, so that **Retry** can open it.
+
+Open question for the owner: should every project start with Code open, or closed? Bike opens it
+and Enso does not, as before this slice.
+
+Limits:
+
+- CodeMirror reads text input in another way in Chrome on Android. Row 10 has only been checked in
+  Chromium on the desktop.
+- The question about reused names is a dialog of the browser, as before.
+- When only reopening helps after a conflict, Escape removes the text for good. Local undo cannot
+  bring it back, because the editor starts anew with the text of the document. The status says to
+  copy it first.
+- "Live editing paused" also shows while Code is closed, with no control beside it. **Enable live
+  editing** appears once there is a draft. A card edit asks for permission by itself.
+
+What the hosts still pass beside the session, and which slice removes it:
+
+- `locked`, while Structured loads a file (11).
+- `active` and `showCode` on `Workflow`, for a project that stays loaded and how it opens (10).
+- The engine beside Bike's session, for `ProjectBar` and its files (10).
+- `operations` and `append` on the engine and its adapter (12).
+
+Real engine, 25 December 2026, 2026.1.1-dev on Windows, on the final code of this slice. The
+session suite and `e2e/enso.spec.ts` had the editing switch that the owner authorised.
+
+| Command                                                   | Result               |
+| --------------------------------------------------------- | -------------------- |
+| `pnpm exec playwright test e2e/session.spec.ts -g "Enso"` | 13 passed, 2 skipped |
+| `pnpm exec playwright test e2e/enso.spec.ts`              | 6 passed, 1 skipped  |
+| The skipped test, with `STUDIO_ENSO_EDIT` unset           | 1 passed             |
+| `pnpm exec vitest run src/enso-engine.test.ts`            | 1 passed             |
+| `pnpm test:server`                                        | 319 passed, no skips |
+
+Existing tests that changed:
+
+- `source-editor.test.tsx`, `alternate.test.tsx`, `menus.test.tsx`, `remote-card.test.tsx`,
+  `remote-picker.test.tsx` and `workflow.test.tsx` supply a session instead of the old props. Their
+  assertions are the same, with one exception: the test for "Nothing can be edited right now."
+  opens the menu during an edit, because a draft now disables the icon.
+- `profile.test.tsx` expects "Result unavailable" from an engine that reports no results.
+- `bike-source-drafts.test.ts` approves reused names with their mapping.
+- Two tests in `enso-session.test.ts` reach the client through the provider, because
+  `connectEnso` is gone. Their assertions are the same.
+- `projects.test.ts` reads the client's graph and snapshot directly. `Project.read` repeated them and
+  had no other reader, so it is gone, with the one assertion that compared the two.
 
 ### 10. One host
 

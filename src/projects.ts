@@ -3,7 +3,6 @@ import type {
 	DiscoveryRequest,
 	DiscoveryResult,
 	EditResult,
-	EvaluationState,
 	GraphDiscovery,
 	GraphEdit,
 	GraphEditor,
@@ -22,7 +21,7 @@ import { inputLimit } from "./import-table";
 export interface Project
 	extends WorkflowClient,
 		GraphEditor,
-		Pick<ObservableEditor, "read" | "subscribe">,
+		Pick<ObservableEditor, "subscribe">,
 		SourceDraftEditor {
 	snapshot(): WorkflowSnapshot;
 	readonly historyPosition?: number;
@@ -203,7 +202,6 @@ function localProject(onLost?: () => void, project = tables): Project {
 							next.revision === graph.revision
 						) {
 							graph = next;
-							state = { ...state };
 							for (const notify of listeners) notify();
 						}
 						monitor();
@@ -252,7 +250,6 @@ function localProject(onLost?: () => void, project = tables): Project {
 	let canUndo = false,
 		canRedo = false;
 	const listeners = new Set<() => void>();
-	let state: EvaluationState;
 	function update(data: {
 		graph: GraphSnapshot;
 		snapshot: WorkflowSnapshot;
@@ -264,13 +261,6 @@ function localProject(onLost?: () => void, project = tables): Project {
 		menus.clear();
 		({ graph, snapshot, canUndo, canRedo, historyPosition = 0 } = data);
 		if (graph.capabilities.editSource) project.lastConfirmed = snapshot;
-		state = {
-			snapshot,
-			source: snapshot.source,
-			logs: snapshot.logs,
-			revision: graph.revision,
-			status: "applied",
-		};
 		for (const notify of listeners) notify();
 		adoptControls(data.controlVersion);
 	}
@@ -427,7 +417,6 @@ function localProject(onLost?: () => void, project = tables): Project {
 		return { ...response, next: cursor < keys.length ? cursor : undefined };
 	}
 	return {
-		read: () => state,
 		subscribe(notify) {
 			listeners.add(notify);
 			return () => {

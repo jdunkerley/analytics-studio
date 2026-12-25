@@ -806,6 +806,33 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		expect(session.read().draft).toBeUndefined();
 		expect((await session.commit(change)).status).toBe("committed");
 	});
+	it(`${name}: completes Code with text that it accepts, and only while it can be edited`, async (test) => {
+		const { session, code, hold, edit } = await open();
+		const { source } = session;
+		const start = { from: 0, to: 0 };
+		if (!source || !code || !source.complete?.(start).length)
+			return test.skip("This backend completes no Code.");
+		const { document } = session.read();
+		for (const { label, append } of source.complete(start)) {
+			expect(label.trim()).not.toBe("");
+			source.change(document?.source + append);
+			expect((await source.submit()).status).toBe("committed");
+			expect((await session.undo()).status).toBe("committed");
+		}
+		source.change(code()[0]);
+		expect(source.complete(start)).toEqual([]);
+		source.discard();
+		expect(source.complete(start)).not.toEqual([]);
+		if (hold) {
+			const { release } = hold();
+			const write = session.commit(edit());
+			expect(source.complete(start)).toEqual([]);
+			release();
+			await write;
+		}
+		session.close();
+		expect(source.complete(start)).toEqual([]);
+	});
 	it(`${name}: keeps newer text without a trace of the Code that failed before it`, async (test) => {
 		const { session, hold, code, abandonsCode, failedEvaluation } =
 			await open();
@@ -915,6 +942,25 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		expect((await landed).status).toBe("committed");
 		expect(session.read().draft).toBeUndefined();
 		expect(session.read().document?.source).toBe(first);
+	});
+	it(`${name}: does not leave refused Code ready to be submitted again`, async (test) => {
+		const { session, hold, code, failedEvaluation } = await open();
+		const { source } = session;
+		if (!source || !hold || !code)
+			return test.skip("This backend has no Code that runs.");
+		if (failedEvaluation === "commits")
+			return test.skip("This backend commits a failed evaluation.");
+		const [first] = code();
+		const { fail } = hold();
+		source.change(first);
+		const refused = source.submit();
+		fail();
+		expect((await refused).status).toBe("rejected");
+		// An editor submits whatever is `editing`, so this would run for ever.
+		expect(session.read().draft).toMatchObject({
+			source: first,
+			status: "invalid",
+		});
 	});
 	it(`${name}: shows why running Code failed after a discard, until it is discarded too`, async (test) => {
 		const { session, hold, code, abandonsCode, failedEvaluation } =

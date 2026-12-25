@@ -9,7 +9,8 @@
 	"exports": {
 		".": "./src/index.ts",
 		"./example": "./src/example.ts",
-		"./session-contract": "./src/session-contract.ts"
+		"./session-contract": "./src/session-contract.ts",
+		"./lenient-backend": "./src/lenient-backend.ts"
 	},
 	"scripts": {
 		"test": "vitest run",

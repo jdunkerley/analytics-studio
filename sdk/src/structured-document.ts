@@ -17,6 +17,11 @@ export interface Document {
 	next: number;
 	items: Item[];
 }
+// Both counters stay safe integers, so a document that has used one up is full.
+export const hasRevision = ({ revision }: Pick<Document, "revision">) =>
+	revision < Number.MAX_SAFE_INTEGER;
+export const hasNodeId = ({ next }: Pick<Document, "next">) =>
+	next < Number.MAX_SAFE_INTEGER;
 interface Input {
 	id: string;
 	role: GraphInput["role"];
@@ -124,6 +129,8 @@ function binding(
 	port: Input,
 	value: Slot | undefined,
 	items: Map<string, Item>,
+	/** Whether the document can take another step. */
+	room: boolean,
 ): GraphInput {
 	if (value === "missing()" && port.required && port.type === "table")
 		return { ...port, binding: { kind: "missing" } };
@@ -140,7 +147,7 @@ function binding(
 		throw Error("Choose a " + port.type + " input.");
 	return {
 		...port,
-		...(port.type === "table" && { insertable: true }),
+		...(room && port.type === "table" && { insertable: true }),
 		binding: {
 			kind: "connection",
 			source: { nodeId: value, portId: "result" },
@@ -207,6 +214,7 @@ export function project(
 	const nodes: GraphNode[] = [];
 	const pending = new Map<string, number>();
 	const uses = new Map<string, Candidate[]>();
+	const room = hasRevision(doc) && hasNodeId(doc);
 	for (const [index, item] of doc.items.entries()) {
 		const spec = operations[item.operation];
 		const node: GraphNode = {
@@ -214,7 +222,7 @@ export function project(
 			name: item.name,
 			label: spec.label,
 			inputs: spec.inputs.map((port, i) =>
-				binding(item, port, item.values[i], items),
+				binding(item, port, item.values[i], items, room),
 			),
 			outputs: [{ id: "result", type: spec.type }],
 		};

@@ -1,6 +1,5 @@
 import {
 	canEdit,
-	type EvaluationState,
 	editProblem,
 	type GraphCommand,
 	type GraphNode,
@@ -32,7 +31,10 @@ import { nothingFocused } from "./window-focus";
 
 export type CanvasNode = Pick<Step, "id" | "name" | "bindings"> & {
 	source?: Step;
+	/** The confirmed result, which can be stale. */
 	preview?: Preview;
+	/** Why there is no result, if the step ran and failed. */
+	diagnostic?: string;
 	inputs?: GraphNode["inputs"];
 	kind: "table" | "scalar";
 	label?: string;
@@ -45,10 +47,6 @@ type Props = {
 	locked?: boolean;
 	/** False while another project covers this one. */
 	active?: boolean;
-	/** How Code differs from the document. The session reports everything else. */
-	status?: EvaluationState["status"];
-	/** Code differs from the document whose results are shown. */
-	drafted?: boolean;
 	selected?: string;
 	onInspect?: (id?: string) => void;
 	onSelect?: (id: string) => void;
@@ -58,13 +56,13 @@ type Props = {
 	onCalls?: (state: "idle" | "draft" | "pending") => void;
 	onForm?: (form: HTMLFormElement | null) => void;
 };
+const cardIn = (canvas: HTMLElement | null, id = "") =>
+	canvas?.querySelector<HTMLElement>(`[data-node="${CSS.escape(id)}"]`);
 export function WorkflowCanvas({
 	nodes: confirmed,
 	session,
 	locked = false,
 	active: shown = true,
-	status = "applied",
-	drafted = false,
 	selected,
 	onInspect,
 	onSelect,
@@ -76,13 +74,19 @@ export function WorkflowCanvas({
 }: Props) {
 	const state = useStudio(session);
 	const { capabilities, history } = state;
-	const accepts = canEdit(state) && status === "applied";
-	const lost = state.connection === "lost";
+	const accepts = canEdit(state);
 	const editSlot = useContext(EditSlot);
 	const [form, register] = useState<HTMLFormElement | null>(null);
 	const canvas = useRef<HTMLElement>(null);
 	const [active, activate] = useState<string>();
 	const [problem, report] = useProblem();
+	const { position } = history;
+	// Any edit that lands is newer than a refusal that is still on show. A refused one can
+	// move the revision, but never the position.
+	useLayoutEffect(() => {
+		void position;
+		report();
+	}, [position, report]);
 	const acting = useRef(false);
 	const editable = capabilities.delete === true && accepts && !form && !locked;
 	function canRemove(id: string) {
@@ -102,7 +106,13 @@ export function WorkflowCanvas({
 		if (!editable || acting.current) return;
 		const { graph } = session.read();
 		const command = { kind: "delete", nodeIds: [id] } as const;
-		if (await act(command, graph, () => false)) activate(undefined);
+		const done = await act(
+			command,
+			graph,
+			() => false,
+			cardIn(canvas.current, id),
+		);
+		if (done) activate(undefined);
 	}
 	async function commit(command: GraphCommand, graph: GraphSnapshot) {
 		if (acting.current) return "An edit is in progress.";
@@ -130,18 +140,22 @@ export function WorkflowCanvas({
 		from?: HTMLElement | null,
 	) {
 		report();
+		const id = from?.closest<HTMLElement>("[data-node]")?.dataset.node;
 		const refused = await commit(command, graph);
-		if (refused) {
-			if (!tell(refused)) report(refused);
-			return false;
-		}
+		if (refused && tell(refused)) return false;
+		if (refused) report(refused);
 		// The control that was used can have gone with its card, or was disabled meanwhile.
 		requestAnimationFrame(() => {
 			if (!nothingFocused()) return;
 			const there = from?.isConnected && !from.matches(":disabled");
-			(there ? from : addTrigger.current)?.focus();
+			const next = refused
+				? cardIn(canvas.current, id)
+				: there
+					? from
+					: addTrigger.current;
+			next?.focus();
 		});
-		return true;
+		return !refused;
 	}
 	const picker = useRef<PickerHandle>(null);
 	const inputs = useRef<InputMenuHandle>(null);
@@ -155,7 +169,7 @@ export function WorkflowCanvas({
 	const calls = useCalls(
 		confirmed,
 		session,
-		locked || !!form || status !== "applied",
+		locked || !!form,
 		focusAdded,
 		!!form,
 	);
@@ -174,12 +188,8 @@ export function WorkflowCanvas({
 		node.source ? [node.source] : [],
 	);
 
-	const stale =
-		lost ||
-		!!state.pending ||
-		drafted ||
-		status === "invalid" ||
-		status === "pending";
+	// Whatever blocks edits is about to replace what is shown, or keeps it from being replaced.
+	const stale = !accepts;
 	const count = nodes.length;
 	const lastAppliedCount = useRef(count);
 	// The name of the card that a running call creates. A backend that applies it at once
@@ -188,11 +198,11 @@ export function WorkflowCanvas({
 		(c) => c.id === calls.pendingId && !c.existing,
 	)?.name;
 	useLayoutEffect(() => {
-		if (calls.pending || status !== "applied") return;
+		if (calls.pending) return;
 		const previous = lastAppliedCount.current;
 		lastAppliedCount.current = count;
 		if ((!count || !previous) && nothingFocused()) addTrigger.current?.focus();
-	}, [status, count, addTrigger, calls.pending]);
+	}, [count, addTrigger, calls.pending]);
 	useLayoutEffect(() => {
 		onForm?.(form);
 		return () => onForm?.(null);
@@ -220,9 +230,7 @@ export function WorkflowCanvas({
 		focusAdded(undefined);
 		// Move focus in the commit that renders the new card. A later frame
 		// could interrupt the user's next keyboard activation.
-		canvas.current
-			?.querySelector<HTMLElement>('[data-node="' + CSS.escape(added) + '"]')
-			?.focus();
+		cardIn(canvas.current, added)?.focus();
 	}, [added]);
 	const paused = locked || !accepts || !!form || !!calls.editingCondition;
 	const add = capabilities.createSource && (
@@ -282,7 +290,7 @@ export function WorkflowCanvas({
 						ref={canvas}
 						aria-label="Workflow"
 						inert={locked}
-						aria-busy={status === "pending" || !!state.pending}
+						aria-busy={!!state.pending || state.draft?.status === "pending"}
 						data-stale={stale}
 						className={
 							"canvas min-h-0 flex-1 overflow-auto " +
@@ -365,7 +373,8 @@ export function WorkflowCanvas({
 												: undefined
 										}
 										select={
-											node.source?.range && status === "applied" && onSelect
+											// A draft has moved on from the ranges of the document.
+											node.source?.range && !state.draft && onSelect
 												? () => onSelect(node.id)
 												: undefined
 										}

@@ -446,8 +446,14 @@ export function ComponentPicker({
 			anchor.current,
 		);
 		if (done) {
+			// A browser can force the picker shut, and the user can have gone on since. Closing
+			// it returns the focus to the button that opened it, which is nowhere new.
+			const stayed =
+				dialog.current?.open ||
+				nothingFocused() ||
+				document.activeElement === anchor.current;
 			dialog.current?.close();
-			inserted?.(graph);
+			if (stayed) inserted?.(graph);
 		}
 		setInserting(false);
 	}

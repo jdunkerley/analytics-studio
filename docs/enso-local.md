@@ -172,8 +172,8 @@ owner. Another owner receives HTTP 409 until teardown finishes. The
 exception is `/source`, which returns the saved Code to any request that
 sends the project's private key. It never starts or closes a session. Idle
 sessions expire after 15 minutes. A status check every five seconds does
-not extend this timeout. After connection loss, previews are stale and
-edits are disabled. Copy any open draft before switching away and back
+not extend this timeout. After connection loss, previews are marked stale on
+the cards and in the Inspector, and edits are disabled. Copy any open draft before switching away and back
 through File. Reopening restores the last source the server saved. If the
 connection to Enso closes while it saves an edit that ran successfully,
 the server keeps that edit.

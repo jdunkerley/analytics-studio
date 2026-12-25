@@ -48,30 +48,30 @@ function sameDraft(a: SourceDraft | undefined, b: SourceDraft | undefined) {
 	);
 }
 
-/** Connect to an Enso project. Closing `project` abandons an `open` that is under way.
- * Code still uses the project beside its session, until slice 9 of
- * docs/superpowers/specs/2026-12-23-studio-session-design.md. */
-export function connectEnso(provider: Provider) {
+/** Open an Enso project and present it as a session. The connection keeps its own
+ * transport. Aborting releases the project at once if it is still opening. Without a
+ * session nobody else could close the project, so any failure releases it too. */
+export async function openEnsoSession(
+	provider: Provider,
+	signal?: AbortSignal,
+): Promise<SessionCore> {
+	signal?.throwIfAborted();
 	let disconnect = () => {};
 	const project = provider.connect(() => disconnect());
-	return {
-		project,
-		async open(): Promise<SessionCore> {
-			try {
-				await project.readWorkflow();
-			} catch (error) {
-				project.close();
-				throw error;
-			}
-			return present(project, provider.label, (listener) => {
-				disconnect = listener;
-			});
-		},
-	};
+	signal?.addEventListener("abort", project.close);
+	try {
+		await project.readWorkflow();
+		signal?.throwIfAborted();
+		return present(project, provider.label, (listener) => {
+			disconnect = listener;
+		});
+	} catch (error) {
+		project.close();
+		throw error;
+	} finally {
+		signal?.removeEventListener("abort", project.close);
+	}
 }
-/** Open an Enso project and present it as a session. The connection keeps its own transport. */
-export const openEnsoSession = (provider: Provider) =>
-	connectEnso(provider).open();
 
 function present(
 	project: Project,
@@ -347,24 +347,24 @@ function present(
 			if (closed()) return { kind: "conflict" };
 			if (connection === "lost") return { kind: "unavailable", ...lost };
 			if (!canEdit(state)) return { kind: "conflict" };
-			// The server treats an unknown query as an error that ends the session.
-			if (request.context.kind === "insert") {
-				const { graphId, revision } = confirmed.graph;
-				return request.graphId === graphId && request.revision === revision
-					? {
-							kind: "unavailable",
-							message: "Enso projects cannot insert a step on a connection.",
-						}
-					: { kind: "conflict" };
-			}
-			if (
-				request.context.kind === "actions" ||
-				request.context.kind === "sources"
-			) {
-				const { graph, capabilities } = confirmed;
-				return request.context.kind === "sources" && !capabilities.connect
-					? { kind: "unavailable", message: "Connections are read-only." }
-					: discoverGraph(graph, request, project, () => [], capabilities);
+			const { graph, capabilities } = confirmed;
+			const { kind } = request.context;
+			// The server treats an unknown query as an error that ends the session, so these
+			// are answered here. A stale one is a conflict, whatever the project can do.
+			if (kind === "insert" || kind === "actions" || kind === "sources") {
+				if (
+					request.graphId !== graph.graphId ||
+					request.revision !== graph.revision
+				)
+					return { kind: "conflict" };
+				if (kind === "insert")
+					return {
+						kind: "unavailable",
+						message: "Enso projects cannot insert a step on a connection.",
+					};
+				if (kind === "sources" && !capabilities.connect)
+					return { kind: "unavailable", message: "Connections are read-only." };
+				return discoverGraph(graph, request, project, () => [], capabilities);
 			}
 			try {
 				const found = await project.discovery.discover(request);

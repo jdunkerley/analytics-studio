@@ -11,6 +11,10 @@ const later = original.replace("minimum = 200", "minimum = 300");
 // Each name moves to the other number, so its identity is ambiguous.
 const swapped = "minimum = 1\nhigher = 2";
 const ambiguous = "higher = 1\nminimum = 2";
+const mapping = [
+	{ from: "minimum", to: "higher" },
+	{ from: "higher", to: "minimum" },
+];
 
 function open(source?: string) {
 	const { engine, evaluate, hold } = bikeEngine(source);
@@ -156,22 +160,52 @@ it("asks before reusing names and commits only once confirmed", async () => {
 	const first = await code.submit();
 	expect(first.status).toBe("confirm");
 	if (first.status !== "confirm") return;
-	expect(first.renames).toEqual([
-		{ from: "minimum", to: "higher" },
-		{ from: "higher", to: "minimum" },
-	]);
+	expect(first.renames).toEqual(mapping);
 	expect(session.read().draft).toMatchObject({
 		source: ambiguous,
 		status: "editing",
 	});
 	expect(session.read().document?.source).toBe(swapped);
 	expect((await code.submit()).status).toBe("confirm");
-	expect((await code.submit({ confirmRenames: true })).status).toBe(
+	expect((await code.submit({ confirmRenames: first.renames })).status).toBe(
 		"committed",
 	);
 	expect(session.read().document?.source).toBe(ambiguous);
 	// Confirming does not run the same Code again.
 	expect(evaluate).toHaveBeenCalledTimes(1);
+});
+it("asks again when the approved mapping is not the one that the draft has now", async () => {
+	const { session, code } = open(swapped);
+	code.change(ambiguous);
+	const shown = await code.submit();
+	if (shown.status !== "confirm") throw Error(shown.status);
+	// The text changes while the question is on show, and maps the names differently.
+	code.change("higher = 1\nother = 2");
+	const next = await code.submit({ confirmRenames: shown.renames });
+	if (next.status !== "confirm") throw Error(next.status);
+	expect(next.renames).toEqual([
+		{ from: "minimum", to: "higher" },
+		{ from: "higher", to: "other" },
+	]);
+	expect(session.read().document?.source).toBe(swapped);
+	expect(session.read().draft?.status).toBe("editing");
+	// Part of a mapping, or none of it, approves nothing.
+	for (const partial of [[], next.renames.slice(1)])
+		expect((await code.submit({ confirmRenames: partial })).status).toBe(
+			"confirm",
+		);
+	const reordered = [...next.renames].reverse();
+	expect((await code.submit({ confirmRenames: reordered })).status).toBe(
+		"committed",
+	);
+});
+it("does not ask about a draft that reuses no names, whatever was approved", async () => {
+	const { session, code } = open(swapped);
+	code.change("minimum = 7\nhigher = 2");
+	expect((await code.submit({ confirmRenames: mapping })).status).toBe(
+		"committed",
+	);
+	expect(session.read().history.position).toBe(1);
 });
 it("marks a draft as conflicting when the document changes underneath it", async () => {
 	const { session, code, hold, evaluate } = open();
@@ -230,8 +264,8 @@ it("changes nothing after closing", async () => {
 	expect(await code.submit()).toEqual({ status: "conflict", revision: 0 });
 	expect(session.read()).toBe(closed);
 });
-it.each([true, false])(
-	"never lets a discarded submission act on the same text submitted again (confirmed %s)",
+it.each([[mapping], [undefined]])(
+	"never lets a discarded submission act on the same text submitted again (confirmed %j)",
 	async (confirmRenames) => {
 		const { session, code, hold } = open(swapped);
 		const { release } = hold();
@@ -250,7 +284,7 @@ it.each([true, false])(
 		expect(session.read()).toBe(waiting);
 		expect(notified).toBe(0);
 		expect(waiting.document?.source).toBe(swapped);
-		expect((await code.submit({ confirmRenames: true })).status).toBe(
+		expect((await code.submit({ confirmRenames: mapping })).status).toBe(
 			"committed",
 		);
 	},
@@ -441,7 +475,7 @@ it("does not report a commit when the engine was closed before renames were conf
 	code.change(ambiguous);
 	expect((await code.submit()).status).toBe("confirm");
 	engine.close();
-	expect(await code.submit({ confirmRenames: true })).toEqual({
+	expect(await code.submit({ confirmRenames: mapping })).toEqual({
 		status: "conflict",
 		revision: 0,
 	});

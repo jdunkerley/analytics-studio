@@ -58,30 +58,6 @@ const skips: readonly Skip[] = [
 ];
 const differences: readonly Difference[] = [
 	{
-		id: "show live status in the drawer",
-		studio: "Bike",
-		interaction: 13,
-		today: "Live status is in the header.",
-		row: 7,
-		slice: 9,
-	},
-	{
-		id: "label the Inspector's results as stale",
-		studio: "Bike",
-		interaction: 13,
-		today: "The Inspector shows results without saying that they are stale.",
-		row: 8,
-		slice: 9,
-	},
-	{
-		id: "label the Inspector's results as stale",
-		studio: "Enso",
-		interaction: 13,
-		today: "The Inspector hides results during a draft.",
-		row: 8,
-		slice: 9,
-	},
-	{
 		id: "offer an Inspector",
 		studio: "Structured",
 		interaction: 14,
@@ -686,10 +662,17 @@ const interactions: readonly Interaction[] = [
 	},
 	{
 		title: "break Code, see stale results and restore it with Escape",
-		async run({ desk, studio, expect, behaves }) {
+		async run({ desk, studio, expect }) {
 			await studio.open(desk, "full");
 			const { page } = desk;
+			const drawer = page.locator(".work-drawer:visible");
+			// Row 7: the drawer says whether Code is live, and nothing else does.
+			const status = drawer.getByRole("status");
+			await desk.showCode(false);
+			await expect(status).toHaveText("Live");
+			await expect(page.locator("header").getByRole("status")).toHaveCount(0);
 			await desk.showCode(true);
+			await expect(status).toHaveText("Live");
 			const editor = page.getByRole("textbox", { name: "Workflow source" });
 			const before = await desk.graph();
 			const source = await editor.innerText();
@@ -698,9 +681,9 @@ const interactions: readonly Interaction[] = [
 			await desk.button("Inspector").click();
 			const inspector = page.getByLabel("Inspector", { exact: true });
 			await expect(inspector).toContainText(result);
+			await expect(inspector).not.toContainText(/stale/i);
 
 			await desk.write("main =");
-			const drawer = page.locator(".work-drawer:visible");
 			await expect(drawer.getByRole("alert")).toBeVisible();
 			await expect(desk.canvas).toHaveAttribute("data-stale", "true");
 			expect(await desk.graph()).toEqual(before);
@@ -713,32 +696,36 @@ const interactions: readonly Interaction[] = [
 				await expect(text).toBeDisabled();
 				await expect(text).toHaveCSS("opacity", "1");
 			}
-			const status = page
-				.getByRole("status")
-				.filter({ hasText: "Stale results · Esc to restore" });
-			await behaves("show live status in the drawer", {
-				approved: (check) => check(drawer.locator(status)).toBeVisible(),
-				today: (check) =>
-					check(page.locator("header").locator(status)).toBeVisible(),
-			});
-			await behaves("label the Inspector's results as stale", {
-				approved: async (check) => {
-					await check(inspector).toContainText(result);
-					await check(inspector).toContainText(/stale/i);
-				},
-				today: async (check) => {
-					if (studio.name === "Bike") {
-						await check(inspector).toContainText(result);
-						await check(inspector).not.toContainText(/stale/i);
-					} else await check(inspector).toContainText("Result unavailable");
-				},
-			});
-			await editor.press("Escape");
+			await expect(status).toHaveText("Stale results · Esc to restore");
+			await desk.showCode(false);
+			await expect(status).toHaveText("Stale results · Esc to restore");
+			await desk.showCode(true);
+			// Row 8: the last confirmed result stays, and says that it is stale.
+			await expect(inspector).toContainText(`${result} · Stale`);
+			async function restore() {
+				await editor.press("Escape");
+				await expect(drawer.getByRole("alert")).toHaveCount(0);
+				await expect(status).toHaveText("Live");
+				await expect(desk.canvas).toHaveAttribute("data-stale", "false");
+				expect(await editor.innerText()).toBe(source);
+				await expect(inspector).toContainText(result);
+				await expect(inspector).not.toContainText(/stale/i);
+				await desk.shows(before);
+			}
+			await restore();
+
+			// Row 10: text that is still being composed does not run.
+			await editor.press("ControlOrMeta+a");
+			const finish = await desk.compose("é");
+			await expect(editor).toHaveText("é");
+			await page.waitForTimeout(1000);
+			await expect(status).toHaveText("Updating…");
+			// Replacing a selection empties Code first, which must not run either.
+			expect(await desk.graph()).toEqual(before);
 			await expect(drawer.getByRole("alert")).toHaveCount(0);
-			await expect(desk.canvas).toHaveAttribute("data-stale", "false");
-			expect(await editor.innerText()).toBe(source);
-			await expect(inspector).toContainText(result);
-			await desk.shows(before);
+			await finish();
+			await expect(drawer.getByRole("alert")).toBeVisible();
+			await restore();
 		},
 		async possible({ desk, studio }) {
 			await studio.open(desk, "full");

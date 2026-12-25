@@ -10,6 +10,7 @@ import {
 	readingContract,
 } from "@analytics-studio/sdk/session-contract";
 import { expect, it, onTestFinished, vi } from "vitest";
+import type { Project, Provider } from "./projects";
 import { ensoDouble } from "./test/enso-double";
 
 const original = "trips = table\nrides = table\ncount = trips.row_count";
@@ -39,6 +40,20 @@ async function open(
 	const session = await openEnsoSession(provider);
 	onTestFinished(() => session.close());
 	return { session, server, confirm };
+}
+/** A session, and the client below it for writes that the session does not send. */
+async function openWithClient(provider: Provider) {
+	const { openEnsoSession } = await import("./enso-session");
+	let project: Project | undefined;
+	const session = await openEnsoSession({
+		...provider,
+		connect(onLost) {
+			project = provider.connect(onLost);
+			return project;
+		},
+	});
+	if (!project) throw Error("Expected a connection");
+	return { project, session };
 }
 async function openCode() {
 	const opened = await open();
@@ -308,18 +323,15 @@ it.each(["commit", "undo"] as const)(
 	async (write) => {
 		await open();
 		const { providers } = await import("./projects");
-		const { connectEnso } = await import("./enso-session");
 		if (!providers.enso) throw Error("Missing local provider");
 		const server = ensoDouble();
 		vi.stubGlobal("fetch", server.fetch);
-		const { project, open: start } = connectEnso(providers.enso);
-		const session = await start();
+		const { project, session } = await openWithClient(providers.enso);
 		onTestFinished(async () => {
 			session.close();
 			await server.stop();
 		});
 		await session.commit(request(session, rename("orders")));
-		// Until slice 9 the editor submits Code to the client directly.
 		const { release } = server.hold();
 		const running = project.applySource(changed, 1);
 		await vi.waitFor(() => expect(server.sent("commit")).toHaveLength(2));
@@ -343,7 +355,6 @@ it.each(["undo", "redo"] as const)(
 	async (action) => {
 		await open();
 		const { providers } = await import("./projects");
-		const { connectEnso } = await import("./enso-session");
 		if (!providers.enso) throw Error("Missing local provider");
 		const server = ensoDouble();
 		let pass = () => {};
@@ -354,8 +365,7 @@ it.each(["undo", "redo"] as const)(
 			if (url.endsWith("/" + action)) await passed;
 			return server.fetch(url, init);
 		});
-		const { project, open: start } = connectEnso(providers.enso);
-		const session = await start();
+		const { project, session } = await openWithClient(providers.enso);
 		onTestFinished(async () => {
 			session.close();
 			await server.stop();
@@ -882,6 +892,87 @@ it("releases a project that could not open", async () => {
 	).rejects.toThrow("Could not open");
 	expect(project.close).toHaveBeenCalledOnce();
 });
+it("releases a project at once when it is abandoned while opening", async () => {
+	vi.resetModules();
+	const abandoned = new AbortController();
+	let fail = (_: Error) => {};
+	const project = {
+		readWorkflow: () =>
+			new Promise((_, reject) => {
+				fail = reject;
+			}),
+		close: vi.fn(() => fail(Error("Project closed."))),
+	};
+	const { openEnsoSession } = await import("./enso-session");
+	const opening = openEnsoSession(
+		{ label: "Enso", connect: () => project as never },
+		abandoned.signal,
+	);
+	expect(project.close).not.toHaveBeenCalled();
+	abandoned.abort();
+	expect(project.close).toHaveBeenCalled();
+	await expect(opening).rejects.toThrow("Project closed.");
+});
+it("never connects once it has been abandoned", async () => {
+	vi.resetModules();
+	const connect = vi.fn(() => {
+		throw Error("Connected.");
+	});
+	const { openEnsoSession } = await import("./enso-session");
+	await expect(
+		openEnsoSession({ label: "Enso", connect }, AbortSignal.abort()),
+	).rejects.toThrow(/abort/i);
+	expect(connect).not.toHaveBeenCalled();
+});
+it("offers no session for a project that was abandoned as it opened", async () => {
+	vi.resetModules();
+	const abandoned = new AbortController();
+	const project = {
+		async readWorkflow() {
+			abandoned.abort();
+		},
+		readGraph: vi.fn(),
+		close: vi.fn(),
+	};
+	const { openEnsoSession } = await import("./enso-session");
+	await expect(
+		openEnsoSession(
+			{ label: "Enso", connect: () => project as never },
+			abandoned.signal,
+		),
+	).rejects.toThrow(/abort/i);
+	expect(project.close).toHaveBeenCalled();
+	expect(project.readGraph).not.toHaveBeenCalled();
+});
+it("releases a project that opened but cannot be shown", async () => {
+	vi.resetModules();
+	const project = {
+		readWorkflow: async () => {},
+		readGraph() {
+			throw Error("Unreadable graph.");
+		},
+		close: vi.fn(),
+	};
+	const { openEnsoSession } = await import("./enso-session");
+	await expect(
+		openEnsoSession({ label: "Enso", connect: () => project as never }),
+	).rejects.toThrow("Unreadable graph.");
+	expect(project.close).toHaveBeenCalledOnce();
+});
+it("leaves an open project to its session when the signal ends later", async () => {
+	const { session: first, server } = await open();
+	first.close();
+	const { providers } = await import("./projects");
+	const { openEnsoSession } = await import("./enso-session");
+	if (!providers.enso) throw Error("Missing local provider");
+	const opening = new AbortController();
+	const session = await openEnsoSession(providers.enso, opening.signal);
+	const { length } = server.sent("close");
+	opening.abort();
+	expect(session.read().connection).toBe("open");
+	expect(server.sent("close")).toHaveLength(length);
+	session.close();
+});
 it("answers discovery with a conflict when closed while waiting for it", async () => {
 	const { session } = await open();
 	const { graphId, revision } = session.read().graph;
@@ -982,17 +1073,22 @@ it("announces nothing when Code is unchanged or a discard removes nothing", asyn
 		undefined,
 	]);
 });
-it("refuses stale insert discovery like any other", async () => {
-	const { session, server } = await open();
-	const { graphId, revision } = session.read().graph;
-	const context = {
-		kind: "insert",
-		target: { nodeId: "node-3", portId: "self" },
-	} as const;
-	for (const stale of [
-		{ graphId, revision: revision + 1, context },
-		{ graphId: "other", revision, context },
-	])
-		expect(await session.discover(stale)).toEqual({ kind: "conflict" });
-	expect(server.sent("discover")).toEqual([]);
+it("refuses stale discovery that it answers itself like any other", async () => {
+	const target = { nodeId: "node-3", portId: "self" };
+	for (const editable of [true, false]) {
+		const { session, server } = await open({ editable });
+		const { graphId, revision } = session.read().graph;
+		for (const context of [
+			{ kind: "insert", target },
+			{ kind: "sources", target },
+			{ kind: "actions", nodeId: "node-3" },
+		] as const)
+			for (const stale of [
+				{ graphId, revision: revision + 1, context },
+				{ graphId: "other", revision, context },
+			])
+				expect(await session.discover(stale)).toEqual({ kind: "conflict" });
+		expect(server.sent("discover")).toEqual([]);
+		session.close();
+	}
 });

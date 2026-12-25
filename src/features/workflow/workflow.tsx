@@ -1,13 +1,8 @@
-import type {
-	EvaluationState,
-	Preview,
-	SourceDraftEditor,
-	Step,
-	StudioSession,
-	WorkflowSession,
-	WorkflowSnapshot,
+import {
+	canEdit,
+	type StudioSession,
+	type WorkflowSnapshot,
 } from "@analytics-studio/sdk";
-import { DraftSession, type ObservableEditor } from "@analytics-studio/sdk";
 import {
 	Component,
 	lazy,
@@ -16,16 +11,18 @@ import {
 	useContext,
 	useId,
 	useLayoutEffect,
+	useMemo,
 	useRef,
 	useState,
-	useSyncExternalStore,
 } from "react";
-import { createPortal } from "react-dom";
-import { LeaveGuard, StatusSlot } from "@/features/shell/shell";
+import { LeaveGuard } from "@/features/shell/shell";
 import { DisclosureButton } from "@/ui/disclosure-button";
 import { CodeXml, Terminal } from "@/ui/icons";
+import { documentCards } from "./cards";
+import { Inspector } from "./inspector";
 import { useStudio } from "./studio";
 import { highlights } from "./syntax";
+import { codeStatus, nothingToKeep, useCode } from "./use-code";
 import { WorkflowCanvas } from "./workflow-canvas";
 
 export function ReadOnlyCode({ snapshot }: { snapshot: WorkflowSnapshot }) {
@@ -67,96 +64,46 @@ class EditorBoundary extends Component<{ children: ReactNode }> {
 		);
 	}
 }
-// Source cards represent a single output with the same node ID. Code drafts
-// and pending evaluations retain their embedded source previews.
-function cardResults(
-	session: WorkflowSession | undefined,
-	revision: number | undefined,
-) {
-	type Lookup = (step: Step) => Preview | undefined;
-	const embedded: Lookup = (step) => step.result;
-	const missing: Lookup = () => undefined;
-	if (!session?.projectsResults) return embedded;
-	try {
-		const graph = session.readGraph();
-		if (!graph) return missing;
-		if (!graph.capabilities.execution || graph.revision !== revision)
-			return missing;
-		const results = session.readResults();
-		if (!results) return missing;
-		if (results.graphId !== graph.graphId || results.revision !== revision)
-			return missing;
-		const previews = new Map<string, Preview>();
-		const ports = new Map(
-			graph.nodes.map((node) => [
-				node.id,
-				node.outputs.length === 1 ? node.outputs[0]?.id : undefined,
-			]),
-		);
-		for (const { output, preview } of results.outputs) {
-			if (ports.get(output.nodeId) === output.portId)
-				previews.set(output.nodeId, preview);
-		}
-		return (step: Step) => {
-			const preview = previews.get(step.id);
-			return preview?.kind === step.result.kind ? preview : undefined;
-		};
-	} catch {
-		return missing;
-	}
-}
 
-const noopSubscribe = () => () => {};
-const noState = () => undefined;
+/** The canvas, Code, Logs and Inspector of an open session. */
 export function Workflow({
-	session: studio,
+	session,
 	active,
-	snapshot,
-	editing,
-	sourceEditor,
-	sourceRevision,
+	showCode = false,
 }: {
 	session: StudioSession;
-	/** False while another project covers this one. */
+	/** Given by a host that keeps this project loaded behind another one. False while
+	 * another project covers it. */
 	active?: boolean;
-	snapshot: WorkflowSnapshot;
-	/** For Code and results, until slice 9 of the session spec. */
-	editing?: { session: WorkflowSession; state: EvaluationState };
-	sourceEditor?: SourceDraftEditor;
-	sourceRevision?: number;
+	/** Start with Code open. */
+	showCode?: boolean;
 }) {
-	const [session] = useState(() =>
-		sourceEditor && sourceRevision !== undefined
-			? new DraftSession(sourceEditor, snapshot, sourceRevision)
-			: undefined,
+	const state = useStudio(session);
+	const { graph, document, results, diagnostics, draft, pending } = state;
+	const cards = useMemo(
+		() => documentCards({ graph, document, results, diagnostics }),
+		[graph, document, results, diagnostics],
 	);
-	useLayoutEffect(() => {
-		if (sourceRevision !== undefined) session?.sync(snapshot, sourceRevision);
-	}, [session, snapshot, sourceRevision]);
-	const store: ObservableEditor | undefined = editing?.session ?? session;
-	const editorState = useSyncExternalStore(
-		store?.subscribe ?? noopSubscribe,
-		store?.read ?? noState,
-	);
-	const draft =
-		session && editorState?.status !== "applied" ? editorState : undefined;
-	const pending = draft?.status === "pending";
-	const error = editorState?.diagnostic;
-	const { connection, pending: writing } = useStudio(studio);
-	const moving = writing?.kind === "history";
+	const lost = state.connection === "lost";
+	const stale = !canEdit(state);
+	const editable = state.capabilities.code === "draft";
 	const [form, setForm] = useState<HTMLFormElement | null>(null);
-	const lost = connection === "lost";
-	const conflict = !!draft && sourceRevision !== draft.revision;
-	const [, refreshConsent] = useState(0);
-	const consent = sourceEditor?.consent;
-	const paused = consent && !consent.authorized;
 	const [calls, setCalls] = useState<"idle" | "draft" | "pending">("idle");
-	const locked = calls !== "idle" || moving || lost || !!form;
+	const locked = calls !== "idle" || !!pending || lost || !!form;
+	const code = useCode(session, locked);
 	const guard = useContext(LeaveGuard);
-	const dirty = !!draft;
-	const blockSwitch = calls === "pending" || pending || moving;
+	// A project that stays loaded keeps its draft and its open field. Slice 10 of the
+	// session spec decides whether leaving it should ask about them as well.
+	const closes = active === undefined;
+	const lostDraft = closes && !nothingToKeep(state) ? draft : undefined;
+	const lostForm = closes ? form : null;
+	const blockSwitch =
+		calls === "pending" ||
+		lostDraft?.status === "pending" ||
+		pending?.kind === "history";
+	const unsaved = calls !== "idle" || !!lostDraft || !!lostForm || blockSwitch;
 	useLayoutEffect(() => {
-		if (calls === "idle" && !dirty && !blockSwitch && !form) return;
+		if (!unsaved) return;
 		function warn(event: BeforeUnloadEvent) {
 			event.preventDefault();
 			event.returnValue = true;
@@ -164,9 +111,9 @@ export function Workflow({
 		if (guard)
 			guard.current = () =>
 				!blockSwitch &&
-				form?.getAttribute("aria-busy") !== "true" &&
+				lostForm?.getAttribute("aria-busy") !== "true" &&
 				window.confirm(
-					form || calls !== "idle"
+					lostForm || calls !== "idle"
 						? "Discard the unsaved card edit and switch projects?"
 						: "Discard unsaved changes in Code and switch projects?",
 				);
@@ -175,70 +122,32 @@ export function Workflow({
 			if (guard) guard.current = null;
 			window.removeEventListener("beforeunload", warn);
 		};
-	}, [calls, dirty, guard, blockSwitch, form]);
-	const [composing, setComposing] = useState(false);
-	const lastKeystroke = useRef(0);
-	function changeDraft(source: string) {
-		lastKeystroke.current = Date.now();
-		session?.change(source);
-	}
-	useLayoutEffect(() => {
-		if (
-			composing ||
-			!session ||
-			paused ||
-			locked ||
-			conflict ||
-			draft?.status !== "draft"
-		)
-			return;
-		const delay = Math.max(0, lastKeystroke.current + 400 - Date.now());
-		const timer = setTimeout(() => void session.apply(), delay);
-		return () => clearTimeout(timer);
-	}, [session, paused, locked, conflict, draft, composing]);
-	const canDraft = !!session;
+	}, [calls, unsaved, guard, blockSwitch, lostForm]);
 	const drawer = useId();
-	const previewFor = cardResults(
-		editing?.state.status === "applied" ? editing.session : undefined,
-		editing?.state.revision,
-	);
 	const [inspect, setInspect] = useState(false);
 	const [inspected, setInspected] = useState<string>();
 	const [selected, setSelected] = useState<string>();
-	const slot = useContext(StatusSlot);
 	const current =
-		snapshot.steps.find((s) => s.id === (inspected ?? selected)) ??
-		snapshot.steps[0];
-
-	const inspectedResult = !lost && !dirty && current && previewFor(current);
+		cards.find((c) => c.id === (inspected ?? selected)) ?? cards[0];
 	const [request, setRequest] = useState<{ id: string }>();
 	const [panel, setPanel] = useState<"Code" | "Logs" | null>(
-		editing ? "Code" : null,
+		showCode ? "Code" : null,
 	);
-	const status = editorState?.status;
 	const addTrigger = useRef<HTMLButtonElement>(null);
+	const status = editable && codeStatus(state);
 	return (
 		<>
 			<WorkflowCanvas
 				onCalls={setCalls}
-				onForm={canDraft ? setForm : undefined}
-				nodes={snapshot.steps.map((source) => ({
-					id: source.id,
-					name: source.name,
-					bindings: source.bindings,
-					kind: source.result.kind,
-					preview: previewFor(source),
-					source,
-				}))}
-				session={studio}
+				onForm={setForm}
+				nodes={cards}
+				session={session}
 				active={active}
-				status={status}
-				drafted={dirty}
 				addTrigger={addTrigger}
 				selected={selected}
 				onInspect={setInspected}
 				onSelect={
-					editorState
+					editable
 						? (id) => {
 								setSelected(id);
 								setRequest({ id });
@@ -256,45 +165,7 @@ export function Workflow({
 					</button>
 				}
 				inspector={
-					inspect &&
-					current && (
-						<aside aria-label="Inspector" className="inspector">
-							<h2>{current.name}</h2>
-							<code>{current.expression}</code>
-							{current.blocked ? (
-								<p>Missing input</p>
-							) : !inspectedResult ? (
-								<p>Result unavailable</p>
-							) : inspectedResult.kind === "scalar" ? (
-								<p>{inspectedResult.value}</p>
-							) : (
-								<>
-									<p>{inspectedResult.rowCount} rows</p>
-									{inspectedResult.columns.map((column, i) => {
-										const p =
-											inspectedResult.kind === "table"
-												? inspectedResult.profiles[i]
-												: undefined;
-										return (
-											p && (
-												<div key={column.id}>
-													<strong>{column.label}</strong>
-													<p>
-														{p.distinct} distinct · {p.missing} missing
-													</p>
-													{p.mean !== null && (
-														<p>
-															Mean {p.mean} · Min {p.minimum} · Max {p.maximum}
-														</p>
-													)}
-												</div>
-											)
-										);
-									})}
-								</>
-							)}
-						</aside>
-					)
+					inspect && current && <Inspector card={current} stale={stale} />
 				}
 			/>
 			<div className="work-drawer">
@@ -311,59 +182,27 @@ export function Workflow({
 							{name}
 						</DisclosureButton>
 					))}
-					{paused && dirty && !lost && (
-						<button
-							type="button"
-							className="disclosure"
-							onClick={() => {
-								if (consent.authorize()) {
-									lastKeystroke.current = Date.now();
-									refreshConsent((n) => n + 1);
-								}
-							}}
-						>
+					{code.enable && (
+						<button type="button" className="disclosure" onClick={code.enable}>
 							Enable live editing
 						</button>
 					)}
-					{canDraft && (panel === "Code" || dirty) && (
-						<span role="status" className="text-muted text-sm">
-							{lost
-								? "Disconnected"
-								: paused
-									? "Live editing paused"
-									: pending
-										? "Updating…"
-										: conflict
-											? "Project changed. Copy your draft before pressing Esc."
-											: error
-												? "Stale results · Esc to restore"
-												: dirty
-													? "Updating…"
-													: "Live"}
+					{status && (
+						<span
+							role="status"
+							className="flex items-center gap-2 text-muted text-sm"
+						>
+							{status === "Live" && <span className="live-dot" />}
+							{status}
 						</span>
 					)}
-					{editing &&
-						slot &&
-						createPortal(
-							status === "applied" ? (
-								<>
-									<span className="live-dot" />
-									Live
-								</>
-							) : status === "invalid" ? (
-								"Stale results · Esc to restore"
-							) : (
-								"Evaluating"
-							),
-							slot,
-						)}
 				</div>
-				{error && (
+				{draft?.diagnostic && (
 					<p
 						role="alert"
 						className="bg-amber-50 px-5 py-2 text-sm text-amber-950"
 					>
-						{error}
+						{draft.diagnostic}
 					</p>
 				)}
 				<div
@@ -371,39 +210,29 @@ export function Workflow({
 					hidden={panel === null}
 					className="max-h-[35dvh] overflow-auto border-t border-line px-5 py-4 text-sm leading-6"
 				>
-					{editorState && (
-						<div
-							hidden={panel !== "Code"}
-							onCompositionStartCapture={() => setComposing(true)}
-							onCompositionEndCapture={() => {
-								lastKeystroke.current = Date.now();
-								setComposing(false);
-							}}
-						>
+					{editable && (
+						<div hidden={panel !== "Code"}>
 							<EditorBoundary>
 								<Suspense fallback="Opening editor…">
 									<SourceEditor
+										session={session}
+										change={code.change}
+										compose={code.compose}
+										locked={locked}
+										formOpen={!!form}
 										selected={selected}
 										consume={setRequest}
-										session={editing?.session}
-										onDraft={changeDraft}
-										onRestore={
-											dirty && !lost ? () => session?.discard() : undefined
-										}
-										locked={calls !== "idle" || (!!canDraft && locked)}
-										formOpen={canDraft ? !!form : undefined}
 										request={request}
 										onSelect={setSelected}
-										state={editorState}
 									/>
 								</Suspense>
 							</EditorBoundary>
 						</div>
 					)}
 					{panel === "Logs" ? (
-						<pre>{(editing?.state.logs ?? snapshot.logs).join("\n")}</pre>
+						<pre>{state.logs.join("\n")}</pre>
 					) : (
-						!editorState && <ReadOnlyCode snapshot={snapshot} />
+						!editable && document && <ReadOnlyCode snapshot={document} />
 					)}
 				</div>
 			</div>

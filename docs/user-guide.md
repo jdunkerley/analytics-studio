@@ -109,7 +109,10 @@ or diagnostic, when Escape restores an earlier preview.
 If a card update fails, the form keeps your input and displays the error.
 Correct the value and retry, or cancel to leave the applied document unchanged.
 
-While a draft is incomplete or pending, the last valid results are marked stale.
+The line beside **Code** and **Logs** says whether Code is live. While a draft is incomplete or
+pending, the last valid results stay on the cards and in the Inspector, marked stale. Press
+Escape in Code to restore the last valid text. Text that you compose with an input method runs
+once you finish it.
 
 Each table shows up to 100 rows. Choose **Profile** to see missing and
 distinct counts for all rows, plus minimum, maximum and mean for numeric

@@ -47,6 +47,38 @@ it("shows the last saved Code after a failed reopen without running it", async (
 	expect(readWorkflow).toHaveBeenCalledOnce();
 });
 
+it("releases a project whose cards cannot be shown, so that Retry can open it", async () => {
+	const close = vi.fn();
+	// The reply of a server is not checked. This card has arguments but no list of inputs.
+	const card = { id: "a", name: "a", outputs: [], parameters: {} };
+	const project = {
+		readWorkflow: async () => snapshot(""),
+		snapshot: () => snapshot(""),
+		readGraph: () => ({
+			graphId: "g",
+			revision: 1,
+			capabilities: { execution: true, history: true },
+			nodes: [card],
+		}),
+		subscribe: () => () => {},
+		discovery: {},
+		close,
+	} as unknown as Project;
+	render(
+		<ActiveProvider.Provider
+			value={{ label: "Enso tables", connect: () => project }}
+		>
+			<Workspace
+				editable={false}
+				original={snapshot("")}
+				client={{ readWorkflow: async () => snapshot("") }}
+			/>
+		</ActiveProvider.Provider>,
+	);
+	await screen.findByRole("alert");
+	expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+	expect(close).toHaveBeenCalledOnce();
+});
 it("shows no recovery Code when the project has never opened", async () => {
 	open(() => undefined);
 	await screen.findByRole("alert");

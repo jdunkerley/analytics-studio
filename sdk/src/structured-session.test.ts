@@ -9,6 +9,47 @@ import { editingContract, readingContract } from "./session-contract";
 
 const open = () => structuredSession(StructuredGraph.create("contract"));
 readingContract("Structured", open);
+/** A filter on a table, in a document that has used up one of its counters. */
+const limited = (counters: { next?: number; revision?: number }) =>
+	structuredSession(
+		StructuredGraph.open(
+			JSON.stringify({
+				format: "structured-1",
+				graphId: "limited",
+				revision: 0,
+				next: 3,
+				items: [
+					{ id: "n1", name: "table", operation: "table", values: [] },
+					{ id: "n2", name: "filter", operation: "filter", values: ["n1", 5] },
+				],
+				...counters,
+			}),
+		),
+	);
+const limit = Number.MAX_SAFE_INTEGER;
+const insertable = (session: SessionCore) =>
+	session
+		.read()
+		.graph.nodes.flatMap((n) => n.inputs.filter((p) => p.insertable));
+for (const [name, counters] of [
+	["node ID", { next: limit }],
+	["revision", { revision: limit }],
+] as const) {
+	readingContract(`Structured at its ${name} limit`, () => limited(counters));
+	it(`offers no place for a step at its ${name} limit`, () => {
+		expect(insertable(limited({}))).toHaveLength(1);
+		expect(insertable(limited(counters))).toEqual([]);
+	});
+}
+it("stops offering a place for a step with the edit that reaches a limit", async () => {
+	for (const counters of [{ next: limit - 1 }, { revision: limit - 1 }]) {
+		const session = limited(counters);
+		expect(insertable(session)).toHaveLength(1);
+		const added = await session.commit(request(session, table("last")));
+		expect(added.status).toBe("committed");
+		expect(insertable(session)).toEqual([]);
+	}
+});
 
 function request(session: SessionCore, ...commands: GraphCommand[]) {
 	const { graphId, revision } = session.read().graph;

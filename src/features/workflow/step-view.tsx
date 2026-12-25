@@ -254,7 +254,11 @@ export function StepView({
 						)}
 					</div>
 					<div id={`${id}-result`} hidden={!result} className="step-result">
-						{step.blocked ? (
+						{node.diagnostic ? (
+							<p className="diagnostic whitespace-pre-wrap">
+								{node.diagnostic}
+							</p>
+						) : step.blocked ? (
 							<p
 								data-missing="true"
 								data-argument={
