@@ -880,10 +880,10 @@ test("a project that opens at once shows no frame that says it is opening", asyn
 		new ResizeObserver(() => {
 			seen.frames++;
 			// Whatever it says. The status of Code and of a dialog are something else.
-			const status = document.querySelector<HTMLElement>(
+			const statuses = document.querySelectorAll<HTMLElement>(
 				'main [role="status"]:not(.work-drawer *, dialog *)',
 			);
-			if (status?.offsetParent) seen.opening = true;
+			if (Array.from(statuses).some((s) => s.offsetParent)) seen.opening = true;
 		}).observe(probe);
 		const next = () => {
 			probe.style.width = probe.style.width === "1px" ? "2px" : "1px";
