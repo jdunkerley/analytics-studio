@@ -1,25 +1,63 @@
 import {
 	createContext,
 	type ReactNode,
+	useContext,
+	useEffect,
 	useLayoutEffect,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
 import type { StudioProvider } from "@/studio-providers";
 import { ChartNoAxesCombined, Monitor, Moon, Sun } from "@/ui/icons";
+import { useProblem } from "@/ui/problem";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/ui/select";
 
 /** The entry that is chosen in File. */
 export const ActiveProvider = createContext<StudioProvider | undefined>(
 	undefined,
 );
-/** Asks the user, if necessary, before another project is shown. False means to stay. Null
- * for a project that is not on show. */
-export const LeaveGuard = createContext<{
-	current: (() => boolean) | null;
-} | null>(null);
-/** Where a project puts what the header shows about its files. */
-export const ProjectSlot = createContext<HTMLDivElement | null>(null);
+/** What keeps the user from leaving: a change that runs, an open name or expression, or any
+ * other edit that is not confirmed. */
+export type Unfinished = "running" | "field" | "edit";
+interface Leaving {
+	/** Asks the user, if necessary, before another project is shown. Only set while there is
+	 * work that is not finished. False means that the user stays, and "busy" that something
+	 * runs, which nobody can leave. */
+	current: (() => boolean | "busy") | null;
+	/** Set this before `current`, which tells the subscribers. */
+	work?: Unfinished;
+	subscribe?(listener: () => void): () => void;
+}
+/** Null for a project that is not on show. */
+export const LeaveGuard = createContext<Leaving | null>(null);
+function createLeaving(): Leaving {
+	const listeners = new Set<() => void>();
+	let ask: Leaving["current"] = null;
+	return {
+		get current() {
+			return ask;
+		},
+		set current(next) {
+			ask = next;
+			for (const listener of listeners) listener();
+		},
+		subscribe(listener) {
+			listeners.add(listener);
+			return () => {
+				listeners.delete(listener);
+			};
+		},
+	};
+}
+const never = () => () => {};
+/** What is not finished in the project on show, without asking the user anything. */
+export function useUnfinished() {
+	const leaving = useContext(LeaveGuard);
+	return useSyncExternalStore(leaving?.subscribe ?? never, () =>
+		leaving?.current ? leaving.work : undefined,
+	);
+}
 /** Where the project puts its entries of the File menu. Null while another one covers it. */
 export const FileSlot = createContext<HTMLDivElement | null>(null);
 /** Where the project puts its entries of the Edit menu. Null while it has no place there,
@@ -27,6 +65,10 @@ export const FileSlot = createContext<HTMLDivElement | null>(null);
 export const EditSlot = createContext<HTMLDivElement | null | undefined>(
 	undefined,
 );
+/** Give the focus to the menu that holds this slot. */
+export function focusMenu(slot: HTMLElement | null) {
+	slot?.closest("details")?.querySelector("summary")?.focus();
+}
 function Menu({ name, children }: { name: string; children: ReactNode }) {
 	const root = useRef<HTMLDetailsElement>(null);
 	useLayoutEffect(() => {
@@ -147,9 +189,24 @@ export function Shell({
 	providers: readonly StudioProvider[];
 	children: ReactNode;
 }) {
-	const guard = useRef<(() => boolean) | null>(null);
+	const [guard] = useState(createLeaving);
 	const [active, activate] = useState(providers[0]);
-	const [project, setProject] = useState<HTMLDivElement | null>(null);
+	const [refusal, refuse] = useProblem();
+	useEffect(() => {
+		if (!refusal) return;
+		const timer = setTimeout(refuse, 8000);
+		return () => clearTimeout(timer);
+	}, [refusal, refuse]);
+	function choose(provider: StudioProvider) {
+		if (provider === active) return;
+		const answer = guard.current?.() ?? true;
+		refuse(
+			answer === "busy"
+				? "A change is still running. Switch projects once it has finished."
+				: undefined,
+		);
+		if (answer === true) activate(provider);
+	}
 	const [file, setFile] = useState<HTMLDivElement | null>(null);
 	const [edit, setEdit] = useState<HTMLDivElement | null>(null);
 	return (
@@ -175,10 +232,7 @@ export function Shell({
 								type="button"
 								key={provider.label}
 								aria-current={provider === active ? "true" : undefined}
-								onClick={() => {
-									if (provider !== active && guard.current?.() !== false)
-										activate(provider);
-								}}
+								onClick={() => choose(provider)}
 							>
 								{provider.label}
 							</button>
@@ -188,19 +242,19 @@ export function Shell({
 				<Menu name="Edit">
 					<div ref={setEdit} />
 				</Menu>
-				<div className="contents" ref={setProject} />
 				{active?.note && <span className="text-muted">{active.note}</span>}
 				<ThemeControl />
 			</header>
+			<div aria-live="polite" className="switch-refusal">
+				{refusal && <p key={refusal.attempt}>{refusal.text}</p>}
+			</div>
 			<main className="flex min-h-0 flex-1 flex-col">
 				<ActiveProvider.Provider value={active}>
 					<FileSlot.Provider value={file}>
 						<EditSlot.Provider value={edit}>
-							<ProjectSlot.Provider value={project}>
-								<LeaveGuard.Provider value={guard}>
-									{children}
-								</LeaveGuard.Provider>
-							</ProjectSlot.Provider>
+							<LeaveGuard.Provider value={guard}>
+								{children}
+							</LeaveGuard.Provider>
 						</EditSlot.Provider>
 					</FileSlot.Provider>
 				</ActiveProvider.Provider>

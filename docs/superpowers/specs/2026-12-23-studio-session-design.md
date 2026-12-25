@@ -622,7 +622,7 @@ is how Structured cards keep their current look on the shared card.
 | Invalid Code                   | The draft becomes `invalid` with a diagnostic. Escape restores confirmed text.                                                                                                                |
 | Project changed under a draft  | The draft becomes `conflict`. It is never submitted. A discard clears it where the backend has the newer document.                                                                            |
 | Consent declined               | `rejected` with "Execution cancelled." Nothing is sent, and the text stays in its field.                                                                                                      |
-| Storage changed or unavailable | The existing warnings and compare-before-write under a browser lock remain.                                                                                                                   |
+| Storage changed or unavailable | The existing warnings and compare-before-write under a browser lock remain. A saved copy that is found later is only replaced once the dialog has named it.                                   |
 | Leaving with unsaved work      | One guard covers drafts, incomplete calls, open forms, pending writes and unsaved files.                                                                                                      |
 
 ## Visible differences
@@ -647,6 +647,7 @@ result for each is below. Everything not listed stays as it is.
 | 12  | Names and expressions dim whenever they cannot be edited. Bike shows most of them as plain text.          | Full strength while the canvas accepts no edits. They dim only while another field is open.                                                        |
 | 13  | Switching window or tab commits an open field: arguments on all, names on Bike and Structured.            | Commit nothing. The field stays open and commits on Enter or when it is left in Studio.                                                            |
 | 14  | Bike starts with Code open. Every other project starts with it closed.                                    | Start with Code closed. **Awaiting the owner. Built in slice 10 as a commit of its own, which can be dropped.**                                    |
+| 15  | Choosing another project while something runs closes the File menu and does nothing else.                 | A short message says why, and screen readers announce it: "A change is still running. Switch projects once it has finished."                       |
 
 Row 11 in detail:
 
@@ -793,6 +794,54 @@ of slices 6 to 9 had left to it. The [decisions](#10-one-host) give the reasons.
 - After a file has replaced a Structured graph, the focus goes to **File** if nothing else has it.
   Before, it went to **Add source**.
 
+Slice 11 delivered row 15 and moved Structured onto the shared project bar. It changed more than
+the table lists. The [decisions](#11-one-project-bar) give the reasons.
+
+On Structured:
+
+- **Open Project** opens the shared dialog, where the user chooses the file and then **Open
+  workflow**. Before, the browser asked for the file at once, and a question with **Replace graph**
+  followed. The reason for a file that is refused is in the dialog. The focus is on **Cancel** once
+  the file has been read, as it was in the old question.
+- **Export project** opens the shared dialog with **Download project**. Before, it downloaded at
+  once. It now also waits for an open name to be finished, as on Bike.
+- **Open Project** comes before **Export project** in the menu, and is no longer disabled while a
+  card edit is unfinished. The dialog says what to finish first.
+- The warnings about saving and about a graph that cannot be read have the words of the shared bar
+  and host. They stay above the canvas.
+- The text that cannot be read can be downloaded as it is.
+- After a file with an empty graph, the focus is on **Add source**, as on Bike.
+
+On Bike:
+
+- **Open Project** and **New Project** wait for a refused value to be corrected or given up. Before,
+  opening a project dropped it without a word.
+- If the browser's storage cannot be read, Studio says so at once and not only after the first edit.
+- Once a file has been read, the focus is on **Cancel** if nothing else has it. Before, nothing had
+  it in Chrome, because the picker is disabled meanwhile.
+- An empty text in the browser's storage counts as a project that cannot be read. Studio never
+  writes one.
+- Opening a file says that it clears the undo history.
+- After a project has been replaced, the focus goes to **File** if nothing else has it. Before,
+  nothing had it.
+- The warnings about saving are above the canvas, like every other message of the host. Before, they
+  lay over it, and a narrow window cut them off.
+
+On every project:
+
+- If the storage could not be read at first and turns out to hold a project, the warning says to
+  reload, which opens it, or to export the changes and open that file, which replaces it. The
+  dialogs say so too and offer the saved text as a download. Before, Bike could not save anything
+  until a reload, and Structured only said that opening a file would overwrite the copy.
+- The warning about storage says that the next edit is saved once it returns.
+- A file that is not UTF-8 text, or that the browser cannot read, is refused in words for the user.
+  Before, Bike showed what the browser said. Structured replaced what it could not decode.
+- A file that is too large says that the project is unchanged. Before, only Structured did.
+- If a change runs, the dialogs say so and go on once it has finished.
+- "Without reconnecting data" is only said of a stored project that lacks its data.
+- An input whose source the backend does not list is marked as missing, like one without a source,
+  and has no dot for a wire. Before, only its text said so. No project in the app leads there today.
+
 ## Reused components
 
 `Shell`, File and Edit menus, `Workflow`, `WorkflowCanvas`, `Graph` and
@@ -866,13 +915,16 @@ interactions against each project, opened through the normal File menu.
     see that nothing is left of it.
 16. Switch project and back. The undo history stays with its project, and a read-only
     project offers none. On Enso the project has closed.
+17. Save, export, and open a file only once the user agrees.
+18. Try to leave while a change runs, and see why not.
 
 A project skips an interaction only when its capability is absent or its
 components cannot represent it. Each skip is listed in the suite with a
 reason, and the suite fails if a listed skip becomes possible. Current
-capability skips are 11 and 12 on Enso, and 13 on Structured. Bike and
+capability skips are 11, 12 and 17 on Enso, and 13 on Structured. Bike and
 Structured have no component that starts with a required input missing, so
-3 runs only on Enso. Bike has no optional argument, so 6 skips there.
+3 runs only on Enso. Bike has no optional argument, so 6 skips there. No edit
+on Structured takes time, so 18 skips there.
 
 **Enso in CI.** CI has no engine, and the normal build omits the Enso menu
 entry. A build-time variable, `STUDIO_ENSO_CLIENT=1`, includes the entry
@@ -1860,6 +1912,110 @@ Depends on 10. Structured uses `ProjectBar` through `SessionFiles`.
       limit.
 - [ ] Saved projects and exported files from before this work open.
 - [ ] `structured-project.tsx` is deleted.
+
+`src/structured-files.ts` is all that is left of Structured in the app. It opens the graph and
+supplies its `files`, as `src/bike-files.ts` does for Bike. A provider can no longer bring controls
+of its own, and `Workflow` takes nothing but a session.
+
+Decisions made in this slice:
+
+- **`ProjectBar` has one set of rules for saving, and it is the stricter one.** It saves from the
+  first edit after opening. A Structured graph keeps its revision in the file, so "the first edit"
+  is no longer "a revision above 0". It compares what the browser holds under the lock, as before.
+- **Storage that cannot be read is not the same as empty storage.** `openProject` keeps the
+  difference. The next edit is saved if the storage turns out to be empty. If it holds a project,
+  nothing is written until the user has seen in the dialog that the copy would go, and only if it is
+  still the same text then. Opening the dialog is not consent. What the browser holds is read when
+  the dialog opens, and not when a file is picked as before. That is as safe, because it is compared
+  again under the lock. A reload opens the saved project, so the texts say that first. Before, Structured saved nothing
+  until a file had been opened, even over empty storage, and Bike could not recover at all.
+- **An empty project in place of one that cannot be read can be used, and is not saved.** Structured
+  worked like this, and without it a user who has no other file would be stuck. A sample is still
+  not shown, because it could be taken for the lost work. The host decides this from the graph, so
+  no flag says which project it is. **Awaiting the owner**, because Structured could also offer
+  **New Project** and hide the canvas until then, as Bike does. Built as on `main`, and as both
+  reviewers recommend.
+- **Bike holds back Open and New while a value is refused**, as Structured did on `main`. Built as
+  both reviewers recommend, **awaiting the owner**.
+- **Structured has no New Project**, as before. `files.create` is optional.
+- **Warnings about saving stand above the canvas**, where Structured had them. Bike's lay over the
+  canvas and were cut off in a narrow window, which the screenshots of this slice showed. The header
+  has no slot for projects any more. Built as both reviewers recommend, **awaiting the owner**.
+- **`LeaveGuard` says what is unfinished.** It is set exactly while leaving would ask or be
+  refused, and it tells `ProjectBar` whether a change runs, a field is open or another edit is not
+  confirmed. The bar follows it while its dialog is open and needs no other signal from the canvas. Rejected: asking the
+  question about leaving here too. The user has just been told that the project is replaced, and
+  can finish the edit first.
+- **The host gives the focus back after a replacement**, not the bar, whose dialog has gone.
+- **Only the project that comes in may use the agreement to replace a saved one.** The agreement is
+  kept with the stored text, which the bar of the project on show can still read until it has gone.
+  A save of that project which still waited for the lock could therefore have written it over the
+  saved copy that was found later. The bar now gives up its own saves as soon as the user agrees.
+  The review of the pull request found it.
+- **The guard answers "busy" while something runs**, which is not a refusal by the user. The shell
+  shows the message, so that no project has one of its own. It goes when the user switches, and
+  otherwise after 8 seconds. Rejected: taking it away when the change ends. On Bike that is after
+  some milliseconds, and nobody could read it.
+- **The adapter words the refusal of what a file says, and the bar that of the file itself.**
+  Structured says "Invalid graph file. Your graph is unchanged.", as before, and not what the parser
+  found. The bar explains a file that is too large, is not UTF-8 or cannot be read, because it reads
+  the file for every project.
+- **The export dialog speaks of code and rows only if there are rows to include.** Neither exists on
+  Structured. "Without reconnecting data" depends on `missingInput` instead: a stored text that
+  cannot be read, or that was only found later, says nothing about its data.
+- **The focus is on Cancel once a file has been read**, unless something else has it. It is the safe
+  choice, and Structured had it there on `main`.
+
+Limits:
+
+- A message about storage names another tab even if something else changed it.
+- The message of row 15 can stay for up to 8 seconds after the change has finished.
+- The reason on a disabled **+** is still only a tooltip and a text for screen readers. This slice
+  does not touch those buttons.
+- Structured applies every edit at once, so nobody can see row 15 there. The rule is the same, and a
+  unit test holds an edit back to check it.
+
+What remains beside the session, and which slice removes it:
+
+- `operations` and `append` on the engine and its adapter, and what [slice
+12](#12-remove-the-legacy-surface) lists (12).
+
+`src/test/saved-projects.ts` holds what the application at 4bee98e wrote to the browser and exported,
+for both projects, with every version from 1 to 6 of a Bike file. Unit tests open it through the
+adapters, and `e2e/project.spec.ts` in the browser.
+
+The interaction suite has two more interactions:
+
+- 17 saves, exports and replaces a project, and asks first. Enso skips it, because it has no files.
+- 18 checks row 15. Structured skips it. The skip fails if one of its edits is ever seen to run.
+
+Existing tests that changed:
+
+- `structured-project.test.tsx` is now `structured.test.tsx`, for the menus. What it checked about
+  files is in `project-files.test.tsx`, which runs every rule for Bike and Structured.
+- `e2e/structured.spec.ts` opens and exports through the shared dialogs. It expects the shared
+  words for a change in another tab, and the focus on **File** after a file has replaced the graph.
+  The test for a file that is too large also makes `arrayBuffer` fail, which is what Studio reads.
+  The test for a frame that says "Opening" now looks for a status, because the closed dialog of the
+  project bar is on the page too and its text starts with that word. It also checks that a project
+  that takes a while does show one.
+- `leaving`, `menus`, `remote-card` and `structured.test.tsx` expect "busy" where they expected
+  false. The one test of `onUnsaved` now checks the guard.
+- `project-bar.test.tsx` checked the end of the advice with `/.$/`, which matches anything.
+- The contract check for `discard` had no call to give up. It now leaves one that waits and one that
+  was undone.
+
+Real engine, 25 December 2026, 2026.1.1-dev on Windows, on the final code of this slice. The
+session suite and `e2e/enso.spec.ts` had the editing switch that the owner authorised, except for
+the restricted preview, which needs it unset.
+
+| Command                                                   | Result               |
+| --------------------------------------------------------- | -------------------- |
+| `pnpm exec playwright test e2e/session.spec.ts -g "Enso"` | 15 passed, 3 skipped |
+| `pnpm exec playwright test e2e/enso.spec.ts`              | 6 passed, 1 skipped  |
+| The skipped test, with `STUDIO_ENSO_EDIT` unset           | 1 passed             |
+| `pnpm exec vitest run src/enso-engine.test.ts`            | 1 passed             |
+| `pnpm test:server`                                        | 319 passed, no skips |
 
 ### 12. Remove the legacy surface
 

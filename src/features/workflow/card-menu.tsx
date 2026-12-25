@@ -1,5 +1,6 @@
 import type { StudioSession } from "@analytics-studio/sdk";
 import { type ReactNode, useContext, useId, useRef, useState } from "react";
+import { ProblemAlert, useProblem } from "@/ui/problem";
 import { Calls } from "./calls";
 import { CardForm } from "./card-form";
 import { type CardEdits, insertion } from "./graph-edit";
@@ -9,7 +10,6 @@ import {
 	reasonAgainst,
 	useChoices,
 } from "./menu-choices";
-import { ProblemAlert, useProblem } from "./problem";
 import { useStudio } from "./studio";
 
 /** The icon of a card, and the menu that it opens. Without anything to offer it is only

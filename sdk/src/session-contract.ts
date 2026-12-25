@@ -1,5 +1,6 @@
 import { expect, it, onTestFinished } from "vitest";
 import {
+	type ComponentDescriptor,
 	canEdit,
 	type DiscoveryContext,
 	type EditPreview,
@@ -21,6 +22,17 @@ function discoverSources(session: SessionCore) {
 	const { graphId, revision } = session.read().graph;
 	return session.discover({ graphId, revision, context: { kind: "source" } });
 }
+/** A component whose input nothing fills in, so that a call of it is never sent. */
+const incomplete: ComponentDescriptor = {
+	key: "contract-incomplete",
+	label: "Incomplete",
+	name: "incomplete",
+	category: "Contract",
+	aliases: [],
+	result: "Table",
+	arguments: [{ label: "input", choices: [] }],
+	defaults: [""],
+};
 /** Check that nothing is discovered while edits are blocked, whatever is asked. */
 async function expectNoDiscovery(session: SessionCore) {
 	const { graphId, revision, nodes } = session.read().graph;
@@ -731,6 +743,14 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		const first = session.read().graph.nodes;
 		expect((await session.commit(edit())).status).toBe("committed");
 		const before = session.read();
+		// One call waits for its input, and Redo could return the other.
+		const waiting = await session.calls.start(incomplete);
+		const undone = await session.calls.start(incomplete);
+		expect((await session.undo()).status).toBe("committed");
+		expect(session.read().calls).toMatchObject({
+			drafts: [{ id: waiting }],
+			removed: [{ id: undone }],
+		});
 		if (session.source && code) {
 			session.source.change(code()[0]);
 			expect(session.read().draft).toBeDefined();

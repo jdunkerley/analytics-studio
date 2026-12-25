@@ -12,22 +12,36 @@ import {
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { FileSlot, ProjectSlot } from "@/features/shell/shell";
+import {
+	FileSlot,
+	focusMenu,
+	type Unfinished,
+	useUnfinished,
+} from "@/features/shell/shell";
 import { projectLimit } from "@/import-table";
 import { ImportTable } from "./import-table";
-import type { OpenProject, ProjectControls } from "./open-project";
+import type { OpenProject } from "./open-project";
 import { useStudio } from "./studio";
+import { nothingFocused } from "./window-focus";
 
 async function read(file: File, limit = projectLimit) {
 	if (file.size > limit)
 		throw new Error(
 			limit === projectLimit
-				? "Project file too large."
+				? "Project file too large. Your project is unchanged."
 				: "Choose a station input file up to 2 MB.",
 		);
-	return new TextDecoder("utf-8", { fatal: true }).decode(
-		await file.arrayBuffer(),
-	);
+	try {
+		return new TextDecoder("utf-8", { fatal: true }).decode(
+			await file.arrayBuffer(),
+		);
+	} catch (cause) {
+		// What the browser says about this is not meant for the user.
+		throw new Error(
+			"Could not read this file. Choose a JSON file in UTF-8. Your project is unchanged.",
+			{ cause },
+		);
+	}
 }
 function Picker({
 	label,
@@ -52,28 +66,32 @@ function Picker({
 	);
 }
 
-function formOpen() {
-	return !!document.querySelector(".step form");
-}
+const advice: Record<Unfinished, string> = {
+	running: "A change is still running. Wait for it to finish.",
+	field: "Press Enter or Escape in the open field first.",
+	edit: "Finish or discard the unsaved card edit first.",
+};
+const offline =
+	"Local storage is unavailable. Export your work before reloading. Once storage returns, your next edit is saved if the browser holds no other project.";
 /** Saves the project in the browser, and offers to export or replace it. It shows nothing
  * for a project without files. */
-export function ProjectBar({ project, replace }: ProjectControls) {
-	const header = useContext(ProjectSlot);
-	const shown = !!useContext(FileSlot);
+export function ProjectBar({
+	project,
+	replace,
+}: {
+	project: OpenProject;
+	/** Show another project in its place, and close this one. */
+	replace: (next: StudioSession) => void;
+}) {
 	const { files } = project.session;
 	return (
-		files &&
-		header &&
-		createPortal(
-			<div hidden={!shown}>
-				<Bar
-					key={project.replaced}
-					{...project}
-					files={files}
-					replace={replace}
-				/>
-			</div>,
-			header,
+		files && (
+			<Bar
+				key={project.replaced}
+				{...project}
+				files={files}
+				replace={replace}
+			/>
 		)
 	);
 }
@@ -92,8 +110,12 @@ function Bar({
 	const { document: confirmed } = state;
 	const { revision } = state.graph;
 	const blocked = !canEdit(state);
-	const [storageError, setStorageError] = useState("");
+	const unknown = stored.current === undefined;
+	const [storageError, setStorageError] = useState(
+		unknown && !replaced ? offline : "",
+	);
 	const menu = useContext(FileSlot);
+	const work = useUnfinished();
 	const [mode, setMode] = useState<"save" | "open" | "new">("open");
 	const [project, setProject] = useState<PreparedProject | undefined>(
 		recovery?.project,
@@ -112,19 +134,29 @@ function Bar({
 		},
 		[],
 	);
+	const [opened] = useState(revision);
+	/** Set once another project takes the place of this one. This bar then saves nothing more. */
+	const left = useRef(false);
 	useLayoutEffect(() => {
 		void confirmed;
-		if (blocked || (!replaced && !revision) || recovery) return;
+		if (left.current) return;
+		if (blocked || (!replaced && revision === opened)) return;
 		const write = Symbol();
 		unsavedWrite.current = write;
+		// What could not be opened stays until the user agrees to replace it.
+		if (recovery) return;
 		// Serialize cooperating tabs. Never fall back to an unlocked overwrite.
 		async function persist() {
 			await navigator.locks.request(files.storageKey, () => {
-				if (write !== unsavedWrite.current) return;
+				if (left.current || write !== unsavedWrite.current) return;
 				const text = files.serialize();
-				if (localStorage.getItem(files.storageKey) !== stored.current) {
+				const { current, agreed } = stored;
+				const expected = current === undefined ? (agreed ?? null) : current;
+				if (localStorage.getItem(files.storageKey) !== expected) {
 					setStorageError(
-						"Project changed in another tab. Export your copy before reloading.",
+						current === undefined && agreed === undefined
+							? "This browser already holds a saved project. Reload to open it. To keep your changes instead, export them and open that file, which replaces the saved project."
+							: "Project changed in another tab. Export your copy before reloading.",
 					);
 					return;
 				}
@@ -136,10 +168,19 @@ function Bar({
 		}
 		void persist().catch(() => {
 			if (write === unsavedWrite.current)
-				setStorageError("Local storage unavailable. Export a copy.");
+				setStorageError(
+					stored.current === undefined
+						? offline
+						: "Local storage unavailable. Export a copy.",
+				);
 		});
-	}, [confirmed, revision, blocked, files, replaced, stored, recovery]);
-	const [editingCard, setEditingCard] = useState(false);
+	}, [confirmed, revision, opened, blocked, files, replaced, stored, recovery]);
+	/** What the user has to finish first. An export only needs what is confirmed, but it waits
+	 * for a change that runs, and for an open field. */
+	const unfinished =
+		work && !(mode === "save" && work === "edit") ? advice[work] : undefined;
+	/** What the browser holds, if it could not be asked before. */
+	const [found, setFound] = useState<string | null>();
 	const [pickerKey, setPickerKey] = useState(recovery?.project ? 1 : 0);
 	const [inputKey, setInputKey] = useState(0);
 	const visible = !!menu;
@@ -150,6 +191,14 @@ function Bar({
 			shown.current = pickerKey;
 		}
 	}, [visible, pickerKey]);
+	const cancelButton = useRef<HTMLButtonElement>(null);
+	const wasBusy = useRef(false);
+	useLayoutEffect(() => {
+		// The control that was used is disabled meanwhile, so a browser takes its focus away.
+		if (wasBusy.current && !busy && dialog.current?.open && nothingFocused())
+			cancelButton.current?.focus();
+		wasBusy.current = busy;
+	}, [busy]);
 	useEffect(
 		() => () => {
 			operation.current++;
@@ -158,7 +207,7 @@ function Bar({
 	);
 	useLayoutEffect(() => {
 		function warn(event: BeforeUnloadEvent) {
-			if (storageError || unsavedWrite.current) {
+			if (unsavedWrite.current) {
 				event.preventDefault();
 				event.returnValue = true;
 			}
@@ -167,11 +216,27 @@ function Bar({
 		return () => {
 			window.removeEventListener("beforeunload", warn);
 		};
-	}, [storageError]);
+	}, []);
 
+	function look() {
+		if (stored.current !== undefined) return;
+		try {
+			return localStorage.getItem(files.storageKey);
+		} catch {
+			// A file can still be opened without saving it.
+		}
+	}
+	/** The user agreed to what the dialog said. Only the project that comes in may use that, so
+	 * a save of this one that still waits for the lock is given up first. */
+	function accept(next: StudioSession) {
+		left.current = true;
+		unsavedWrite.current = null;
+		stored.agreed = found;
+		replace(next);
+	}
 	function show(action: "save" | "open" | "new") {
 		setPickerKey((n) => n + 1);
-		setEditingCard(formOpen());
+		setFound(look());
 		setMode(action);
 		setProject(action === "open" ? recovery?.project : undefined);
 		setInput(undefined);
@@ -186,7 +251,7 @@ function Bar({
 		setMode("open");
 		operation.current++;
 		dialog.current?.close();
-		menu?.closest("details")?.querySelector("summary")?.focus();
+		focusMenu(menu);
 	}
 	async function run(action: (id: number) => Promise<void>) {
 		const id = ++operation.current;
@@ -205,12 +270,15 @@ function Bar({
 			if (operation.current === id) setBusy(false);
 		}
 	}
-	function save() {
+	/** Download the project on show, or the text that the browser holds. */
+	function save(what: "project" | "stored") {
 		try {
-			const text = recovery
-				? stored.current
-				: files.serialize({ includeData: include });
-			if (text === null) throw new Error("No local project to download.");
+			const text =
+				what === "stored"
+					? (stored.current ?? found)
+					: files.serialize({ includeData: include });
+			if (typeof text !== "string")
+				throw new Error("No local project to download.");
 			const link = document.createElement("a");
 			const url = URL.createObjectURL(
 				new Blob([text], { type: "application/json" }),
@@ -235,8 +303,12 @@ function Bar({
 	const primary =
 		"rounded-md bg-brand px-4 py-2 font-medium text-white cursor-pointer disabled:opacity-50";
 	return (
-		<div className="project-bar flex items-center gap-2 text-sm">
-			{storageError && <span role="alert">{storageError}</span>}
+		<>
+			{storageError && (
+				<p role="alert" className="px-5 py-2">
+					{storageError}
+				</p>
+			)}
 			{menu &&
 				createPortal(
 					<>
@@ -291,15 +363,21 @@ function Bar({
 							? "Export project"
 							: "Open Project"}
 				</h2>
-				{editingCard ? (
-					<p>Press Enter or Escape in the open field first.</p>
+				{unfinished ? (
+					<p role="status">{unfinished}</p>
 				) : (
 					<>
+						{typeof found === "string" && (
+							<p className="mb-4">
+								This browser already holds a saved project. Reload to open it.
+								Replacing the project here overwrites it.
+							</p>
+						)}
 						{mode === "open" && (
 							<fieldset key={pickerKey} disabled={busy} className="space-y-4">
 								<p>
-									Opening replaces the local workflow. Export a copy first to
-									keep it.
+									Opening replaces the local workflow and clears its undo
+									history. Export a copy first to keep it.
 								</p>
 								<Picker
 									label="Workflow file"
@@ -330,44 +408,49 @@ function Bar({
 								)}
 							</fieldset>
 						)}
-						{recovery && (
+						{(recovery || typeof found === "string") && (
 							<div className="my-4 space-y-2">
 								<p>
 									Keep a copy of the stored workflow before replacing it.
-									Download it as stored, without reconnecting data.
+									Download it as stored
+									{recovery?.project?.missingInput &&
+										", without reconnecting data"}
+									.
 								</p>
 								<button
 									type="button"
 									className="disclosure"
 									disabled={busy}
-									onClick={save}
+									onClick={() => save("stored")}
 								>
 									Download stored workflow
 								</button>
 							</div>
 						)}
-						{mode === "save" && !recovery && (
+						{mode === "save" && (!recovery || recovery.usable) && (
 							<div className="my-4 space-y-3">
-								<p className="text-muted">
-									Workflow only keeps code, including literals and comments.
-									External rows must be reconnected.
-								</p>
 								{files.dataLabel && (
-									<label className="flex gap-2 rounded-lg border border-line p-3">
-										<input
-											type="checkbox"
-											checked={include}
-											disabled={busy}
-											onChange={(e) => setInclude(e.currentTarget.checked)}
-										/>
-										Include data · {files.dataLabel}
-									</label>
+									<>
+										<p className="text-muted">
+											Workflow only keeps code, including literals and comments.
+											External rows must be reconnected.
+										</p>
+										<label className="flex gap-2 rounded-lg border border-line p-3">
+											<input
+												type="checkbox"
+												checked={include}
+												disabled={busy}
+												onChange={(e) => setInclude(e.currentTarget.checked)}
+											/>
+											Include data · {files.dataLabel}
+										</label>
+									</>
 								)}
 								<button
 									type="button"
 									disabled={busy}
 									className={primary}
-									onClick={save}
+									onClick={() => save("project")}
 								>
 									Download project
 								</button>
@@ -394,7 +477,7 @@ function Bar({
 												next.close();
 												return;
 											}
-											replace(next);
+											accept(next);
 										})
 									}
 								>
@@ -415,7 +498,7 @@ function Bar({
 											next.close();
 											return;
 										}
-										replace(next);
+										accept(next);
 									})
 								}
 							/>
@@ -434,7 +517,7 @@ function Bar({
 											next.close();
 											return;
 										}
-										replace(next);
+										accept(next);
 									})
 								}
 							>
@@ -449,10 +532,15 @@ function Bar({
 						{error}
 					</p>
 				)}
-				<button type="button" className="disclosure mt-3" onClick={cancel}>
+				<button
+					ref={cancelButton}
+					type="button"
+					className="disclosure mt-3"
+					onClick={cancel}
+				>
 					Cancel
 				</button>
 			</dialog>
-		</div>
+		</>
 	);
 }

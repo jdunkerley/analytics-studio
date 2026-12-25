@@ -1,5 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { editAction, openExample } from "./menus";
+import {
+	chooseFile,
+	editAction,
+	exportProject,
+	openExample,
+	projectFile,
+	replaceProject,
+} from "./menus";
 
 test("edit and reopen a structured graph without Code or execution", async ({
 	page: p,
@@ -83,10 +90,7 @@ test("edit and reopen a structured graph without Code or execution", async ({
 	);
 	await p.keyboard.press("Escape");
 	await expect(b("Actions for table")).toBeFocused();
-	const download = p.waitForEvent("download");
-	await p.getByLabel("File", { exact: true }).filter({ visible: true }).click();
-	await click("Export project");
-	const path = await (await download).path();
+	const path = await exportProject(p);
 	await click("minimum · number");
 	await expect(b("Clear input")).toHaveCount(0);
 	await expect(b("Set value")).toHaveCount(0);
@@ -119,15 +123,17 @@ test("edit and reopen a structured graph without Code or execution", async ({
 	await p.keyboard.press("Escape");
 	await expect(p.getByRole("dialog")).toHaveCount(0);
 	await expect(card("number")).toHaveCount(0);
-	await p.getByLabel("Graph file").setInputFiles({
-		name: "invalid.json",
-		mimeType: "application/json",
-		buffer: Buffer.from("{}"),
-	});
-	await expect(p.getByRole("alert")).toContainText("unchanged");
-	await p.getByLabel("Graph file").setInputFiles(path);
-	await expect(b("Cancel")).toBeFocused();
-	await click("Replace graph");
+	await chooseFile(p, projectFile("{}"));
+	const dialog = p.getByRole("dialog", { name: "Open Project" });
+	await expect(dialog.getByRole("alert")).toHaveText(
+		"Invalid graph file. Your graph is unchanged.",
+	);
+	await dialog.getByLabel("Workflow file").setInputFiles(path);
+	await expect(dialog.getByRole("alert")).toHaveCount(0);
+	await expect(dialog).toContainText("clears its undo history");
+	await expect(card("filter")).toHaveCount(0);
+	await click("Open workflow");
+	await expect(p.getByLabel("File", { exact: true })).toBeFocused();
 	await expect(card("filter")).toHaveAttribute("data-node", "n2");
 	await expect(b("minimum · number")).toBeVisible();
 	await expect(p.locator('[data-history="undo"]')).toBeDisabled();
@@ -177,16 +183,12 @@ test("structured edits and file replacement preserve the edited Bike project", a
 	await expect.poll(stored).toContain("160");
 	const saved = await stored();
 	await openExample(p, "structured");
-	const download = p.waitForEvent("download");
-	await p.getByLabel("File", { exact: true }).filter({ visible: true }).click();
-	await b("Export project").click();
-	const path = await (await download).path();
+	const path = await exportProject(p);
 	await b("Add source").click();
 	await b("Table").click();
 
 	await expect(b("Actions for table")).toBeVisible();
-	await p.getByLabel("Graph file").setInputFiles(path);
-	await b("Replace graph").click();
+	await replaceProject(p, path);
 	await expect(p.getByText("Start a workflow")).toBeVisible();
 	await openExample(p, "filter");
 	await expect(total).toContainText("757");
@@ -217,7 +219,9 @@ test("structured edits protect newer local work and keep theme at the right edge
 	);
 	for (const name of ["Add source", "Table"])
 		await page.getByRole("button", { name, exact: true }).click();
-	await expect(page.getByRole("alert")).toContainText("Graph not saved");
+	await expect(page.getByRole("alert")).toHaveText(
+		"Project changed in another tab. Export your copy before reloading.",
+	);
 	expect(
 		await page.evaluate(() => localStorage.getItem("studio.structured")),
 	).toBe("newer work");
@@ -238,10 +242,9 @@ test("only a confirmed replacement recovers an unreadable saved graph", async ({
 	for (const name of ["Add source", "Table"]) await b(name).click();
 	await expect(b("Rename table")).toBeVisible();
 	expect(await stored()).toBe("broken");
-	await p.getByLabel("Graph file").setInputFiles({
-		name: "graph.json",
-		mimeType: "application/json",
-		buffer: Buffer.from(
+	await chooseFile(
+		p,
+		projectFile(
 			JSON.stringify({
 				format: "structured-1",
 				graphId: "recovery",
@@ -250,10 +253,10 @@ test("only a confirmed replacement recovers an unreadable saved graph", async ({
 				items: [],
 			}),
 		),
-	});
-	await expect(b("Replace graph")).toBeVisible();
+	);
+	await expect(b("Open workflow")).toBeVisible();
 	expect(await stored()).toBe("broken");
-	await b("Replace graph").click();
+	await b("Open workflow").click();
 	await expect.poll(stored).toContain("recovery");
 	for (const name of ["Add source", "Number"]) await b(name).click();
 	await expect.poll(stored).toContain("number");
@@ -353,32 +356,31 @@ test("recovered storage is checked again when confirming a replacement", async (
 	await expect(p.getByRole("alert")).toContainText(
 		"Local storage is unavailable",
 	);
-	const file = {
-		name: "graph.json",
-		mimeType: "application/json",
-		buffer: Buffer.from(
-			JSON.stringify({
-				format: "structured-1",
-				graphId: "recovered",
-				revision: 0,
-				next: 1,
-				items: [],
-			}),
-		),
-	};
-	await p.getByLabel("Graph file").setInputFiles(file);
-	await expect(p.getByRole("button", { name: "Replace graph" })).toBeVisible();
+	const file = projectFile(
+		JSON.stringify({
+			format: "structured-1",
+			graphId: "recovered",
+			revision: 0,
+			next: 1,
+			items: [],
+		}),
+	);
+	await chooseFile(p, file);
+	const agree = p.getByRole("button", { name: "Open workflow" });
+	await expect(agree).toBeVisible();
 	await p.evaluate(() => localStorage.setItem("studio.structured", "newer"));
-	await p.getByRole("button", { name: "Replace graph" }).click();
-	await expect(p.getByRole("alert")).toContainText("Graph not saved");
+	await agree.click();
+	await expect(p.getByRole("alert")).toContainText(
+		"Project changed in another tab.",
+	);
 	expect(
 		await p.evaluate(() => localStorage.getItem("studio.structured")),
 	).toBe("newer");
-	await p.getByLabel("Graph file").setInputFiles(file);
+	await chooseFile(p, file);
 	await expect(p.getByRole("dialog")).toContainText(
-		"overwrite that saved copy",
+		"Replacing the project here overwrites it.",
 	);
-	await p.getByRole("button", { name: "Replace graph" }).click();
+	await agree.click();
 	await expect
 		.poll(() => p.evaluate(() => localStorage.getItem("studio.structured")))
 		.toContain("recovered");
@@ -388,10 +390,9 @@ test("connection discovery explains exhausted revisions on click and drag", asyn
 }) => {
 	await p.goto("/");
 	await openExample(p, "structured");
-	await p.getByLabel("Graph file").setInputFiles({
-		name: "graph.json",
-		mimeType: "application/json",
-		buffer: Buffer.from(
+	await replaceProject(
+		p,
+		projectFile(
 			JSON.stringify({
 				format: "structured-1",
 				graphId: "limit",
@@ -408,8 +409,7 @@ test("connection discovery explains exhausted revisions on click and drag", asyn
 				],
 			}),
 		),
-	});
-	await p.getByRole("button", { name: "Replace graph" }).click();
+	);
 	for (const name of ["Add source", "Add step from table"]) {
 		await p.getByRole("button", { name, exact: true }).click();
 		await expect(p.getByRole("dialog").getByRole("alert")).toContainText(
@@ -611,19 +611,28 @@ test("rejects oversized graphs before reading the file", async ({
 }) => {
 	await p.goto("/");
 	await openExample(p, "structured");
-	const input = p.getByLabel("Graph file");
+	await p.getByLabel("File", { exact: true }).click();
+	await p.getByRole("button", { name: "Open Project", exact: true }).click();
+	const dialog = p.getByRole("dialog", { name: "Open Project" });
+	const input = dialog.getByLabel("Workflow file");
 	await input.evaluate((element) => {
 		const file = new File(["{}"], "too-big.json");
 		Object.defineProperty(file, "size", { value: 2 ** 30 });
-		Object.defineProperty(file, "text", {
-			value: () => {
-				throw Error("Unexpected read");
-			},
-		});
+		for (const read of ["text", "arrayBuffer", "stream"])
+			Object.defineProperty(file, read, {
+				value: () => {
+					throw Error("Unexpected read");
+				},
+			});
 		Object.defineProperty(element, "files", { value: [file] });
 		element.dispatchEvent(new Event("change", { bubbles: true }));
 	});
-	await expect(p.getByRole("alert")).toContainText("Project file too large.");
+	await expect(dialog.getByRole("alert")).toHaveText(
+		"Project file too large. Your project is unchanged.",
+	);
+	await expect(
+		dialog.getByRole("button", { name: "Open workflow" }),
+	).toHaveCount(0);
 });
 
 test("adds and removes an optional minimum on the filter card", async ({
@@ -761,10 +770,9 @@ test("retains exact feed names on imported Structured cards", async ({
 		values,
 		id: "n" + (i + 1),
 	}));
-	await page.getByLabel("Graph file").setInputFiles({
-		name: "names.json",
-		mimeType: "application/json",
-		buffer: Buffer.from(
+	await replaceProject(
+		page,
+		projectFile(
 			JSON.stringify({
 				format: "structured-1",
 				graphId: "names",
@@ -773,9 +781,8 @@ test("retains exact feed names on imported Structured cards", async ({
 				items,
 			}),
 		),
-	});
+	);
 	const b = (name: string) => page.getByRole("button", { name, exact: true });
-	await b("Replace graph").click();
 	const feed = (name: string) =>
 		page.getByRole("combobox", { name, exact: true });
 	await expect(feed("right")).toHaveValue("new\nline");
@@ -872,8 +879,11 @@ test("a project that opens at once shows no frame that says it is opening", asyn
 		// It runs after layout and before paint, so it sees what each frame shows.
 		new ResizeObserver(() => {
 			seen.frames++;
-			const { textContent } = document.querySelector("main") ?? {};
-			if (textContent?.includes("Opening")) seen.opening = true;
+			// Whatever it says. The status of Code and of a dialog are something else.
+			const status = document.querySelector<HTMLElement>(
+				'main [role="status"]:not(.work-drawer *, dialog *)',
+			);
+			if (status?.offsetParent) seen.opening = true;
 		}).observe(probe);
 		const next = () => {
 			probe.style.width = probe.style.width === "1px" ? "2px" : "1px";
@@ -883,14 +893,19 @@ test("a project that opens at once shows no frame that says it is opening", asyn
 	});
 	await openExample(page, "structured");
 	await expect(page.getByText("Start a workflow")).toBeVisible();
-	const seen = await page.evaluate(
-		() =>
-			(
-				window as unknown as {
-					openingFrames: { opening: boolean; frames: number };
-				}
-			).openingFrames,
-	);
-	expect(seen.frames).toBeGreaterThan(1);
-	expect(seen.opening).toBe(false);
+	const seen = () =>
+		page.evaluate(
+			() =>
+				(
+					window as unknown as {
+						openingFrames: { opening: boolean; frames: number };
+					}
+				).openingFrames,
+		);
+	const { frames, opening } = await seen();
+	expect(frames).toBeGreaterThan(1);
+	expect(opening).toBe(false);
+	// A project that takes a while does show it, so the check above can fail.
+	await openExample(page, "filter");
+	await expect.poll(async () => (await seen()).opening).toBe(true);
 });

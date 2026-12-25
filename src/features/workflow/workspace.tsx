@@ -11,12 +11,14 @@ import {
 	ActiveProvider,
 	EditSlot,
 	FileSlot,
+	focusMenu,
 	LeaveGuard,
 } from "@/features/shell/shell";
 import type { StudioProvider } from "@/studio-providers";
 import { type OpenProject, openProject } from "./open-project";
 import { ProjectBar } from "./project-bar";
 import { useStudio } from "./studio";
+import { nothingFocused } from "./window-focus";
 import { ReadOnlyCode, Workflow } from "./workflow";
 
 /** The place of one project. While another project covers it, it has none in the menus and
@@ -85,7 +87,7 @@ function OpenFailed({
 		</div>
 	);
 }
-/** Shown in place of a saved project that could not be opened. */
+/** Says that a saved project could not be opened, in its place or above an empty one. */
 function Recovery({
 	project: { session, recovery },
 }: {
@@ -93,6 +95,13 @@ function Recovery({
 }) {
 	const missing = recovery?.project?.missingInput;
 	const create = session.files?.create;
+	if (recovery?.usable)
+		return (
+			<p role="alert" className="px-5 py-2">
+				Could not restore the local project. Changes are not saved. Open another
+				project{create ? " or start a new one" : ""} to resume saving.
+			</p>
+		);
 	return (
 		<p className="p-6 text-muted">
 			{missing
@@ -112,8 +121,6 @@ function ProjectView({
 	const [project, setProject] = useState<OpenProject>();
 	const [failure, setFailure] = useState<string>();
 	const [attempt, retry] = useState(0);
-	const [unsaved, setUnsaved] = useState(false);
-	const [loading, setLoading] = useState(false);
 	const current = useRef<StudioSession>(undefined);
 	// A later cleanup would leave the session open after its canvas has gone.
 	useLayoutEffect(() => {
@@ -158,7 +165,13 @@ function ProjectView({
 				},
 		);
 	}
-	const Controls = provider.controls ?? ProjectBar;
+	const file = useContext(FileSlot);
+	const replaced = project?.replaced;
+	// The dialog that replaced the project has gone, and the focus with it. An empty canvas
+	// takes the focus before this runs.
+	useLayoutEffect(() => {
+		if (replaced && nothingFocused()) focusMenu(file);
+	}, [replaced, file]);
 	return (
 		<Place shown={shown}>
 			{failure !== undefined ? (
@@ -169,22 +182,11 @@ function ProjectView({
 				/>
 			) : project ? (
 				<>
-					<Controls
-						project={project}
-						replace={replace}
-						unsaved={unsaved}
-						onLoading={setLoading}
-					/>
+					<ProjectBar project={project} replace={replace} />
 					<ConnectionLost session={project.session} label={provider.label} />
-					{project.recovery ? (
-						<Recovery project={project} />
-					) : (
-						<Workflow
-							key={project.replaced}
-							session={project.session}
-							loading={loading}
-							onUnsaved={setUnsaved}
-						/>
+					{project.recovery && <Recovery project={project} />}
+					{(!project.recovery || project.recovery.usable) && (
+						<Workflow key={project.replaced} session={project.session} />
 					)}
 				</>
 			) : (

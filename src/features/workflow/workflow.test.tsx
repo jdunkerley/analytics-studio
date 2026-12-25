@@ -111,11 +111,14 @@ it("says that a source is missing if a connection names a step that is not there
 	render(<Workflow session={{ ...session, read: () => broken }} />);
 	fireEvent.click(button("Inspector"));
 	expect(inspector().textContent).toContain("right · Missing");
-	expect(button("right · Missing")).toBeTruthy();
+	const input = button("right · Missing");
+	expect(input.dataset.missing).toBe("true");
+	// There is no step for a wire to come from.
+	expect(input.querySelector("[data-source]")).toBeNull();
 });
 it("draws a graph without a document as its own host did", async () => {
 	const session = await showStructured();
-	expect(button("minimum · limit")).toBeTruthy();
+	expect(button("minimum · limit").dataset.missing).toBe("false");
 	expect(screen.queryByRole("button", { name: "value · 1" })).toBeNull();
 	expect(card("recent").dataset.kind).toBe("table");
 	expect(card("limit").dataset.kind).toBe("scalar");

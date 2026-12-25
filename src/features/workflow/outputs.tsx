@@ -15,11 +15,11 @@ import {
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { ProblemAlert, useProblem } from "@/ui/problem";
 import { AddStep } from "./add-step";
 import { Calls } from "./calls";
 import { CardForm } from "./card-form";
 import { request } from "./graph-edit";
-import { ProblemAlert, useProblem } from "./problem";
 import { useStudio } from "./studio";
 import { nothingFocused } from "./window-focus";
 

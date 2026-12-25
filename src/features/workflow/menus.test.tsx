@@ -707,7 +707,7 @@ it("keeps the project and its Code while a bypass runs on Bike", async () => {
 	await waitFor(() => expect(session.read().pending).toBeDefined());
 	fireEvent.keyDown(entry("Bypass"), { key: "Escape" });
 	// Switching is refused without a question, as while a wire is being connected.
-	expect(guard.current?.()).toBe(false);
+	expect(guard.current?.()).toBe("busy");
 	expect(confirm).not.toHaveBeenCalled();
 	type();
 	expect(view.state.doc.toString()).toBe(source);

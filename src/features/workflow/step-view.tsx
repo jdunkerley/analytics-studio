@@ -14,7 +14,7 @@ import { CardArguments } from "./arguments";
 import { Calls } from "./calls";
 import { CardForm } from "./card-form";
 import { CardMenu } from "./card-menu";
-import { inputText } from "./cards";
+import { inputSource, inputText } from "./cards";
 import { Ports } from "./graph";
 import { type CardEdits, insertion } from "./graph-edit";
 import { Outputs } from "./outputs";
@@ -188,10 +188,10 @@ export function StepView({
 			{!step && !!node.inputs?.length && (
 				<div className="grid grid-flow-col auto-cols-fr gap-2 py-2">
 					{node.inputs?.map((p, i) => {
-						const source =
-							p.binding.kind === "connection"
-								? p.binding.source.nodeId
-								: undefined;
+						const source = inputSource(p, nodes);
+						const { kind } = p.binding;
+						const missing =
+							kind === "missing" || (kind === "connection" && !source);
 						const value = inputText(p, nodes);
 						const target = { nodeId: node.id, portId: p.id };
 
@@ -203,7 +203,7 @@ export function StepView({
 								disabled={
 									card.open || !(capabilities.connect || capabilities.insert)
 								}
-								data-missing={p.binding.kind === "missing"}
+								data-missing={missing}
 								title={value}
 								data-argument={p.id}
 								onClick={(e) => edits.input(target, e.currentTarget)}
@@ -212,7 +212,7 @@ export function StepView({
 									<span
 										aria-hidden="true"
 										data-receiver="true"
-										data-source={source}
+										data-source={source.id}
 										data-argument={p.id}
 										className="absolute -top-1 h-2 w-2 rounded-full"
 										style={{

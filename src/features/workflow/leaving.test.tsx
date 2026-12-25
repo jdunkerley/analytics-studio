@@ -1,5 +1,6 @@
 import type { StudioSession } from "@analytics-studio/sdk";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { EditSlot, LeaveGuard } from "@/features/shell/shell";
 import { button, card, settle } from "@/test/canvas";
@@ -51,22 +52,25 @@ const cases = [
 const cardQuestion = "Discard the unsaved card edit and switch projects?";
 const codeQuestion = "Discard unsaved changes in Code and switch projects?";
 function show(session: StudioSession) {
-	const guard: { current: (() => boolean) | null } = { current: null };
+	const guard: ComponentProps<typeof LeaveGuard.Provider>["value"] & object = {
+		current: null,
+	};
 	const confirm = vi.spyOn(window, "confirm");
 	confirm.mockClear();
 	onTestFinished(() => confirm.mockRestore());
-	const { rerender } = render(
+	const { rerender, unmount } = render(
 		<LeaveGuard.Provider value={guard}>
 			<Workflow session={session} />
 		</LeaveGuard.Provider>,
 	);
 	return {
 		guard,
+		unmount,
 		/** Try to leave, with this answer to any question. Gives the questions and the result. */
 		leave(answer: boolean) {
 			confirm.mockClear();
 			confirm.mockReturnValue(answer);
-			let left = true;
+			let left: boolean | "busy" = true;
 			act(() => {
 				left = guard.current?.() ?? true;
 			});
@@ -249,16 +253,14 @@ it("asks once about an open condition, and keeps or removes it", async () => {
 	expect(server.sent("commit")).toEqual([]);
 	expect(leave(true)).toEqual({ asked: [], left: true });
 });
-it("says that nothing is unsaved any more once it goes", async () => {
-	const { session } = openBike();
-	const heard: boolean[] = [];
-	const { unmount } = render(
-		<Workflow session={session} onUnsaved={(unsaved) => heard.push(unsaved)} />,
-	);
+it("asks nothing for work that has gone with its canvas", () => {
+	const { guard, unmount } = show(openBike().session);
+	expect(guard.current).toBeNull();
 	fireEvent.click(button("Rename minimum"));
-	expect(heard.at(-1)).toBe(true);
+	expect(guard.current).not.toBeNull();
 	unmount();
-	expect(heard.at(-1)).toBe(false);
+	expect(guard.current).toBeNull();
+	expect(warns()).toBe(false);
 });
 it("does not leave while an edit runs", async () => {
 	const { session, hold } = openBike();
@@ -268,7 +270,7 @@ it("does not leave while an edit runs", async () => {
 	const name = screen.getByLabelText<HTMLInputElement>("Name");
 	fireEvent.change(name, { target: { value: "limit" } });
 	await act(async () => name.form?.requestSubmit());
-	expect(leave(true)).toEqual({ asked: [], left: false });
+	expect(leave(true)).toEqual({ asked: [], left: "busy" });
 	await act(async () => release());
 	await settle();
 	expect(leave(false)).toEqual({ asked: [], left: true });
