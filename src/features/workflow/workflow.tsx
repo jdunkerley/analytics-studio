@@ -22,7 +22,7 @@ import { documentCards } from "./cards";
 import { Inspector } from "./inspector";
 import { useStudio } from "./studio";
 import { highlights } from "./syntax";
-import { codeStatus, useCode } from "./use-code";
+import { codeStatus, nothingToKeep, useCode } from "./use-code";
 import { WorkflowCanvas } from "./workflow-canvas";
 
 export function ReadOnlyCode({ snapshot }: { snapshot: WorkflowSnapshot }) {
@@ -95,7 +95,7 @@ export function Workflow({
 	// A project that stays loaded keeps its draft and its open field. Slice 10 of the
 	// session spec decides whether leaving it should ask about them as well.
 	const closes = active === undefined;
-	const lostDraft = closes ? draft : undefined;
+	const lostDraft = closes && !nothingToKeep(state) ? draft : undefined;
 	const lostForm = closes ? form : null;
 	const blockSwitch =
 		calls === "pending" ||

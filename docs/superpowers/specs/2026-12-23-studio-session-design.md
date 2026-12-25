@@ -749,7 +749,11 @@ some of them are new to one. It changed more than the table lists. The
   lost.
 - A Code conflict that only Enso's server could see says "Project changed. Copy your draft before
   pressing Esc.", as other conflicts do. Before, it said "Stale results · Esc to restore". Once
-  the draft is gone the status is "Project changed", with the reason and its remedy below.
+  the draft is gone the status is "Project changed", with the reason and its remedy below, and
+  leaving the project does not ask about unsaved Code any more.
+- A conflict whose draft is the same as the newer document says "Project changed · Esc to
+  continue". Before, it asked the user to copy a draft that the project already had. Nothing in the
+  app leads there today, because Code cannot be typed in while another edit runs.
 - On Bike, **Show in Code** stays in the menu of a card while an edit runs, as on Enso. The menu
   says "Nothing can be edited right now." until its other entries can be asked for.
 - On Bike the cards keep the last confirmed document while the user answers the question about
@@ -1617,13 +1621,16 @@ Decisions made in this slice:
   to decide. The user does the same thing in both cases: copy the text, then press Escape. What
   happens next is in the state. Either the draft goes, or a `conflict` stays whose text is that of
   the document, and its `diagnostic` says to reopen the project. The editor can tell the two apart
-  by that, so its status then no longer speaks of a draft to copy. Rejected: a flag on the draft,
+  by that, so its status then no longer speaks of a draft to copy, and leaving the project asks
+  nothing. A conflict whose text happens to be that of the newer document has no `diagnostic`, and
+  its status says that Escape clears it. Rejected: a flag on the draft,
   which nothing would act on before the discard. Also rejected: publishing `lost` for such a
   conflict, as [slice 6](#6-cards-history-and-deletion) does for a card edit. Code keeps its rule
   from slice 3, because the text would then have to stay after Escape as well.
 - **The editor submits a text once.** It submits whenever the draft becomes `editing`, but a
   question about reused names also leaves the draft as `editing`. So it does not submit a text that
-  is still waiting for its answer, or a draft that is unchanged since the last one.
+  is still waiting for its answer, or a draft that is unchanged since the last one. This relies
+  on a rejected text staying `invalid`, which the contract now says and the suite checks.
 - **The editor reports a composition, not the host around it.** CodeMirror deletes a selection of
   several lines as a composition starts, before React hears of it. On Bike the empty text
   ran first, and the cards vanished. Only a browser shows this, so the interaction suite
@@ -1653,7 +1660,8 @@ Decisions made in this slice:
   the choices in both. The input menu cannot show it. Only Structured has that menu, and it never
   has a pending edit or a draft.
 - **Opening an Enso project takes an `AbortSignal`** instead of handing out the client. Leaving
-  while it opens still has to release the project at once.
+  while it opens still has to release the project at once. A project that opened but cannot be shown
+  is released as well, so that **Retry** can open it.
 
 Open question for the owner: should every project start with Code open, or closed? Bike opens it
 and Enso does not, as before this slice.
@@ -1663,6 +1671,11 @@ Limits:
 - CodeMirror reads text input in another way in Chrome on Android. Row 10 has only been checked in
   Chromium on the desktop.
 - The question about reused names is a dialog of the browser, as before.
+- When only reopening helps after a conflict, Escape removes the text for good. Local undo cannot
+  bring it back, because the editor starts anew with the text of the document. The status says to
+  copy it first.
+- "Live editing paused" also shows while Code is closed, with no control beside it. **Enable live
+  editing** appears once there is a draft. A card edit asks for permission by itself.
 
 What the hosts still pass beside the session, and which slice removes it:
 
@@ -1692,6 +1705,8 @@ Existing tests that changed:
 - `bike-source-drafts.test.ts` approves reused names with their mapping.
 - Two tests in `enso-session.test.ts` reach the client through the provider, because
   `connectEnso` is gone. Their assertions are the same.
+- `projects.test.ts` reads the client's graph and snapshot directly. `Project.read` repeated them and
+  had no other reader, so it is gone, with the one assertion that compared the two.
 
 ### 10. One host
 

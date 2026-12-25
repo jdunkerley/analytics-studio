@@ -62,7 +62,8 @@ The canvas, Code and the Inspector read everything from a session. For Code, fol
 `state.draft` and not the result of `submit`. A draft can be submitted when its status is
 `editing`, after `submitDelay` milliseconds without typing. A `conflict` cannot be submitted.
 `discard` clears it if the backend has the newer document. Otherwise it stays, with the text
-of the confirmed document and a `diagnostic` that says what to do.
+of the confirmed document and a `diagnostic` that says what to do. Leave a rejected text as
+`invalid`, because an editor submits every new `editing` draft.
 
 To check an adapter, call `readingContract` and `editingContract` from `@analytics-studio/sdk/session-contract` in its Vitest
 tests. The functions that open a session may be asynchronous. A fixture must
@@ -77,7 +78,7 @@ abandons Code that is already running, and
 `released` if it holds something to release. Rules without
 their hook are reported as skipped. This entry point
 imports Vitest. `@analytics-studio/sdk/lenient-backend` is a small in-memory backend that commits
-failed evaluations. Lint rejects both in features and routes outside tests.
+failed evaluations. Lint rejects both in the app outside tests.
 
 # Graph snapshots
 

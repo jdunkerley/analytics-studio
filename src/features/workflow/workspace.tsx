@@ -83,7 +83,14 @@ function ProjectView({ provider }: { provider: Provider }) {
 		queueMicrotask(async () => {
 			if (signal.aborted) return;
 			try {
-				session = createStudioSession(await openEnsoSession(provider, signal));
+				const core = await openEnsoSession(provider, signal);
+				try {
+					session = createStudioSession(core);
+				} catch (cause) {
+					// Nobody else would release the project, and Retry has to open it again.
+					core.close();
+					throw cause;
+				}
 				if (signal.aborted) session.close();
 				else setActive(session);
 			} catch (error) {

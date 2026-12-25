@@ -25,6 +25,14 @@ async function run(source: SourceDrafts) {
 	}
 }
 
+/** Whether a conflict has none of the user's text left. The draft is what the document
+ * already holds, because a discard could not clear it or the project caught up with it. */
+export const nothingToKeep = ({
+	draft,
+	document,
+}: Pick<SessionState, "draft" | "document">) =>
+	draft?.status === "conflict" && draft.source === document?.source;
+
 /** How Code differs from what the canvas shows, if it does. */
 export function codeStatus({
 	connection,
@@ -37,10 +45,12 @@ export function codeStatus({
 	if (authorized === false) return "Live editing paused";
 	switch (draft?.status) {
 		case "conflict":
-			// A draft that a discard could not clear holds nothing that is worth copying.
-			return draft.source === document?.source
+			if (!nothingToKeep({ draft, document }))
+				return "Project changed. Copy your draft before pressing Esc.";
+			// A conflict that a discard cannot clear says below what to do instead.
+			return draft.diagnostic
 				? "Project changed"
-				: "Project changed. Copy your draft before pressing Esc.";
+				: "Project changed · Esc to continue";
 		case "invalid":
 			return "Stale results · Esc to restore";
 		case "editing":

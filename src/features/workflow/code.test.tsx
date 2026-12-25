@@ -9,7 +9,9 @@ import {
 	within,
 } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { LeaveGuard } from "@/features/shell/shell";
 import { button, card, settle } from "@/test/canvas";
+import { openCode } from "@/test/code-session";
 import { openBike, openEnso } from "@/test/real-sessions";
 import { Workflow } from "./workflow";
 
@@ -58,13 +60,23 @@ const cases = [
 ] as const;
 
 async function show(session: StudioSession) {
-	render(<Workflow session={session} showCode />);
+	const guard: { current: (() => boolean) | null } = { current: null };
+	render(
+		<LeaveGuard.Provider value={guard}>
+			<Workflow session={session} showCode />
+		</LeaveGuard.Provider>,
+	);
 	const box = await screen.findByRole("textbox", { name: "Workflow source" });
 	const view = EditorView.findFromDOM(box);
 	if (!view) throw Error("Missing editor");
 	return {
 		box,
 		view,
+		/** Whether the user is asked before leaving, in Studio and by the browser. */
+		asks: () => [
+			guard.current !== null,
+			!window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+		],
 		text: () => view.state.doc.toString(),
 		write: (insert: string) =>
 			act(() =>
@@ -276,7 +288,7 @@ describe("reused names", () => {
 it("keeps a draft for copying when the project has moved on without this page", async () => {
 	const { session, server } = await openEnso();
 	session.consent?.authorize();
-	const { box, text, write } = await show(session);
+	const { box, text, write, asks } = await show(session);
 	const { source } = session.read().document ?? {};
 	server.conflict();
 	write("trips = table");
@@ -287,20 +299,51 @@ it("keeps a draft for copying when the project has moved on without this page", 
 	expect(status()).toBe(
 		"Project changed. Copy your draft before pressing Esc.",
 	);
+	expect(asks()).toEqual([true, true]);
 	fireEvent.keyDown(box, { key: "Escape" });
 	expect(text()).toBe(source);
+	// Nothing that the user wrote is left to lose.
+	expect(asks()).toEqual([false, false]);
 	// This page cannot fetch the newer project, so there is only one thing left to do.
 	expect(status()).toBe("Project changed");
 	expect(screen.getByRole("alert").textContent).toContain("Reopen the project");
 	expect(canvas().dataset.stale).toBe("true");
 });
+it("says how to go on when the project has caught up with a draft", async () => {
+	const number = (value: string) => ({
+		source: "n = " + value,
+		logs: [],
+		steps: [
+			{
+				id: "n",
+				name: "n",
+				expression: value,
+				range: { from: 4, to: 4 + value.length },
+				result: { kind: "scalar" as const, value: +value },
+			},
+		],
+	});
+	const project = await openCode(number("1"), 7, { applySource: vi.fn() });
+	const { box, text, write, asks } = await show(project.session);
+	write("n = 2");
+	act(() => project.update(number("2"), 8));
+	expect(project.session.read().draft?.status).toBe("conflict");
+	expect(status()).toBe("Project changed · Esc to continue");
+	expect(asks()).toEqual([false, false]);
+	fireEvent.keyDown(box, { key: "Escape" });
+	expect(status()).toBe("Live");
+	expect(text()).toBe("n = 2");
+});
 it("leaves a draft in place for copying once the connection is lost", async () => {
 	const { session, server } = await openEnso();
 	session.consent?.authorize();
 	const { box, text, write } = await show(session);
+	fireEvent.click(button("Inspector"));
+	expect(inspector().textContent).not.toContain("Stale");
 	server.disconnect();
 	write("trips = table");
 	await waitFor(() => expect(status()).toBe("Disconnected"));
+	expect(inspector().textContent).toContain("2 rows · Stale");
 	fireEvent.keyDown(box, { key: "Escape" });
 	expect(text()).toBe("trips = table");
 	write("trips = 1");

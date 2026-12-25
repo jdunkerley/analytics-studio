@@ -840,7 +840,7 @@ it("fades a name for as long as a field is open, and only then", async () => {
 		await act(async () => answer());
 		expect(fades()).toEqual([refused, true]);
 	}
-	// Enso's Code draft reaches the canvas beside the session until slice 9.
+	// A Code draft pauses the names without fading them.
 	rerender(view(false, 2, { source: "", baseRevision: 2, status: "editing" }));
 	expect(fades()).toEqual([true, false]);
 	rerender(view(true));

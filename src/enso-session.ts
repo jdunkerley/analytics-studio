@@ -49,25 +49,28 @@ function sameDraft(a: SourceDraft | undefined, b: SourceDraft | undefined) {
 }
 
 /** Open an Enso project and present it as a session. The connection keeps its own
- * transport. Aborting releases the project at once if it is still opening. */
+ * transport. Aborting releases the project at once if it is still opening. Without a
+ * session nobody else could close the project, so any failure releases it too. */
 export async function openEnsoSession(
 	provider: Provider,
 	signal?: AbortSignal,
 ): Promise<SessionCore> {
+	signal?.throwIfAborted();
 	let disconnect = () => {};
 	const project = provider.connect(() => disconnect());
 	signal?.addEventListener("abort", project.close);
 	try {
 		await project.readWorkflow();
+		signal?.throwIfAborted();
+		return present(project, provider.label, (listener) => {
+			disconnect = listener;
+		});
 	} catch (error) {
 		project.close();
 		throw error;
 	} finally {
 		signal?.removeEventListener("abort", project.close);
 	}
-	return present(project, provider.label, (listener) => {
-		disconnect = listener;
-	});
 }
 
 function present(

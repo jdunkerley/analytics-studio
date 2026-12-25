@@ -69,7 +69,9 @@ export interface SourceDrafts {
 	/** Run and commit the draft. Follow `state.draft` rather than the result: a draft
 	 * can remain after `committed`, and becomes `editing` when it can be submitted.
 	 * `confirm` lists the names that would move to other steps. Pass that list back as
-	 * `confirmRenames` to approve it. A draft with any other list asks again. */
+	 * `confirmRenames` to approve it. A draft with any other list asks again.
+	 * Text that was `rejected` must stay as `invalid`, not as `editing`, because an editor
+	 * submits every new `editing` draft and would send the same text for ever. */
 	submit(options?: {
 		readonly confirmRenames?: readonly Rename[];
 	}): Promise<SourceResult>;

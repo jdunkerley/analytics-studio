@@ -913,6 +913,52 @@ it("releases a project at once when it is abandoned while opening", async () => 
 	expect(project.close).toHaveBeenCalled();
 	await expect(opening).rejects.toThrow("Project closed.");
 });
+it("never connects once it has been abandoned", async () => {
+	vi.resetModules();
+	const connect = vi.fn(() => {
+		throw Error("Connected.");
+	});
+	const { openEnsoSession } = await import("./enso-session");
+	await expect(
+		openEnsoSession({ label: "Enso", connect }, AbortSignal.abort()),
+	).rejects.toThrow(/abort/i);
+	expect(connect).not.toHaveBeenCalled();
+});
+it("offers no session for a project that was abandoned as it opened", async () => {
+	vi.resetModules();
+	const abandoned = new AbortController();
+	const project = {
+		async readWorkflow() {
+			abandoned.abort();
+		},
+		readGraph: vi.fn(),
+		close: vi.fn(),
+	};
+	const { openEnsoSession } = await import("./enso-session");
+	await expect(
+		openEnsoSession(
+			{ label: "Enso", connect: () => project as never },
+			abandoned.signal,
+		),
+	).rejects.toThrow(/abort/i);
+	expect(project.close).toHaveBeenCalled();
+	expect(project.readGraph).not.toHaveBeenCalled();
+});
+it("releases a project that opened but cannot be shown", async () => {
+	vi.resetModules();
+	const project = {
+		readWorkflow: async () => {},
+		readGraph() {
+			throw Error("Unreadable graph.");
+		},
+		close: vi.fn(),
+	};
+	const { openEnsoSession } = await import("./enso-session");
+	await expect(
+		openEnsoSession({ label: "Enso", connect: () => project as never }),
+	).rejects.toThrow("Unreadable graph.");
+	expect(project.close).toHaveBeenCalledOnce();
+});
 it("leaves an open project to its session when the signal ends later", async () => {
 	const { session: first, server } = await open();
 	first.close();

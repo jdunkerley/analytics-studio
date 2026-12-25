@@ -26,6 +26,13 @@
 							"options": {
 								"patterns": [
 									{
+										"group": [
+											"@analytics-studio/sdk/session-contract",
+											"@analytics-studio/sdk/lenient-backend"
+										],
+										"message": "Only tests can import the contract suite and its backend."
+									},
+									{
 										"group": ["@/test/**", "**/test/**"],
 										"message": "Only tests can import test doubles."
 									}

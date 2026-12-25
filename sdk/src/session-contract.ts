@@ -943,6 +943,25 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		expect(session.read().draft).toBeUndefined();
 		expect(session.read().document?.source).toBe(first);
 	});
+	it(`${name}: does not leave refused Code ready to be submitted again`, async (test) => {
+		const { session, hold, code, failedEvaluation } = await open();
+		const { source } = session;
+		if (!source || !hold || !code)
+			return test.skip("This backend has no Code that runs.");
+		if (failedEvaluation === "commits")
+			return test.skip("This backend commits a failed evaluation.");
+		const [first] = code();
+		const { fail } = hold();
+		source.change(first);
+		const refused = source.submit();
+		fail();
+		expect((await refused).status).toBe("rejected");
+		// An editor submits whatever is `editing`, so this would run for ever.
+		expect(session.read().draft).toMatchObject({
+			source: first,
+			status: "invalid",
+		});
+	});
 	it(`${name}: shows why running Code failed after a discard, until it is discarded too`, async (test) => {
 		const { session, hold, code, abandonsCode, failedEvaluation } =
 			await open();
