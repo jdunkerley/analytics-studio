@@ -8,7 +8,11 @@ import {
 } from "@testing-library/react";
 import { StrictMode, useContext, useLayoutEffect } from "react";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { ActiveProvider, LeaveGuard } from "@/features/shell/shell";
+import {
+	ActiveProvider,
+	createLeaving,
+	LeaveGuard,
+} from "@/features/shell/shell";
 import type { Project, Provider } from "@/projects";
 import { ensoProvider, type StudioProvider } from "@/studio-providers";
 import { ensoDouble } from "@/test/enso-double";
@@ -233,7 +237,7 @@ async function openTables(left?: (server: Server) => void) {
 	const { providers } = await import("@/projects");
 	if (!providers.enso) throw Error("Missing local provider");
 	const tables = ensoProvider(providers.enso);
-	const guard: { current: (() => boolean) | null } = { current: null };
+	const guard = createLeaving();
 	const view = (provider?: StudioProvider) => (
 		<LeaveGuard.Provider value={guard}>
 			<ActiveProvider.Provider value={provider}>

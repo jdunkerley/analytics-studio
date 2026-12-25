@@ -1,10 +1,17 @@
-import type {
-	Connection,
-	ConnectionTarget,
-	WorkflowSnapshot,
-} from "@analytics-studio/sdk";
+import type { WorkflowSnapshot } from "@analytics-studio/sdk";
 import { parseBikeSource } from "./bike-source";
 import type { BikePlanDocument } from "./bike-steps";
+
+interface Input {
+	readonly stepId: string;
+	readonly argument: string;
+}
+interface BikeConnection {
+	readonly producer: string;
+	/** The input that gives up this producer, in a swap. */
+	readonly from?: Input;
+	readonly to: Input;
+}
 
 // For a missing Filter, bring its source ahead of it and its consumers.
 // For a missing Sum, move terminal Sums after their producers in slot order.
@@ -50,9 +57,9 @@ function repairMissingTable(
 
 export function planBikeConnection(
 	{ steps, source }: WorkflowSnapshot | BikePlanDocument,
-	{ producer, from, to }: Connection,
+	{ producer, from, to }: BikeConnection,
 ) {
-	function input(target: ConnectionTarget) {
+	function input(target: Input) {
 		const step = steps.find((s) => s.id === target.stepId);
 		const binding = step?.bindings?.find((b) => b.argument === target.argument);
 		if (!step?.range || !binding || binding.offset === undefined)

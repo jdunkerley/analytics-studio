@@ -4,7 +4,7 @@ import { evaluateBikeTrips } from "@analytics-studio/sdk/example";
 import { expect, it } from "vitest";
 import { planBikeEdit } from "./bike-edits";
 import { bikeGraph } from "./bike-graph";
-import { declarations, parseBikeSource, patchBikeSource } from "./bike-source";
+import { declarations, parseBikeSource } from "./bike-source";
 import { bikeSteps } from "./bike-steps";
 
 const source = declarations.join("\r\n") + " # keep busy";
@@ -39,7 +39,6 @@ it("previews a batch without executing and commits one undoable source preservin
 	const session = new WorkflowSession(snapshot(source), {
 		graph: (s) => bikeGraph("bike", s),
 		planGraphEdit: (s, c) => planBikeEdit(s, c, true),
-		patch: patchBikeSource,
 		async evaluate(text) {
 			runs++;
 			return snapshot(text);
@@ -128,6 +127,8 @@ it("rejects invalid ports, types, cycles, missing inputs and unsupported operati
 		},
 		{ kind: "delete", nodeIds: ["absent"] },
 		{ kind: "setValue", nodeId: "minimum", value: true },
+		// There is a table already, so this one is not offered.
+		{ kind: "create", operationId: "bike.trips", name: "more", values: [] },
 	];
 	const reasons = [
 		/Unknown output/,
@@ -137,6 +138,7 @@ it("rejects invalid ports, types, cycles, missing inputs and unsupported operati
 		/Input unavailable/,
 		/Unknown step/,
 		/safe integer/,
+		/Operation unavailable/,
 	];
 	for (const [i, cmd] of invalid.entries())
 		expect(() =>
@@ -168,7 +170,6 @@ it("rejects name transfers in preview and commit without evaluation or revision 
 	const session = new WorkflowSession(snapshot(source), {
 		graph: (s) => bikeGraph("bike", s),
 		planGraphEdit: (s, c) => planBikeEdit(s, c, true),
-		patch: patchBikeSource,
 		async evaluate(text) {
 			runs++;
 			return snapshot(text);
@@ -261,7 +262,6 @@ it("reports the filter moving past a comment even with identical declaration ord
 	const session = new WorkflowSession(snapshot(text), {
 		graph: (s) => bikeGraph("bike", s),
 		planGraphEdit: (s, c) => planBikeEdit(s, c, true),
-		patch: patchBikeSource,
 		async evaluate(candidate) {
 			return snapshot(candidate);
 		},

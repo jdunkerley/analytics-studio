@@ -6,9 +6,10 @@ import {
 } from "@analytics-studio/sdk";
 import { evaluateBikeTrips } from "@analytics-studio/sdk/example";
 import { expect, it } from "vitest";
+import { planBikeEdit } from "./bike-edits";
 import { bikeGraph } from "./bike-graph";
 import { bindings } from "./bike-project";
-import { parseBikeSource, patchBikeSource } from "./bike-source";
+import { parseBikeSource } from "./bike-source";
 
 const example = evaluateBikeTrips(200);
 function snapshot(source: string): WorkflowSnapshot {
@@ -35,7 +36,7 @@ it("projects stable Bike identities across rename and undo without exposing draf
 	const session = new WorkflowSession(snapshot(example.source), {
 		results: stepResults,
 		graph: (doc) => bikeGraph("test", doc),
-		patch: patchBikeSource,
+		planGraphEdit: (doc, commands) => planBikeEdit(doc, commands, true),
 		evaluate: async (source) => snapshot(source),
 		close() {},
 	});
@@ -52,7 +53,11 @@ it("projects stable Bike identities across rename and undo without exposing draf
 		"primary",
 		"parameter",
 	]);
-	await session.change({ id: "minimum", name: "limit" });
+	await session.commitGraphEdit({
+		graphId: "test",
+		baseRevision: initial.revision,
+		commands: [{ kind: "rename", nodeId: "minimum", name: "limit" }],
+	});
 	const changed = session.readGraph();
 	if (!changed) throw Error("Expected the renamed graph");
 	expect(changed.nodes[1]?.name).toBe("limit");

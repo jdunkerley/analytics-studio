@@ -1,8 +1,7 @@
 import type { StudioSession } from "@analytics-studio/sdk";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import type { ComponentProps } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { EditSlot, LeaveGuard } from "@/features/shell/shell";
+import { createLeaving, EditSlot, LeaveGuard } from "@/features/shell/shell";
 import { button, card, settle } from "@/test/canvas";
 import { openBike, openEnso, openStructured } from "@/test/real-sessions";
 import { viewSession } from "@/test/remote-session";
@@ -52,9 +51,7 @@ const cases = [
 const cardQuestion = "Discard the unsaved card edit and switch projects?";
 const codeQuestion = "Discard unsaved changes in Code and switch projects?";
 function show(session: StudioSession) {
-	const guard: ComponentProps<typeof LeaveGuard.Provider>["value"] & object = {
-		current: null,
-	};
+	const guard = createLeaving();
 	const confirm = vi.spyOn(window, "confirm");
 	confirm.mockClear();
 	onTestFinished(() => confirm.mockRestore());

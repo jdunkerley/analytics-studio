@@ -1,6 +1,6 @@
-import type { Operation } from "./index";
+import type { CallChoice } from "./calls";
 
-type Signature = Pick<Operation, "arguments" | "defaults" | "name">;
+type Signature = Pick<CallChoice, "arguments" | "defaults" | "name">;
 export function startCall(op: Signature, names: readonly string[]) {
 	const base = op.name || "step";
 	let name = base;

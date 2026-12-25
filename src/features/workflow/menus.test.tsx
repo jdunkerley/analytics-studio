@@ -13,7 +13,7 @@ import {
 	within,
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { LeaveGuard } from "@/features/shell/shell";
+import { createLeaving, LeaveGuard } from "@/features/shell/shell";
 import { button, Canvas, card, gate, settle, stubDialogs } from "@/test/canvas";
 import { openBike, openEnso, openStructured } from "@/test/real-sessions";
 
@@ -686,7 +686,7 @@ it("lets the canvas hear that the user went from the menu to Code", async () => 
 });
 it("keeps the project and its Code while a bypass runs on Bike", async () => {
 	const { engine, session, hold } = openBike();
-	const guard: { current: (() => boolean) | null } = { current: null };
+	const guard = createLeaving();
 	const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
 	render(
 		<LeaveGuard.Provider value={guard}>

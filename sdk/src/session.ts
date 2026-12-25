@@ -17,12 +17,7 @@ import type {
 } from "./edits";
 import { validatePlainEdit } from "./edits";
 import { type GraphBinding, type GraphSnapshot, graphEdges } from "./graph";
-import type {
-	Connection,
-	Operation,
-	StepEdit,
-	WorkflowSnapshot,
-} from "./index";
+import type { WorkflowSnapshot } from "./index";
 import {
 	type GraphResults,
 	type OutputResult,
@@ -187,29 +182,13 @@ export interface EvaluationAdapter {
 	): EditSummary & { readonly source: string };
 	/** Project the applied document without executing it. Keep graphId stable within a session and use a fresh ID when revisions restart. */
 	graph?(snapshot: WorkflowSnapshot): Omit<GraphSnapshot, "revision">;
-	/**
-	 * Validate without evaluating or mutating the workflow. Preview and
-	 * confirmation call this separately. Return identical source and description
-	 * for the same snapshot and connection, independent of mutable settings.
-	 * Only `connect` and `previewConnection` use it. Sessions plan wires with planGraphEdit.
-	 */
-	planConnection?(
-		snapshot: WorkflowSnapshot,
-		connection: Connection,
-	): { source: string; description: string };
 	/** Completions in Code. The pickers use components. */
 	complete?(
 		snapshot: WorkflowSnapshot,
 		selection: SourceSelection,
 	): readonly SourceCompletion[];
-	/** Only `append` uses these. */
-	operations?(snapshot: WorkflowSnapshot): readonly Operation[];
 	/** What the user can do with this applied document. Required by sourceSession. */
 	capabilities?(snapshot: WorkflowSnapshot): SessionCapabilities;
-	/** Set true only when patch supports reconnect edits. Defaults to disabled. */
-	readonly reconnect?: boolean;
-	/** Patch only bound tokens. Throw on invalid input or a name collision. */
-	patch?(source: string, edit: StepEdit): string;
 	/** Adapters may normalize source. The session preserves the submitted text. */
 	evaluate(source: string): Promise<WorkflowSnapshot>;
 	close(): void;
@@ -277,55 +256,9 @@ export class WorkflowSession implements GraphEditor, ObservableEditor {
 	get canRedo() {
 		return this.state.status === "applied" && this.future.length > 0;
 	}
-	get canReconnect() {
-		return this.canPatch && this.adapter.reconnect === true;
-	}
-	get canConnect() {
-		return !!this.adapter.planConnection;
-	}
-	private plan(connection: Connection, revision: number) {
-		if (
-			this.closed ||
-			this.state.status !== "applied" ||
-			revision !== this.state.revision ||
-			!this.adapter.planConnection
-		)
-			throw new Error("Workflow changed. Start the connection again.");
-		return this.adapter.planConnection(this.applied, connection);
-	}
-	previewConnection(connection: Connection, revision: number) {
-		return this.plan(connection, revision).description;
-	}
-	async connect(connection: Connection, revision: number) {
-		const { source } = this.plan(connection, revision);
-		if (!(await this.commitCandidate(source, connection.to.stepId)))
-			throw new Error("Connection superseded or not committed.");
-	}
 	/** Completions for a selection in the applied document. */
 	complete(selection: SourceSelection) {
 		return this.adapter.complete?.(this.applied, selection) ?? [];
-	}
-	/** Reject if a newer revision or closing the session prevents the commit. */
-	async append(operation: Operation, name: string, values: readonly string[]) {
-		if (!this.adapter.operations) throw new Error("Operations unavailable.");
-		if (this.closed || this.state.status !== "applied")
-			throw new Error("Resolve the draft first.");
-		const matches = this.adapter
-			.operations(this.applied)
-			.filter(
-				(item) =>
-					item.id === operation.id && item.producer === operation.producer,
-			);
-		const current = matches.length === 1 ? matches[0] : undefined;
-		if (!current) throw new Error("Operation unavailable.");
-		const committed = await this.commitCandidate(
-			current.append(name, values),
-			"@append",
-		);
-		if (!committed) throw new Error("Append superseded or not committed.");
-	}
-	get canPatch() {
-		return !!this.adapter.patch;
 	}
 	get ambiguousRenames() {
 		return this.reusedNames(this.state.snapshot);
@@ -509,10 +442,7 @@ export class WorkflowSession implements GraphEditor, ObservableEditor {
 		this.state = state;
 		notifySubscribers(this.listeners, this.onSubscriberError);
 	}
-	edit(source: string) {
-		return this.evaluate(source);
-	}
-	private async evaluate(source: string, pendingStepId?: string) {
+	async edit(source: string) {
 		if (this.closed || source === this.state.source) return;
 		if (source === this.applied.source) {
 			this.discard();
@@ -521,10 +451,8 @@ export class WorkflowSession implements GraphEditor, ObservableEditor {
 		const revision = this.state.revision + 1;
 		this.publish({
 			revision,
-			// Keep local Code history intact until the card candidate succeeds.
-			source: pendingStepId === undefined ? source : this.applied.source,
+			source,
 			status: "pending",
-			pendingStepId,
 			logs: this.state.logs,
 			snapshot: this.state.snapshot,
 		});
@@ -545,79 +473,14 @@ export class WorkflowSession implements GraphEditor, ObservableEditor {
 					? error.message
 					: "Evaluation failed";
 			if (this.closed || revision !== this.state.revision) return;
-			const logs = [`Revision ${revision} failed · ${diagnostic}`];
-			if (pendingStepId !== undefined) {
-				// A failed card submission stays in the form, not in the Code draft.
-				this.publish({
-					revision,
-					source: this.applied.source,
-					snapshot: this.applied,
-					status: "applied",
-					logs,
-				});
-				throw new Error(diagnostic, { cause: error });
-			}
 			this.publish({
 				revision,
 				source,
 				status: "invalid",
 				snapshot: this.state.snapshot,
 				diagnostic,
-				logs,
+				logs: [`Revision ${revision} failed · ${diagnostic}`],
 			});
-		}
-	}
-	async change(edit: StepEdit) {
-		if (this.closed || this.state.status !== "applied" || !this.adapter.patch)
-			throw new Error("Resolve the Code draft before editing a step.");
-		if (edit.reconnect && !this.canReconnect)
-			throw new Error("Reconnect unavailable.");
-		if (
-			edit.expression !== undefined &&
-			(edit.stream ||
-				edit.reconnect ||
-				edit.value !== undefined ||
-				!this.applied.steps.some(
-					(s) =>
-						s.id === edit.id && s.name === edit.name && s.editableExpression,
-				))
-		)
-			throw new Error("Expression edit unavailable.");
-		if (edit.stream) {
-			const step = this.applied.steps.find((s) => s.id === edit.id);
-			const supported =
-				edit.stream.kind === "insert"
-					? step?.insert && step.insert.argument === edit.stream.argument
-					: step?.replacements?.includes(edit.stream.replacement);
-			if (
-				!supported ||
-				edit.value !== undefined ||
-				edit.reconnect ||
-				step?.name !== edit.name
-			)
-				throw new Error("Stream edit unavailable.");
-		}
-		const source = this.adapter.patch(this.applied.source, edit);
-		if (edit.stream && source === this.applied.source)
-			throw new Error("Stream edit did not change the workflow.");
-		const committed = await this.commitCandidate(source, edit.id);
-		if (edit.stream && !committed)
-			throw new Error("Stream edit superseded or not committed.");
-	}
-	private candidate?: { revision: number; committed: boolean };
-	private async commitCandidate(source: string, id: string) {
-		if (source === this.applied.source) return false;
-		// Keep the outcome local even if a subscriber applies, undoes or starts
-		// another operation before the evaluation promise resumes.
-		const candidate = { revision: this.state.revision + 1, committed: false };
-		this.candidate = candidate;
-		try {
-			await this.evaluate(source, id);
-			if (this.state.revision === candidate.revision && !candidate.committed)
-				this.apply();
-			return candidate.committed;
-		} finally {
-			if (this.candidate === candidate) this.candidate = undefined;
 		}
 	}
 	undo() {
@@ -645,8 +508,6 @@ export class WorkflowSession implements GraphEditor, ObservableEditor {
 		this.past.push(this.applied);
 		this.future = [];
 		this.applied = this.state.snapshot;
-		if (this.candidate?.revision === this.state.revision)
-			this.candidate.committed = true;
 		this.publish({ ...this.state, status: "applied" });
 	}
 	discard() {

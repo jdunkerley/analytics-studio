@@ -9,7 +9,7 @@ import {
 	within,
 } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { LeaveGuard } from "@/features/shell/shell";
+import { createLeaving, LeaveGuard } from "@/features/shell/shell";
 import { button, card, settle } from "@/test/canvas";
 import { openCode } from "@/test/code-session";
 import { openBike, openEnso } from "@/test/real-sessions";
@@ -60,7 +60,7 @@ const cases = [
 ] as const;
 
 async function show(session: StudioSession) {
-	const guard: { current: (() => boolean) | null } = { current: null };
+	const guard = createLeaving();
 	render(
 		<LeaveGuard.Provider value={guard}>
 			<Workflow session={session} />

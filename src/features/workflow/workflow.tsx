@@ -83,7 +83,7 @@ export function Workflow({ session }: { session: StudioSession }) {
 	const guard = useContext(LeaveGuard);
 	const lostDraft = nothingToKeep(state) ? undefined : draft;
 	/** What the user would lose by leaving, in words. */
-	const work = [
+	const what = [
 		(form || calls !== "idle") && "the unsaved card edit",
 		lostDraft && "unsaved changes in Code",
 	]
@@ -91,7 +91,7 @@ export function Workflow({ session }: { session: StudioSession }) {
 		.join(" and ");
 	const running =
 		calls === "pending" || !!pending || lostDraft?.status === "pending";
-	const unsaved = running || !!work;
+	const unsaved = running || !!what;
 	const [discards, restartCanvas] = useState(0);
 	// One rule for leaving any project. A project that stays loaded behind another one gives
 	// up the same work as one that closes, so nothing unconfirmed is left out of sight.
@@ -102,10 +102,14 @@ export function Workflow({ session }: { session: StudioSession }) {
 			event.returnValue = true;
 		}
 		if (guard) {
-			guard.work = running ? "running" : form ? "field" : "edit";
+			guard.work = running
+				? { kind: "running" }
+				: form
+					? { kind: "field" }
+					: { kind: "edit", what };
 			guard.current = () => {
 				if (running) return "busy";
-				if (!window.confirm(`Discard ${work} and switch projects?`))
+				if (!window.confirm(`Discard ${what} and switch projects?`))
 					return false;
 				session.discard();
 				// Text in an open field, or typed and not submitted, is only on the canvas.
@@ -118,7 +122,7 @@ export function Workflow({ session }: { session: StudioSession }) {
 			if (guard) guard.current = null;
 			window.removeEventListener("beforeunload", warn);
 		};
-	}, [unsaved, running, form, work, guard, session]);
+	}, [unsaved, running, form, what, guard, session]);
 	const drawer = useId();
 	const [inspect, setInspect] = useState(false);
 	const [inspected, setInspected] = useState<string>();

@@ -1,7 +1,6 @@
 import type {
 	ComponentContext,
 	ComponentDescriptor,
-	Operation,
 	SourceCompletion,
 	SourceSelection,
 	Step,
@@ -37,6 +36,19 @@ export const bikeComponents = {
 	},
 };
 
+/** A step that can be added now. */
+interface BikeOperation
+	extends Pick<
+		ComponentDescriptor,
+		"label" | "name" | "arguments" | "defaults"
+	> {
+	readonly component: (typeof bikeComponents)[keyof typeof bikeComponents];
+	/** The step that it extends. */
+	readonly producer?: string;
+	/** The source with its declaration. Throws if a name or a value does not fit. */
+	append(name: string, values: readonly string[]): string;
+}
+
 export const bikeNumberArgument = {
 	label: "Value",
 	choices: [],
@@ -55,15 +67,15 @@ export function thresholdArgument(choices: string[]) {
 export function bikeOperations({
 	source,
 	steps,
-}: WorkflowSnapshot | BikePlanDocument): Operation[] {
-	const ops: Operation[] = [];
+}: WorkflowSnapshot | BikePlanDocument): BikeOperation[] {
+	const ops: BikeOperation[] = [];
 	const table = steps.find((s) => s.id === "stations");
 	const filter = steps.find((s) => s.id === "busy");
 	const numbers = steps.filter((s) => s.editableValue);
 	function offer(
 		label: keyof typeof bikeComponents,
 		base: string,
-		args: Operation["arguments"],
+		args: BikeOperation["arguments"],
 		expression: (values: readonly string[]) => string,
 		producer?: string,
 	) {
@@ -88,9 +100,7 @@ export function bikeOperations({
 		}
 		ops.push({
 			component: bikeComponents[label],
-			id: producer ? base + "-" + producer : base,
 			defaults: args.map((a) => a.choices[0] ?? "200"),
-			validate,
 			label,
 			name,
 			producer,
@@ -177,7 +187,7 @@ export function bikeCompletions(
 	);
 	return bikeOperations(document).flatMap((op) => {
 		const producer = steps.find((s) => s.id === op.producer);
-		if (!op.defaults || (producer && !numeric)) return [];
+		if (producer && !numeric) return [];
 		if (inside && inside !== producer) return [];
 		const next = op.append(op.name, op.defaults);
 		// A step can also have to come before one that waits for it.
@@ -230,7 +240,7 @@ export function describeBikeComponents(
 	const matches = (producer?: string) =>
 		context.kind === "source" || producer === context.producer.nodeId;
 	return bikeOperations(snapshot).flatMap(({ producer, ...op }) =>
-		matches(producer) && op.component && (numeric || !producer)
+		matches(producer) && (numeric || !producer)
 			? [
 					{
 						...op.component,
@@ -240,7 +250,7 @@ export function describeBikeComponents(
 						label: op.label,
 						name: op.name,
 						arguments: op.arguments,
-						defaults: op.defaults ?? [],
+						defaults: op.defaults,
 					},
 				]
 			: [],

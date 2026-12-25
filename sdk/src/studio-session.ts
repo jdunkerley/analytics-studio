@@ -144,6 +144,10 @@ export interface SessionFiles {
 	readonly fileName: string;
 	/** Describes the data that an export can include. Absent if there is none to choose. */
 	readonly dataLabel?: string;
+	/** What an export without that data keeps and leaves out, in words. Shown beside the choice. */
+	readonly dataNote?: string;
+	/** Text to show in the empty field for a pasted table. */
+	readonly pasteExample?: string;
 	/** The confirmed project as text. */
 	serialize(options?: { readonly includeData?: boolean }): string;
 	/** Validate before replacing anything. Throws if the text is not such a project. */

@@ -4,12 +4,12 @@ import {
 	argumentChoices,
 	booleanArgument,
 	type CallDraft,
+	type ComponentDescriptor,
 	type ControlRequest,
 	type FormSelection,
 	feedPort,
 	type GraphSnapshot,
 	missingArguments,
-	type Operation,
 	type PortRef,
 	refreshFeed,
 	type StudioSession,
@@ -23,7 +23,7 @@ import {
 	useState,
 } from "react";
 import { Calls } from "./calls";
-import { windowLeft } from "./window-focus";
+import { nothingFocused, windowLeft } from "./window-focus";
 
 // Preserve the exact option value even when HTML collapses whitespace in a label.
 function choiceLabel(v: string) {
@@ -50,7 +50,7 @@ function stringToken(token: string) {
 		return false;
 	}
 }
-type Parameter = Operation["arguments"][number];
+type Parameter = ComponentDescriptor["arguments"][number];
 function mergeChoices(
 	values: readonly string[],
 	labels?: ReadonlyMap<string, string>,
@@ -157,10 +157,7 @@ export function ArgumentWidget({
 		setSubmitted(undefined);
 		// Restoring a feed removes the field that submitted it.
 		const removed = submitted === "field" && !field.current;
-		if (
-			(error || rejected || existing || removed) &&
-			document.activeElement === document.body
-		)
+		if ((error || rejected || existing || removed) && nothingFocused())
 			(submitted === "selector" || removed
 				? (selector.current ?? field.current)
 				: field.current
@@ -837,7 +834,7 @@ export function CardArguments({ id }: { id: string }) {
 		const index = focusCondition.current;
 		if (index === undefined || actions?.blocked || controls.loading) return;
 		focusCondition.current = undefined;
-		if (document.activeElement === document.body)
+		if (nothingFocused())
 			ref.current
 				?.querySelector<HTMLSelectElement>(
 					'[data-index="' + index + '"] fieldset select',
@@ -848,7 +845,7 @@ export function CardArguments({ id }: { id: string }) {
 	useLayoutEffect(() => {
 		if (!focusLoaded.current || controls.loading || actions?.blocked) return;
 		focusLoaded.current = false;
-		if (document.activeElement !== document.body) return;
+		if (!nothingFocused()) return;
 		const pane = ref.current;
 		const target =
 			pane?.querySelector<HTMLElement>("[data-live] select") ??
@@ -861,8 +858,7 @@ export function CardArguments({ id }: { id: string }) {
 		const target = fileFocus.current;
 		if (!target || actions?.blocked) return;
 		fileFocus.current = null;
-		if (target.isConnected && document.activeElement === document.body)
-			target.focus();
+		if (target.isConnected && nothingFocused()) target.focus();
 	});
 	if (!actions) return null;
 	const cancelPending = pending && (

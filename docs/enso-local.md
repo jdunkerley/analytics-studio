@@ -163,7 +163,7 @@ pnpm exec playwright test e2e/session.spec.ts -g "Enso"
 ```
 
 Set all three variables here too. Each interaction starts its own engine, one at
-a time, and the 16 take about four minutes. Without the variables the same command
+a time, and the 18 take about five minutes. Without the variables the same command
 uses a test double and needs no engine.
 
 Studio sends same-origin JSON POST requests to `/api/studio/open`,

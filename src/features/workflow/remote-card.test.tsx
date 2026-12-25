@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import { createRef } from "react";
 import { expect, it, vi } from "vitest";
-import { LeaveGuard } from "@/features/shell/shell";
+import { createLeaving, LeaveGuard } from "@/features/shell/shell";
 import { RemoteStudio } from "@/test/remote-session";
 import { Workflow } from "./workflow";
 import { WorkflowCanvas } from "./workflow-canvas";
@@ -107,7 +107,7 @@ it("guards a disconnected write until it settles, then permits discarding the dr
 				fail = reject;
 			}),
 	);
-	const guard: { current: (() => boolean) | null } = { current: null };
+	const guard = createLeaving();
 	const confirm = vi
 		.spyOn(window, "confirm")
 		.mockReturnValueOnce(false)

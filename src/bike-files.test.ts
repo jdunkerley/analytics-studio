@@ -22,6 +22,10 @@ it("keeps the storage key and file name of saved Bike projects", () => {
 	expect(bike.storageKey).toBe("studio.current");
 	expect(bike.fileName).toBe("workflow.json");
 	expect(bike.dataLabel).toBe("Bike trips · 4 rows");
+	expect(bike.dataNote).toBe(
+		"Workflow only keeps code, including literals and comments. External rows must be reconnected.",
+	);
+	expect(bike.pasteExample).toBe("Station\tTrips\nMarket\t4");
 });
 it("writes the confirmed source, with rows only on request", () => {
 	const { files: bike } = files();

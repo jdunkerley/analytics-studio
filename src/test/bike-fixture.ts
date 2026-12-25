@@ -51,11 +51,6 @@ export function bikeEngine(source = sample.source) {
 			planBikeEdit(snapshot, commands, true),
 		complete: (snapshot, selection) =>
 			bikeCompletions(snapshot, selection, true),
-		// Wires use graph commands. The canvas only asks whether these exist.
-		planConnection() {
-			throw Error("Legacy path");
-		},
-		patch: (text) => text,
 		evaluate,
 		close,
 	});

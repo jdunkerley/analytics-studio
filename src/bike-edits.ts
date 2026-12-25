@@ -87,7 +87,7 @@ export function planBikeEdit(
 					throw Error("Unknown connection source.");
 				const op = bikeOperations(doc).find(
 					(op) =>
-						op.component?.key === cmd.operationId && op.producer === producer,
+						op.component.key === cmd.operationId && op.producer === producer,
 				);
 				if (!numeric && producer && op)
 					throw Error("Sum and Filter require a numeric Trips column.");

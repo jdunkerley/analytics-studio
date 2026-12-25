@@ -44,6 +44,9 @@ export function bikeFiles(
 		storageKey: "studio.current",
 		fileName: "workflow.json",
 		dataLabel: `${external ? "Stations" : "Bike trips"} · ${table.rows.length} rows`,
+		dataNote:
+			"Workflow only keeps code, including literals and comments. External rows must be reconnected.",
+		pasteExample: "Station\tTrips\nMarket\t4",
 		paste: (text) => imported(text, "tsv"),
 		csv: (text) => imported(text, "csv"),
 		create: () => open(undefined, ""),

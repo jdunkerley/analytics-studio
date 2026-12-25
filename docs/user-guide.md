@@ -196,7 +196,9 @@ The browser keeps one current workflow in local storage on this origin.
 It includes code, literals, comments and bindings. It excludes external
 rows, results and undo history. Return to **Filtered bike trips** after
 reload to resume. Reconnect external data when prompted. **Download stored workflow**
-exports the local file unchanged before you reconnect or replace it. If storage fails
+exports the local file unchanged before you reconnect or replace it. It is called
+`workflow-stored.json`, or `workflow-stored.graph.json` for a structured graph, so that you can
+tell it from a project that you export. If storage fails
 or another tab changes the stored project, export a copy before leaving.
 
 If storage was unavailable when you opened Studio, a warning says so. Once it returns, your
@@ -206,8 +208,15 @@ file, which replaces the saved project. **Download stored workflow** in the same
 keeps a copy of it first.
 
 **Open Project** and **New Project** replace the project on show and clear its undo
-history. Finish or discard a card edit first. The same holds for a structured graph,
-which is saved apart from the Bike project.
+history. The same holds for a structured graph, which is saved apart from the Bike project.
+These entries and **Export project** are disabled while a change runs, and while Code has changes that
+are not applied yet, for example because they are not valid. Correct Code, or press Escape in it.
+
+If a name or an expression is still open because it was refused, every one of the dialogs asks you to
+press Enter or Escape in that field first. Any other unfinished card edit, such as a value that was refused, has to be
+finished or discarded before **Open Project** or **New Project**. You can still export then. The file holds
+what is confirmed, without that edit. If a change begins once a dialog is open, the dialog waits for it and
+says when it has finished.
 
 Use **Export project** in the **File** menu for a portable JSON download.
 Export before replacing the current workflow with **New Project** or

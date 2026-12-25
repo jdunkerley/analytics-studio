@@ -152,6 +152,34 @@ it("replaces the project, saves the new one at once and closes the old one", asy
 	expect(screen.getByText("Start a workflow")).toBeTruthy();
 	expect(code()).toBe("");
 });
+it("names Code in the dialog if that is what is unfinished", async () => {
+	const { session } = await open();
+	await press("Open Project");
+	// The dialog takes the focus, which can end the composition of text in Code.
+	await act(async () => {
+		session.source?.change("minimum = ");
+		await session.source?.submit();
+	});
+	const { textContent } = screen.getByRole("dialog");
+	expect(textContent).toContain(
+		"Finish or discard unsaved changes in Code first.",
+	);
+	expect(textContent).not.toContain("card edit");
+	expect(screen.queryByLabelText("Workflow file")).toBeNull();
+	await act(async () => session.source?.discard());
+	expect(screen.getByLabelText("Workflow file")).toBeTruthy();
+});
+it("names both if a card and Code are unfinished", async () => {
+	const { session } = await open();
+	const [card] = session.read().calls.cards;
+	if (!card) throw Error("Expected a card with a value.");
+	await act(async () => void (await session.calls.change(card.id, 0, "-1")));
+	await press("Open Project");
+	await act(async () => session.source?.change("minimum = "));
+	expect(screen.getByRole("dialog").textContent).toContain(
+		"Finish or discard the unsaved card edit and unsaved changes in Code first.",
+	);
+});
 it("does not replace a project while a refused name is open", async () => {
 	await open();
 	await press("Rename minimum");

@@ -10,7 +10,7 @@ import { bikeSteps } from "./bike-steps";
 
 it("checks names, arity and safe literals before adding a number", () => {
 	const number = bikeOperations({ source: "", steps: [], logs: [] }).find(
-		(op) => op.id === "minimum",
+		(op) => op.label === "Number",
 	);
 	if (!number) throw new Error("Missing number");
 	for (const values of [[], ["1", "2"], ["9007199254740992"], ["-1"], [""]])
@@ -44,9 +44,9 @@ it("limits number slots and offers only compatible continuations", () => {
 			},
 		],
 	});
-	expect(options.map((op) => op.id)).toEqual([
-		"busy-stations",
-		"total-stations",
+	expect(options.map((op) => [op.label, op.producer])).toEqual([
+		["Filter", "stations"],
+		["Sum", "stations"],
 	]);
 	const filter = options[0];
 	if (!filter) throw new Error("Missing filter");
