@@ -45,20 +45,20 @@ is below the session, between Enso's adapter and its server. Issue
 [#81](https://github.com/jdunkerley/analytics-studio/issues/81) lists what the Enso backend lacks. This spec covers
 its protocol group, and [#108](https://github.com/jdunkerley/analytics-studio/issues/108) in part.
 
-| Problem                       | Where                                                                                                                                                                                       |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No schema or version          | `src/projects.ts` reads replies without validation. `transport.mjs` checks keys by hand.                                                                                                     |
-| Source-shaped state           | `snapshot.steps` carries expression text, character ranges, receivers and results. An engine without text cannot fill it.                                                                    |
-| Private fields on the wire    | Nodes leak `call`, `member`, `bindingOffset`, `receiverTypes` and `range`, and inputs leak `offset`. The graph leaks `imports`, `importSource` and `resultId`.                                |
-| Undeclared command            | `setSource` is sent as a graph command but is not a `GraphCommand`.                                                                                                                         |
-| Planning in the browser       | `previewGraphEdit` in `src/projects.ts`, with `src/enso-append.ts` and `src/enso-wires.ts`. The server imports those two, `src/enso-transport.ts` and `src/import-table.ts` from `src/`. |
+| Problem                       | Where                                                                                                                                                                                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No schema or version          | `src/projects.ts` reads replies without validation. `transport.mjs` checks keys by hand.                                                                                                                                                                      |
+| Source-shaped state           | `snapshot.steps` carries expression text, character ranges, receivers and results. An engine without text cannot fill it.                                                                                                                                     |
+| Private fields on the wire    | Nodes leak `call`, `member`, `bindingOffset`, `receiverTypes` and `range`, and inputs leak `offset`. The graph leaks `imports`, `importSource` and `resultId`.                                                                                                |
+| Undeclared command            | `setSource` is sent as a graph command but is not a `GraphCommand`.                                                                                                                                                                                           |
+| Planning in the browser       | `previewGraphEdit` in `src/projects.ts`, with `src/enso-append.ts` and `src/enso-wires.ts`. The server imports those two, `src/enso-transport.ts` and `src/import-table.ts` from `src/`.                                                                      |
 | Preview is weaker than commit | The browser's rename preview is `ready` for any name, even an empty one. The server's `plan` refuses an empty name. Only the rewrite in `editSource` refuses a duplicate. Session rule 2 asks only the reverse, that commit refuses whatever preview refuses. |
-| Connections sent by name      | `values` names the producing step. This needs unique names and one output per step, and nothing says so.                                                                                     |
-| Errors are bare status codes  | The client guesses a message. A malformed request looks like a lost connection.                                                                                                             |
-| A conflict cannot be repaired | The reply carries only a revision, so the page has to reopen the project. The adapter publishes `lost` for it (#108).                                                                        |
-| One engine                    | The provider list, label, path and messages are written into `src/projects.ts`. `src/studio-providers.ts` turns each entry into one of the File menu.                                       |
-| Enso port name in shared code | `calls.ts` and `graph.tsx` in `src/features/workflow`, and `sdk/src/incomplete-calls.ts`, test for a port called `"self"`.                                                                  |
-| Little is testable in CI      | CI covers transport and planning. The orchestration in `project.mjs` needs a real engine, and the test double in `src/test/enso-double.ts` copies it by hand and can drift from it.          |
+| Connections sent by name      | `values` names the producing step. This needs unique names and one output per step, and nothing says so.                                                                                                                                                      |
+| Errors are bare status codes  | The client guesses a message. A malformed request looks like a lost connection.                                                                                                                                                                               |
+| A conflict cannot be repaired | The reply carries only a revision, so the page has to reopen the project. The adapter publishes `lost` for it (#108).                                                                                                                                         |
+| One engine                    | The provider list, label, path and messages are written into `src/projects.ts`. `src/studio-providers.ts` turns each entry into one of the File menu.                                                                                                         |
+| Enso port name in shared code | `calls.ts` and `graph.tsx` in `src/features/workflow`, and `sdk/src/incomplete-calls.ts`, test for a port called `"self"`.                                                                                                                                    |
+| Little is testable in CI      | CI covers transport and planning. The orchestration in `project.mjs` needs a real engine, and the test double in `src/test/enso-double.ts` copies it by hand and can drift from it.                                                                           |
 
 What works stays: revision-guarded edits, session tokens chosen by the client,
 recovery of saved source, verified rollback, and strict loopback and origin checks.
@@ -139,16 +139,16 @@ still be private extensions.
                                       Enso engine    Python, C#, reference
 ```
 
-| Unit              | Location (names can change in review)         | Responsibility                                                                                     |
-| ----------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Protocol          | `sdk/src/protocol/`, `sdk/protocol/`          | Message schemas, TypeScript types, conversion to SDK types, published JSON Schema and examples.     |
-| Remote session    | `sdk/src/remote-session.ts`                   | `SessionCore` over v1. No DOM. The app injects `fetch`, timers, the consent prompt and page-unload. |
-| Engine host       | `server/engine/`                              | The box above. Mounts a Node engine or proxies to another process.                                  |
-| Enso engine       | `server/enso/`                                | All Enso planning, translation and execution. Private state never leaves it.                       |
-| Reference engine  | `src/test/reference-engine/`                  | Serves existing in-process sessions over v1, for tests only.                                        |
-| Python engine     | `examples/python-engine/`                     | A small second engine. Standard library only. Reads CSV tables and really computes its results.    |
-| Registration      | `vite.config.ts`                              | Reads engine configuration. Gives routes to the host and labels to the page.                       |
-| Conformance suite | `sdk/src/engine-conformance.ts`               | Protocol rules for any engine. Calls the existing session contract suite.                           |
+| Unit              | Location (names can change in review) | Responsibility                                                                                      |
+| ----------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Protocol          | `sdk/src/protocol/`, `sdk/protocol/`  | Message schemas, TypeScript types, conversion to SDK types, published JSON Schema and examples.     |
+| Remote session    | `sdk/src/remote-session.ts`           | `SessionCore` over v1. No DOM. The app injects `fetch`, timers, the consent prompt and page-unload. |
+| Engine host       | `server/engine/`                      | The box above. Mounts a Node engine or proxies to another process.                                  |
+| Enso engine       | `server/enso/`                        | All Enso planning, translation and execution. Private state never leaves it.                        |
+| Reference engine  | `src/test/reference-engine/`          | Serves existing in-process sessions over v1, for tests only.                                        |
+| Python engine     | `examples/python-engine/`             | A small second engine. Standard library only. Reads CSV tables and really computes its results.     |
+| Registration      | `vite.config.ts`                      | Reads engine configuration. Gives routes to the host and labels to the page.                        |
+| Conformance suite | `sdk/src/engine-conformance.ts`       | Protocol rules for any engine. Calls the existing session contract suite.                           |
 
 ### Data flow
 
@@ -185,14 +185,14 @@ suggestions refresh. A changed state is published like any other.
 
 ### Options
 
-| Option                                                  | For                                                                                                               | Against                                                                                                                                                                                     |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Zod in the SDK, JSON Schema generated and committed** | One source for types, runtime checks and the neutral form. Smallest browser cost measured.                        | First runtime dependency in the SDK. The neutral file is an output, and Zod and JSON Schema validators can disagree.                                                                        |
-| TypeBox in the SDK                                      | The definition **is** JSON Schema, so there is no conversion to disagree with. Types are inferred.                | Also a runtime dependency. About 19 KB more in the browser in the probe below.                                                                                                             |
-| JSON Schema by hand, TypeScript generated               | The neutral file is the source. Compiled validators need no library.                                              | Two generators, generated code to review, and awkward types for unions.                                                                                                                     |
-| TypeScript interfaces, JSON Schema generated            | Keeps the present interfaces. `ts-json-schema-generator` 3.0 brings its own TypeScript 7.1, so our 7.0.2 pin is no obstacle. | Needs a separate validator, and rules a type cannot express must live in comments.                                                                                               |
-| OpenAPI 3.1 as the source                               | Describes paths as well as bodies.                                                                                | Every operation is a `POST` with one body, so it adds little. It can wrap the same definitions later.                                                                                      |
-| Protocol Buffers or similar                             | Strong code generation in Python and C#.                                                                          | Needs tooling in the browser and is hard to inspect. Previews are small, so size is no reason.                                                                                              |
+| Option                                                  | For                                                                                                                          | Against                                                                                                              |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| **Zod in the SDK, JSON Schema generated and committed** | One source for types, runtime checks and the neutral form. Smallest browser cost measured.                                   | First runtime dependency in the SDK. The neutral file is an output, and Zod and JSON Schema validators can disagree. |
+| TypeBox in the SDK                                      | The definition **is** JSON Schema, so there is no conversion to disagree with. Types are inferred.                           | Also a runtime dependency. About 19 KB more in the browser in the probe below.                                       |
+| JSON Schema by hand, TypeScript generated               | The neutral file is the source. Compiled validators need no library.                                                         | Two generators, generated code to review, and awkward types for unions.                                              |
+| TypeScript interfaces, JSON Schema generated            | Keeps the present interfaces. `ts-json-schema-generator` 3.0 brings its own TypeScript 7.1, so our 7.0.2 pin is no obstacle. | Needs a separate validator, and rules a type cannot express must live in comments.                                   |
+| OpenAPI 3.1 as the source                               | Describes paths as well as bodies.                                                                                           | Every operation is a `POST` with one body, so it adds little. It can wrap the same definitions later.                |
+| Protocol Buffers or similar                             | Strong code generation in Python and C#.                                                                                     | Needs tooling in the browser and is hard to inspect. Previews are small, so size is no reason.                       |
 
 A probe with one union, one array and nested objects, bundled and compressed
 with gzip, measured `zod/mini` 4.6.7 at 7 KB, full Zod at 27 KB, and TypeBox
@@ -283,18 +283,18 @@ fallback, so none reaches the SDK or the UI.
 - Domain outcomes, including rejected edits, use HTTP 200. Any other status
   carries an [error](#errors).
 
-| Operation      | Request                                            | Success reply              | Notes                                                                                 |
-| -------------- | -------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------- |
-| `hello`        | `{ client: { name, version } }`                    | `Hello`                    | Starts nothing and claims nothing. Outside versioning.                                |
-| `open`         | `{ accepts, project?, runSaved? }`                 | `Opened`                   | Claims a session.                                                                     |
-| `state`        | `{ version? }`                                     | `{ state? }`               | Omits `state` if `version` is current. Does not extend the idle time.                 |
-| `discover`     | `{ graphId, revision, context, search? }`          | `WireDiscovery`            | `search` needs the feature `search`.                                                  |
-| `preview`      | `{ graphId, baseRevision, commands }`              | `EditPreview`              | Plans and never evaluates.                                                            |
-| `commit`       | `{ graphId, baseRevision, commands }`              | `EditReply`                | Waits for evaluation.                                                                 |
-| `source`       | `{ graphId, baseRevision, text, confirmRenames? }` | `SourceReply`              | Replaces the whole text, and v0's `setSource` command.                                |
-| `undo`, `redo` | `{ graphId, baseRevision }`                        | `EditReply`                |                                                                                       |
-| `saved-source` | `{ project? }`                                     | `{ text? }`                | Feature `saved-source`, from `hello` alone. Needs no session. Never runs anything.    |
-| `close`        | `{}`                                               | `{}`                       | Repeatable.                                                                           |
+| Operation      | Request                                            | Success reply   | Notes                                                                              |
+| -------------- | -------------------------------------------------- | --------------- | ---------------------------------------------------------------------------------- |
+| `hello`        | `{ client: { name, version } }`                    | `Hello`         | Starts nothing and claims nothing. Outside versioning.                             |
+| `open`         | `{ accepts, project?, runSaved? }`                 | `Opened`        | Claims a session.                                                                  |
+| `state`        | `{ version? }`                                     | `{ state? }`    | Omits `state` if `version` is current. Does not extend the idle time.              |
+| `discover`     | `{ graphId, revision, context, search? }`          | `WireDiscovery` | `search` needs the feature `search`.                                               |
+| `preview`      | `{ graphId, baseRevision, commands }`              | `EditPreview`   | Plans and never evaluates.                                                         |
+| `commit`       | `{ graphId, baseRevision, commands }`              | `EditReply`     | Waits for evaluation.                                                              |
+| `source`       | `{ graphId, baseRevision, text, confirmRenames? }` | `SourceReply`   | Replaces the whole text, and v0's `setSource` command.                             |
+| `undo`, `redo` | `{ graphId, baseRevision }`                        | `EditReply`     |                                                                                    |
+| `saved-source` | `{ project? }`                                     | `{ text? }`     | Feature `saved-source`, from `hello` alone. Needs no session. Never runs anything. |
+| `close`        | `{}`                                               | `{}`            | Repeatable.                                                                        |
 
 `state` replaces v0's `read` and `status`. The other names carry over.
 
@@ -497,7 +497,10 @@ interface SourceDocument {
 	}[];
 }
 /** Half-open offsets in UTF-16 code units. */
-interface TextRange { from: number; to: number }
+interface TextRange {
+	from: number;
+	to: number;
+}
 ```
 
 Everything positional is here, and nothing positional is on a node. A project has
@@ -519,16 +522,16 @@ browser code. This is the exception named in the [goal](#goal).
 `WorkflowSnapshot` and `Step` stay, because Bike and the present UI use them. One
 SDK function, `sourceSteps(graph, source, results)`, builds them in the client:
 
-| `Step` field                                   | Comes from                                                                                                        |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `id`, `name`, `expression`                     | the node                                                                                                          |
-| `kind` (new)                                   | the first output's `shape`, or `scalar` if it is `unknown` or there is no output                                  |
-| `result`                                       | the first output's entry in `results`. Absent if there is none, once [change 3](#changes-to-the-session-contract) allows that. |
-| `blocked`                                      | true if an input is `missing`, here or upstream                                                                    |
-| `range`, `member`                              | the source map                                                                                                    |
-| `bindings` for connections                     | the node's connected inputs. `kind` comes from the connected output in the same way, and `offset` is the input's range within the expression. |
-| `bindings` for literals                        | inputs with a `literal` binding, as text                                                                          |
-| `editableValue`                                | Not filled. It colours Bike's number cards. No remote engine sends it today.                                      |
+| `Step` field               | Comes from                                                                                                                                    |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`, `name`, `expression` | the node                                                                                                                                      |
+| `kind` (new)               | the first output's `shape`, or `scalar` if it is `unknown` or there is no output                                                              |
+| `result`                   | the first output's entry in `results`. Absent if there is none, once [change 3](#changes-to-the-session-contract) allows that.                |
+| `blocked`                  | true if an input is `missing`, here or upstream                                                                                               |
+| `range`, `member`          | the source map                                                                                                                                |
+| `bindings` for connections | the node's connected inputs. `kind` comes from the connected output in the same way, and `offset` is the input's range within the expression. |
+| `bindings` for literals    | inputs with a `literal` binding, as text                                                                                                      |
+| `editableValue`            | Not filled. It colours Bike's number cards. No remote engine sends it today.                                                                  |
 
 `editableExpression`, `insert` and `replacements` have left `Step`. Capabilities, `insertable` and the
 `actions` query replaced them.
@@ -564,13 +567,13 @@ interface SourceReply {
 
 **Outcomes.** These words have one meaning for every engine:
 
-| Status      | The document                           | What may have run                                                        |
-| ----------- | -------------------------------------- | ------------------------------------------------------------------------ |
-| `committed` | Changed, and one undo step was added.  | Anything. Some nodes may have failed.                                    |
-| `rejected`  | The same as before.                    | Nothing if planning refused it. Otherwise `message` says code may have run. |
-| `conflict`  | Untouched by this edit.                | Nothing.                                                                 |
-| `unchanged` | Already as requested.                  | Nothing.                                                                 |
-| `unknown`   | Not known. Given by the client and never sent. Reopening shows it. | Anything.                                    |
+| Status      | The document                                                       | What may have run                                                           |
+| ----------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| `committed` | Changed, and one undo step was added.                              | Anything. Some nodes may have failed.                                       |
+| `rejected`  | The same as before.                                                | Nothing if planning refused it. Otherwise `message` says code may have run. |
+| `conflict`  | Untouched by this edit.                                            | Nothing.                                                                    |
+| `unchanged` | Already as requested.                                              | Nothing.                                                                    |
+| `unknown`   | Not known. Given by the client and never sent. Reopening shows it. | Anything.                                                                   |
 
 **When an evaluation fails**, an engine may do either of two things:
 
@@ -619,20 +622,20 @@ interface ProtocolError {
 `open` means the session is unaffected. `closed` means it has ended. `none` means the
 request had no session, which is so for `hello`, `saved-source` and a failed `open`.
 
-| Code                  | HTTP | From   | On `hello`, `open`, `saved-source` | On a session              | Meaning, and what the client does                                                                                             |
-| --------------------- | ---- | ------ | ---------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `bad_request`         | 400  | host   | `none`, no retry. `open` if the token already has a session | `open`, no retry | The body does not match the schema, or uses a feature that is not active. A defect: the action fails.      |
-| `forbidden`           | 403  | host   | `none`, no retry                   | `none`, no retry          | The caller's address or origin is wrong. The host does not look at the token, so no session is affected. Says which address to open. |
-| `not_allowed`         | 403  | host   | `none`, no retry                   | does not occur            | The engine can run user code and this host does not permit it. Names the setting.                                             |
-| `not_found`           | 404  | either | `none`, no retry                   | `open`, no retry          | Unknown engine, operation or project.                                                                                         |
-| `unsupported_version` | 404  | host   | `none`, no retry                   | `closed`, no retry        | Says which side to update.                                                                                                    |
-| `busy`                | 409  | host   | `none`, retry                      | does not occur            | Every session slot is taken, one is still closing, or saved source cannot be read during a run. Offers **Retry**.              |
-| `session_closed`      | 409  | either | `none`, no retry                   | `closed`, no retry        | This token has no open session, or has already been closed.                                                                   |
-| `too_large`           | 413  | host   | `none`, no retry                   | `open`, no retry          | The edit is rejected and the text is kept.                                                                                    |
-| `engine_failed`       | 503  | either | `none`, retry                      | `closed`, no retry        | The engine stopped, its state is uncertain, or its reply was invalid.                                                         |
-| `engine_refused`      | 502  | host   | `none`, no retry                   | `closed`, no retry        | The engine rejected the host's token. Says to check the engine's configuration.                                                |
-| `engine_unreachable`  | 502  | host   | `none`, retry                      | `closed`, no retry        | Nothing answers at the engine's address, so its sessions have gone too.                                                       |
-| `engine_timeout`      | 504  | either | `none`, retry                      | read: `open`, retry. Write: `closed`, no retry | A read passed its deadline, or a write passed its limit and its outcome is unknown.                          |
+| Code                  | HTTP | From   | On `hello`, `open`, `saved-source`                          | On a session                                   | Meaning, and what the client does                                                                                                    |
+| --------------------- | ---- | ------ | ----------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `bad_request`         | 400  | host   | `none`, no retry. `open` if the token already has a session | `open`, no retry                               | The body does not match the schema, or uses a feature that is not active. A defect: the action fails.                                |
+| `forbidden`           | 403  | host   | `none`, no retry                                            | `none`, no retry                               | The caller's address or origin is wrong. The host does not look at the token, so no session is affected. Says which address to open. |
+| `not_allowed`         | 403  | host   | `none`, no retry                                            | does not occur                                 | The engine can run user code and this host does not permit it. Names the setting.                                                    |
+| `not_found`           | 404  | either | `none`, no retry                                            | `open`, no retry                               | Unknown engine, operation or project.                                                                                                |
+| `unsupported_version` | 404  | host   | `none`, no retry                                            | `closed`, no retry                             | Says which side to update.                                                                                                           |
+| `busy`                | 409  | host   | `none`, retry                                               | does not occur                                 | Every session slot is taken, one is still closing, or saved source cannot be read during a run. Offers **Retry**.                    |
+| `session_closed`      | 409  | either | `none`, no retry                                            | `closed`, no retry                             | This token has no open session, or has already been closed.                                                                          |
+| `too_large`           | 413  | host   | `none`, no retry                                            | `open`, no retry                               | The edit is rejected and the text is kept.                                                                                           |
+| `engine_failed`       | 503  | either | `none`, retry                                               | `closed`, no retry                             | The engine stopped, its state is uncertain, or its reply was invalid.                                                                |
+| `engine_refused`      | 502  | host   | `none`, no retry                                            | `closed`, no retry                             | The engine rejected the host's token. Says to check the engine's configuration.                                                      |
+| `engine_unreachable`  | 502  | host   | `none`, retry                                               | `closed`, no retry                             | Nothing answers at the engine's address, so its sessions have gone too.                                                              |
+| `engine_timeout`      | 504  | either | `none`, retry                                               | read: `open`, retry. Write: `closed`, no retry | A read passed its deadline, or a write passed its limit and its outcome is unknown.                                                  |
 
 The client acts on `session` and `retryable`, never on the code. `closed` always makes the
 connection `lost`. So does any error to a write unless it says `open`. A `none` in reply to a
@@ -674,24 +677,45 @@ row.
 
 ### Inputs
 
-| Field               | Meaning                                                                                                                                                                                                                                            |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `role`              | `primary` continues the stream and is the producer of the node's call. At most one per node. `secondary` joins another stream. `parameter` configures the step. Layout and wires use this.                                                          |
-| `required`          | The node cannot run without it.                                                                                                                                                                                                                    |
+| Field               | Meaning                                                                                                                                                                                                                                                                          |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `role`              | `primary` continues the stream and is the producer of the node's call. At most one per node. `secondary` joins another stream. `parameter` configures the step. Layout and wires use this.                                                                                       |
+| `required`          | The node cannot run without it.                                                                                                                                                                                                                                                  |
 | `binding`           | `connection`, `literal` or `expression` as named. `default`: omitted, and the engine supplies a value. `unbound`: optional and empty. `missing`: required and empty, because its producer was deleted. A node with a `missing` input has no result, nor has anything downstream. |
-| `compatibleSources` | Node IDs known to fit. If absent, compatibility is unknown and preview decides.                                                                                                                                                                     |
+| `compatibleSources` | Node IDs known to fit. If absent, compatibility is unknown and preview decides.                                                                                                                                                                                                  |
 
 ### Commands and capabilities
 
 ```ts
 /** `GraphCommand`, with argument values in wire form. */
 type WireCommand =
-	| { kind: "create"; operationId: string; producer?: PortRef; name: string; values: ArgumentValue[] }
-	| { kind: "configure"; nodeId: string; operationId: string; producer?: PortRef; values: ArgumentValue[] }
-	| { kind: "insert"; target: PortRef; operationId: string; values: ArgumentValue[] }
+	| {
+			kind: "create";
+			operationId: string;
+			producer?: PortRef;
+			name: string;
+			values: ArgumentValue[];
+	  }
+	| {
+			kind: "configure";
+			nodeId: string;
+			operationId: string;
+			producer?: PortRef;
+			values: ArgumentValue[];
+	  }
+	| {
+			kind: "insert";
+			target: PortRef;
+			operationId: string;
+			values: ArgumentValue[];
+	  }
 	| { kind: "rename"; nodeId: string; name: string }
 	| { kind: "setExpression"; nodeId: string; expression: string }
-	| { kind: "setValue"; nodeId: string; value: string | number | boolean | null }
+	| {
+			kind: "setValue";
+			nodeId: string;
+			value: string | number | boolean | null;
+	  }
 	| {
 			kind: "setInput";
 			target: PortRef;
@@ -709,22 +733,22 @@ A capability that is `true` works. `{ unavailable }` means supported but not now
 the client shows the reason, and the engine rejects the command. An absent one means
 unsupported, and the engine rejects it too.
 
-| Command                        | Capability      | After it commits                                                                                                                                                                              |
-| ------------------------------ | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `create` without `producer`    | `createSource`  | One new node with the given name. No other node changes. `affected[0]` is its ID.                                                                                                             |
-| `create` with `producer`       | `append`        | As above, and its primary input is connected to `producer`.                                                                                                                                   |
-| `configure`                    | `configure`     | The node has the same ID and name. Its arguments have [equal values](#equal-values) to those sent.                                                                                             |
+| Command                        | Capability      | After it commits                                                                                                                                                                                     |
+| ------------------------------ | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `create` without `producer`    | `createSource`  | One new node with the given name. No other node changes. `affected[0]` is its ID.                                                                                                                    |
+| `create` with `producer`       | `append`        | As above, and its primary input is connected to `producer`.                                                                                                                                          |
+| `configure`                    | `configure`     | The node has the same ID and name. Its arguments have [equal values](#equal-values) to those sent.                                                                                                   |
 | `rename`                       | `rename`        | The node has the new name. Every ID and every binding is the same. Text that names it is rewritten, so its consumers' `expression` and the source may change. An empty or duplicate name is refused. |
-| `setExpression`                | `setExpression` | The node has the same ID and name, and an equal expression.                                                                                                                                   |
-| `setValue`                     | `setValue`      | A node that is itself a literal has the new value.                                                                                                                                            |
-| `setInput` with a `literal`    | `setValue`      | That input has that literal.                                                                                                                                                                  |
-| `setInput` with `unbound`      | `setValue`      | That optional input is empty. Refused for a required one.                                                                                                                                     |
-| `setInput` with a `connection` | `connect`       | That input is connected to that output. Refused if it would form a cycle.                                                                                                                     |
-| `swapInputs`                   | `connect`       | Two connected inputs have exchanged sources, together.                                                                                                                                        |
-| `insert`                       | `insert`        | One new node sits on that wire: its primary input has the old source, and the target has the new node.                                                                                        |
-| `delete`                       | `delete`        | The nodes are gone. Inputs they fed are `missing` if required and `unbound` if not.                                                                                                           |
-| `bypass`                       | `bypass`        | The nodes are gone. What they fed is connected to their primary source.                                                                                                                       |
-| `move`                         | `move`          | The node keeps its ID and values. It is bypassed where it was, and inserted on the target wire.                                                                                               |
+| `setExpression`                | `setExpression` | The node has the same ID and name, and an equal expression.                                                                                                                                          |
+| `setValue`                     | `setValue`      | A node that is itself a literal has the new value.                                                                                                                                                   |
+| `setInput` with a `literal`    | `setValue`      | That input has that literal.                                                                                                                                                                         |
+| `setInput` with `unbound`      | `setValue`      | That optional input is empty. Refused for a required one.                                                                                                                                            |
+| `setInput` with a `connection` | `connect`       | That input is connected to that output. Refused if it would form a cycle.                                                                                                                            |
+| `swapInputs`                   | `connect`       | Two connected inputs have exchanged sources, together.                                                                                                                                               |
+| `insert`                       | `insert`        | One new node sits on that wire: its primary input has the old source, and the target has the new node.                                                                                               |
+| `delete`                       | `delete`        | The nodes are gone. Inputs they fed are `missing` if required and `unbound` if not.                                                                                                                  |
+| `bypass`                       | `bypass`        | The nodes are gone. What they fed is connected to their primary source.                                                                                                                              |
+| `move`                         | `move`          | The node keeps its ID and values. It is bypassed where it was, and inserted on the target wire.                                                                                                      |
 
 - The SDK also allows `setInput` with an `expression`, `default` or `missing`. No backend
   accepts any of them, so v1 leaves them out, and the client rejects them itself. The value
@@ -757,14 +781,14 @@ form again.
 
 ### Discovery
 
-| Context   | The engine returns                                                                                                                                                                                                                                        |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `source`  | Components that can be created with no producer.                                                                                                                                                                                                          |
-| `append`  | Components whose primary input accepts `producer`.                                                                                                                                                                                                        |
-| `insert`  | Components that fit on the wire feeding `target`.                                                                                                                                                                                                         |
+| Context   | The engine returns                                                                                                                                                                                                                                               |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `source`  | Components that can be created with no producer.                                                                                                                                                                                                                 |
+| `append`  | Components whose primary input accepts `producer`.                                                                                                                                                                                                               |
+| `insert`  | Components that fit on the wire feeding `target`.                                                                                                                                                                                                                |
 | `targets` | **Every** input of every node, in graph order, each with the command that would connect it and the preview of that command. Refused ones are included with their reason, and an existing connection is `unchanged`. With `from`, each command is a swap instead. |
-| `sources` | The outputs that can feed the input `target`, each named by its step, with the command that would connect it and the preview of that command. An output suits an input if `compatibleSources` names its node, or if there is no such list and the types match. |
-| `actions` | What can be done with the node `nodeId`: bypass, one move for each wire it can go to, and delete, each with its command and preview. An action whose capability is absent is left out. An impossible one is included with its reason. |
+| `sources` | The outputs that can feed the input `target`, each named by its step, with the command that would connect it and the preview of that command. An output suits an input if `compatibleSources` names its node, or if there is no such list and the types match.   |
+| `actions` | What can be done with the node `nodeId`: bypass, one move for each wire it can go to, and delete, each with its command and preview. An action whose capability is absent is left out. An impossible one is included with its reason.                            |
 
 `sources` and `actions` came with session slices 7 and 8. Today the Enso adapter answers them in the page, because
 v0 ends the session on a query that it does not know. `discoverGraph` answers all of them from a planner, so an engine
@@ -783,7 +807,12 @@ type WireDiscovery =
 	  }
 	| {
 			kind: "targets" | "sources";
-			choices: { target: PortRef; name: string; command: WireCommand; preview: EditPreview }[];
+			choices: {
+				target: PortRef;
+				name: string;
+				command: WireCommand;
+				preview: EditPreview;
+			}[];
 	  }
 	| {
 			kind: "actions";
@@ -806,8 +835,15 @@ soon succeed. `search` and paging follow #74, under the feature `search`.
 type ArgumentValue = string | { connection: PortRef };
 /** May grow. An unknown one is treated as `expression`. */
 type Widget =
-	| "boolean" | "integer" | "float" | "string" | "password"
-	| "date" | "time" | "datetime" | "expression";
+	| "boolean"
+	| "integer"
+	| "float"
+	| "string"
+	| "password"
+	| "date"
+	| "time"
+	| "datetime"
+	| "expression";
 
 interface WireArgument {
 	label: string;
@@ -833,17 +869,17 @@ interface WireComponent extends ComponentInfo {
 }
 ```
 
-| Field               | Meaning                                                                                                                                                                                                   |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `label`             | Shown to the user, and identifies the argument within the component.                                                                                                                                      |
-| `portId`            | The graph input that shows this argument, if one exists now. Wires attach there.                                                                                                                          |
-| `feeds`             | Outputs that can be connected. `same-type` means every output of the same `type` that is not downstream of this node. It avoids listing them in a large graph.                                            |
-| `choices`           | Listed values that are not connections.                                                                                                                                                                   |
-| `literal`           | The user may also type a value when there are choices or feeds.                                                                                                                                           |
-| `editor`            | `feed` accepts only a connection. `text` holds text. `expression`, or nothing, accepts the engine's own syntax.                                                                                            |
-| `widget`            | A more specific control. An unknown one is treated as `expression`.                                                                                                                                       |
-| `optional`          | May be omitted. The engine then uses its own default.                                                                                                                                                     |
-| `defaultExpression` | That default, for display only.                                                                                                                                                                           |
+| Field               | Meaning                                                                                                                                                        |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `label`             | Shown to the user, and identifies the argument within the component.                                                                                           |
+| `portId`            | The graph input that shows this argument, if one exists now. Wires attach there.                                                                               |
+| `feeds`             | Outputs that can be connected. `same-type` means every output of the same `type` that is not downstream of this node. It avoids listing them in a large graph. |
+| `choices`           | Listed values that are not connections.                                                                                                                        |
+| `literal`           | The user may also type a value when there are choices or feeds.                                                                                                |
+| `editor`            | `feed` accepts only a connection. `text` holds text. `expression`, or nothing, accepts the engine's own syntax.                                                |
+| `widget`            | A more specific control. An unknown one is treated as `expression`.                                                                                            |
+| `optional`          | May be omitted. The engine then uses its own default.                                                                                                          |
+| `defaultExpression` | That default, for display only.                                                                                                                                |
 
 **Connections use references, not names.** v0 sends the producing step's name, which
 can be confused with a listed choice or an expression, and `outputChoicePrefix`
@@ -942,13 +978,13 @@ Enso over v1 still waits, along with everything after it.
 6. **A few reply unions may grow without a feature**, because each has a harmless
    fallback:
 
-   | Value                 | Fallback                           |
-   | --------------------- | ---------------------------------- |
-   | `widget`              | the expression editor              |
-   | `preview.kind`        | "Result unavailable"               |
-   | `diagnostic.severity` | `warning`                          |
-   | `shape`               | `unknown`                          |
-   | `error.code`          | act on `retryable` and `session`   |
+   | Value                 | Fallback                         |
+   | --------------------- | -------------------------------- |
+   | `widget`              | the expression editor            |
+   | `preview.kind`        | "Result unavailable"             |
+   | `diagnostic.severity` | `warning`                        |
+   | `shape`               | `unknown`                        |
+   | `error.code`          | act on `retryable` and `session` |
 
    Every other reply union is closed. An unknown member makes the reply invalid.
 7. **Meaning never changes** under an existing name.
@@ -986,10 +1022,10 @@ a test compares the schemas with frozen copies and allows only what these rules 
 v0 keeps sessions in `transport.mjs`: one owner, close overtaking open, cancelled tokens,
 idle expiry, and retry of failed cleanup. v1 has to put that somewhere.
 
-| Option                         | For                                                                                                                                                           | Against                                                                                                                                 |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| **The host owns sessions**     | The code already exists and is well tested. Every engine gets it. An engine that does one thing at a time can still answer state checks. Written and proven once. | The host remembers sessions and reads replies. An engine used without Studio's host needs a replacement for it.                        |
-| Each engine owns sessions      | The host is a plain proxy. Engines stand alone.                                                                                                               | Every author rewrites the most subtle part of v0, and an outside test cannot prove much of it.                                          |
+| Option                     | For                                                                                                                                                               | Against                                                                                                         |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| **The host owns sessions** | The code already exists and is well tested. Every engine gets it. An engine that does one thing at a time can still answer state checks. Written and proven once. | The host remembers sessions and reads replies. An engine used without Studio's host needs a replacement for it. |
+| Each engine owns sessions  | The host is a plain proxy. Engines stand alone.                                                                                                                   | Every author rewrites the most subtle part of v0, and an outside test cannot prove much of it.                  |
 
 Recommended: the host. Messages are the same on both sides of it. An engine sees a
 well-behaved caller: valid requests, one `open` for each session, one write at a time in it,
@@ -1005,22 +1041,22 @@ v0 allows one owner because Enso runs one project at a time. That becomes
 An engine's author needs only the rows marked engine. The suite reaches an engine in one of
 two ways: **directly**, with its token, or **through the host**, as the page does.
 
-| Rule                                                              | Enforced by       | Tested                                                               |
-| ----------------------------------------------------------------- | ----------------- | -------------------------------------------------------------------- |
-| Address, origin, method and media type from the page              | host              | in this repository                                                   |
-| Request shape, unknown fields, inactive features and size         | host              | in this repository                                                   |
-| Slots, one `open` a session, close overtaking open, idle limit    | host              | in this repository                                                   |
-| One write at a time, and `state` during a write                   | host              | in this repository                                                   |
-| Agreement on version and features                                 | host and client   | in this repository                                                   |
-| Reply shape                                                       | engine            | directly, and the host checks every reply in use                     |
-| Refusing what it cannot do or does not know (engine rule 12)      | engine            | through the host                                                     |
-| Token required                                                    | engine            | directly. Separate engines only                                      |
-| Ending an old host's sessions                                     | engine            | directly. Separate engines only                                      |
-| Refusing a session it does not hold, and a repeated `close`       | engine            | directly                                                             |
-| Ignoring unknown fields in `hello` and names in `accepts`         | engine            | directly                                                             |
-| Saved work kept apart by project key                              | engine            | through the host                                                     |
-| Engine rules 1 to 8, and 10 (9 cannot be tested from outside)     | engine            | through the host                                                     |
-| Session contract                                                  | client and engine | through the host and `remoteSession`                                 |
+| Rule                                                           | Enforced by       | Tested                                           |
+| -------------------------------------------------------------- | ----------------- | ------------------------------------------------ |
+| Address, origin, method and media type from the page           | host              | in this repository                               |
+| Request shape, unknown fields, inactive features and size      | host              | in this repository                               |
+| Slots, one `open` a session, close overtaking open, idle limit | host              | in this repository                               |
+| One write at a time, and `state` during a write                | host              | in this repository                               |
+| Agreement on version and features                              | host and client   | in this repository                               |
+| Reply shape                                                    | engine            | directly, and the host checks every reply in use |
+| Refusing what it cannot do or does not know (engine rule 12)   | engine            | through the host                                 |
+| Token required                                                 | engine            | directly. Separate engines only                  |
+| Ending an old host's sessions                                  | engine            | directly. Separate engines only                  |
+| Refusing a session it does not hold, and a repeated `close`    | engine            | directly                                         |
+| Ignoring unknown fields in `hello` and names in `accepts`      | engine            | directly                                         |
+| Saved work kept apart by project key                           | engine            | through the host                                 |
+| Engine rules 1 to 8, and 10 (9 cannot be tested from outside)  | engine            | through the host                                 |
+| Session contract                                               | client and engine | through the host and `remoteSession`             |
 
 An engine still checks **meaning**: an unknown node, port or component, a value it cannot read,
 a missing capability. Those are ordinary `rejected` or `unavailable` results and not protocol
@@ -1124,12 +1160,12 @@ A separate engine has two more duties:
 An engine that declares nothing would pass every test by skipping it. The suite therefore
 reports which profiles an engine meets, never just "passed":
 
-| Profile | Requires                                                                                                       |
-| ------- | -------------------------------------------------------------------------------------------------------------- |
-| Core    | `hello`, `open`, `state`, `close`, `discover`, `preview`, errors, and a project with at least one node.         |
-| Editor  | Core, with `createSource`, `append`, `configure`, `rename`, `connect` and history.                              |
-| Results | Core, with `execution` and at least one result.                                                                |
-| Code    | Core, with `code` set to `draft`.                                                                              |
+| Profile | Requires                                                                                                |
+| ------- | ------------------------------------------------------------------------------------------------------- |
+| Core    | `hello`, `open`, `state`, `close`, `discover`, `preview`, errors, and a project with at least one node. |
+| Editor  | Core, with `createSource`, `append`, `configure`, `rename`, `connect` and history.                      |
+| Results | Core, with `execution` and at least one result.                                                         |
+| Code    | Core, with `code` set to `draft`.                                                                       |
 
 Core alone is a read-only viewer. An engine that replaces Enso needs all four, or the
 first three if it has no text.
@@ -1139,13 +1175,13 @@ and its report equals the expected one. The expected report of each engine in th
 a committed file that lists every rule as passed, not applicable or unproven. A rule cannot then
 slip from passed to unproven unnoticed.
 
-| Engine                          | Required profiles                                                                | From      |
-| ------------------------------- | -------------------------------------------------------------------------------- | --------- |
-| Reference projects              | What each declares: together, all four                                            | slice 5   |
-| Python                          | Core, Editor and Results                                                          | slice 10  |
-| Real Enso, editing on           | Core, Editor, Results and Code                                                    | slice 12  |
-| Real Enso, editing off          | Core and Results, with `append` and `configure` proven and every other refusal tested | slice 12 |
-| Enso in CI                      | Core, with its other rows as its expected report lists them                       | slice 12  |
+| Engine                 | Required profiles                                                                     | From     |
+| ---------------------- | ------------------------------------------------------------------------------------- | -------- |
+| Reference projects     | What each declares: together, all four                                                | slice 5  |
+| Python                 | Core, Editor and Results                                                              | slice 10 |
+| Real Enso, editing on  | Core, Editor, Results and Code                                                        | slice 12 |
+| Real Enso, editing off | Core and Results, with `append` and `configure` proven and every other refusal tested | slice 12 |
+| Enso in CI             | Core, with its other rows as its expected report lists them                           | slice 12 |
 
 At the freeze, the Python engine and both modes of real Enso must pass.
 
@@ -1227,16 +1263,16 @@ spec does not propose it.
 Each is made once for all backends, in the slice shown. The session interface was built while this spec was in review,
 and the last column says what `main` has now.
 
-| # | Change | Reason | Slice | On `main` |
-| --- | --- | --- | --- | --- |
-| 1 | `rejected`, `SessionState` and `WorkflowSnapshot` gain optional `diagnostics`. | Structured problems reach the canvas. | 1 | **In part.** `SessionState.diagnostics` exists as a node ID and a message, for failed steps only. |
-| 2 | `GraphPort` gains optional `shape`. | Cards need it without steps or results. | 1 | Not yet. `typeName` was added, which only words the type on screen. |
-| 3 | `Step` gains `kind`, and `result` becomes optional. `tone()` in `syntax.ts`, `stepGraph` in `sdk/src/step-graph.ts` and `sessionCards` in `cards.ts` use `kind`, and `stepResults` skips a step without a result. | A missing result is not invented. `InputBinding.kind` stays required. | 1 | Not yet. Cards already take the result from `results`, but its kind and colour still come from `Step.result`. A backend with a failed step has to invent one and mark the step `blocked`, as `sdk/src/lenient-backend.ts` does. |
-| 4 | `SessionCapabilities` gains `setValue`. | `setValue`, and `setInput` with a value, have no capability. | 1 | Not yet. |
-| 5 | `hold` in the contract suite allows `fail` to be missing. | Only an engine in this repository can fail on cue. | 1 | Not yet. A fixture can leave out `hold`, but not `fail` alone. |
-| 6 | A failed `discover` does not have to publish `lost`. | A brief fault should not end a session. | 7 | **Holds**, in session rule 3. Enso's adapter still ends the session on an HTTP error, and not on a failed fetch. |
-| 7 | A server-reported Code conflict clears on discard. | v1 supplies the newer state. | 7 | **Holds.** The contract allows it. Enso's adapter keeps the conflict, only because v0 cannot supply the newer document. |
-| 8 | A fixture declares whether a failed evaluation `rejects` or `commits`. Three tests have a second form for `commits`. | An engine that commits a failure could not pass otherwise. | 1 | **Done.** `failedEvaluation` in the fixture, and session rules 4 and 8. |
+| #   | Change                                                                                                                                                                                                            | Reason                                                                | Slice | On `main`                                                                                                                                                                                                                       |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `rejected`, `SessionState` and `WorkflowSnapshot` gain optional `diagnostics`.                                                                                                                                    | Structured problems reach the canvas.                                 | 1     | **In part.** `SessionState.diagnostics` exists as a node ID and a message, for failed steps only.                                                                                                                               |
+| 2   | `GraphPort` gains optional `shape`.                                                                                                                                                                               | Cards need it without steps or results.                               | 1     | Not yet. `typeName` was added, which only words the type on screen.                                                                                                                                                             |
+| 3   | `Step` gains `kind`, and `result` becomes optional. `tone()` in `syntax.ts`, `stepGraph` in `sdk/src/step-graph.ts` and `sessionCards` in `cards.ts` use `kind`, and `stepResults` skips a step without a result. | A missing result is not invented. `InputBinding.kind` stays required. | 1     | Not yet. Cards already take the result from `results`, but its kind and colour still come from `Step.result`. A backend with a failed step has to invent one and mark the step `blocked`, as `sdk/src/lenient-backend.ts` does. |
+| 4   | `SessionCapabilities` gains `setValue`.                                                                                                                                                                           | `setValue`, and `setInput` with a value, have no capability.          | 1     | Not yet.                                                                                                                                                                                                                        |
+| 5   | `hold` in the contract suite allows `fail` to be missing.                                                                                                                                                         | Only an engine in this repository can fail on cue.                    | 1     | Not yet. A fixture can leave out `hold`, but not `fail` alone.                                                                                                                                                                  |
+| 6   | A failed `discover` does not have to publish `lost`.                                                                                                                                                              | A brief fault should not end a session.                               | 7     | **Holds**, in session rule 3. Enso's adapter still ends the session on an HTTP error, and not on a failed fetch.                                                                                                                |
+| 7   | A server-reported Code conflict clears on discard.                                                                                                                                                                | v1 supplies the newer state.                                          | 7     | **Holds.** The contract allows it. Enso's adapter keeps the conflict, only because v0 cannot supply the newer document.                                                                                                         |
+| 8   | A fixture declares whether a failed evaluation `rejects` or `commits`. Three tests have a second form for `commits`.                                                                                              | An engine that commits a failure could not pass otherwise.            | 1     | **Done.** `failedEvaluation` in the fixture, and session rules 4 and 8.                                                                                                                                                         |
 
 #### The three rule changes that this spec asked for first
 
@@ -1264,13 +1300,13 @@ Code that failed after a discard, with its reason until it is undone".
 These are changes 1 to 5. None alters a contract rule or what a backend does today. Each adds to or loosens a type, so
 the [interface](2026-12-23-studio-session-design.md#the-interface) in the session spec is amended when slice 1 lands.
 
-| # | Current text | Proposed text |
-| --- | --- | --- |
-| 1 | `StepDiagnostic { nodeId: string; message: string }`. In the state: "Why steps of the confirmed document have no result. Never about a draft." | `StepDiagnostic { severity?: "error" \| "warning"; message: string; nodeId?: string; portId?: string; range?: TextRange }`. "Problems with the confirmed document. An error that names a step says why it has no result. A warning never replaces a result. Never about a draft." `rejected` and `WorkflowSnapshot` gain `diagnostics?` of the same type. An absent severity means `error`. |
-| 2 | `GraphPort { id; type; typeName? }` | Adds `shape?: "table" \| "scalar"`. |
-| 3 | `Step { …; result: Preview }` | `Step { …; kind: "table" \| "scalar"; result?: Preview }` |
-| 4 | `SessionCapabilities` lists ten actions, from `createSource` to `delete`. | Adds `setValue?: Availability`, for setting a value in place on a node or an input. |
-| 5 | In the suite: `hold?(): { release(): void; fail(): void }` | `hold?(): { release(): void; fail?(): void }`. Without `fail`, the tests that need it are skipped and listed. |
+| #   | Current text                                                                                                                                   | Proposed text                                                                                                                                                                                                                                                                                                                                                                               |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `StepDiagnostic { nodeId: string; message: string }`. In the state: "Why steps of the confirmed document have no result. Never about a draft." | `StepDiagnostic { severity?: "error" \| "warning"; message: string; nodeId?: string; portId?: string; range?: TextRange }`. "Problems with the confirmed document. An error that names a step says why it has no result. A warning never replaces a result. Never about a draft." `rejected` and `WorkflowSnapshot` gain `diagnostics?` of the same type. An absent severity means `error`. |
+| 2   | `GraphPort { id; type; typeName? }`                                                                                                            | Adds `shape?: "table" \| "scalar"`.                                                                                                                                                                                                                                                                                                                                                         |
+| 3   | `Step { …; result: Preview }`                                                                                                                  | `Step { …; kind: "table" \| "scalar"; result?: Preview }`                                                                                                                                                                                                                                                                                                                                   |
+| 4   | `SessionCapabilities` lists ten actions, from `createSource` to `delete`.                                                                      | Adds `setValue?: Availability`, for setting a value in place on a node or an input.                                                                                                                                                                                                                                                                                                         |
+| 5   | In the suite: `hold?(): { release(): void; fail(): void }`                                                                                     | `hold?(): { release(): void; fail?(): void }`. Without `fail`, the tests that need it are skipped and listed.                                                                                                                                                                                                                                                                               |
 
 #### Wording to follow
 
@@ -1323,11 +1359,11 @@ registration later.
 
 ## Where the engine runs
 
-| Option                                    | For                                                                | Against                                                                                 |
-| ----------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| Vite middleware only                      | No change.                                                         | A Python or C# engine cannot run inside Vite.                                           |
-| Separate process, called by the page      | The host does nothing.                                             | Another origin, so it needs CORS, and it gives every website a way to try it.           |
-| **Separate process, behind the host**     | One origin, one trust check and one owner of sessions. Any language. | The proxy has to be specified and maintained.                                         |
+| Option                                | For                                                                  | Against                                                                       |
+| ------------------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Vite middleware only                  | No change.                                                           | A Python or C# engine cannot run inside Vite.                                 |
+| Separate process, called by the page  | The host does nothing.                                               | Another origin, so it needs CORS, and it gives every website a way to try it. |
+| **Separate process, behind the host** | One origin, one trust check and one owner of sessions. Any language. | The proxy has to be specified and maintained.                                 |
 
 Enso stays mounted in Vite in this feature. Its shutdown is tuned to Vite's lifecycle and
 well tested. Moving it out later needs only its registration to change. A production host is
@@ -1335,17 +1371,17 @@ separate work.
 
 ### The proxy
 
-| Matter             | Rule                                                                                                                                                                                                                                           |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Paths              | Only operations in the table above, and those of features the host knows. The host removes from `hello` and `accepts` any version or feature it cannot carry.                                                                                  |
-| Request bodies     | JSON, read in full and validated. The limit is the smaller of the engine's `requestBytes` and the host's 1 MiB. Enso keeps 64 KiB. A feature that needs another media type or size declares both, and the host then allows them on that operation only. |
-| Replies            | JSON up to 64 MiB, read in full and validated. A later streaming or binary reply is passed through unread, and its feature says so.                                                                                                            |
-| Headers            | To the engine: media type, the two Studio headers, `X-Studio-Host` and `Authorization`. Back: status and media type. Cookies and `Origin` are dropped, and redirects are not followed.                                                         |
-| Deadlines          | Reads and `close`: 10 seconds, then the host answers `engine_timeout`. `open` and writes: the engine's write limit, 15 minutes unless configured. The proxy must therefore use an HTTP client without a shorter default response timeout.       |
-| Page disconnects   | A read is cancelled at the engine. An `open` or a write continues, and its state is kept. The slot is then freed by `close` or by the idle limit.                                                                                               |
-| Leaving during a write | The page sends `close`. The host stops waiting for the write, sends `close`, and holds the slot until the engine confirms.                                                                                                                 |
-| Engine's 401       | `engine_refused`. The page's address is not the problem, so it must not be `forbidden`.                                                                                                                                                        |
-| Host stops         | It sends `close` for each session, waits up to 5 seconds, and exits. It does not stop an engine process that it did not start.                                                                                                                 |
+| Matter                 | Rule                                                                                                                                                                                                                                                    |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Paths                  | Only operations in the table above, and those of features the host knows. The host removes from `hello` and `accepts` any version or feature it cannot carry.                                                                                           |
+| Request bodies         | JSON, read in full and validated. The limit is the smaller of the engine's `requestBytes` and the host's 1 MiB. Enso keeps 64 KiB. A feature that needs another media type or size declares both, and the host then allows them on that operation only. |
+| Replies                | JSON up to 64 MiB, read in full and validated. A later streaming or binary reply is passed through unread, and its feature says so.                                                                                                                     |
+| Headers                | To the engine: media type, the two Studio headers, `X-Studio-Host` and `Authorization`. Back: status and media type. Cookies and `Origin` are dropped, and redirects are not followed.                                                                  |
+| Deadlines              | Reads and `close`: 10 seconds, then the host answers `engine_timeout`. `open` and writes: the engine's write limit, 15 minutes unless configured. The proxy must therefore use an HTTP client without a shorter default response timeout.               |
+| Page disconnects       | A read is cancelled at the engine. An `open` or a write continues, and its state is kept. The slot is then freed by `close` or by the idle limit.                                                                                                       |
+| Leaving during a write | The page sends `close`. The host stops waiting for the write, sends `close`, and holds the slot until the engine confirms.                                                                                                                              |
+| Engine's 401           | `engine_refused`. The page's address is not the problem, so it must not be `forbidden`.                                                                                                                                                                 |
+| Host stops             | It sends `close` for each session, waits up to 5 seconds, and exits. It does not stop an engine process that it did not start.                                                                                                                          |
 
 ## Security and trust
 
@@ -1390,13 +1426,13 @@ shown as text.
 
 ## How each backend relates
 
-| Backend          | Relation to v1                                 | Tests                                                                                                                                    |
-| ---------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Enso             | Over the wire, mounted.                        | Conformance on a real engine locally. In CI, partly simulated. See [Enso in CI](#enso-in-ci).                                            |
-| Python, C#       | Over the wire, behind the proxy.               | Conformance.                                                                                                                             |
-| Bike             | In process. Implements `SessionCore` directly. | Session contract directly, as now. Also served by the reference engine, to show that v1 can carry an engine with Code.                    |
-| Structured       | In process. Implements `SessionCore` directly. | Session contract directly, as now. Also served by the reference engine, to show that v1 can carry an engine without Code.                 |
-| Read-only sample | In process.                                    | The reading half of the session contract.                                                                                                |
+| Backend          | Relation to v1                                 | Tests                                                                                                                     |
+| ---------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Enso             | Over the wire, mounted.                        | Conformance on a real engine locally. In CI, partly simulated. See [Enso in CI](#enso-in-ci).                             |
+| Python, C#       | Over the wire, behind the proxy.               | Conformance.                                                                                                              |
+| Bike             | In process. Implements `SessionCore` directly. | Session contract directly, as now. Also served by the reference engine, to show that v1 can carry an engine with Code.    |
+| Structured       | In process. Implements `SessionCore` directly. | Session contract directly, as now. Also served by the reference engine, to show that v1 can carry an engine without Code. |
+| Read-only sample | In process.                                    | The reading half of the session contract.                                                                                 |
 
 Bike and Structured should pass the session contract and not the engine rules, because they
 have no wire of their own. Serving them in tests gives two quite different engines without
@@ -1427,36 +1463,75 @@ pnpm conformance path/to/engine.json
 
 ```json
 {
-  "url": "http://127.0.0.1:8123",
-  "tokenVariable": "STUDIO_ENGINE_TOKEN_PYTHON",
-  "project": "tables",
-  "allowUserCode": false,
-  "writeLimitSeconds": 900,
-  "onFailure": "commits",
-  "expected": "expected-report.json",
-  "samples": {
-    "createSource": { "component": "Read table", "name": "a", "values": ["orders"] },
-    "append": { "producer": "a", "component": "Take", "name": "b", "values": ["2"] },
-    "configure": { "node": "b", "values": ["3"] },
-    "connect": { "target": ["b", "table"], "source": "customers" },
-    "swapInputs": { "first": ["joined", "left"], "second": ["joined", "right"] },
-    "batch": [
-      { "append": { "producer": "a", "component": "Take", "name": "e", "values": ["1"] } },
-      { "append": { "producer": "a", "component": "Take", "name": "f", "values": ["2"] } }
-    ],
-    "slow": { "producer": "a", "component": "Wait", "name": "c", "values": ["5"] },
-    "failing": { "producer": "a", "component": "Take", "name": "d", "values": ["99"] }
-  },
-  "cannotApply": {
-    "setInput unbound": "No component has an optional input."
-  }
+	"url": "http://127.0.0.1:8123",
+	"tokenVariable": "STUDIO_ENGINE_TOKEN_PYTHON",
+	"project": "tables",
+	"allowUserCode": false,
+	"writeLimitSeconds": 900,
+	"onFailure": "commits",
+	"expected": "expected-report.json",
+	"samples": {
+		"createSource": {
+			"component": "Read table",
+			"name": "a",
+			"values": ["orders"]
+		},
+		"append": {
+			"producer": "a",
+			"component": "Take",
+			"name": "b",
+			"values": ["2"]
+		},
+		"configure": { "node": "b", "values": ["3"] },
+		"connect": { "target": ["b", "table"], "source": "customers" },
+		"swapInputs": {
+			"first": ["joined", "left"],
+			"second": ["joined", "right"]
+		},
+		"batch": [
+			{
+				"append": {
+					"producer": "a",
+					"component": "Take",
+					"name": "e",
+					"values": ["1"]
+				}
+			},
+			{
+				"append": {
+					"producer": "a",
+					"component": "Take",
+					"name": "f",
+					"values": ["2"]
+				}
+			}
+		],
+		"slow": {
+			"producer": "a",
+			"component": "Wait",
+			"name": "c",
+			"values": ["5"]
+		},
+		"failing": {
+			"producer": "a",
+			"component": "Take",
+			"name": "d",
+			"values": ["99"]
+		}
+	},
+	"cannotApply": {
+		"setInput unbound": "No component has an optional input."
+	}
 }
 ```
 
 An engine with editable Code adds two different valid texts, and with `failing` a third that fails:
 
 ```json
-{ "code": ["a = read orders\n", "a = read customers\n"], "failingCode": "a = read nothing\n" }
+{
+	"code": ["a = read orders\n", "a = read customers\n"],
+	"failingCode": "a = read nothing\n"
+}
 ```
 
 - The command starts its own host, which applies `allowUserCode` as Studio does. An engine that runs
@@ -1577,22 +1652,22 @@ Less of Enso can be tested in CI than its size suggests. `projectGraph`, `editSo
 
 ## Failure handling
 
-| Failure                       | Behaviour                                                                                                                   |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Engine not running            | "Could not reach *label*" with **Retry**. Other projects are unaffected.                                                     |
-| No common version, or a different draft | The project does not open. The message says which side is older. There is no **Retry**.                           |
-| All sessions in use           | Message and **Retry**, as now.                                                                                               |
-| Saved code would run          | The user is asked. If they decline, nothing starts, and the last saved source is shown if the engine can supply it.          |
-| Edit refused by planning      | `rejected` from preview or commit. Nothing ran.                                                                              |
-| Evaluation fails              | `rejected` with the document restored, or `committed` with a diagnostic. The engine chooses.                                 |
-| Rollback uncertain            | `engine_failed`, and the connection is `lost`.                                                                               |
-| Stale edit                    | `conflict` with the newer state, which the canvas shows. The user's text is kept.                                            |
-| Reply lost during a write     | The result is `unknown` and the connection `lost`. The card keeps its value, with "Your change may have been saved." Reopening shows what was saved. |
-| A read fails once             | The menu or form explains and can try again. The session stays open.                                                         |
-| Invalid reply                 | As in [Compatibility rules](#compatibility-rules). The console names the operation and field, never the value.               |
-| Engine stops between requests | Found at the next request or state check. Results become stale and drafts stay readable.                                     |
-| A write never ends            | After the write limit, `engine_timeout` and `lost`. The slot is freed when the engine confirms the close.                    |
-| Host restarts                 | The page's session is gone and it shows `lost`. The engine gives up the old session when the new host next needs its slot.   |
+| Failure                                 | Behaviour                                                                                                                                            |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Engine not running                      | "Could not reach _label_" with **Retry**. Other projects are unaffected.                                                                             |
+| No common version, or a different draft | The project does not open. The message says which side is older. There is no **Retry**.                                                              |
+| All sessions in use                     | Message and **Retry**, as now.                                                                                                                       |
+| Saved code would run                    | The user is asked. If they decline, nothing starts, and the last saved source is shown if the engine can supply it.                                  |
+| Edit refused by planning                | `rejected` from preview or commit. Nothing ran.                                                                                                      |
+| Evaluation fails                        | `rejected` with the document restored, or `committed` with a diagnostic. The engine chooses.                                                         |
+| Rollback uncertain                      | `engine_failed`, and the connection is `lost`.                                                                                                       |
+| Stale edit                              | `conflict` with the newer state, which the canvas shows. The user's text is kept.                                                                    |
+| Reply lost during a write               | The result is `unknown` and the connection `lost`. The card keeps its value, with "Your change may have been saved." Reopening shows what was saved. |
+| A read fails once                       | The menu or form explains and can try again. The session stays open.                                                                                 |
+| Invalid reply                           | As in [Compatibility rules](#compatibility-rules). The console names the operation and field, never the value.                                       |
+| Engine stops between requests           | Found at the next request or state check. Results become stale and drafts stay readable.                                                             |
+| A write never ends                      | After the write limit, `engine_timeout` and `lost`. The slot is freed when the engine confirms the close.                                            |
+| Host restarts                           | The page's session is gone and it shows `lost`. The engine gives up the old session when the new host next needs its slot.                           |
 
 ## Migration
 
@@ -1618,22 +1693,22 @@ planners today. Adding one to a protocol that is about to go would be wasted wor
 Everything that this spec waited for is on `main`. The first draft was written against open pull requests, which have
 since merged:
 
-| Work | State | Gives this spec |
-| --- | --- | --- |
-| [Session spec](2026-12-23-studio-session-design.md), epic #82 | Approved on 24 December 2026 and delivered in twelve slices. Closed. | `SessionCore`, `StudioSession`, capabilities, the contract and interaction suites, and one File menu |
-| [#71](https://github.com/jdunkerley/analytics-studio/pull/71) | Merged | Session slice 1: the contract and the Structured adapter |
-| [#75](https://github.com/jdunkerley/analytics-studio/pull/75) | Merged. It carries [#72](https://github.com/jdunkerley/analytics-studio/pull/72), which was closed in its favour. | Session slices 2 and 3: `restored`, `sourceSession`, the Bike fixture, the remote state machine and the rules for Code that cannot be abandoned |
-| #96 to #98, and #100 to #105 | Merged | Session slices 4 to 12: the interaction suite, incomplete calls in the SDK, `unknown`, `sources` and `actions`, diagnostics on the card, and the end of the old editing surface |
-| [#74](https://github.com/jdunkerley/analytics-studio/pull/74), [#76](https://github.com/jdunkerley/analytics-studio/pull/76), [#78](https://github.com/jdunkerley/analytics-studio/pull/78), [#79](https://github.com/jdunkerley/analytics-studio/pull/79), [#80](https://github.com/jdunkerley/analytics-studio/pull/80) | Merged. #70 is closed. | Paged search, component metadata, live choices, CSV files, conditions and the blank project |
+| Work                                                                                                                                                                                                                                                                                                                      | State                                                                                                             | Gives this spec                                                                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Session spec](2026-12-23-studio-session-design.md), epic #82                                                                                                                                                                                                                                                             | Approved on 24 December 2026 and delivered in twelve slices. Closed.                                              | `SessionCore`, `StudioSession`, capabilities, the contract and interaction suites, and one File menu                                                                            |
+| [#71](https://github.com/jdunkerley/analytics-studio/pull/71)                                                                                                                                                                                                                                                             | Merged                                                                                                            | Session slice 1: the contract and the Structured adapter                                                                                                                        |
+| [#75](https://github.com/jdunkerley/analytics-studio/pull/75)                                                                                                                                                                                                                                                             | Merged. It carries [#72](https://github.com/jdunkerley/analytics-studio/pull/72), which was closed in its favour. | Session slices 2 and 3: `restored`, `sourceSession`, the Bike fixture, the remote state machine and the rules for Code that cannot be abandoned                                 |
+| #96 to #98, and #100 to #105                                                                                                                                                                                                                                                                                              | Merged                                                                                                            | Session slices 4 to 12: the interaction suite, incomplete calls in the SDK, `unknown`, `sources` and `actions`, diagnostics on the card, and the end of the old editing surface |
+| [#74](https://github.com/jdunkerley/analytics-studio/pull/74), [#76](https://github.com/jdunkerley/analytics-studio/pull/76), [#78](https://github.com/jdunkerley/analytics-studio/pull/78), [#79](https://github.com/jdunkerley/analytics-studio/pull/79), [#80](https://github.com/jdunkerley/analytics-studio/pull/80) | Merged. #70 is closed.                                                                                            | Paged search, component metadata, live choices, CSV files, conditions and the blank project                                                                                     |
 
 Still open, and related:
 
-| Issue | Relation |
-| --- | --- |
-| #81 | What the Enso backend needs. This spec is its group 6, apart from packaging, and the tested refusals of group 7. The commands of its group 1 need no change to v1, which already has them. |
-| #108 | v1 brings the newer state with a conflict. A lost reply still needs a reopen. |
-| #77 | Newer engine builds do not open. Runs on real Enso need an older one until then. |
-| [#99](https://github.com/jdunkerley/analytics-studio/issues/99) | A focus fault in the shared argument fields, being fixed separately. It does not touch the protocol. |
+| Issue                                                           | Relation                                                                                                                                                                                   |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| #81                                                             | What the Enso backend needs. This spec is its group 6, apart from packaging, and the tested refusals of group 7. The commands of its group 1 need no change to v1, which already has them. |
+| #108                                                            | v1 brings the newer state with a conflict. A lost reply still needs a reopen.                                                                                                              |
+| #77                                                             | Newer engine builds do not open. Runs on real Enso need an older one until then.                                                                                                           |
+| [#99](https://github.com/jdunkerley/analytics-studio/issues/99) | A focus fault in the shared argument fields, being fixed separately. It does not touch the protocol.                                                                                       |
 
 ### What the merged session work changes here
 
@@ -1687,15 +1762,15 @@ nothing else outside the protocol.
 the protocol spec. Work in the same stage can run in parallel unless a note says otherwise. The session slices
 and #70 are done and no longer appear.
 
-| Stage | Work | Notes |
-| --- | --- | --- |
-| 1 | V1. P1, P3, P6 | None needs unfinished work. V1 and P1 both change `sdk/src/results.ts`, so they take turns. |
-| 2 | P2, then P4, P5. P11. V2, then V3, V4 | P2 needs P1 and V1. P4 needs P2 and P3, and P5 needs P4. P11 follows P3, because both change `server/enso`. |
-| 3 | V5, then V6 | V5 follows P6, because both change Enso's client. V6 needs V3. It moves the reference engine off the bridge if P5 has landed. |
-| 4 | P7, then P8, P10. V7 | P7 needs P5, P6, V5 and V6. V7 needs V6 and follows P11. |
-| 5 | V8, V9, V10, V11, V12, V13 | V9, V10, V12 and V13 change `server/enso`, so they take turns. V11 follows V4 and V9. |
-| 6 | P12, then P13. V14 | P12 needs P8, P11 and V7, and waits for the server slices in stage 5. P13 needs V9, V11 and V12. V14 needs all of V. |
-| 7 | P14, then P15, P16 | P14 needs P13. P16 also needs P10 and the approved designs that the protocol's freeze asks for. |
+| Stage | Work                                  | Notes                                                                                                                         |
+| ----- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| 1     | V1. P1, P3, P6                        | None needs unfinished work. V1 and P1 both change `sdk/src/results.ts`, so they take turns.                                   |
+| 2     | P2, then P4, P5. P11. V2, then V3, V4 | P2 needs P1 and V1. P4 needs P2 and P3, and P5 needs P4. P11 follows P3, because both change `server/enso`.                   |
+| 3     | V5, then V6                           | V5 follows P6, because both change Enso's client. V6 needs V3. It moves the reference engine off the bridge if P5 has landed. |
+| 4     | P7, then P8, P10. V7                  | P7 needs P5, P6, V5 and V6. V7 needs V6 and follows P11.                                                                      |
+| 5     | V8, V9, V10, V11, V12, V13            | V9, V10, V12 and V13 change `server/enso`, so they take turns. V11 follows V4 and V9.                                         |
+| 6     | P12, then P13. V14                    | P12 needs P8, P11 and V7, and waits for the server slices in stage 5. P13 needs V9, V11 and V12. V14 needs all of V.          |
+| 7     | P14, then P15, P16                    | P14 needs P13. P16 also needs P10 and the approved designs that the protocol's freeze asks for.                               |
 
 P9 does not exist in this order. Nothing in it waits for something in a later stage.
 
@@ -1861,12 +1936,12 @@ Needs 8, 9 and 11.
 Needs 12. The features are on v0 now, so they are known. **Their v1 form is still to be written.** This spec is then
 amended, and the amendment needs owner approval before planning. It will be split into one PR for each feature.
 
-| On v0 | Needs in v1 |
-| --- | --- |
-| Live argument choices: `controls` in `/discover`, with `draftName` and connected `feeds` | An operation behind a feature, with consent. It reaches `SessionCore.controls`. |
-| Conditions for Join and Filter: the nested editors in those replies, and `argumentForm` in the page | A neutral form from the value model |
-| A CSV file sent with an edit, as `application/octet-stream` | A feature that declares its media type and size |
-| The blank project: `blank` in `/open` | A second entry with its own `project` |
+| On v0                                                                                               | Needs in v1                                                                     |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Live argument choices: `controls` in `/discover`, with `draftName` and connected `feeds`            | An operation behind a feature, with consent. It reaches `SessionCore.controls`. |
+| Conditions for Join and Filter: the nested editors in those replies, and `argumentForm` in the page | A neutral form from the value model                                             |
+| A CSV file sent with an edit, as `application/octet-stream`                                         | A feature that declares its media type and size                                 |
+| The blank project: `blank` in `/open`                                                               | A second entry with its own `project`                                           |
 
 The control version is already covered by the state version. The
 [typed values spec](2026-12-24-typed-values-design.md#what-this-requires-of-v1) proposes the forms of the first three:
@@ -1972,20 +2047,20 @@ per-node progress, and one evaluation per edit with no cancel.
 
 Each is a feature under rule 3, agreed by both sides, unless stated.
 
-| Later work                | How it fits                                                                                                                                                                                                            |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Execution model           | `commit` may answer `accepted`, with progress in later states. Per-node status is a state field. `cancel` and `run` are operations. Needs push or long polling. A failed node can already be committed.              |
-| Push                      | The `events` operation, carrying the same numbered states.                                                                                                                                                             |
-| Large states              | Each state repeats every table. That is acceptable for one reply per edit, and wasteful once progress is pushed. `results` is optional, so a feature can leave it out and add an operation to fetch results by output. |
-| Output control            | Optional fields on `run` and `open`, and an execution mode in the state.                                                                                                                                               |
-| Widget registry           | `widget` may already grow. Extra settings are ignorable optional fields.                                                                                                                                              |
-| Column types              | An optional reply field on a column, which can be ignored.                                                                                                                                                             |
-| Boolean cells             | A new member of a closed union. Settled in the value model before the freeze.                                                                                                                                          |
-| Visualisations            | A `view` operation with graph ID, revision, output, view name and parameters. It may declare another media type. `preview` stays as the summary.                                                                      |
-| Projects                  | Operations to list, create and save. `open` already takes an ID.                                                                                                                                                       |
-| Browsing files            | An operation that lists files the engine chooses to expose, for file arguments and for opening projects. The form of a file **value** is part of the value model. Paths are never sent by default.                    |
-| Nested graphs, functions  | Node IDs are unique in the project and not just in one graph, so a node can later own a graph without making a `PortRef` ambiguous.                                                                                   |
-| Chat and data explorer    | Both build `GraphEdit`s in the page through the same session and need no change. An agent outside the page would need two clients to share one session, which v1 does not offer.                                       |
+| Later work               | How it fits                                                                                                                                                                                                            |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Execution model          | `commit` may answer `accepted`, with progress in later states. Per-node status is a state field. `cancel` and `run` are operations. Needs push or long polling. A failed node can already be committed.                |
+| Push                     | The `events` operation, carrying the same numbered states.                                                                                                                                                             |
+| Large states             | Each state repeats every table. That is acceptable for one reply per edit, and wasteful once progress is pushed. `results` is optional, so a feature can leave it out and add an operation to fetch results by output. |
+| Output control           | Optional fields on `run` and `open`, and an execution mode in the state.                                                                                                                                               |
+| Widget registry          | `widget` may already grow. Extra settings are ignorable optional fields.                                                                                                                                               |
+| Column types             | An optional reply field on a column, which can be ignored.                                                                                                                                                             |
+| Boolean cells            | A new member of a closed union. Settled in the value model before the freeze.                                                                                                                                          |
+| Visualisations           | A `view` operation with graph ID, revision, output, view name and parameters. It may declare another media type. `preview` stays as the summary.                                                                       |
+| Projects                 | Operations to list, create and save. `open` already takes an ID.                                                                                                                                                       |
+| Browsing files           | An operation that lists files the engine chooses to expose, for file arguments and for opening projects. The form of a file **value** is part of the value model. Paths are never sent by default.                     |
+| Nested graphs, functions | Node IDs are unique in the project and not just in one graph, so a node can later own a graph without making a `PortRef` ambiguous.                                                                                    |
+| Chat and data explorer   | Both build `GraphEdit`s in the page through the same session and need no change. An agent outside the page would need two clients to share one session, which v1 does not offer.                                       |
 
 ## Risks
 

@@ -56,20 +56,20 @@ When this is done:
 Architecture [gap 2](../../architecture.md#known-structural-gaps) records the problem:
 values are strings with reserved tokens.
 
-| Where | What it does today |
-| --- | --- |
-| [edits.ts](../../../sdk/src/edits.ts) | `create`, `configure` and `insert` carry `values: string[]`. `setValue` and a literal `setInput` carry a JSON string, number, boolean or null instead. |
-| [graph.ts](../../../sdk/src/graph.ts) | `GraphBinding` separates connections, literals and expressions. `booleanArgument` reserves `boolean:true` and `boolean:false`. |
-| [discovery.ts](../../../sdk/src/discovery.ts) | An argument is described by `widget`, `editor`, `literal`, `choices`, `feeds`, `outputChoicePrefix`, `optional`, `defaultExpression` and `file`. The meaning of a string depends on several of them together. |
-| [arguments.ts](../../../sdk/src/arguments.ts) | Connections are step names inside the same string. `feedPort` and `refreshFeed` turn names back into ports. |
-| [incomplete-calls.ts](../../../sdk/src/incomplete-calls.ts) | Cards that wait, and cards being edited, for every backend. `CallActions.change` takes the argument's position and a string, or a file. |
-| [arguments.tsx](../../../src/features/workflow/arguments.tsx) | `ArgumentWidget` parses the string, picks a control with a chain of conditions, validates and encodes. Datetimes with a zone or more than three decimals fall back to a text field. `ConditionFields` and `useControls` stand beside it for conditions and live choices. |
-| [literals.mjs](../../../server/enso/literals.mjs) | Converts strings to Enso syntax (`literalCode`) and back (`displayValue`). |
-| [graph.mjs](../../../server/enso/graph.mjs) | `buildCall` rebuilds the whole call for every `configure`. `editableBlock` refuses any reference to a step that is not a receiver or a whole argument. |
-| [enso-append.ts](../../../src/enso-append.ts), [projects.ts](../../../src/projects.ts) | For restricted mode, the browser checks integers and step names with `ensoInteger` and `validateAppend` before asking the server. |
-| [bike-operations.ts](../../../src/bike-operations.ts), [bike-edits.ts](../../../src/bike-edits.ts) | Parse digits. Only non-negative safe integers are allowed. |
-| [structured-document.ts](../../../sdk/src/structured-document.ts), [structured.ts](../../../sdk/src/structured.ts) | Parse numbers. Steps that supply numbers are listed as `From <name>`, because a name can look like a number. |
-| [src/ui](../../../src/ui) | Shared Select, Tooltip, DisclosureButton, icons and problem text. `ArgumentWidget` uses none of them. It uses native `select`, checkbox, number, date, time and datetime inputs. |
+| Where                                                                                                              | What it does today                                                                                                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [edits.ts](../../../sdk/src/edits.ts)                                                                              | `create`, `configure` and `insert` carry `values: string[]`. `setValue` and a literal `setInput` carry a JSON string, number, boolean or null instead.                                                                                                                   |
+| [graph.ts](../../../sdk/src/graph.ts)                                                                              | `GraphBinding` separates connections, literals and expressions. `booleanArgument` reserves `boolean:true` and `boolean:false`.                                                                                                                                           |
+| [discovery.ts](../../../sdk/src/discovery.ts)                                                                      | An argument is described by `widget`, `editor`, `literal`, `choices`, `feeds`, `outputChoicePrefix`, `optional`, `defaultExpression` and `file`. The meaning of a string depends on several of them together.                                                            |
+| [arguments.ts](../../../sdk/src/arguments.ts)                                                                      | Connections are step names inside the same string. `feedPort` and `refreshFeed` turn names back into ports.                                                                                                                                                              |
+| [incomplete-calls.ts](../../../sdk/src/incomplete-calls.ts)                                                        | Cards that wait, and cards being edited, for every backend. `CallActions.change` takes the argument's position and a string, or a file.                                                                                                                                  |
+| [arguments.tsx](../../../src/features/workflow/arguments.tsx)                                                      | `ArgumentWidget` parses the string, picks a control with a chain of conditions, validates and encodes. Datetimes with a zone or more than three decimals fall back to a text field. `ConditionFields` and `useControls` stand beside it for conditions and live choices. |
+| [literals.mjs](../../../server/enso/literals.mjs)                                                                  | Converts strings to Enso syntax (`literalCode`) and back (`displayValue`).                                                                                                                                                                                               |
+| [graph.mjs](../../../server/enso/graph.mjs)                                                                        | `buildCall` rebuilds the whole call for every `configure`. `editableBlock` refuses any reference to a step that is not a receiver or a whole argument.                                                                                                                   |
+| [enso-append.ts](../../../src/enso-append.ts), [projects.ts](../../../src/projects.ts)                             | For restricted mode, the browser checks integers and step names with `ensoInteger` and `validateAppend` before asking the server.                                                                                                                                        |
+| [bike-operations.ts](../../../src/bike-operations.ts), [bike-edits.ts](../../../src/bike-edits.ts)                 | Parse digits. Only non-negative safe integers are allowed.                                                                                                                                                                                                               |
+| [structured-document.ts](../../../sdk/src/structured-document.ts), [structured.ts](../../../sdk/src/structured.ts) | Parse numbers. Steps that supply numbers are listed as `From <name>`, because a name can look like a number.                                                                                                                                                             |
+| [src/ui](../../../src/ui)                                                                                          | Shared Select, Tooltip, DisclosureButton, icons and problem text. `ArgumentWidget` uses none of them. It uses native `select`, checkbox, number, date, time and datetime inputs.                                                                                         |
 
 Consequences:
 
@@ -86,15 +86,15 @@ Consequences:
 
 The stack is complete, and this feature builds on it.
 
-| Merged in | Provides | Gap left for this feature |
-| --- | --- | --- |
-| [#74](https://github.com/jdunkerley/analytics-studio/pull/74) | The component picker, with paged search, categories and help. | No change to argument values. |
-| [#76](https://github.com/jdunkerley/analytics-studio/pull/76) | Public Enso sources, resolved import bindings, and previews of a local File value. | No change to argument values. |
-| [#78](https://github.com/jdunkerley/analytics-studio/pull/78) | `ArgumentControl` and `ArgumentEditor` in the SDK, with kinds `boolean`, `number`, `text`, `file`, `list`, `single` and `multiple`. `server/enso/widgets.mjs` decodes Enso's own widget metadata, from both the current and the older engine interface. | The editor describes a control, not a value. `itemDefault` and choice values are Enso tokens. |
-| [#79](https://github.com/jdunkerley/analytics-studio/pull/79) | Live choices. `controls()` asks the engine, `server/enso/controls.mjs` answers one at a time, and a control version triggers a refresh. Requests wait for consent, are limited, can be cancelled, and ignore late replies. They run by themselves only for a new card, or after the user asks. | Only for a component appended to an output. Sends connected inputs, but not the other values. Renders `single` only, by merging tokens into `choices`, apart from conditions. |
-| [#80](https://github.com/jdunkerley/analytics-studio/pull/80), files | `file` on an argument, `GraphEdit.attachment`, a commit body that carries JSON and bytes, and `server/enso/project-data.mjs`, which stores copies under generated names with limits, history and pruning. | CSV up to 5 MiB, one file per edit, and only on source components. The value is the placeholder text `Selected CSV`. |
-| #80, conditions | Conditions for Join and Filter, edited as a draft with Apply and Cancel. While one is open, arguments on every card are locked. Saved choices that no longer exist are reported. | `src/enso-conditions.ts` builds and parses Enso syntax **in the browser**, and `ArgumentForm` puts that in the shared SDK. One condition only, with number or listed fields. |
-| #80, blank project | A blank editable Enso project. | None. It is the best place to prove this feature. |
+| Merged in                                                            | Provides                                                                                                                                                                                                                                                                                       | Gap left for this feature                                                                                                                                                     |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [#74](https://github.com/jdunkerley/analytics-studio/pull/74)        | The component picker, with paged search, categories and help.                                                                                                                                                                                                                                  | No change to argument values.                                                                                                                                                 |
+| [#76](https://github.com/jdunkerley/analytics-studio/pull/76)        | Public Enso sources, resolved import bindings, and previews of a local File value.                                                                                                                                                                                                             | No change to argument values.                                                                                                                                                 |
+| [#78](https://github.com/jdunkerley/analytics-studio/pull/78)        | `ArgumentControl` and `ArgumentEditor` in the SDK, with kinds `boolean`, `number`, `text`, `file`, `list`, `single` and `multiple`. `server/enso/widgets.mjs` decodes Enso's own widget metadata, from both the current and the older engine interface.                                        | The editor describes a control, not a value. `itemDefault` and choice values are Enso tokens.                                                                                 |
+| [#79](https://github.com/jdunkerley/analytics-studio/pull/79)        | Live choices. `controls()` asks the engine, `server/enso/controls.mjs` answers one at a time, and a control version triggers a refresh. Requests wait for consent, are limited, can be cancelled, and ignore late replies. They run by themselves only for a new card, or after the user asks. | Only for a component appended to an output. Sends connected inputs, but not the other values. Renders `single` only, by merging tokens into `choices`, apart from conditions. |
+| [#80](https://github.com/jdunkerley/analytics-studio/pull/80), files | `file` on an argument, `GraphEdit.attachment`, a commit body that carries JSON and bytes, and `server/enso/project-data.mjs`, which stores copies under generated names with limits, history and pruning.                                                                                      | CSV up to 5 MiB, one file per edit, and only on source components. The value is the placeholder text `Selected CSV`.                                                          |
+| #80, conditions                                                      | Conditions for Join and Filter, edited as a draft with Apply and Cancel. While one is open, arguments on every card are locked. Saved choices that no longer exist are reported.                                                                                                               | `src/enso-conditions.ts` builds and parses Enso syntax **in the browser**, and `ArgumentForm` puts that in the shared SDK. One condition only, with number or listed fields.  |
+| #80, blank project                                                   | A blank editable Enso project.                                                                                                                                                                                                                                                                 | None. It is the best place to prove this feature.                                                                                                                             |
 
 This work settled hard interaction questions: consent, stale choices, focus and
 obsolete selections. This design keeps those behaviours and replaces the string forms
@@ -266,7 +266,10 @@ point at nothing. The right-hand key of a new join condition is:
 ```json
 {
 	"argument": "on",
-	"path": [{ "step": "item" }, { "step": "field", "id": "..Equals", "name": "right" }]
+	"path": [
+		{ "step": "item" },
+		{ "step": "field", "id": "..Equals", "name": "right" }
+	]
 }
 ```
 
@@ -330,11 +333,11 @@ Notes:
 
 ### Null, omitted and missing
 
-| State | Form | Meaning |
-| --- | --- | --- |
-| Omitted | `omitted` | The call does not mention the argument. The engine uses its default, or the card shows the argument as missing if it is required. |
-| Null | `null` | The call passes the engine's null. Offered only where the type accepts it. |
-| Missing | `missing`, on an input only | A required input whose producer was deleted. |
+| State   | Form                        | Meaning                                                                                                                           |
+| ------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Omitted | `omitted`                   | The call does not mention the argument. The engine uses its default, or the card shows the argument as missing if it is required. |
+| Null    | `null`                      | The call passes the engine's null. Offered only where the type accepts it.                                                        |
+| Missing | `missing`, on an input only | A required input whose producer was deleted.                                                                                      |
 
 Today's `default` and `unbound` bindings both become `omitted`. False, zero, empty text and an
 empty list are all values, and none is omitted.
@@ -356,7 +359,9 @@ A filter condition is a variant with arguments:
 {
 	"kind": "variant",
 	"id": "..Greater",
-	"arguments": [{ "name": "than", "value": { "kind": "integer", "value": "10" } }]
+	"arguments": [
+		{ "name": "than", "value": { "kind": "integer", "value": "10" } }
+	]
 }
 ```
 
@@ -394,11 +399,11 @@ it, and the Enso IDE connects outputs to nested parts of a widget.
 
 What that gives up:
 
-| Example | In the Enso IDE | Here |
-| --- | --- | --- |
-| Any number of inputs: `t1.union [t2, t3]`, or `concat([a, b, c])` in pandas | Wires into the list | Typed as an expression. The wires are shown but not editable. |
-| A threshold from another step: `..Greater threshold` | A wire into the condition | The same |
-| A list of columns taken from other steps | Wires into the list | The same |
+| Example                                                                     | In the Enso IDE           | Here                                                          |
+| --------------------------------------------------------------------------- | ------------------------- | ------------------------------------------------------------- |
+| Any number of inputs: `t1.union [t2, t3]`, or `concat([a, b, c])` in pandas | Wires into the list       | Typed as an expression. The wires are shown but not editable. |
+| A threshold from another step: `..Greater threshold`                        | A wire into the condition | The same                                                      |
+| A list of columns taken from other steps                                    | Wires into the list       | The same                                                      |
 
 A connected threshold works in Bike and Structured today only because it is a whole argument
 there.
@@ -454,13 +459,13 @@ twice in one argument gives one input.
 **What each command does.** Only a rename changes the text. Everything else is refused with the name of the
 step that uses it, because an engine cannot tell what the user would want the expression to say.
 
-| Command | Result |
-| --- | --- |
-| `rename` the producer | The text is rewritten. |
-| `delete`, `bypass` or `move` the producer | `rejected`. No part of an expression can be `missing`, or be given another source by guesswork. |
-| `insert` on a `within` wire | `rejected` |
-| `setInput` or `swapInputs` on a `within` input | `rejected` |
-| Replacing or removing the argument | Allowed. Its `within` inputs go. |
+| Command                                        | Result                                                                                          |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `rename` the producer                          | The text is rewritten.                                                                          |
+| `delete`, `bypass` or `move` the producer      | `rejected`. No part of an expression can be `missing`, or be given another source by guesswork. |
+| `insert` on a `within` wire                    | `rejected`                                                                                      |
+| `setInput` or `swapInputs` on a `within` input | `rejected`                                                                                      |
+| Replacing or removing the argument             | Allowed. Its `within` inputs go.                                                                |
 
 `targets` always lists a `within` input as `rejected` with the reason. That wins over `unchanged`, even
 for the output that is already connected, because the input can never be a target. The session contract's newer
@@ -489,21 +494,30 @@ allows. Request size limits still apply.
 /** Check an untrusted value: spelling, calendar, unique names, depth. Returns a frozen copy, or throws. */
 export function parseValue(value: unknown): ArgumentValue;
 /** Undefined when one of the types accepts the value. Otherwise a message for the user. */
-export function checkValue(types: readonly ValueType[], value: Value): string | undefined;
+export function checkValue(
+	types: readonly ValueType[],
+	value: Value,
+): string | undefined;
 /** Check a component: every type, unique names, and one type of each kind in a list. */
 export function parseComponent(component: unknown): ComponentDescriptor;
 /** The type that a value belongs to, by the matching rule below. */
-export function matchType(types: readonly ValueType[], value: Value): ValueType | undefined;
+export function matchType(
+	types: readonly ValueType[],
+	value: Value,
+): ValueType | undefined;
 export function equalValues(a: ArgumentValue, b: ArgumentValue): boolean;
 /** Short text for a card, a placeholder or a screen reader. */
-export function describeValue(value: ArgumentValue, context: DescribeContext): string;
+export function describeValue(
+	value: ArgumentValue,
+	context: DescribeContext,
+): string;
 ```
 
-| Check | In v1's schema | Done by | On failure |
-| --- | --- | --- | --- |
-| Shape, known fields, spelling patterns | Yes | Host | Request: `bad_request`. Reply: see below. |
-| Real dates, overflow, signed decimal zero, unique names, one type of each kind, 13 levels | No. The allowed schema subset cannot say them. | Host, by running `parseValue` and `parseComponent` after the schema | The same |
-| Allowed kinds, constraints, known `id`, `ref`, `token` or zone | No | Engine | `rejected` |
+| Check                                                                                     | In v1's schema                                 | Done by                                                             | On failure                                |
+| ----------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------- |
+| Shape, known fields, spelling patterns                                                    | Yes                                            | Host                                                                | Request: `bad_request`. Reply: see below. |
+| Real dates, overflow, signed decimal zero, unique names, one type of each kind, 13 levels | No. The allowed schema subset cannot say them. | Host, by running `parseValue` and `parseComponent` after the schema | The same                                  |
+| Allowed kinds, constraints, known `id`, `ref`, `token` or zone                            | No                                             | Engine                                                              | `rejected`                                |
 
 - `parseValue` refuses unknown fields. For replies, unknown fields are removed first, so an
   engine may still add some.
@@ -540,13 +554,13 @@ same, which the next section covers.
 **The engine, or its adapter, and never the browser.** For Enso that is `server/enso`. For Bike
 and Structured it is their adapters, which happen to run in the page.
 
-| Step | Where | Does |
-| --- | --- | --- |
-| Typing to value | Widget | Turns `9:30` into `09:30:00`. Knows no engine. |
-| Shape | `parseValue`, in the SDK and the host | Refuses a malformed value from either side. |
-| Constraints | `checkValue` | Immediate feedback. A hint, never the authority. |
-| Meaning | Engine, in preview and commit | Decides whether the value is allowed. |
-| Value to syntax and back | Engine | Writes the document and reads it again. |
+| Step                     | Where                                 | Does                                             |
+| ------------------------ | ------------------------------------- | ------------------------------------------------ |
+| Typing to value          | Widget                                | Turns `9:30` into `09:30:00`. Knows no engine.   |
+| Shape                    | `parseValue`, in the SDK and the host | Refuses a malformed value from either side.      |
+| Constraints              | `checkValue`                          | Immediate feedback. A hint, never the authority. |
+| Meaning                  | Engine, in preview and commit         | Decides whether the value is allowed.            |
+| Value to syntax and back | Engine                                | Writes the document and reads it again.          |
 
 ### Sending only what changed
 
@@ -611,12 +625,12 @@ spaces inside a text literal are part of it. An engine with no syntax compares i
 **Changing only the kind works.** Apart from the exceptions in rule 3, a kind is preserved. If an argument accepts
 both integer and float, float `10.0` is written so that it reads back as a float. For an argument written `10`:
 
-| Sent | Held? |
-| --- | --- |
-| Integer `10`, or the expression `10` or `(10)` | Yes |
-| Float `10.0`, where the argument accepts integer and float | **No.** The engine would report `10` as an integer, and would write `10.0`. |
-| Float `10.0`, where the argument accepts only float | Yes. `10` is reported as that float. |
-| Decimal `10`, where the argument accepts integer and decimal | No |
+| Sent                                                         | Held?                                                                       |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| Integer `10`, or the expression `10` or `(10)`               | Yes                                                                         |
+| Float `10.0`, where the argument accepts integer and float   | **No.** The engine would report `10` as an integer, and would write `10.0`. |
+| Float `10.0`, where the argument accepts only float          | Yes. `10` is reported as that float.                                        |
+| Decimal `10`, where the argument accepts integer and decimal | No                                                                          |
 
 A metadata refresh is safe for the same reason. Enso can report another kind for the same text at the same revision,
 because suggestions have loaded. Studio sends only what the user changed, so the new kind is never sent back by
@@ -736,16 +750,16 @@ fields. A search can still point [inside a field](#types-that-depend-on-data).
 
 ### What replaces today's fields
 
-| Today | Becomes |
-| --- | --- |
-| `editor: "feed"` | `accepts: []` with `feeds` |
-| `choices` with no `literal` | An `options` type alone |
-| `choices` with `literal` | An `options` type, and the type that may be typed |
-| `editor: "text"`, or `widget: "string"` | A `string` type |
-| Any other `widget` | The type of that kind. `password` becomes `secret`. |
+| Today                                                                   | Becomes                                                                                                             |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `editor: "feed"`                                                        | `accepts: []` with `feeds`                                                                                          |
+| `choices` with no `literal`                                             | An `options` type alone                                                                                             |
+| `choices` with `literal`                                                | An `options` type, and the type that may be typed                                                                   |
+| `editor: "text"`, or `widget: "string"`                                 | A `string` type                                                                                                     |
+| Any other `widget`                                                      | The type of that kind. `password` becomes `secret`.                                                                 |
 | `editor: "expression"`, or `literal` with neither `editor` nor `widget` | An `expression` type. Bike's insert **Minimum** is the second case. Its adapter then declares the integer it means. |
-| `outputChoicePrefix` | `feeds: "same-type"` |
-| `defaultExpression` | `default`, usually an `expression` value |
+| `outputChoicePrefix`                                                    | `feeds: "same-type"`                                                                                                |
+| `defaultExpression`                                                     | `default`, usually an `expression` value                                                                            |
 
 ### Which type a value belongs to
 
@@ -818,7 +832,11 @@ export interface ResolveRequest {
 }
 export type ResolveResult =
 	| { readonly kind: "conflict" }
-	| { readonly kind: "unavailable"; readonly message: string; readonly retryable?: boolean }
+	| {
+			readonly kind: "unavailable";
+			readonly message: string;
+			readonly retryable?: boolean;
+	  }
 	/** The answer to a request without `search`. */
 	| {
 			readonly kind: "arguments";
@@ -833,7 +851,11 @@ export type ResolveResult =
 			}[];
 	  }
 	/** The answer to a request with `search`. */
-	| { readonly kind: "options"; readonly options: readonly Option[]; readonly more?: boolean };
+	| {
+			readonly kind: "options";
+			readonly options: readonly Option[];
+			readonly more?: boolean;
+	  };
 ```
 
 **A search changes one popup and nothing else.** Its reply is a different kind for that reason. It never replaces
@@ -904,14 +926,14 @@ descriptor field when something needs it.
 `arguments.tsx` splits along its existing responsibilities. Code moves out of `ArgumentWidget` and is
 not written twice.
 
-| Unit | File under `src/features/workflow` | Responsibility |
-| --- | --- | --- |
-| `CardArguments` | `arguments.tsx`, stays | Lists arguments, adds and removes optional ones, names a draft, shows errors, holds an open composite draft. |
-| `ValueField` | `widgets/value-field.tsx` | For one argument or part: picks the type, shows the source picker, finds the widget, shows messages. |
-| `useDraftField` | `widgets/use-draft-field.ts` | Typing, Enter, blur, Escape, rejection, focus return and unsaved work. Today's rules, once. |
-| Registry | `widgets/registry.ts` | Lookup and nothing else. |
-| Widgets | `widgets/<kind>.tsx` | One control each. |
-| `useResolvedArguments` | `widgets/use-resolved-arguments.ts` | The live choice logic from #70's `useControls`. |
+| Unit                   | File under `src/features/workflow`  | Responsibility                                                                                               |
+| ---------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `CardArguments`        | `arguments.tsx`, stays              | Lists arguments, adds and removes optional ones, names a draft, shows errors, holds an open composite draft. |
+| `ValueField`           | `widgets/value-field.tsx`           | For one argument or part: picks the type, shows the source picker, finds the widget, shows messages.         |
+| `useDraftField`        | `widgets/use-draft-field.ts`        | Typing, Enter, blur, Escape, rejection, focus return and unsaved work. Today's rules, once.                  |
+| Registry               | `widgets/registry.ts`               | Lookup and nothing else.                                                                                     |
+| Widgets                | `widgets/<kind>.tsx`                | One control each.                                                                                            |
+| `useResolvedArguments` | `widgets/use-resolved-arguments.ts` | The live choice logic from #70's `useControls`.                                                              |
 
 ### Contract
 
@@ -929,14 +951,21 @@ export type Entry<V extends Value = Value> =
 	| { readonly status: "valid"; readonly value: V }
 	| { readonly status: "unset" }
 	/** Unfinished or malformed. The text is kept so that nothing typed is lost. */
-	| { readonly status: "invalid"; readonly text: string; readonly message: string }
+	| {
+			readonly status: "invalid";
+			readonly text: string;
+			readonly message: string;
+	  }
 	/** A list being edited. */
 	| { readonly status: "items"; readonly items: readonly EntryItem[] }
 	/** A variant being edited. A field that is not present is unset. */
 	| {
 			readonly status: "fields";
 			readonly id: string;
-			readonly fields: readonly { readonly name: string; readonly entry: Entry }[];
+			readonly fields: readonly {
+				readonly name: string;
+				readonly entry: Entry;
+			}[];
 	  };
 export interface EntryItem {
 	/** Made by the host. Stays with the row when it moves. Never sent. */
@@ -1055,14 +1084,14 @@ history. An option without fields still commits as soon as it is picked.
 
 ### Keyboard and focus
 
-| Key | Simple widget | Inside a composite |
-| --- | --- | --- |
-| Enter | Commit | Move to the next field, or to Apply after the last |
-| Blur | Commit if changed and valid, unless the whole window lost the focus | Keep the draft |
-| Escape | Restore the confirmed value | Close an open popup, then cancel the draft |
-| Ctrl+Enter | – | Apply |
-| Arrow up or down | Step a number, date part or time part | The same |
-| Alt+Up or Alt+Down | – | Move a list item |
+| Key                | Simple widget                                                       | Inside a composite                                 |
+| ------------------ | ------------------------------------------------------------------- | -------------------------------------------------- |
+| Enter              | Commit                                                              | Move to the next field, or to Apply after the last |
+| Blur               | Commit if changed and valid, unless the whole window lost the focus | Keep the draft                                     |
+| Escape             | Restore the confirmed value                                         | Close an open popup, then cancel the draft         |
+| Ctrl+Enter         | –                                                                   | Apply                                              |
+| Arrow up or down   | Step a number, date part or time part                               | The same                                           |
+| Alt+Up or Alt+Down | –                                                                   | Move a list item                                   |
 
 After a commit, focus returns to the control that made it. If that control has gone, it goes to the
 source picker. If the user has already moved on with Tab, focus belongs on the field that they moved to. Today it can
@@ -1074,14 +1103,14 @@ get lost there, which is being fixed separately
 Widgets use controls from `src/ui`, built on Base UI and the theme tokens. When all slices have landed,
 no widget uses a native `select`, checkbox, number, date or time input.
 
-| Control in `src/ui` | Base UI part | Used by |
-| --- | --- | --- |
-| Select (exists, extended with groups) | Select | Up to 12 options, source picker |
-| Combobox (new) | Combobox | More options, search, zones, several selections |
-| Checkbox (new) | Checkbox, with its indeterminate state | Boolean |
-| TextInput (new) | Input and Field | Every typed widget |
-| Popover (used directly today, now wrapped) | Popover | Calendar |
-| Calendar (new) | none exists | Date and datetime |
+| Control in `src/ui`                        | Base UI part                           | Used by                                         |
+| ------------------------------------------ | -------------------------------------- | ----------------------------------------------- |
+| Select (exists, extended with groups)      | Select                                 | Up to 12 options, source picker                 |
+| Combobox (new)                             | Combobox                               | More options, search, zones, several selections |
+| Checkbox (new)                             | Checkbox, with its indeterminate state | Boolean                                         |
+| TextInput (new)                            | Input and Field                        | Every typed widget                              |
+| Popover (used directly today, now wrapped) | Popover                                | Calendar                                        |
+| Calendar (new)                             | none exists                            | Date and datetime                               |
 
 - New controls follow the [recorded shadcn procedure](2026-12-20-enso-components-design.md): a dry run
   of `pnpm dlx shadcn@latest add <component>`, a review of the diff, then adapting it to our tokens once.
@@ -1094,22 +1123,22 @@ no widget uses a native `select`, checkbox, number, date or time input.
 
 ## Behaviour by type
 
-| Type | Default widget | Entry and display | Constraints shown |
-| --- | --- | --- | --- |
-| Boolean | Checkbox, indeterminate when unset, with **False** | Commits at once | – |
-| Integer | Text field with step buttons | Any size. Refuses a decimal point. | min, max, step |
-| Decimal | As above | Exact text, with its scale | min, max, step |
-| Float | As above | Accepts an exponent. An existing `NaN` or infinity is shown and kept, but cannot be typed. | min, max, step |
-| String | Text field | Distinguishes empty from unset. Text with line breaks is shown in full. | length, hint |
-| Date | Text field with a calendar button | ISO, the same in every locale | min, max |
-| Time | Text field | 24-hour. Accepts `9:30` and shows `09:30:00`. | min, max, precision |
-| Datetime | Date and time fields, and a zone picker unless `zone` is `none` | "No zone", offsets and IANA names | min, max, precision, zone required |
-| File | Name with **Choose file** or **Replace** | See [Files](#files) | extensions, size |
-| Options | Select, or Combobox above 12 options or when searchable | Label, group and description. Fields appear below. | – |
-| Array | Rows with their own controls | See [Lists](#lists) | item count |
-| Null | An entry in the source picker | **No value** | – |
-| Expression | Text field in the code font | One line. Several lines are shown in full. | – |
-| Secret | Disabled field | "Secure binding unavailable" | – |
+| Type       | Default widget                                                  | Entry and display                                                                          | Constraints shown                  |
+| ---------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------- |
+| Boolean    | Checkbox, indeterminate when unset, with **False**              | Commits at once                                                                            | –                                  |
+| Integer    | Text field with step buttons                                    | Any size. Refuses a decimal point.                                                         | min, max, step                     |
+| Decimal    | As above                                                        | Exact text, with its scale                                                                 | min, max, step                     |
+| Float      | As above                                                        | Accepts an exponent. An existing `NaN` or infinity is shown and kept, but cannot be typed. | min, max, step                     |
+| String     | Text field                                                      | Distinguishes empty from unset. Text with line breaks is shown in full.                    | length, hint                       |
+| Date       | Text field with a calendar button                               | ISO, the same in every locale                                                              | min, max                           |
+| Time       | Text field                                                      | 24-hour. Accepts `9:30` and shows `09:30:00`.                                              | min, max, precision                |
+| Datetime   | Date and time fields, and a zone picker unless `zone` is `none` | "No zone", offsets and IANA names                                                          | min, max, precision, zone required |
+| File       | Name with **Choose file** or **Replace**                        | See [Files](#files)                                                                        | extensions, size                   |
+| Options    | Select, or Combobox above 12 options or when searchable         | Label, group and description. Fields appear below.                                         | –                                  |
+| Array      | Rows with their own controls                                    | See [Lists](#lists)                                                                        | item count                         |
+| Null       | An entry in the source picker                                   | **No value**                                                                               | –                                  |
+| Expression | Text field in the code font                                     | One line. Several lines are shown in full.                                                 | –                                  |
+| Secret     | Disabled field                                                  | "Secure binding unavailable"                                                               | –                                  |
 
 An `opaque` value has no type of its own. It shows its label.
 
@@ -1163,7 +1192,10 @@ export interface UploadFile {
 	arrayBuffer(): Promise<ArrayBuffer>;
 }
 export type UploadResult =
-	| { readonly status: "added"; readonly value: Extract<Value, { kind: "file" }> }
+	| {
+			readonly status: "added";
+			readonly value: Extract<Value, { kind: "file" }>;
+	  }
 	| { readonly status: "conflict" }
 	| { readonly status: "rejected"; readonly message: string };
 ```
@@ -1241,13 +1273,13 @@ helpers that #70 already exports.
 - **Its own widget metadata.** `widgets.mjs` keeps reading both engine interfaces, and produces
   `ValueType` instead of `ArgumentEditor`:
 
-  | Enso metadata | Value type |
-  | --- | --- |
-  | `Text_Input`, `Numeric_Input`, `Boolean_Input` | `string`, `integer` or `float` by the argument's type, `boolean` |
-  | `Single_Choice` | `options`. A text literal becomes a `string` option, a number a number, a constructor with parameters a variant with fields, and anything else an `expression` option. |
-  | `Multiple_Choice` | `array` of `options`, asking for `multi-select` |
-  | `Vector_Editor` | `array`, with `item_default` as `newItem` |
-  | `File_Browse` | `file` with its extensions, for the Open action only |
+  | Enso metadata                                  | Value type                                                                                                                                                             |
+  | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `Text_Input`, `Numeric_Input`, `Boolean_Input` | `string`, `integer` or `float` by the argument's type, `boolean`                                                                                                       |
+  | `Single_Choice`                                | `options`. A text literal becomes a `string` option, a number a number, a constructor with parameters a variant with fields, and anything else an `expression` option. |
+  | `Multiple_Choice`                              | `array` of `options`, asking for `multi-select`                                                                                                                        |
+  | `Vector_Editor`                                | `array`, with `item_default` as `newItem`                                                                                                                              |
+  | `File_Browse`                                  | `file` with its extensions, for the Open action only                                                                                                                   |
 
 - **Conditions.** The logic of `src/enso-conditions.ts` moves to the server and is deleted from the
   browser. That includes its recognition of a numeric operand by Enso's placeholder option. Several join
@@ -1293,15 +1325,15 @@ knowledge of widgets, and ignoring `widget`, `resolve` and files is complete beh
 
 `setValue` and `setInput` can now carry any kind, so a value must not slip past a capability:
 
-| What a command carries | Capability needed |
-| --- | --- |
-| `setInput` with `connection` | `connect` |
-| `setInput` with any other `ArgumentValue`, including `omitted` and `null` | `setValue` |
-| `setValue` on a node that is itself a value | `setValue` |
-| `create`, `configure`, `insert` with values | `createSource` or `append`, `configure`, `insert` |
-| Any of these, with an `expression` at any depth, unless the argument already holds it or the engine lists it as an option there at this revision | Also `setExpression` |
-| Any of these, with a `file` | Also the feature `argument-files` |
-| Any of these, with an `opaque` | Nothing more, but only a token that the document holds |
+| What a command carries                                                                                                                           | Capability needed                                      |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
+| `setInput` with `connection`                                                                                                                     | `connect`                                              |
+| `setInput` with any other `ArgumentValue`, including `omitted` and `null`                                                                        | `setValue`                                             |
+| `setValue` on a node that is itself a value                                                                                                      | `setValue`                                             |
+| `create`, `configure`, `insert` with values                                                                                                      | `createSource` or `append`, `configure`, `insert`      |
+| Any of these, with an `expression` at any depth, unless the argument already holds it or the engine lists it as an option there at this revision | Also `setExpression`                                   |
+| Any of these, with a `file`                                                                                                                      | Also the feature `argument-files`                      |
+| Any of these, with an `opaque`                                                                                                                   | Nothing more, but only a token that the document holds |
 
 A listed option is the engine's own text and not the user's, so picking one needs no permission to write expressions.
 The engine checks the text against its own list and refuses it if it cannot tell. Restricted Enso refuses every
@@ -1329,22 +1361,22 @@ A connection drawn on the canvas sets the same `connection` value.
 
 ## Failure handling
 
-| Failure | Result |
-| --- | --- |
-| Unfinished or malformed input | Stays in the field with a message. Nothing is sent. |
-| Constraint not met | As above, naming the limit. |
-| Engine refuses the value | The value stays, with the engine's message. |
-| Malformed value or type in a `discover` or `resolve` reply | `unavailable`. The session stays open. |
-| Malformed value or type in an engine's state | On v1 the connection is lost, as under [Validation](#validation). On v0 the reply is treated as a failed request. |
-| Unknown type `kind` in `accepts` | That type is dropped. |
-| Producer deleted while a draft refers to it | The value becomes `omitted`, with today's "Connection lost" message. |
-| Types cannot be resolved | Only that argument shows a message and a retry. Its value is kept. |
-| Saved variant or column has gone | "No longer available", and the value is kept. |
-| Reported value changed while a composite draft was open | Apply is blocked with the reason. Cancel remains. |
-| Late reply to `resolve` | Used only as [set out above](#types-that-depend-on-data). Otherwise ignored. |
-| Upload refused, cancelled or interrupted | The previous value stays. The message is beside the button. |
-| Staged file dropped | The edit is rejected with "Choose the file again." |
-| Widget throws | An error boundary around one `ValueField` shows the value as text. The rest of the card works. |
+| Failure                                                    | Result                                                                                                            |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Unfinished or malformed input                              | Stays in the field with a message. Nothing is sent.                                                               |
+| Constraint not met                                         | As above, naming the limit.                                                                                       |
+| Engine refuses the value                                   | The value stays, with the engine's message.                                                                       |
+| Malformed value or type in a `discover` or `resolve` reply | `unavailable`. The session stays open.                                                                            |
+| Malformed value or type in an engine's state               | On v1 the connection is lost, as under [Validation](#validation). On v0 the reply is treated as a failed request. |
+| Unknown type `kind` in `accepts`                           | That type is dropped.                                                                                             |
+| Producer deleted while a draft refers to it                | The value becomes `omitted`, with today's "Connection lost" message.                                              |
+| Types cannot be resolved                                   | Only that argument shows a message and a retry. Its value is kept.                                                |
+| Saved variant or column has gone                           | "No longer available", and the value is kept.                                                                     |
+| Reported value changed while a composite draft was open    | Apply is blocked with the reason. Cancel remains.                                                                 |
+| Late reply to `resolve`                                    | Used only as [set out above](#types-that-depend-on-data). Otherwise ignored.                                      |
+| Upload refused, cancelled or interrupted                   | The previous value stays. The message is beside the button.                                                       |
+| Staged file dropped                                        | The edit is rejected with "Choose the file again."                                                                |
+| Widget throws                                              | An error boundary around one `ValueField` shows the value as text. The rest of the card works.                    |
 
 Messages that Studio writes, and logs, never contain a value.
 
@@ -1386,49 +1418,49 @@ as text, which is right in both cases. A column of mixed types leaves `valueKind
 v1 is still a draft, so its base form can be typed. **No feature flag introduces typed values**, and the
 string encoding is never published.
 
-| Place in v1 | Needs |
-| --- | --- |
-| `ArgumentValue` | The union above. The string encoding, its reading order and its rules for clashing names are deleted. |
-| `values` in `create` and `insert` | `ArgumentValue[]`. Missing entries at the end are omitted, as now. |
-| `configure` | `changes` by argument name, in place of `values`, with the results stated for an empty list and for another `operationId`. |
-| `defaults` in a component | Renamed `values`: `ArgumentValue[]`, one for each argument. |
-| Argument descriptor | `name`, `label`, `type`, `portId`, `accepts`, `feeds`, `optional`, `default` and `resolve`. Replaces `choices`, `editor`, `literal`, `widget` and `defaultExpression`. |
-| `GraphInput.binding` | `ArgumentValue`, or `missing`. `literal`, `default` and `unbound` go. |
-| `GraphInput.within` | New and optional, for a step named inside an expression, with `readOnly`. |
-| `rename` row | "Every binding is the same" becomes "every connection is the same". An `expression` that names the node is rewritten, so that binding changes. |
-| `delete`, `bypass`, `move` and `insert` rows | Refused where a `within` input is involved, as in the table [above](#steps-named-inside-an-expression). |
-| `targets` and `sources` | "An existing connection is `unchanged`" gains an exception: a `within` input is always `rejected`. |
-| Host rule on invalid replies | An invalid `discover` or `resolve` reply gives `unavailable` and leaves the session open. |
-| `setInput.binding` | `ArgumentValue`. `omitted` replaces `unbound`. `missing` is not allowed. |
-| `setValue.value` | `Value`. |
-| Command table | The [capability rules](#commands-and-capabilities) above, including the changed `delete` row. |
-| "Equal values" | The [three rules](#three-separate-rules) here. Times compare exactly and not to the millisecond. |
-| Table and scalar previews | `boolean` cells, optional `valueKind`, and the text spellings. |
-| `sourceSteps` | Text for value bindings comes from `describeValue`. |
-| Host validation | `parseValue` and `parseComponent` after the schema, for requests and replies. |
-| Author guide | The spelling table, zones, kinds and one example for each, the warning under [Validation](#validation), and the three rules. Examples include an integer beyond 2^53 − 1. |
-| Conformance samples | Typed `values` and `changes`. A sample refers to a step's output by name with `{ "output": "a" }`. |
-| Reference engine | One component that accepts every kind, one with resolved types, and one with a file. |
+| Place in v1                                  | Needs                                                                                                                                                                     |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ArgumentValue`                              | The union above. The string encoding, its reading order and its rules for clashing names are deleted.                                                                     |
+| `values` in `create` and `insert`            | `ArgumentValue[]`. Missing entries at the end are omitted, as now.                                                                                                        |
+| `configure`                                  | `changes` by argument name, in place of `values`, with the results stated for an empty list and for another `operationId`.                                                |
+| `defaults` in a component                    | Renamed `values`: `ArgumentValue[]`, one for each argument.                                                                                                               |
+| Argument descriptor                          | `name`, `label`, `type`, `portId`, `accepts`, `feeds`, `optional`, `default` and `resolve`. Replaces `choices`, `editor`, `literal`, `widget` and `defaultExpression`.    |
+| `GraphInput.binding`                         | `ArgumentValue`, or `missing`. `literal`, `default` and `unbound` go.                                                                                                     |
+| `GraphInput.within`                          | New and optional, for a step named inside an expression, with `readOnly`.                                                                                                 |
+| `rename` row                                 | "Every binding is the same" becomes "every connection is the same". An `expression` that names the node is rewritten, so that binding changes.                            |
+| `delete`, `bypass`, `move` and `insert` rows | Refused where a `within` input is involved, as in the table [above](#steps-named-inside-an-expression).                                                                   |
+| `targets` and `sources`                      | "An existing connection is `unchanged`" gains an exception: a `within` input is always `rejected`.                                                                        |
+| Host rule on invalid replies                 | An invalid `discover` or `resolve` reply gives `unavailable` and leaves the session open.                                                                                 |
+| `setInput.binding`                           | `ArgumentValue`. `omitted` replaces `unbound`. `missing` is not allowed.                                                                                                  |
+| `setValue.value`                             | `Value`.                                                                                                                                                                  |
+| Command table                                | The [capability rules](#commands-and-capabilities) above, including the changed `delete` row.                                                                             |
+| "Equal values"                               | The [three rules](#three-separate-rules) here. Times compare exactly and not to the millisecond.                                                                          |
+| Table and scalar previews                    | `boolean` cells, optional `valueKind`, and the text spellings.                                                                                                            |
+| `sourceSteps`                                | Text for value bindings comes from `describeValue`.                                                                                                                       |
+| Host validation                              | `parseValue` and `parseComponent` after the schema, for requests and replies.                                                                                             |
+| Author guide                                 | The spelling table, zones, kinds and one example for each, the warning under [Validation](#validation), and the three rules. Examples include an integer beyond 2^53 − 1. |
+| Conformance samples                          | Typed `values` and `changes`. A sample refers to a step's output by name with `{ "output": "a" }`.                                                                        |
+| Reference engine                             | One component that accepts every kind, one with resolved types, and one with a file.                                                                                      |
 
 **Features.** These are agreed in `hello` and `open`:
 
-| Feature | Adds |
-| --- | --- |
-| `resolve-arguments` | The operation `resolve`. Without it, an engine must not send `resolve` on an argument. |
-| `argument-files` | The operation `files/add`, and `limits.fileBytes`. Without it, an engine sends neither a `file` type nor a `file` value, and uses `expression` or `opaque` for one it holds. |
-| `nested-connections`, `browse-files` | Reserved, as described above. |
+| Feature                              | Adds                                                                                                                                                                         |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `resolve-arguments`                  | The operation `resolve`. Without it, an engine must not send `resolve` on an argument.                                                                                       |
+| `argument-files`                     | The operation `files/add`, and `limits.fileBytes`. Without it, an engine sends neither a `file` type nor a `file` value, and uses `expression` or `opaque` for one it holds. |
+| `nested-connections`, `browse-files` | Reserved, as described above.                                                                                                                                                |
 
 **The new operations in v1's terms:**
 
-| | `resolve` | `files/add` |
-| --- | --- | --- |
-| Class | A read of the project that may run code, so it is outside the rule that reading never runs user code. The client asks for consent first. | A write, because it changes what the engine stores. It does not change the revision, history or state version. |
-| Time limit | 10 seconds | 2 minutes |
-| During a run | A single-session engine is not asked. The host answers a retryable `unavailable`. | Not forwarded. The host answers `rejected`, "Wait for the run to finish." |
-| Stale revision | `conflict` | `conflict` |
-| Invalid reply | `unavailable`. The session stays open. | `rejected`. The session stays open. |
-| Time limit passed, or reply lost | The session stays open. The user can retry. | **The session stays open.** This differs from other writes, because the document cannot have changed. Any copy that was made is staged and will be dropped. |
-| Extends idle time | Yes | Yes |
+|                                  | `resolve`                                                                                                                                | `files/add`                                                                                                                                                 |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Class                            | A read of the project that may run code, so it is outside the rule that reading never runs user code. The client asks for consent first. | A write, because it changes what the engine stores. It does not change the revision, history or state version.                                              |
+| Time limit                       | 10 seconds                                                                                                                               | 2 minutes                                                                                                                                                   |
+| During a run                     | A single-session engine is not asked. The host answers a retryable `unavailable`.                                                        | Not forwarded. The host answers `rejected`, "Wait for the run to finish."                                                                                   |
+| Stale revision                   | `conflict`                                                                                                                               | `conflict`                                                                                                                                                  |
+| Invalid reply                    | `unavailable`. The session stays open.                                                                                                   | `rejected`. The session stays open.                                                                                                                         |
+| Time limit passed, or reply lost | The session stays open. The user can retry.                                                                                              | **The session stays open.** This differs from other writes, because the document cannot have changed. Any copy that was made is staged and will be dropped. |
+| Extends idle time                | Yes                                                                                                                                      | Yes                                                                                                                                                         |
 
 As with a commit, the host cannot verify that the client asked for consent. Consent prevents accidents and
 is not a security control.
@@ -1452,18 +1484,18 @@ v1's client returns a `SessionCore`. While that carries strings, there is no los
 file or a variant. A lossy conversion would have to be designed, tested and thrown away. This design avoids one
 by typing the SDK before v1's client:
 
-| v1 slice | Needs from here | Why |
-| --- | --- | --- |
-| 1, 3, 6 | Nothing | They do not touch values. Slice 6 wraps the present client, and takes turns with slice 5 here. |
-| 2. Schema and conversion | Slice 1 | Schemas are typed from the start, including boolean cells and `valueKind`. `convert.ts` maps the wire to the typed SDK types that slice 1 exports, so its round trip is lossless. |
-| 4. Host | Slice 1 | Runs `parseValue`. |
-| 5. Reference engine | Slice 1 | Wraps today's Bike and Structured, which speak strings. The bridge runs in the right direction here: from their descriptors up to typed ones, and from typed values down to strings they offered. Slice 6 here then removes the bridge from it. The component with every kind comes with v1 slice 7. |
-| 7. Client | **Slices 5 and 6** | `SessionCore` must carry typed commands, bindings and components. |
-| 8, 10 | Through 7 | The Python engine starts typed. |
-| 9. The value model | Removed | Nothing is left to change. |
-| 11. Prepare Enso | Must not overlap slices 7, 9, 10, 12 or 13 here | All of them change `server/enso`. |
-| 12. Enso over v1 | Slice 7. A new dependency. Must not overlap 9, 10, 12 or 13 here either. | Reuses `values.mjs`, and changes `server/enso`. |
-| 13. Features from #70 | Slices 9, 11 and 12 | Carries over `resolve`, variants, lists and `files/add`. |
+| v1 slice                 | Needs from here                                                          | Why                                                                                                                                                                                                                                                                                                  |
+| ------------------------ | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1, 3, 6                  | Nothing                                                                  | They do not touch values. Slice 6 wraps the present client, and takes turns with slice 5 here.                                                                                                                                                                                                       |
+| 2. Schema and conversion | Slice 1                                                                  | Schemas are typed from the start, including boolean cells and `valueKind`. `convert.ts` maps the wire to the typed SDK types that slice 1 exports, so its round trip is lossless.                                                                                                                    |
+| 4. Host                  | Slice 1                                                                  | Runs `parseValue`.                                                                                                                                                                                                                                                                                   |
+| 5. Reference engine      | Slice 1                                                                  | Wraps today's Bike and Structured, which speak strings. The bridge runs in the right direction here: from their descriptors up to typed ones, and from typed values down to strings they offered. Slice 6 here then removes the bridge from it. The component with every kind comes with v1 slice 7. |
+| 7. Client                | **Slices 5 and 6**                                                       | `SessionCore` must carry typed commands, bindings and components.                                                                                                                                                                                                                                    |
+| 8, 10                    | Through 7                                                                | The Python engine starts typed.                                                                                                                                                                                                                                                                      |
+| 9. The value model       | Removed                                                                  | Nothing is left to change.                                                                                                                                                                                                                                                                           |
+| 11. Prepare Enso         | Must not overlap slices 7, 9, 10, 12 or 13 here                          | All of them change `server/enso`.                                                                                                                                                                                                                                                                    |
+| 12. Enso over v1         | Slice 7. A new dependency. Must not overlap 9, 10, 12 or 13 here either. | Reuses `values.mjs`, and changes `server/enso`.                                                                                                                                                                                                                                                      |
+| 13. Features from #70    | Slices 9, 11 and 12                                                      | Carries over `resolve`, variants, lists and `files/add`.                                                                                                                                                                                                                                             |
 
 **The cost** is that v1 slices 7, 8 and 10 wait for slices 1, 2, 3, 5 and 6 here. When this was first written they also
 had to wait for most of #70 and for five session slices. Those are done. The alternative is to build v1 on strings as
@@ -1534,13 +1566,13 @@ Structured adapters in the same PR.
 
 The bridge moves outwards as slices land, and is then deleted:
 
-| After slice | UI | SDK bindings | SDK calls | Bike, Structured | Enso |
-| --- | --- | --- | --- | --- | --- |
-| 3 | typed | today's | strings | strings | strings |
-| 5 | typed | typed | strings | bindings typed | strings, bindings converted in its client |
-| 6 | typed | typed | typed | typed | strings, bridged in its client |
-| 7 | typed | typed | typed | typed | typed over v0, except conditions and files |
-| 12 | typed | typed | typed | typed | typed |
+| After slice | UI    | SDK bindings | SDK calls | Bike, Structured | Enso                                       |
+| ----------- | ----- | ------------ | --------- | ---------------- | ------------------------------------------ |
+| 3           | typed | today's      | strings   | strings          | strings                                    |
+| 5           | typed | typed        | strings   | bindings typed   | strings, bindings converted in its client  |
+| 6           | typed | typed        | typed     | typed            | strings, bridged in its client             |
+| 7           | typed | typed        | typed     | typed            | typed over v0, except conditions and files |
+| 12          | typed | typed        | typed     | typed            | typed                                      |
 
 The last row assumes that slice 9 has landed too. Enso's client and server ship together from this repository, so
 v0 can change its value form in one PR without a version. No stored data changes: Bike saves source, Structured
@@ -1548,14 +1580,14 @@ saves numbers and node IDs, and incomplete cards are never saved.
 
 ### Order against other work
 
-| Work | Relationship |
-| --- | --- |
-| #70 | Done. Slices 2, 3 and 7 waited for it and no longer do. |
-| Session slices 1 to 12 | Done. Slices 5 and 6 were meant to go before session slices 6 to 8, so that those would be written once, against the final types. They were written against strings instead. Slices 5 and 6 therefore also change `incomplete-calls.ts`, `cards.ts`, the input and card menus, the contract suite and its small backends. |
-| #99 | A fix in `arguments.tsx`, in progress. It should land before slice 2, which moves that code. |
+| Work                                                            | Relationship                                                                                                                                                                                                                                                                                                                  |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #70                                                             | Done. Slices 2, 3 and 7 waited for it and no longer do.                                                                                                                                                                                                                                                                       |
+| Session slices 1 to 12                                          | Done. Slices 5 and 6 were meant to go before session slices 6 to 8, so that those would be written once, against the final types. They were written against strings instead. Slices 5 and 6 therefore also change `incomplete-calls.ts`, `cards.ts`, the input and card menus, the contract suite and its small backends.     |
+| #99                                                             | A fix in `arguments.tsx`, in progress. It should land before slice 2, which moves that code.                                                                                                                                                                                                                                  |
 | [#81](https://github.com/jdunkerley/analytics-studio/issues/81) | What the Enso backend needs. This feature delivers the lists of its group 5, and typed cells from group 4. Wires into part of an argument, browsing files and secrets stay there. If `insert`, `delete` or `setValue` are built for Enso meanwhile, they change `server/enso` and take turns with slices 7, 9, 10, 12 and 13. |
-| [#77](https://github.com/jdunkerley/analytics-studio/issues/77) | Newer engine builds do not open in Studio. The recorded runs need an older one until then, so the newer widget interface is only tested on captured replies. |
-| v1 | As [above](#effect-on-the-v1-slices), and below. |
+| [#77](https://github.com/jdunkerley/analytics-studio/issues/77) | Newer engine builds do not open in Studio. The recorded runs need an older one until then, so the newer widget interface is only tested on captured replies.                                                                                                                                                                  |
+| v1                                                              | As [above](#effect-on-the-v1-slices), and below.                                                                                                                                                                                                                                                                              |
 
 ### Typing the SDK before the client
 
@@ -1582,15 +1614,15 @@ nothing else outside the protocol.
 the protocol spec. Work in the same stage can run in parallel unless a note says otherwise. The session slices
 and #70 are done and no longer appear.
 
-| Stage | Work | Notes |
-| --- | --- | --- |
-| 1 | V1. P1, P3, P6 | None needs unfinished work. V1 and P1 both change `sdk/src/results.ts`, so they take turns. |
-| 2 | P2, then P4, P5. P11. V2, then V3, V4 | P2 needs P1 and V1. P4 needs P2 and P3, and P5 needs P4. P11 follows P3, because both change `server/enso`. |
-| 3 | V5, then V6 | V5 follows P6, because both change Enso's client. V6 needs V3. It moves the reference engine off the bridge if P5 has landed. |
-| 4 | P7, then P8, P10. V7 | P7 needs P5, P6, V5 and V6. V7 needs V6 and follows P11. |
-| 5 | V8, V9, V10, V11, V12, V13 | V9, V10, V12 and V13 change `server/enso`, so they take turns. V11 follows V4 and V9. |
-| 6 | P12, then P13. V14 | P12 needs P8, P11 and V7, and waits for the server slices in stage 5. P13 needs V9, V11 and V12. V14 needs all of V. |
-| 7 | P14, then P15, P16 | P14 needs P13. P16 also needs P10 and the approved designs that the protocol's freeze asks for. |
+| Stage | Work                                  | Notes                                                                                                                         |
+| ----- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| 1     | V1. P1, P3, P6                        | None needs unfinished work. V1 and P1 both change `sdk/src/results.ts`, so they take turns.                                   |
+| 2     | P2, then P4, P5. P11. V2, then V3, V4 | P2 needs P1 and V1. P4 needs P2 and P3, and P5 needs P4. P11 follows P3, because both change `server/enso`.                   |
+| 3     | V5, then V6                           | V5 follows P6, because both change Enso's client. V6 needs V3. It moves the reference engine off the bridge if P5 has landed. |
+| 4     | P7, then P8, P10. V7                  | P7 needs P5, P6, V5 and V6. V7 needs V6 and follows P11.                                                                      |
+| 5     | V8, V9, V10, V11, V12, V13            | V9, V10, V12 and V13 change `server/enso`, so they take turns. V11 follows V4 and V9.                                         |
+| 6     | P12, then P13. V14                    | P12 needs P8, P11 and V7, and waits for the server slices in stage 5. P13 needs V9, V11 and V12. V14 needs all of V.          |
+| 7     | P14, then P15, P16                    | P14 needs P13. P16 also needs P10 and the approved designs that the protocol's freeze asks for.                               |
 
 P9 does not exist in this order. Nothing in it waits for something in a later stage.
 
@@ -1887,19 +1919,19 @@ in steps 5 and 6:
 
 **Where each kind is proven:**
 
-| Kind | Real backend through Studio | Slice |
-| --- | --- | --- |
-| Integer | Bike, Enso | 6, 7 |
-| Float | Structured, Enso | 6, 7 |
-| Boolean, string, options, expression | Enso | 7 |
-| Date, time, datetime without a zone | Enso | 8 |
-| Variant | Enso | 9 |
-| Array | Enso | 11 |
-| File | Enso | 12 |
-| Datetime with a zone, and the zone picker | **Not promised.** Only if slice 7 proves the round trip. Otherwise component tests. | 7, 8 |
-| `null` | **Not promised.** Only if a listed Enso component accepts it. | 7 |
-| `decimal` | **None.** Model and component tests, then v1's reference engine | v1 slice 7 |
-| `opaque` | **None.** Every present backend has syntax or simple values. Model and component tests, then v1's reference engine | v1 slice 7 |
+| Kind                                      | Real backend through Studio                                                                                        | Slice      |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------- |
+| Integer                                   | Bike, Enso                                                                                                         | 6, 7       |
+| Float                                     | Structured, Enso                                                                                                   | 6, 7       |
+| Boolean, string, options, expression      | Enso                                                                                                               | 7          |
+| Date, time, datetime without a zone       | Enso                                                                                                               | 8          |
+| Variant                                   | Enso                                                                                                               | 9          |
+| Array                                     | Enso                                                                                                               | 11         |
+| File                                      | Enso                                                                                                               | 12         |
+| Datetime with a zone, and the zone picker | **Not promised.** Only if slice 7 proves the round trip. Otherwise component tests.                                | 7, 8       |
+| `null`                                    | **Not promised.** Only if a listed Enso component accepts it.                                                      | 7          |
+| `decimal`                                 | **None.** Model and component tests, then v1's reference engine                                                    | v1 slice 7 |
+| `opaque`                                  | **None.** Every present backend has syntax or simple values. Model and component tests, then v1's reference engine | v1 slice 7 |
 
 `decimal` and `opaque` stay in the model because adding a kind after the freeze costs a feature. The finished work must
 say plainly that no real engine has used them.
@@ -1925,18 +1957,18 @@ sends `setValue` with text for a number that is a step of its own.
 
 ## Visible changes
 
-| # | Today | After |
-| --- | --- | --- |
-| 1 | Native drop-downs, checkbox, number, date and time controls | One set of themed controls |
-| 2 | Dates in the browser's locale | ISO dates everywhere |
-| 3 | Outputs and choices in one flat list | Grouped as Outputs, Options and Enter |
-| 4 | `From minimum` in Structured | `minimum`, under Outputs |
-| 5 | Datetimes with a zone are edited as text | A zone picker, if the engine supports it |
-| 6 | One condition on an Enso join | A list of conditions |
-| 7 | A CSV is copied when the card is submitted | It is copied when chosen, and editing waits meanwhile |
-| 8 | `09:30:00.000` read back from Enso | `09:30:00` |
-| 9 | Naming a step inside an **argument** of an Enso call is refused | It works, and its wire is shown. A whole step such as `total = a + b` is still refused. |
-| 10 | An Enso table with a boolean column has no preview | It shows |
+| #   | Today                                                           | After                                                                                   |
+| --- | --------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| 1   | Native drop-downs, checkbox, number, date and time controls     | One set of themed controls                                                              |
+| 2   | Dates in the browser's locale                                   | ISO dates everywhere                                                                    |
+| 3   | Outputs and choices in one flat list                            | Grouped as Outputs, Options and Enter                                                   |
+| 4   | `From minimum` in Structured                                    | `minimum`, under Outputs                                                                |
+| 5   | Datetimes with a zone are edited as text                        | A zone picker, if the engine supports it                                                |
+| 6   | One condition on an Enso join                                   | A list of conditions                                                                    |
+| 7   | A CSV is copied when the card is submitted                      | It is copied when chosen, and editing waits meanwhile                                   |
+| 8   | `09:30:00.000` read back from Enso                              | `09:30:00`                                                                              |
+| 9   | Naming a step inside an **argument** of an Enso call is refused | It works, and its wire is shown. A whole step such as `total = a + b` is still refused. |
+| 10  | An Enso table with a boolean column has no preview              | It shows                                                                                |
 
 **Load choices** on saved cards works as in #70 and is not a change.
 
