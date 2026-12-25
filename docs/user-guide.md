@@ -208,11 +208,15 @@ file, which replaces the saved project. **Download stored workflow** in the same
 keeps a copy of it first.
 
 **Open Project** and **New Project** replace the project on show and clear its undo
-history. While a change runs, or while Code has a draft that is not valid, these entries and
-**Export project** are disabled. Correct the draft, or press Escape in Code. With an unfinished
-card edit you can open the dialogs, and they say what to finish first. If a change or a draft
-only begins once a dialog is open, the dialog says so. It waits for a change and says when it has
-finished. The same holds for a structured graph, which is saved apart from the Bike project.
+history. The same holds for a structured graph, which is saved apart from the Bike project.
+These entries and **Export project** are disabled while a change runs, and while Code has changes that
+are not applied yet, for example because they are not valid. Correct Code, or press Escape in it.
+
+While a name or an expression is open for editing, every one of the dialogs asks you to press Enter or
+Escape in that field first. Any other unfinished card edit, such as a value that was refused, has to be
+finished or discarded before **Open Project** or **New Project**. You can still export then. The file holds
+what is confirmed, without that edit. If a change begins once a dialog is open, the dialog waits for it and
+says when it has finished.
 
 Use **Export project** in the **File** menu for a portable JSON download.
 Export before replacing the current workflow with **New Project** or

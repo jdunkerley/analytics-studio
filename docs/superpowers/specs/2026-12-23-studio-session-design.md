@@ -453,6 +453,10 @@ export interface SessionFiles {
 	readonly fileName: string;
 	/** Label for an optional "Include data" choice on export. */
 	readonly dataLabel?: string;
+	/** What an export without that data keeps and leaves out, in words. */
+	readonly dataNote?: string;
+	/** Text for the empty field of a pasted table. */
+	readonly pasteExample?: string;
 	serialize(options?: { includeData?: boolean }): string;
 	/** Validate before replacing anything. */
 	prepare(text: string): PreparedProject;
@@ -528,6 +532,11 @@ The contract suite checks each rule against every adapter.
     may still save it, as Enso may. The host that closes a session owns the change to
     `connection: "closed"`. Subscribers are not told, so other views must
     not wait for it.
+11. **Affected nodes.** A `committed` edit names in `affected` the nodes that it created and
+    removed, and those that its commands name and that it changed. It may name others that changed
+    with them, as Bike does for the consumers of a renamed step. An edit with a single `create` names
+    the new node first, because a call finds the card that replaces it that way. In any other edit the
+    order says nothing. Undo, redo and Code leave the list empty.
 
 ## How each backend adapts
 
@@ -2042,25 +2051,16 @@ Decisions made in this slice:
   search from the acceptance list alone, because it knows seven property names and only one way of writing the
   test. Also rejected: a lint rule, because Biome's restricted imports cannot see property tests. The test found
   one leftover, the name of a CSS class.
-- **An edit names what it created and changed, with a new node first.** `calls.start` relied on this and nothing
-  said so. The contract suite now checks it for every adapter. Bike, Structured and Enso already did it. The
-  in-memory backend and the example did not. Undo, redo and Code leave the list empty, as
-  [slice 5](#5-incomplete-calls-in-the-session) decided.
+- **An edit names what it created and changed.** This is [rule 11](#contract-rules). `calls.start` relied on it
+  and nothing said so. The contract suite now checks it for every adapter. Bike, Structured and Enso already
+  did it. The in-memory backend and the example did not.
 - **A project words its own notes about data.** `SessionFiles` has `dataNote` and `pasteExample`, which took two
   texts about Bike out of the shared dialogs. What the user reads is the same.
 - **The interaction suite is not extended to backends without wires.** The SDK README says what it needs, which
-  interactions can be skipped, and what to do instead. Rejected: making its members optional now, because no
-  project in the app would use it.
-- **The list of known differences stays, empty.** A new backend may need it for a while. No interaction
-  uses it now.
-- **The dialogs name unfinished work in the words of the question about leaving.** `LeaveGuard.work`
-  carries them, so there is one wording. If a card and Code are both unfinished, both are named.
-- **The end of a change is said in the same element that said that it runs.** A screen reader hears a
-  region change only if the region was there before. The sentence is visible too, above the choices that
-  appear.
-- **The example in the SDK README is a backend that the tests run** (`src/test/number-session.ts`). It passes
-  the contract suite and is used on the real canvas, so the walk-through cannot go out of date without a
-  test failing.
+  interactions can be skipped, and what to do instead. The list was checked by registering the example in the
+  suite for one run. Interactions 2, 7, 8, 9 and 10 failed, and 11 can neither run nor be skipped, because
+  the example can delete. The check behind the skip of 3 now copes with a project without outputs. Rejected:
+  making the members of `Studio` optional now, because no project in the app would use it.
 
 What the user sees, beyond the table of [visible differences](#visible-differences):
 
@@ -2281,6 +2281,9 @@ Without an issue, and smaller. Each needs one, or a decision to leave it:
 | The message about a refused switch can stay for up to 8 seconds after the change has finished.                                                                                                                                                            | 11         |
 | The project dialogs can only speak of a running change or a Code draft that began after they opened, because their entries are disabled otherwise. Users will rarely see those texts.                                                                     | 12         |
 | "Choose a station input file up to 2 MB." is a text about Bike in the shared project bar.                                                                                                                                                                 | 12         |
+| The contract suite checks rule 11 only for the edits that a fixture supplies and for one `create`. Delete, bypass, insert, move and connect follow it by the way the adapters are built, and nothing checks that.                                         | 12         |
+| The Enso adapter is checked for rule 11 over the test double, whose `affected` is a hand copy of the server's. Interactions 1 and 2 on a real engine are the proof for the server.                                                                        | 12         |
+| The guard on shared features reads text and not types. It refuses `in` for objects that have nothing to do with a session, and cannot see a session that was given another name before it is asked in another way.                                        | 12         |
 | The interaction suite only takes a backend that has wires.                                                                                                                                                                                                | 12         |
 
 Recorded in a slice, and no longer true:

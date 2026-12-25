@@ -68,7 +68,8 @@ fails if they
 
 - import anything outside a short list, which has no adapter and no engine in it,
 - use an export of this package that belongs to one kind of backend,
-- test for a property or a class of a session, or
+- ask for a property or a class of a session. `in` is refused for every object except a step, an event and
+  what the browser offers, because a session can have any name there, or
 - name a backend or a project of the File menu, in a text, an identifier or a regular expression.
 
 You have nothing to do for it. It takes the names of the projects from the File menu, and refuses an
@@ -112,17 +113,19 @@ A `GraphEdit` names the graph, the revision that it was made for, and one or mor
 function that checks the whole edit and works out the next version. Use it in `preview` and in
 `commit`, so that both refuse the same things.
 
-| Answer      | When                                                                                                  |
-| ----------- | ----------------------------------------------------------------------------------------------------- |
-| `conflict`  | Another graph or revision, a write or a draft that blocks edits, or a closed session.                 |
-| `rejected`  | The edit is not possible. `message` is shown to the user, so write it for them.                       |
-| `unchanged` | It would change nothing.                                                                              |
-| `ready`     | From `preview` only, with a description and the nodes that it affects.                                |
-| `committed` | From `commit`, with the new revision and the nodes that it created, changed or removed in `affected`. |
-| `unknown`   | The edit was sent and no answer came. Use it only if the backend may have saved it anyway.            |
+| Answer      | When                                                                                                                                                       |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `conflict`  | Another graph or revision, a write or a draft that blocks edits, or a closed session.                                                                      |
+| `rejected`  | The edit is not possible. `message` is shown to the user, so write it for them.                                                                            |
+| `unchanged` | It would change nothing.                                                                                                                                   |
+| `ready`     | From `preview` only, with a description and the nodes that it affects.                                                                                     |
+| `committed` | From `commit`, with the new revision, and in `affected` the nodes that the edit created and removed, and those that its commands name and that it changed. |
+| `unknown`   | The edit was sent and no answer came. Use it only if the backend may have saved it anyway.                                                                 |
 
-A `create` names its new node first in `affected`. A call is replaced by the card with that ID, and
-`calls.start` resolves with it. Without it the card is there, but nothing connects it to the call.
+An edit with a single `create` names its new node first in `affected`. That is what a call sends. The card
+with that ID replaces it, and `calls.start` resolves with the ID. Without it the card is there, but nothing
+connects it to the call. In any other edit the order says nothing. You may also list nodes that changed
+with the ones that a command names, such as the consumers of a renamed step, but you do not have to.
 
 Replace the whole state at once and call `notifySubscribers(listeners)` once, before the promise
 resolves. If the backend has to wait, publish `pending` first and refuse other writes until it has
@@ -199,15 +202,16 @@ no result for each failed step. The suite can only check that choice when the
 fixture supplies `hold`. The other members of a fixture each turn on more rules.
 Rules without theirs are reported as skipped, so read the list of skips.
 
-| Member         | Supply it if                                                   |
-| -------------- | -------------------------------------------------------------- |
-| `batch`        | The backend accepts several commands in one edit.              |
-| `hold`         | Its writes wait. The suite pauses one and lets it end or fail. |
-| `lose`         | The reply to a write can be lost.                              |
-| `code`         | It has Code that can be edited.                                |
-| `abandonsCode` | Newer text or a discard abandons Code that is already running. |
-| `released`     | It holds something that `close` has to release.                |
-| `cards`        | The session comes from `createStudioSession` and has cards.    |
+| Member         | Supply it if                                                                                                                                                                                         |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `batch`        | The backend accepts several commands in one edit.                                                                                                                                                    |
+| `create`       | Every component needs a value from the user. It gives an edit with one `create` command. Without it the suite looks for a component that needs none, adds that, and skips the rule if there is none. |
+| `hold`         | Its writes wait. The suite pauses one and lets it end or fail.                                                                                                                                       |
+| `lose`         | The reply to a write can be lost.                                                                                                                                                                    |
+| `code`         | It has Code that can be edited.                                                                                                                                                                      |
+| `abandonsCode` | Newer text or a discard abandons Code that is already running.                                                                                                                                       |
+| `released`     | It holds something that `close` has to release.                                                                                                                                                      |
+| `cards`        | The session comes from `createStudioSession` and has cards.                                                                                                                                          |
 
 This entry point imports Vitest. `@analytics-studio/sdk/lenient-backend` is a small in-memory backend
 that commits failed evaluations. Lint rejects both in the app outside tests.
@@ -269,16 +273,26 @@ menu. To add yours, change three files:
 A project with a server also needs something that answers for it in continuous integration, as
 `serveDouble` does for Enso.
 
-The suite expects a backend that can add sources, add a component to an output, connect and swap inputs,
-edit an argument and refuse a value, rename, and undo. Only these interactions can be skipped, because
-only they can check that a skip still holds: 3 (a call with a missing input), 6 (an optional argument),
-11 (delete), 12 (insert and bypass), 13 (Code), 17 (files) and 18 (an edit that takes a while).
+The suite expects a backend that can add two sources, add a component to an output, connect and swap
+inputs, edit an argument and refuse a value, rename, delete a card that another one uses, and undo. Only
+these interactions can be skipped, because only they can check that a skip still holds: 3 (a call with a
+missing input), 6 (an optional argument), 11 (delete), 12 (insert and bypass), 13 (Code), 17 (files) and 18
+(an edit that takes a while).
 
-A backend without wires, like the example, cannot run it yet. Interactions 2, 7, 8 and 10 need an output
-that takes components, and `Studio` requires `table`, `components`, `connect` and `swap`. To include such
-a backend, make those members optional and give the interactions a `possible` check, as the seven above
-have. Until then, use it on the canvas in a unit test, as
-[number-session.test.tsx](../src/number-session.test.tsx) does.
+A backend without wires, like the example, passes 1, 4, 5, 14, 15 and 16, and can skip 3, 6, 12, 13, 17 and
+18 if they do not apply. These it cannot run, and cannot skip either:
+
+| Interaction          | Needs                                                               |
+| -------------------- | ------------------------------------------------------------------- |
+| 2 and 10             | A **+** on an output, and components for it                         |
+| 7 and 8              | Outputs and inputs that can be connected                            |
+| 9                    | More than two **+** buttons on the canvas, so also one on an output |
+| 11, if it can delete | A card whose deletion leaves an input of another card missing       |
+
+To include such a backend, make `table`, `components`, `connect`, `swap` and the `consumer` of `remove`
+optional in `Studio`, and let these interactions leave out what a project does not have, or give them a
+`possible` check. Do that once for every project, in the same pull request. Until then, use the backend on
+the canvas in a unit test, as [number-session.test.tsx](../src/number-session.test.tsx) does.
 
 # Code
 
