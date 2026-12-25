@@ -212,8 +212,8 @@ history. The same holds for a structured graph, which is saved apart from the Bi
 These entries and **Export project** are disabled while a change runs, and while Code has changes that
 are not applied yet, for example because they are not valid. Correct Code, or press Escape in it.
 
-While a name or an expression is open for editing, every one of the dialogs asks you to press Enter or
-Escape in that field first. Any other unfinished card edit, such as a value that was refused, has to be
+If a name or an expression is still open because it was refused, every one of the dialogs asks you to
+press Enter or Escape in that field first. Any other unfinished card edit, such as a value that was refused, has to be
 finished or discarded before **Open Project** or **New Project**. You can still export then. The file holds
 what is confirmed, without that edit. If a change begins once a dialog is open, the dialog waits for it and
 says when it has finished.
