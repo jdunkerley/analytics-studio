@@ -5,28 +5,28 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { type Provider, providers } from "@/projects";
+import type { StudioProvider } from "@/studio-providers";
 import { ChartNoAxesCombined, Monitor, Moon, Sun } from "@/ui/icons";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/ui/select";
 
-export const ActiveProvider = createContext<Provider | undefined>(undefined);
+/** The entry that is chosen in File. */
+export const ActiveProvider = createContext<StudioProvider | undefined>(
+	undefined,
+);
+/** Asks the user, if necessary, before another project is shown. False means to stay. Null
+ * for a project that is not on show. */
 export const LeaveGuard = createContext<{
 	current: (() => boolean) | null;
 } | null>(null);
+/** Where a project puts what the header shows about its files. */
 export const ProjectSlot = createContext<HTMLDivElement | null>(null);
-export const StructuredExample = createContext(false);
-export const EditableExample = createContext(false);
-
+/** Where the project puts its entries of the File menu. Null while another one covers it. */
 export const FileSlot = createContext<HTMLDivElement | null>(null);
-export const EditSlot = createContext<HTMLDivElement | null>(null);
-const examples: Record<string, string> = {
-	original: "Bike trips",
-	filter: "Filtered bike trips",
-	structured: "Structured graph",
-	...Object.fromEntries(
-		Object.entries(providers).map(([key, p]) => [key, p.label]),
-	),
-};
+/** Where the project puts its entries of the Edit menu. Null while it has no place there,
+ * because another project covers it. Undefined without a menu, as in tests of a canvas. */
+export const EditSlot = createContext<HTMLDivElement | null | undefined>(
+	undefined,
+);
 function Menu({ name, children }: { name: string; children: ReactNode }) {
 	const root = useRef<HTMLDetailsElement>(null);
 	useLayoutEffect(() => {
@@ -139,14 +139,19 @@ function ThemeControl() {
 		</Select>
 	);
 }
-export function Shell({ children }: { children: ReactNode }) {
+/** The header with its menus, around the project that is chosen in File. */
+export function Shell({
+	providers,
+	children,
+}: {
+	providers: readonly StudioProvider[];
+	children: ReactNode;
+}) {
 	const guard = useRef<(() => boolean) | null>(null);
-	const [menu, setMenu] = useState<HTMLDivElement | null>(null);
-	const [example, setExample] = useState<keyof typeof examples>("original");
+	const [active, activate] = useState(providers[0]);
+	const [project, setProject] = useState<HTMLDivElement | null>(null);
 	const [file, setFile] = useState<HTMLDivElement | null>(null);
 	const [edit, setEdit] = useState<HTMLDivElement | null>(null);
-	const editable = example === "filter";
-	const provider = providers[example];
 	return (
 		<div className="studio flex h-dvh flex-col">
 			<header className="studio-heading">
@@ -159,56 +164,46 @@ export function Shell({ children }: { children: ReactNode }) {
 					</span>
 					<span className="brand-name">Analytics Studio</span>
 				</h1>
-				<strong className="project-name">{examples[example]}</strong>
+				<strong className="project-name">{active?.label}</strong>
 				<Menu name="File">
 					<div ref={setFile} />
 					<div className="example-list">
 						<span className="example-label text-muted text-xs">Examples</span>
-						{(Object.keys(examples) as (keyof typeof examples)[]).map((key) => (
+						{providers.map((provider) => (
 							<button
 								className="disclosure"
 								type="button"
-								key={key}
-								aria-current={example === key ? "true" : undefined}
+								key={provider.label}
+								aria-current={provider === active ? "true" : undefined}
 								onClick={() => {
-									if (key !== example && guard.current?.() !== false)
-										setExample(key);
+									if (provider !== active && guard.current?.() !== false)
+										activate(provider);
 								}}
 							>
-								{examples[key]}
+								{provider.label}
 							</button>
 						))}
 					</div>
 				</Menu>
 				<Menu name="Edit">
 					<div ref={setEdit} />
-					{example === "original" && (
-						<span className="text-muted text-sm">Read-only workflow</span>
-					)}
 				</Menu>
-				<div hidden={!editable} ref={setMenu} />
-				{example === "original" && (
-					<span className="text-muted">Read-only</span>
-				)}
-				{provider && <span className="text-muted">Temporary project</span>}
+				<div className="contents" ref={setProject} />
+				{active?.note && <span className="text-muted">{active.note}</span>}
 				<ThemeControl />
 			</header>
 			<main className="flex min-h-0 flex-1 flex-col">
-				<FileSlot.Provider value={file}>
-					<EditSlot.Provider value={edit}>
-						<EditableExample.Provider value={editable}>
-							<ProjectSlot.Provider value={menu}>
-								<StructuredExample.Provider value={example === "structured"}>
-									<ActiveProvider.Provider value={provider}>
-										<LeaveGuard.Provider value={guard}>
-											{children}
-										</LeaveGuard.Provider>
-									</ActiveProvider.Provider>
-								</StructuredExample.Provider>
+				<ActiveProvider.Provider value={active}>
+					<FileSlot.Provider value={file}>
+						<EditSlot.Provider value={edit}>
+							<ProjectSlot.Provider value={project}>
+								<LeaveGuard.Provider value={guard}>
+									{children}
+								</LeaveGuard.Provider>
 							</ProjectSlot.Provider>
-						</EditableExample.Provider>
-					</EditSlot.Provider>
-				</FileSlot.Provider>
+						</EditSlot.Provider>
+					</FileSlot.Provider>
+				</ActiveProvider.Provider>
 			</main>
 		</div>
 	);

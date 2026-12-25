@@ -1,6 +1,6 @@
 import { evaluateBikeTrips } from "@analytics-studio/sdk/example";
 import { expect, test } from "@playwright/test";
-import { editAction, openExample } from "./menus";
+import { editAction, openCode, openExample } from "./menus";
 
 test("edits a filtered draft in DuckDB independently of the original", async ({
 	page,
@@ -14,6 +14,7 @@ test("edits a filtered draft in DuckDB independently of the original", async ({
 	await openExample(page, "filter");
 	const total = page.getByRole("article", { name: "total" });
 	await expect(total).toContainText("596", { timeout: 15000 });
+	await openCode(page);
 	const editor = page.getByRole("textbox", { name: "Workflow source" });
 	const replace = async (text: string) => {
 		await editor.click();
@@ -43,11 +44,20 @@ test("edits a filtered draft in DuckDB independently of the original", async ({
 	await expect(page.getByText(/Revision .* failed/)).toContainText("Line 2");
 	await page.getByRole("button", { name: "Code" }).click();
 	await expect(total).toContainText("757");
+	// Leaving asks about the broken draft once, and then gives it up.
+	const asked: string[] = [];
+	page.on("dialog", (dialog) => {
+		asked.push(dialog.message());
+		return dialog.accept();
+	});
 	await openExample(page, "original");
 	await expect(page.getByText("855", { exact: true })).toBeVisible();
+	expect(asked).toEqual([
+		"Discard unsaved changes in Code and switch projects?",
+	]);
 	await openExample(page, "filter");
-	await expect(page.getByRole("alert")).toBeVisible();
-	await editor.press("Escape");
+	await expect(total).toContainText("757");
+	await expect(page.getByRole("alert")).toHaveCount(0);
 	await expect(editor).toContainText("minimum = 160");
 	await replace(`${source}\n# retain this`);
 	await expect(undo).toBeEnabled();
@@ -85,9 +95,11 @@ test("a failed editor download leaves the original workflow available", async ({
 	await page.goto("/");
 
 	await openExample(page, "filter");
+	const total = page.getByRole("article", { name: "total" });
+	await expect(total).toContainText("596", { timeout: 15000 });
+	await openCode(page);
 	await expect(page.getByRole("alert")).toContainText(
 		"Could not load the editor",
-		{ timeout: 15000 },
 	);
 	await openExample(page, "original");
 	await expect(page.getByText("855", { exact: true })).toBeVisible();

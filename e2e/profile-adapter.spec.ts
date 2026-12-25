@@ -35,20 +35,19 @@ test("DuckDB filters and totals the full input including rows beyond the preview
 			)) as typeof import("../src/bike-session");
 			const sample = await openBikeSession();
 			try {
-				const source = sample
+				const { files, source: code } = sample;
+				if (!files || !code) throw new Error("Project files unavailable");
+				const text = sample
 					.read()
-					.source.replace("200", "160")
+					.document?.source.replace("200", "160")
 					.replaceAll("minimum", "cutoff");
-				const files = sample.files;
-				if (!files) throw new Error("Project files unavailable");
-				const reopened = await files
-					.prepare(files.serialize(source, false))
-					.open();
+				code.change(text ?? "");
+				await code.submit();
+				const reopened = await files.prepare(files.serialize()).open();
 				try {
-					const filter = reopened
-						.read()
-						.snapshot.steps.find((step) => step.id === "busy");
-					return { filter, source: reopened.read().source };
+					const { document } = reopened.read();
+					const filter = document?.steps.find((step) => step.id === "busy");
+					return { filter, source: document?.source };
 				} finally {
 					reopened.close();
 				}
@@ -78,15 +77,19 @@ test("DuckDB filters and totals the full input including rows beyond the preview
 					})),
 				});
 				try {
-					const source = session.read().source.replace("200", "0");
-					await session.edit(source);
-					const first = session.read().snapshot;
-					await session.edit(`${source} # same`);
+					const steps = () => session.read().document?.steps ?? [];
+					async function write(text: string) {
+						session.source?.change(text);
+						await session.source?.submit();
+					}
+					const source =
+						session.read().document?.source.replace("200", "0") ?? "";
+					await write(source);
+					const first = steps();
+					await write(`${source} # same`);
 					return {
-						steps: first.steps,
-						reused:
-							first.steps[2]?.result ===
-							session.read().snapshot.steps[2]?.result,
+						steps: first,
+						reused: first[2]?.result === steps()[2]?.result,
 					};
 				} finally {
 					session.close();

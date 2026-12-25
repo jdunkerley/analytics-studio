@@ -141,12 +141,13 @@ it("retains local undo and the cursor after automatic confirmation", async () =>
 	expect(view.state.sliceDoc()).toBe("n = 1");
 });
 
+const entry = (label: string) => ({ label, open: vi.fn() });
 it("keeps the current project if the user cancels leaving a draft", async () => {
 	const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
 	const { session } = await openCode(snapshot, 1, { applySource: vi.fn() });
 	try {
 		render(
-			<Shell>
+			<Shell providers={["This one", "Another one"].map(entry)}>
 				<Workflow session={session} />
 			</Shell>,
 		);
@@ -154,7 +155,7 @@ it("keeps the current project if the user cancels leaving a draft", async () => 
 		const view = EditorView.findFromDOM(await screen.findByRole("textbox"));
 		act(() => view?.dispatch({ changes: { from: 4, to: 5, insert: "2" } }));
 		fireEvent.click(screen.getByLabelText("File"));
-		const next = screen.getByRole("button", { name: "Structured graph" });
+		const next = screen.getByRole("button", { name: "Another one" });
 		fireEvent.click(next);
 		expect(confirm).toHaveBeenCalledOnce();
 		expect(next.hasAttribute("aria-current")).toBe(false);

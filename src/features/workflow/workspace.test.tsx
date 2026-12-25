@@ -1,4 +1,4 @@
-import { StructuredGraph, WorkflowSession } from "@analytics-studio/sdk";
+import { StructuredGraph } from "@analytics-studio/sdk";
 import {
 	act,
 	fireEvent,
@@ -6,38 +6,29 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { useLayoutEffect } from "react";
+import { StrictMode, useContext, useLayoutEffect } from "react";
 import { expect, it, onTestFinished, vi } from "vitest";
-import {
-	ActiveProvider,
-	LeaveGuard,
-	StructuredExample,
-} from "@/features/shell/shell";
+import { ActiveProvider, LeaveGuard } from "@/features/shell/shell";
 import type { Project, Provider } from "@/projects";
-import { bikeEngine } from "@/test/bike-fixture";
+import { ensoProvider, type StudioProvider } from "@/studio-providers";
 import { ensoDouble } from "@/test/enso-double";
+import { openBike } from "@/test/real-sessions";
+import { viewSession } from "@/test/remote-session";
+import { entries, renderStudio } from "@/test/studio";
 import { Workspace } from "./workspace";
 
 const snapshot = (source: string) => ({ source, logs: [], steps: [] });
-function open(lastConfirmed?: Provider["lastConfirmed"]) {
+async function open(lastConfirmed?: Provider["lastConfirmed"]) {
 	const readWorkflow = vi.fn().mockRejectedValue(Error("Could not open."));
 	const project = { readWorkflow, close: vi.fn() } as unknown as Project;
-	render(
-		<ActiveProvider.Provider
-			value={{ label: "Enso tables", connect: () => project, lastConfirmed }}
-		>
-			<Workspace
-				editable={false}
-				original={snapshot("")}
-				client={{ readWorkflow: async () => snapshot("") }}
-			/>
-		</ActiveProvider.Provider>,
-	);
+	const connect = () => project;
+	const label = "Enso tables";
+	await renderStudio([ensoProvider({ label, connect, lastConfirmed })]);
 	return readWorkflow;
 }
 
 it("shows the last saved Code after a failed reopen without running it", async () => {
-	const readWorkflow = open(() => snapshot("main =\n    mine = 42"));
+	const readWorkflow = await open(() => snapshot("main =\n    mine = 42"));
 	expect((await screen.findByRole("alert")).textContent).toContain(
 		"Could not open.",
 	);
@@ -48,7 +39,7 @@ it("shows the last saved Code after a failed reopen without running it", async (
 });
 
 it("releases a project whose cards cannot be shown, so that Retry can open it", async () => {
-	const close = vi.fn();
+	const released: string[] = [];
 	// The reply of a server is not checked. This card has arguments but no list of inputs.
 	const card = { id: "a", name: "a", outputs: [], parameters: {} };
 	const project = {
@@ -60,46 +51,165 @@ it("releases a project whose cards cannot be shown, so that Retry can open it", 
 			capabilities: { execution: true, history: true },
 			nodes: [card],
 		}),
-		subscribe: () => () => {},
+		// Only a session that was made follows its project. The adapter alone would close the
+		// project and nothing else.
+		subscribe: () => () => released.push("session left"),
 		discovery: {},
-		close,
+		close: () => released.push("project closed"),
 	} as unknown as Project;
-	render(
-		<ActiveProvider.Provider
-			value={{ label: "Enso tables", connect: () => project }}
-		>
-			<Workspace
-				editable={false}
-				original={snapshot("")}
-				client={{ readWorkflow: async () => snapshot("") }}
-			/>
-		</ActiveProvider.Provider>,
-	);
+	const connect = vi.fn(() => project);
+	await renderStudio([ensoProvider({ label: "Enso tables", connect })]);
 	await screen.findByRole("alert");
-	expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
-	expect(close).toHaveBeenCalledOnce();
+	expect(released).toEqual(["session left", "project closed"]);
+	const retry = screen.getByRole("button", { name: "Retry" });
+	await act(async () => fireEvent.click(retry));
+	expect(connect).toHaveBeenCalledTimes(2);
+	expect(released).toHaveLength(4);
 });
 it("shows no recovery Code when the project has never opened", async () => {
-	open(() => undefined);
+	await open(() => undefined);
 	await screen.findByRole("alert");
 	expect(screen.queryByRole("region", { name: "Last saved Code" })).toBeNull();
 });
-it("closes a project that cannot be edited here and says so", async () => {
-	const close = vi.fn();
-	const evaluate = async () => snapshot("");
-	const openSession = async () =>
-		new WorkflowSession(snapshot(""), { evaluate, close });
-	render(
-		<Workspace
-			editable
-			original={snapshot("")}
-			client={{ readWorkflow: async () => snapshot(""), openSession }}
-		/>,
+it("says that DuckDB did not start, and opens Bike on Retry", async () => {
+	const { session } = openBike();
+	const start = vi.fn().mockRejectedValueOnce(Error("No worker."));
+	start.mockResolvedValue(session);
+	const { bike } = entries(start);
+	await renderStudio([bike]);
+	expect(screen.getByRole("alert").textContent).toContain(
+		"Could not start DuckDB.",
 	);
-	expect((await screen.findByRole("alert")).textContent).toContain(
-		"Could not open this project for editing.",
+	const retry = screen.getByRole("button", { name: "Retry" });
+	await act(async () => fireEvent.click(retry));
+	expect(screen.getByRole("article", { name: "total" })).toBeTruthy();
+	expect(screen.queryByRole("alert")).toBeNull();
+});
+it("opens a project once, when it is first chosen, and keeps it if it stays", async () => {
+	const openEntry = (label: string, stays: boolean) => {
+		const session = viewSession(snapshot(""));
+		const close = vi.spyOn(session, "close");
+		return { label, stays, open: vi.fn(async () => session), close };
+	};
+	const first = openEntry("First", true);
+	const kept = openEntry("Kept", true);
+	const closing = openEntry("Closing", false);
+	const { choose, unmount } = await renderStudio([first, kept, closing]);
+	expect(kept.open).not.toHaveBeenCalled();
+	for (const entry of [kept, closing, first, kept, closing, first])
+		await choose(entry);
+	expect(first.open).toHaveBeenCalledOnce();
+	expect(kept.open).toHaveBeenCalledOnce();
+	expect(closing.open).toHaveBeenCalledTimes(2);
+	expect(closing.close).toHaveBeenCalledTimes(2);
+	expect(first.close).not.toHaveBeenCalled();
+	unmount();
+	expect(first.close).toHaveBeenCalledOnce();
+	expect(kept.close).toHaveBeenCalledOnce();
+});
+it("starts every project with Code closed, and keeps it as the user leaves it", async () => {
+	const { session } = openBike();
+	const { original, bike } = entries(async () => session);
+	const { choose } = await renderStudio([original, bike]);
+	const code = () => screen.getByRole("button", { name: "Code" });
+	const shown = () => code().getAttribute("aria-expanded");
+	expect(shown()).toBe("false");
+	await choose(bike);
+	expect(shown()).toBe("false");
+	fireEvent.click(code());
+	await choose(original);
+	expect(shown()).toBe("false");
+	await choose(bike);
+	expect(shown()).toBe("true");
+});
+it("opens one session and closes it, also under StrictMode, which mounts twice", async () => {
+	const session = viewSession(snapshot(""));
+	const close = vi.spyOn(session, "close");
+	const provider = { label: "Test", open: vi.fn(async () => session) };
+	const { unmount } = render(
+		<StrictMode>
+			<ActiveProvider.Provider value={provider}>
+				<Workspace />
+			</ActiveProvider.Provider>
+		</StrictMode>,
 	);
+	await act(async () => {});
+	expect(provider.open).toHaveBeenCalledOnce();
+	expect(close).not.toHaveBeenCalled();
+	unmount();
 	expect(close).toHaveBeenCalledOnce();
+});
+it("closes a project that opens after the user has left it", async () => {
+	const session = viewSession(snapshot(""));
+	const close = vi.spyOn(session, "close");
+	const { passed, open } = gate();
+	const slow = { label: "Slow", open: () => passed.then(() => session) };
+	const { original } = entries();
+	const { choose } = await renderStudio([original, slow]);
+	await choose(slow);
+	expect(screen.getByRole("status").textContent).toBe("Opening Slow…");
+	await choose(original);
+	expect(close).not.toHaveBeenCalled();
+	open();
+	await settle();
+	expect(close).toHaveBeenCalledOnce();
+});
+it("says what an entry is without knowing which one it is", async () => {
+	const { original, structured } = entries();
+	const session = viewSession(snapshot(""));
+	const other = {
+		label: "Other",
+		note: "Something",
+		open: async () => session,
+	};
+	const { choose } = await renderStudio([original, structured, other]);
+	const header = screen.getByRole("banner");
+	const name = () => header.querySelector(".project-name")?.textContent;
+	expect(name()).toBe("Bike trips");
+	expect(screen.getByText("Read-only")).toBeTruthy();
+	expect(screen.getByText("Read-only workflow")).toBeTruthy();
+	await choose(structured);
+	expect(name()).toBe("Structured graph");
+	expect(screen.queryByText(/^Read-only/)).toBeNull();
+	await choose(other);
+	expect(screen.getByText("Something")).toBeTruthy();
+});
+const historyButtons = () =>
+	Array.from(
+		document.querySelectorAll<HTMLButtonElement>("[data-history]"),
+		(b) => b.dataset.history + (b.disabled ? " off" : ""),
+	);
+it("keeps the undo history of Bike and Structured, and shows only the current one", async () => {
+	onTestFinished(() => localStorage.clear());
+	const { session } = openBike();
+	const { original, bike, structured } = entries(async () => session);
+	const { choose } = await renderStudio([original, bike, structured]);
+	expect(historyButtons()).toEqual([]);
+	await choose(bike);
+	expect(historyButtons()).toEqual(["undo off", "redo off"]);
+	fireEvent.click(screen.getByRole("button", { name: "Rename minimum" }));
+	const name = screen.getByLabelText<HTMLInputElement>("Name");
+	fireEvent.change(name, { target: { value: "limit" } });
+	await act(async () => name.form?.requestSubmit());
+	expect(historyButtons()).toEqual(["undo", "redo off"]);
+	await choose(structured);
+	expect(historyButtons()).toEqual(["undo off", "redo off"]);
+	await chooseComponent("Add source", "num", /^Number/);
+	expect(historyButtons()).toEqual(["undo", "redo off"]);
+	await choose(original);
+	expect(historyButtons()).toEqual([]);
+	expect(screen.getByText("Read-only workflow")).toBeTruthy();
+	const undo = () =>
+		act(async () =>
+			fireEvent.click(screen.getByRole("button", { name: "Undo" })),
+		);
+	await choose(bike);
+	await undo();
+	expect(screen.getByRole("article", { name: "minimum" })).toBeTruthy();
+	await choose(structured);
+	expect(screen.getByRole("article", { name: "number" })).toBeTruthy();
+	await undo();
+	expect(screen.queryByRole("article", { name: "number" })).toBeNull();
 });
 // jsdom has no layout. CodeMirror measures text ranges during animation frames.
 Object.assign(Range.prototype, {
@@ -107,7 +217,6 @@ Object.assign(Range.prototype, {
 	getBoundingClientRect: () => new DOMRect(),
 });
 type Server = ReturnType<typeof ensoDouble>;
-const bikeOriginal = snapshot("");
 /** Enso tables over the test double, in a workspace that can switch away from it. */
 async function openTables(left?: (server: Server) => void) {
 	vi.resetModules();
@@ -122,28 +231,25 @@ async function openTables(left?: (server: Server) => void) {
 		vi.unstubAllEnvs();
 	});
 	const { providers } = await import("@/projects");
-	const original = snapshot("");
+	if (!providers.enso) throw Error("Missing local provider");
+	const tables = ensoProvider(providers.enso);
 	const guard: { current: (() => boolean) | null } = { current: null };
-	const view = (provider?: Provider) => (
+	const view = (provider?: StudioProvider) => (
 		<LeaveGuard.Provider value={guard}>
 			<ActiveProvider.Provider value={provider}>
-				<Workspace
-					editable={false}
-					original={original}
-					client={{ readWorkflow: async () => original }}
-				/>
-				<After value={provider} then={() => left?.(server)} />
+				<Workspace />
+				<After then={() => left?.(server)} />
 			</ActiveProvider.Provider>
 		</LeaveGuard.Provider>
 	);
-	const { rerender } = render(view(providers.enso));
+	const { rerender } = render(view(tables));
 	await screen.findByRole("article", { name: "trips" });
 	return {
 		server,
 		confirm,
 		guard,
 		leave: () => rerender(view()),
-		enter: () => rerender(view(providers.enso)),
+		enter: () => rerender(view(tables)),
 	};
 }
 it("closes an Enso project on leaving, also while it is still opening", async () => {
@@ -161,11 +267,12 @@ it("closes an Enso project on leaving, also while it is still opening", async ()
 });
 /** Runs once React has removed or updated everything before it on the page, and before
  * the browser can deliver anything else. */
-function After({ value, then }: { value: unknown; then: () => void }) {
+function After({ then }: { then: () => void }) {
+	const active = useContext(ActiveProvider);
 	useLayoutEffect(() => {
-		void value;
+		void active;
 		return then;
-	}, [value, then]);
+	}, [active, then]);
 	return null;
 }
 it("has closed an Enso project by the time its canvas is gone", async () => {
@@ -179,20 +286,15 @@ it("has closed an Enso project by the time its canvas is gone", async () => {
 	expect(server.sent("close")).toHaveLength(1);
 });
 it("has closed Bike by the time its canvas is gone", async () => {
-	const { engine, close } = bikeEngine();
+	const { session, engine } = openBike();
+	const close = vi.spyOn(engine, "close");
 	const closed: number[] = [];
+	const { bike } = entries(async () => session);
 	const { unmount } = render(
-		<>
-			<Workspace
-				editable
-				original={bikeOriginal}
-				client={{
-					readWorkflow: async () => bikeOriginal,
-					openSession: async () => engine,
-				}}
-			/>
-			<After value={engine} then={() => closed.push(close.mock.calls.length)} />
-		</>,
+		<ActiveProvider.Provider value={bike}>
+			<Workspace />
+			<After then={() => closed.push(close.mock.calls.length)} />
+		</ActiveProvider.Provider>,
 	);
 	await screen.findByRole("article", { name: "total" });
 	closed.length = 0;
@@ -232,7 +334,7 @@ const settle = () =>
 		for (let i = 0; i < 50; i++) await undefined;
 	});
 /** Choose a component. jsdom does not implement native dialogs. */
-async function choose(trigger: string, search: string, name: RegExp) {
+async function chooseComponent(trigger: string, search: string, name: RegExp) {
 	const { showModal, close } = HTMLDialogElement.prototype;
 	HTMLDialogElement.prototype.showModal = function () {
 		this.open = true;
@@ -264,7 +366,7 @@ it.each([
 		vi.useRealTimers();
 	});
 	const { server, confirm, guard, leave } = await openTables();
-	await choose("Add step from trips", "zip", /^zip .*from trips/);
+	await chooseComponent("Add step from trips", "zip", /^zip .*from trips/);
 	const right = await screen.findByRole("combobox", { name: "right" });
 	// New suggestions queue a complete call until its choices are refreshed.
 	const { passed, open } = gate();
@@ -302,27 +404,16 @@ it("never runs a queued call on leaving a Structured project", async () => {
 		for (const spy of [commit, discover, confirm]) spy.mockRestore();
 		localStorage.clear();
 	});
-	const guard: { current: (() => boolean) | null } = { current: null };
-	const original = snapshot("");
-	const view = (structured: boolean) => (
-		<LeaveGuard.Provider value={guard}>
-			<StructuredExample.Provider value={structured}>
-				<Workspace
-					editable={false}
-					original={original}
-					client={{ readWorkflow: async () => original }}
-				/>
-			</StructuredExample.Provider>
-		</LeaveGuard.Provider>
-	);
-	const { rerender } = render(view(true));
-	await choose("Add source", "tab", /^Table/);
+	const { original, structured } = entries();
+	const { choose } = await renderStudio([original, structured]);
+	await choose(structured);
+	await chooseComponent("Add source", "tab", /^Table/);
 	const rename = (name: string) =>
 		screen.findByRole("button", { name: "Rename " + name });
 	await rename("table");
 	// A new call that was refused waits on the canvas.
 	commit.mockResolvedValueOnce({ status: "rejected", message: "Not now." });
-	await choose("Add source", "num", /^Number/);
+	await chooseComponent("Add source", "num", /^Number/);
 	await screen.findByText("Not now.");
 	// Another edit moves the graph on, and queues the call until its choices arrive.
 	const { passed, open } = gate();
@@ -342,12 +433,11 @@ it("never runs a queued call on leaving a Structured project", async () => {
 	expect(screen.getByRole("article", { name: "number" })).toBeTruthy();
 	const { length } = commit.mock.calls;
 	expect(length).toBe(3);
-	expect(guard.current?.()).toBe(true);
-	rerender(view(false));
+	await choose(original);
 	await settle();
 	expect(commit).toHaveBeenCalledTimes(length);
 	expect(confirm).toHaveBeenCalledOnce();
-	rerender(view(true));
+	await choose(structured);
 	expect(await rename("stations")).toBeTruthy();
 	expect(screen.queryByRole("article", { name: "number" })).toBeNull();
 });

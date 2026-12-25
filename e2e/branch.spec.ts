@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { chooseTheme, editAction, openExample } from "./menus";
+import { chooseTheme, editAction, openCode, openExample } from "./menus";
 
 test("wide output rows and skipped connections stay clear of adjacent cards", async ({
 	page,
@@ -333,6 +333,7 @@ test("completion protects card edits and preserves a reopened CRLF source", asyn
 		await p.keyboard.press("Enter");
 		await expect(b("Rename busy")).toBeVisible();
 	}
+	await openCode(p);
 	await editor.press("ControlOrMeta+a");
 	await editor.press("Backspace");
 	await expect(

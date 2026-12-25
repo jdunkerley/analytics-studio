@@ -724,6 +724,48 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		expect(closed.calls.pending).toBeUndefined();
 		expect(closed.calls.drafts).toEqual([]);
 	});
+	it(`${name}: gives up Code and calls on discard, and keeps confirmed edits and their history`, async (test) => {
+		const { cards, code, edit } = await open();
+		if (!cards) return test.skip("This session has no incomplete calls.");
+		const { session } = cards;
+		const first = session.read().graph.nodes;
+		expect((await session.commit(edit())).status).toBe("committed");
+		const before = session.read();
+		if (session.source && code) {
+			session.source.change(code()[0]);
+			expect(session.read().draft).toBeDefined();
+		}
+		session.discard();
+		const after = session.read();
+		expect(after.draft).toBeUndefined();
+		expect(after.calls).toMatchObject({ drafts: [], removed: [] });
+		expect(after.document).toBe(before.document);
+		expect(after.graph.nodes).toEqual(before.graph.nodes);
+		expect(after.history).toEqual(before.history);
+		expect(canEdit(after)).toBe(true);
+		expect((await session.undo()).status).toBe("committed");
+		expect(session.read().graph.nodes).toEqual(first);
+	});
+	it(`${name}: leaves an edit that is running alone on discard`, async (test) => {
+		const { cards, hold } = await open();
+		if (!cards) return test.skip("This session has no incomplete calls.");
+		if (!hold) return test.skip("This backend never waits.");
+		const { session, change } = cards;
+		const { graph, history } = session.read();
+		const { release } = hold();
+		const running = change();
+		const { pending, drafts } = session.read().calls;
+		expect(pending).toBeDefined();
+		session.discard();
+		// The card that is running stays in sight.
+		expect(session.read().calls).toMatchObject({ pending, drafts });
+		release();
+		await running;
+		expect(session.read().calls).toMatchObject({ drafts: [] });
+		expect(session.read().calls.pending).toBeUndefined();
+		expect(session.read().graph.revision).toBe(graph.revision + 1);
+		expect(session.read().history.position).toBe(history.position + 1);
+	});
 	it(`${name}: releases its backend once`, async (test) => {
 		const { session, released } = await open();
 		if (!released) return test.skip("This backend holds nothing.");

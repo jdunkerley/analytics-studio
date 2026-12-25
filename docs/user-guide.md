@@ -21,6 +21,17 @@ input in Structured graph, or 200 for the Bike threshold). Choose **Edit**
 then **Undo** to restore the card and all its connections in one action.
 Deleting a filter differs from bypassing it, which keeps the stream connected.
 
+Choosing another project in **File** asks once if a card edit or Code is
+unfinished. That includes a value or name that was refused, text you have not
+submitted and invalid Code. **Cancel** takes you back to it. If you agree, the
+unfinished part is discarded and everything confirmed stays. **Filtered bike
+trips** and **Structured graph** stay loaded with their undo history while you
+look at another project. An Enso project closes. While an edit is still running
+you cannot switch.
+
+Open **Inspector** to see the selected card in detail. It shows the expression
+and the result, or for a structured graph the type and inputs.
+
 Choose **Structured graph** under **File** to edit a graph without
 Code or execution. Add two tables with **+ Source**, add a Filter and Join
 with the **+** on an output, then drag the second table output to the unbound right
@@ -75,7 +86,7 @@ accepts spaces for underscores.
 Back keeps the search and category. Use the arrow keys and Enter to select a
 component, or Escape to return without changing the workflow.
 
-Change `minimum = 200` to `minimum = 160` to see three rows and a total
+Open **Code** and change `minimum = 200` to `minimum = 160` to see three rows and a total
 of 757 instead of 596. Valid Code changes update the project automatically.
 Incomplete Code keeps the last valid results visible. Correct it or press
 Escape to restore the last valid source. **Undo** and **Redo** move between

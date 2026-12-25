@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { editAction, openExample } from "./menus";
+import { editAction, openCode, openExample } from "./menus";
 
 test("trace inputs and rewire only the threshold", async ({ page: p }) => {
 	await p.goto("/");
@@ -147,6 +147,7 @@ test("trace inputs and rewire only the threshold", async ({ page: p }) => {
 	await expect(card("minimum")).toBeFocused();
 	await button("Result for stations").click();
 	await aligned(3);
+	await openCode(p);
 	const lines = await editor.locator(".cm-line").allTextContents();
 	await editor.press("ControlOrMeta+a");
 	await p.keyboard.insertText("unfinished");

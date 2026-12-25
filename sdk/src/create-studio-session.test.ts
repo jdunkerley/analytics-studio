@@ -662,3 +662,127 @@ it("changes nothing after closing, whatever the calls were waiting for", async (
 	await session.calls.start(take);
 	expect(session.read()).toBe(closed);
 });
+it("gives up calls and Code for good when the user discards them", async () => {
+	const discard = vi.fn();
+	const { session, commit } = open(() => ({
+		source: {
+			submitDelay: 0,
+			change() {},
+			submit: async () => ({ status: "unchanged" }),
+			discard,
+		},
+	}));
+	// Queued calls would run as soon as no draft holds them back.
+	discard.mockImplementation(() =>
+		expect(session.read().calls.drafts).toEqual([]),
+	);
+	await commit({ kind: "create", operationId: "table", name: "t", values: [] });
+	await session.calls.start(take);
+	await session.calls.start(take);
+	await session.undo();
+	expect(session.read().calls).toMatchObject({
+		drafts: [{}],
+		removed: [{}],
+	});
+	session.discard();
+	expect(discard).toHaveBeenCalledOnce();
+	expect(session.read().calls).toMatchObject({ drafts: [], removed: [] });
+	expect(session.read().history).toMatchObject({
+		canUndo: true,
+		canRedo: false,
+	});
+	expect(await session.redo()).toEqual({ status: "unchanged" });
+	expect((await session.undo()).status).toBe("committed");
+	expect(session.read().graph.nodes).toEqual([]);
+});
+it("closes a backend that it cannot present, because nobody else could", () => {
+	const core = structuredSession(StructuredGraph.create("structured"));
+	const close = vi.spyOn(core, "close");
+	const state = core.read();
+	// Nothing checks the reply of a server. This card has arguments but no list of inputs.
+	const card = { id: "a", name: "a", outputs: [], parameters: {} };
+	const graph = { ...state.graph, nodes: [card] } as never;
+	expect(() =>
+		createStudioSession(
+			Object.assign(core, { read: () => ({ ...state, graph }) }),
+		),
+	).toThrow();
+	expect(close).toHaveBeenCalledOnce();
+});
+it("passes on the files of a project that has them", () => {
+	const files = { storageKey: "saved" } as never;
+	expect(open(() => ({ files })).session.files).toBe(files);
+	expect(open().session).not.toHaveProperty("files");
+});
+it("drops a queued call but not the running one when both have to be discarded", async () => {
+	const answers: ((result: EditResult) => void)[] = [];
+	const sent: string[] = [];
+	let blocked: Partial<SessionState> = {};
+	let state: SessionState | undefined;
+	const listeners = new Set<() => void>();
+	const publish = (patch: Partial<SessionState>) => {
+		blocked = { ...blocked, ...patch };
+		state = undefined;
+		notifySubscribers(listeners);
+	};
+	const { session } = open((core) => ({
+		read: () => {
+			state ??= { ...core.read(), ...blocked };
+			return state;
+		},
+		subscribe(listener) {
+			listeners.add(listener);
+			return () => {
+				listeners.delete(listener);
+			};
+		},
+		commit(edit) {
+			const [command] = edit.commands;
+			if (command?.kind === "create") sent.push(command.name);
+			publish({ pending: { kind: "edit" } });
+			return new Promise((resolve) => answers.push(resolve));
+		},
+		source: {
+			submitDelay: 0,
+			change: (source) =>
+				publish({ draft: { source, baseRevision: 0, status: "editing" } }),
+			submit: async () => ({ status: "unchanged" }),
+			discard: () => publish({ draft: undefined }),
+		},
+	}));
+	const release = session.calls.hold();
+	const waiting = await session.calls.start(take);
+	const removed = await session.calls.start(take);
+	session.calls.discard(removed);
+	const running = session.calls.start({ ...take, defaults: ["1"] });
+	session.source?.change("typed");
+	expect(session.read().calls.drafts).toHaveLength(2);
+	session.discard();
+	release();
+	expect(session.read().draft).toBeUndefined();
+	const { drafts, removed: kept, pending } = session.read().calls;
+	expect(kept).toEqual([]);
+	expect(drafts.map((c) => c.id)).toEqual([pending]);
+	expect(pending).not.toBe(waiting);
+	// It goes on, and a refusal still has to be explained.
+	publish({ pending: undefined });
+	answers[0]?.({ status: "rejected", message: "Not now." });
+	await running;
+	expect(session.read().calls.drafts).toMatchObject([
+		{ id: pending, error: "Not now." },
+	]);
+	expect(sent).toHaveLength(1);
+});
+it("gives the reason why it cannot present a backend that does not close either", () => {
+	const core = structuredSession(StructuredGraph.create("structured"));
+	const failing = {
+		...core,
+		read: () => {
+			throw Error("No graph.");
+		},
+		close: () => {
+			throw Error("Worker gone.");
+		},
+	};
+	expect(() => createStudioSession(failing)).toThrow("No graph.");
+});

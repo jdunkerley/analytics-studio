@@ -1,12 +1,60 @@
-import { resultFor, type SessionState, type Step } from "@analytics-studio/sdk";
+import {
+	type GraphInput,
+	type GraphNode,
+	resultFor,
+	type SessionState,
+} from "@analytics-studio/sdk";
 import type { CanvasNode } from "./workflow-canvas";
 
-/** A step of the confirmed document, with its result or the reason why it has none. */
-export type DocumentCard = CanvasNode & { readonly source: Step };
-
-/** What the canvas and the Inspector show of a document, on every project. A step whose
+/** What feeds an input, in words. */
+export function inputText(
+	{ binding }: GraphInput,
+	nodes: readonly Pick<GraphNode, "id" | "name">[],
+) {
+	switch (binding.kind) {
+		case "connection":
+			// A backend may name a step that it does not list.
+			return (
+				nodes.find((n) => n.id === binding.source.nodeId)?.name ?? "Missing"
+			);
+		case "literal":
+			return String(binding.value);
+		case "missing":
+			return "Missing";
+		default:
+			return "Unbound";
+	}
+}
+/** A node without an expression. The card shows its inputs as buttons, because there is no
+ * code to show them in. */
+function graphCard(node: GraphNode): CanvasNode {
+	const { id, name, label, inputs, outputs, parameters } = node;
+	return {
+		id,
+		name,
+		label,
+		kind: outputs[0]?.type === "table" ? "table" : "scalar",
+		bindings: inputs.flatMap(({ id, role, binding }) =>
+			binding.kind === "connection"
+				? {
+						argument: id,
+						kind: role === "parameter" ? "scalar" : "table",
+						stepId: binding.source.nodeId,
+					}
+				: [],
+		),
+		// The card has a field for a required value, which needs no button beside it.
+		inputs: inputs.filter(
+			({ id, required, binding }) =>
+				!required ||
+				binding.kind !== "literal" ||
+				!parameters?.arguments.some((a) => a.label === id),
+		),
+	};
+}
+/** What the canvas and the Inspector show of a session, on every project. A step whose
  * result is missing, malformed or for another revision has no `preview`. */
-export function documentCards({
+export function sessionCards({
 	graph,
 	document,
 	results,
@@ -14,9 +62,10 @@ export function documentCards({
 }: Pick<
 	SessionState,
 	"graph" | "document" | "results" | "diagnostics"
->): readonly DocumentCard[] {
+>): readonly CanvasNode[] {
+	if (!document) return graph.nodes.map(graphCard);
 	const outputs = new Map(graph.nodes.map((n) => [n.id, n.outputs]));
-	return (document?.steps ?? []).map((source) => {
+	return document.steps.map((source) => {
 		const { id, name, bindings, result } = source;
 		// A card shows one result, so a step with several outputs shows none.
 		const [output, ...others] = outputs.get(id) ?? [];

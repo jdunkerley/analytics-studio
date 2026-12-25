@@ -690,9 +690,10 @@ it("keeps the project and its Code while a bypass runs on Bike", async () => {
 	const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
 	render(
 		<LeaveGuard.Provider value={guard}>
-			<Workflow session={session} active showCode />
+			<Workflow session={session} />
 		</LeaveGuard.Provider>,
 	);
+	fireEvent.click(button("Code"));
 	const view = EditorView.findFromDOM(
 		await screen.findByRole("textbox", { name: "Workflow source" }),
 	);

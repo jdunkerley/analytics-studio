@@ -1,6 +1,6 @@
 import { evaluateBikeTrips } from "@analytics-studio/sdk/example";
 import { expect, test } from "@playwright/test";
-import { editAction, openExample } from "./menus";
+import { editAction, openCode, openExample } from "./menus";
 
 test("profiles follow the full filtered result through stale drafts and discard", async ({
 	page,
@@ -19,6 +19,7 @@ test("profiles follow the full filtered result through stale drafts and discard"
 		"298",
 	]);
 	await expect(card).toContainText("All 2 rows · Current");
+	await openCode(page);
 	const editor = page.getByRole("textbox", { name: "Workflow source" });
 	const replace = async (source: string) => {
 		await editor.press("ControlOrMeta+a");

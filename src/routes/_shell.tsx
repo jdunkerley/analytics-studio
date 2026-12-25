@@ -3,7 +3,7 @@ import { Shell } from "@/features/shell/shell";
 
 export const Route = createFileRoute("/_shell")({
 	component: () => (
-		<Shell>
+		<Shell providers={Route.useRouteContext().providers}>
 			<Outlet />
 		</Shell>
 	),

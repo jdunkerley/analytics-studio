@@ -62,8 +62,21 @@ The canvas, Code and the Inspector read everything from a session. For Code, fol
 `state.draft` and not the result of `submit`. A draft can be submitted when its status is
 `editing`, after `submitDelay` milliseconds without typing. A `conflict` cannot be submitted.
 `discard` clears it if the backend has the newer document. Otherwise it stays, with the text
-of the confirmed document and a `diagnostic` that says what to do. Leave a rejected text as
-`invalid`, because an editor submits every new `editing` draft.
+of the confirmed document and a `diagnostic` that says what to do. Leave text whose evaluation
+was refused as `invalid`, because an editor submits every new `editing` draft. A submission can
+also be `rejected` because nothing was sent, as after a lost connection. Then the draft may stay
+`editing`.
+
+A project that can be saved supplies `files`. `serialize()` gives the confirmed project as text
+and `prepare(text)` checks a file before anything is replaced. `storageKey` says where the browser
+keeps it. Every session that `files` opens belongs to the caller, who closes it. A project
+without `files` shows no file controls.
+
+Call `session.discard()` when the user agrees to leave unfinished work behind. It drops the Code
+draft and every call that is not confirmed, also those that `redo` could bring back. Confirmed
+edits and their history stay, so a project can remain open behind another one. An edit that is
+already running goes on, and a call that is refused comes back with the reason.
+`createStudioSession` closes a backend that it cannot present, and then throws.
 
 To check an adapter, call `readingContract` and `editingContract` from `@analytics-studio/sdk/session-contract` in its Vitest
 tests. The functions that open a session may be asynchronous. A fixture must

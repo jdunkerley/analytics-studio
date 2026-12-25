@@ -22,7 +22,7 @@ import { AddStep, ComponentPicker, type PickerHandle } from "./add-step";
 import { Calls, useCalls } from "./calls";
 import { CardForm } from "./card-form";
 import { Graph, streamLayout } from "./graph";
-import { type CardEdits, request } from "./graph-edit";
+import { type CardEdits, readOnly, request } from "./graph-edit";
 import { InputMenu, type InputMenuHandle } from "./input-menu";
 import { ProblemAlert, useProblem } from "./problem";
 import { StepView } from "./step-view";
@@ -45,8 +45,6 @@ type Props = {
 	/** A file loads. Structured has this until slice 11 of
 	 * docs/superpowers/specs/2026-12-23-studio-session-design.md. */
 	locked?: boolean;
-	/** False while another project covers this one. */
-	active?: boolean;
 	selected?: string;
 	onInspect?: (id?: string) => void;
 	onSelect?: (id: string) => void;
@@ -62,7 +60,6 @@ export function WorkflowCanvas({
 	nodes: confirmed,
 	session,
 	locked = false,
-	active: shown = true,
 	selected,
 	onInspect,
 	onSelect,
@@ -240,28 +237,29 @@ export function WorkflowCanvas({
 		report();
 		report(editProblem(await session[action]()));
 	}
-	const commands =
-		capabilities.history &&
-		shown &&
-		(["undo", "redo"] as const).map((action) => (
-			<button
-				key={action}
-				data-history={action}
-				className="disclosure disabled:opacity-50"
-				type="button"
-				disabled={
-					locked ||
-					!!form ||
-					!accepts ||
-					!!calls.editingCondition ||
-					calls.pending ||
-					!(action === "undo" ? history.canUndo : history.canRedo)
-				}
-				onClick={() => void step(action)}
-			>
-				{action === "undo" ? "Undo" : "Redo"}
-			</button>
-		));
+	const commands = capabilities.history
+		? (["undo", "redo"] as const).map((action) => (
+				<button
+					key={action}
+					data-history={action}
+					className="disclosure disabled:opacity-50"
+					type="button"
+					disabled={
+						locked ||
+						!!form ||
+						!accepts ||
+						!!calls.editingCondition ||
+						calls.pending ||
+						!(action === "undo" ? history.canUndo : history.canRedo)
+					}
+					onClick={() => void step(action)}
+				>
+					{action === "undo" ? "Undo" : "Redo"}
+				</button>
+			))
+		: readOnly(capabilities) && (
+				<span className="text-muted text-sm">Read-only workflow</span>
+			);
 	return (
 		<Calls.Provider value={calls}>
 			<CardForm.Provider
@@ -283,7 +281,9 @@ export function WorkflowCanvas({
 					register,
 				}}
 			>
-				{editSlot ? createPortal(commands, editSlot) : commands}
+				{editSlot === undefined
+					? commands
+					: editSlot && createPortal(commands, editSlot)}
 				{tools && <div className="history-tools">{tools}</div>}
 				<div className="flex min-h-0 flex-1 gap-3">
 					<section

@@ -63,9 +63,10 @@ async function show(session: StudioSession) {
 	const guard: { current: (() => boolean) | null } = { current: null };
 	render(
 		<LeaveGuard.Provider value={guard}>
-			<Workflow session={session} showCode />
+			<Workflow session={session} />
 		</LeaveGuard.Provider>,
 	);
+	fireEvent.click(button("Code"));
 	const box = await screen.findByRole("textbox", { name: "Workflow source" });
 	const view = EditorView.findFromDOM(box);
 	if (!view) throw Error("Missing editor");
@@ -372,7 +373,8 @@ it("shows no status where Code cannot be edited", async () => {
 		...read,
 		capabilities: { ...read.capabilities, code: "read" as const },
 	};
-	render(<Workflow session={{ ...session, read: () => readOnly }} showCode />);
+	render(<Workflow session={{ ...session, read: () => readOnly }} />);
+	fireEvent.click(button("Code"));
 	expect(screen.queryByRole("status")).toBeNull();
 	expect(screen.queryByRole("textbox")).toBeNull();
 	expect(within(document.body).getByText(/^Code$/)).toBeTruthy();

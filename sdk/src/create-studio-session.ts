@@ -8,8 +8,21 @@ import {
 } from "./studio-session";
 import { notifySubscribers } from "./subscribers";
 
-/** Add incomplete calls to a backend's session, and one order for undo and redo. */
+/** Add incomplete calls to a backend's session, and one order for undo and redo. A backend
+ * that cannot be presented is closed, because nobody else holds it. */
 export function createStudioSession(core: SessionCore): StudioSession {
+	try {
+		return present(core);
+	} catch (cause) {
+		try {
+			core.close();
+		} catch {
+			// The first failure says more than the one that followed from it.
+		}
+		throw cause;
+	}
+}
+function present(core: SessionCore): StudioSession {
 	const calls = new IncompleteCalls(core);
 	const listeners = new Set<() => void>();
 	let confirmed = core.read();
@@ -113,6 +126,7 @@ export function createStudioSession(core: SessionCore): StudioSession {
 		...(core.consent && { consent: core.consent }),
 		...(core.controls && { controls: core.controls.bind(core) }),
 		...(core.argumentForm && { argumentForm: core.argumentForm.bind(core) }),
+		...(core.files && { files: core.files }),
 		read: () => state,
 		subscribe(listener) {
 			if (closed()) return () => {};
@@ -126,6 +140,11 @@ export function createStudioSession(core: SessionCore): StudioSession {
 		commit: (edit) => core.commit(edit),
 		undo: () => step("undo", () => core.undo()),
 		redo: () => step("redo", () => core.redo()),
+		discard() {
+			// A queued call would run once no draft holds it back.
+			calls.clear();
+			core.source?.discard();
+		},
 		close() {
 			if (closed()) return;
 			stopWaiting();

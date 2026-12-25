@@ -54,21 +54,21 @@ required.
 ## Try it
 
 Choose a project from **File**. The header also holds **Edit** for Undo
-and Redo and the theme selector. **Filtered bike trips** also shows its
-evaluation status there.
+and Redo and the theme selector. If a card edit or Code is unfinished,
+Studio asks before it opens another project.
 
 | Project                 | What it shows                                                                                                                 |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | **Bike trips**          | A read-only snapshot of 855 trips across four fictional stations. Fold cards, open Code and Logs.                             |
 | **Filtered bike trips** | The same data with a threshold, a filter and a total of 596, editable in the graph and in Code. Runs DuckDB-Wasm in a worker. |
-| **Structured graph**    | A graph with tables, filters and joins and no code or execution.                                                              |
+| **Structured graph**    | A graph with tables, filters and joins and no code or execution. The Inspector shows a card's type and inputs.                |
 | **Enso tables**         | A disposable project on a local Enso engine. Appears only when the engine is configured.                                      |
 | **Blank Enso project**  | The same with no cards to start. Appears only when editing is enabled on the local server.                                    |
 
 A first tour of **Filtered bike trips**:
 
-1. Change `minimum = 200` to `minimum = 160` in **Code**. The filtered
-   total changes from 596 to 757.
+1. Open **Code** below the canvas and change `minimum = 200` to
+   `minimum = 160`. The filtered total changes from 596 to 757.
 2. Choose the **+** below a table to browse compatible components. Search
    by name or alias, such as `total`.
 3. Drag an output **+** onto a highlighted input to connect it, then
@@ -105,6 +105,7 @@ security model, session limits and cleanup.
 | [src/features/workflow](src/features/workflow)     | Canvas, cards, wires, component browser, argument widgets, Code and Inspector.          |
 | [src/components](src/components), [src/ui](src/ui) | Shared views and Base UI controls. [styles.css](src/styles.css) holds the theme tokens. |
 | [src/bike-\*.ts](src/bike-session.ts)              | The Bike adapter. Source grammar, edit planner, DuckDB queries and project files.       |
+| [src/studio-providers.ts](src/studio-providers.ts) | The entries of the File menu. Each one opens a session.                                 |
 | [src/projects.ts](src/projects.ts)                 | Browser client for a remote engine.                                                     |
 | [server/enso](server/enso)                         | Enso adapter. Runs inside the Vite development and preview servers.                     |
 | [src/routes](src/routes)                           | TanStack file routes. Commit `src/routeTree.gen.ts` with route changes.                 |

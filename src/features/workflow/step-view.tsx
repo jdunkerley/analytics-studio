@@ -14,6 +14,7 @@ import { CardArguments } from "./arguments";
 import { Calls } from "./calls";
 import { CardForm } from "./card-form";
 import { CardMenu } from "./card-menu";
+import { inputText } from "./cards";
 import { Ports } from "./graph";
 import { type CardEdits, insertion } from "./graph-edit";
 import { Outputs } from "./outputs";
@@ -191,13 +192,7 @@ export function StepView({
 							p.binding.kind === "connection"
 								? p.binding.source.nodeId
 								: undefined;
-						const value = source
-							? nodes.find((n) => n.id === source)?.name
-							: p.binding.kind === "literal"
-								? String(p.binding.value)
-								: p.binding.kind === "missing"
-									? "Missing"
-									: "Unbound";
+						const value = inputText(p, nodes);
 						const target = { nodeId: node.id, portId: p.id };
 
 						return (

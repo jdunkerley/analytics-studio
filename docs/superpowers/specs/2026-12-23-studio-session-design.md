@@ -246,8 +246,11 @@ export interface SessionCore {
 export interface StudioSession extends SessionCore {
 	read(): StudioState;
 	readonly calls: CallActions;
+	/** Give up all work that is not confirmed. For a user who agreed to it on leaving. */
+	discard(): void;
 }
 
+/** Closes a core that it cannot present, and throws. */
 export function createStudioSession(core: SessionCore): StudioSession;
 ```
 
@@ -643,6 +646,7 @@ result for each is below. Everything not listed stays as it is.
 | 11  | Changed name and expression text commits on Enter and on blur on Bike and Structured. Enso needs Enter.   | Commit on Enter and on blur.                                                                                                                       |
 | 12  | Names and expressions dim whenever they cannot be edited. Bike shows most of them as plain text.          | Full strength while the canvas accepts no edits. They dim only while another field is open.                                                        |
 | 13  | Switching window or tab commits an open field: arguments on all, names on Bike and Structured.            | Commit nothing. The field stays open and commits on Enter or when it is left in Studio.                                                            |
+| 14  | Bike starts with Code open. Every other project starts with it closed.                                    | Start with Code closed. **Awaiting the owner. Built in slice 10 as a commit of its own, which can be dropped.**                                    |
 
 Row 11 in detail:
 
@@ -680,7 +684,7 @@ Slice 6 also changed what the user sees in ways that this table does not list. I
 server can see asks the user to reopen the project, an unknown outcome says that the change
 may have been saved, a refused name or expression no longer calls the user back, and card
 controls are disabled in more states. Bike also switches to another project from a refused
-name without asking. [Slice 10](#10-one-host) describes that and decides whether it should.
+name without asking, until [slice 10](#10-one-host).
 
 Slice 7 also changed what the user sees beyond rows 1 and 5. Its
 [decisions](#7-pickers-and-wires) give the reasons.
@@ -765,6 +769,30 @@ some of them are new to one. It changed more than the table lists. The
 - A step whose picker was forced shut does not take the focus from where the user went.
 - An input of Structured has no **+** once the document has used up its node IDs or revisions.
 
+Slice 10 delivered row 9. It also built one question for leaving any project, which the reviews
+of slices 6 to 9 had left to it. The [decisions](#10-one-host) give the reasons.
+
+- Leaving asks once on every project if a card edit or Code is unfinished: a refused name or
+  value, an open field, an open condition, text that was not submitted, an incomplete call or a
+  Code draft. Before, Bike asked only about its cards and Structured did not ask about a name or an
+  expression.
+- Agreeing discards that work. On Bike, unfinished cards, a refused name and a Code draft used to
+  be there on return.
+- If both a card and Code are unfinished, the question names both. Before, it named only the card.
+- Agreeing also drops calls that Redo could still return, such as one that was undone before. The
+  question names only what is unfinished. **Awaiting the owner.**
+- Bike cannot be left while Code is being evaluated, or while the edit of a name or an expression
+  runs, as on Enso. That takes some milliseconds.
+- On Bike the browser also warns before a reload about Code that has not run yet, as while text is
+  being composed. It already warned about Code that was refused and about an open field.
+- After agreeing on Bike, folded cards are open again on return.
+- Structured keeps what the user had revealed or opened on its cards when they switch away and
+  back, as Bike does. Redo can then also bring back a call that was undone before leaving.
+- On Bike, Code is closed at the start and after another project has replaced it (row 14, awaiting
+  the owner). It then stays as the user leaves it.
+- After a file has replaced a Structured graph, the focus goes to **File** if nothing else has it.
+  Before, it went to **Add source**.
+
 ## Reused components
 
 `Shell`, File and Edit menus, `Workflow`, `WorkflowCanvas`, `Graph` and
@@ -834,7 +862,10 @@ interactions against each project, opened through the normal File menu.
 12. Insert on a wire, and bypass.
 13. Break Code, see stale results, restore with Escape.
 14. Open the Inspector on a card.
-15. Switch project with unsaved work: cancel, then accept.
+15. Leave a Code draft, a refused name and a refused value: cancel, then accept. Return and
+    see that nothing is left of it.
+16. Switch project and back. The undo history stays with its project, and a read-only
+    project offers none. On Enso the project has closed.
 
 A project skips an interaction only when its capability is absent or its
 components cannot represent it. Each skip is listed in the suite with a
@@ -1094,14 +1125,8 @@ Depends on 3. Adds the CI build and the suite before the canvas changes.
 
 Skips and known differences are lists at the top of `e2e/session.spec.ts`. The
 suite checks today's behaviour of each listed difference and that the approved
-one does not hold yet, so the slice that changes it has to remove the entry. The table
-lists what is left after slice 9.
-
-| Interaction | Project    | Difference today                          | Row | Slice |
-| ----------- | ---------- | ----------------------------------------- | --- | ----- |
-| 14          | Structured | There is no Inspector                     | 9   | 10    |
-| 15          | Bike       | A refused name is left without a question | –   | 10    |
-| 15          | Structured | A refused name is left without a question | –   | 10    |
+one does not hold yet, so the slice that changes it has to remove the entry. Slice 10
+removed the last three, so the list is empty.
 
 What today's UI showed that the list of interactions did not say:
 
@@ -1110,13 +1135,9 @@ What today's UI showed that the list of interactions did not say:
 - No interaction covered row 10. Slice 9 added that check to interaction 13. It composes
   text through the browser, so it needs Chromium. Slice 6 added the expression half of row
   11 to interaction 9.
-- Interaction 15 leaves a rejected value on a card, because that asks before
-  switching on every project. Other unsaved work does not. Structured switches at
-  once from a refused name and loses the text. Bike also switches at once, since slice 6,
-  but keeps the field with its text for the user's return. A broken Code draft on Bike
-  does not ask either, but it survives, because Bike stays loaded behind the other project,
-  and `e2e/filter.spec.ts` expects that. Slice 10 must decide what "one guard" in
-  [Failure handling](#failure-handling) changes for that draft.
+- Interaction 15 left only a rejected value on a card, because that asked before
+  switching on every project. Other unsaved work did not. [Slice 10](#10-one-host) made it
+  ask about all of it.
 - On Enso the picker opens before its components arrive, and then moves the focus
   to search. An Enter meant for **Connect to an input…** could add a component
   instead. Slice 7 keeps the focus where the user has it.
@@ -1321,17 +1342,17 @@ Decisions made in this slice:
   may just have agreed to discard the queued call. A canvas that stays, or a new one on the
   same session, runs what is queued. Hosts close their sessions in layout effect cleanup,
   so that none stays open after its canvas has gone.
-  Bike is the exception, as before this work. It stays loaded behind another project, so
-  its incomplete or refused cards are still there on return, although the user agreed to
-  discard them. Its discovery answers at once, so in practice it has no queued call to run.
+  Bike was the exception until [slice 10](#10-one-host). It stays loaded behind another
+  project, so its incomplete or refused cards were still there on return, although the user had
+  agreed to discard them.
 - **The focus follows a new card in the commit that draws it.** The canvas compares the
   graph before and after a call that creates something. Waiting for the promise of
   `calls.start` is too late, because the user's next key can arrive first. That promise only
   moves the focus to a call that waits for input, and never to one that was refused.
   [Slice 7](#7-pickers-and-wires) changed the last part.
 - **Incomplete calls on Structured end when another project is opened**, after the question
-  that asks about them. The session closes with them. Undo history belongs to the graph and
-  stays.
+  that asks about them. The session closed with them until slice 10, which keeps the session
+  and discards the calls. Undo history belongs to the graph and stays.
 
 What the hosts still pass beside the session, and which slice removes it:
 
@@ -1647,8 +1668,8 @@ Decisions made in this slice:
   the results in the steps. No project in the app relies on that.
 - **Bike still opens with Code shown and Enso without it.** The host says so with `showCode`,
   which no capability implies. See the open question below.
-- **Leaving with a draft still depends on the host.** A project that stays loaded behind another one
-  keeps its draft and its open field, so Bike does not ask. [Slice 10](#10-one-host) decides that.
+- **Leaving with a draft still depended on the host.** A project that stays loaded behind another one
+  kept its draft and its open field, so Bike did not ask. [Slice 10](#10-one-host) changed that.
 - **After a refusal the focus returns to the card**, not to the control that was used, which
   has often gone or was closed on purpose.
 - **A refusal on the canvas is cleared when the history position moves.** A refused edit can move
@@ -1663,8 +1684,9 @@ Decisions made in this slice:
   while it opens still has to release the project at once. A project that opened but cannot be shown
   is released as well, so that **Retry** can open it.
 
-Open question for the owner: should every project start with Code open, or closed? Bike opens it
-and Enso does not, as before this slice.
+Open question for the owner: should every project start with Code open, or closed? Bike opened it
+and Enso did not, as before this slice. [Slice 10](#10-one-host) builds closed, as row 14, and still
+waits for the answer.
 
 Limits:
 
@@ -1721,14 +1743,113 @@ Depends on 8 and 9. Every File entry is a provider that opens a session.
 - [ ] Leaving a refused name asks on every project, and cancelling keeps the text.
 - [ ] Agreeing to discard card edits discards them on Bike too.
 
-Slice 6 ended the focus trap on Bike (#95). Until then each blur submitted a refused name
-again, and the refusal closed the File menu before a click on it could land. Now every
-entry can be reached, so Bike switches at once without asking. Its field is still open
-with the text when the user returns. Whether to ask is decided here.
+An entry of the File menu is a `StudioProvider` in `src/studio-providers.ts`. It has a label, a
+note for the header, an `open(signal)` that resolves with a `StudioSession`, and `stays` if the
+project remains loaded behind another one. `Shell` lists the providers and `Workspace` shows the
+chosen one. Neither knows which project that is. `Workflow` takes a session and nothing about how
+the project opens or whether it stays.
 
-The focus check in `step-edit.tsx` relies on the menu heading taking the focus when it is
-clicked. Safari may not do that, and then a refusal could still close the menu there. This
-has not been tested.
+Decisions made in this slice:
+
+- **One question before leaving, on every project.** It asks about everything that is not confirmed:
+  an open field, a refused or unsubmitted value, an open condition, an incomplete call and a Code
+  draft. Rejected: leaving Bike without a question, because its work was still there. The user could
+  not see it, no other project behaves that way, and a hidden draft blocks every edit on return.
+- **Agreeing discards.** `StudioSession.discard()` drops the draft and the calls, and the canvas
+  starts anew, because text in a field exists only there. Calls that Redo could return go as well,
+  since a discarded edit must not come back. Whether they should is a question for the owner,
+  because the user is not told. Calls go before the draft, or a queued one would run
+  as soon as the draft no longer holds it back. A call that is already running goes on, and comes
+  back with its reason if it is refused. Studio never gets there, because it does not leave while
+  something runs. Rejected: closing the session and opening another,
+  which on Bike starts DuckDB again and loses the undo history that has to stay.
+- **Nobody leaves while something runs**, without a question, as before. This now includes Code on
+  Bike, so that a project that is hidden never changes.
+- **A question names what would be lost.** If a card and Code are both unfinished it names both,
+  because agreeing discards both.
+- **A hidden project has no place in the menus.** The host gives it no `EditSlot`, `FileSlot` or
+  `LeaveGuard`, which replaces `active`. It stays mounted, so folded cards, an open Inspector and
+  Code are as the user left them. Rejected: unmounting it, which loses those.
+- **"Read-only workflow" comes from the session.** The canvas says so in **Edit** if the capabilities
+  allow no edit at all. "Read-only" and "Temporary project" in the header are the provider's note,
+  because the header shows them before the project is open.
+- **The host restores saved work through `SessionFiles`.** `openProject` reads `storageKey`, prepares
+  the text and opens it. Text that cannot be read, or that lacks its data, is kept and explained, as
+  before. The explanation offers a new project only if `files` can create one. `ProjectBar` shows
+  nothing for a session without `files`. Replacing a project starts its view anew, so the Inspector
+  closes, as before.
+- **The Bike adapter supplies `files`** in `src/bike-files.ts`, and `openBikeSession` returns a
+  `StudioSession`. `WorkflowSession` no longer has files, so no engine reaches the app.
+  It takes the session's core and writes the Code that the core has confirmed. It first read the
+  engine's snapshot, which can hold Code that was evaluated and still waits for an answer about
+  reused names. A save that waited for the browser's lock could then have written that Code. The
+  review of the pull request found it. It refuses to write a project that has no Code.
+- **A core that cannot be presented is closed by `createStudioSession`.** Each host used to do this
+  itself. The message "Could not open this project for editing." is gone, because only a Bike engine
+  without graph editing led to it and none can reach the host.
+- **Structured passes its own file controls as `controls` of its provider**, until slice 11. They
+  replace `ProjectBar` and get the same props.
+- **A project that opens at once is drawn before the browser paints**, so no frame says that it is
+  opening. An end-to-end test watches the frames.
+- **The Inspector shows every input of a card without an expression**, also a value that the card
+  shows as an argument. Code and Logs are left out for a project that has no Code and runs nothing.
+- **The Code status is unchanged.** It takes any diagnostic on a conflict to mean that Escape cannot
+  clear it. A document could only move under a draft in a hidden project, and leaving discards the
+  draft. Revisit it if that changes.
+
+Limits:
+
+- The focus check in `step-edit.tsx` relies on the menu heading taking the focus when it is clicked.
+  Safari may not do that, and then a refusal could still close the menu there. This has not been
+  tested, because Playwright's WebKit was not installed where this slice was built.
+- Structured never shows a stale result, because it has no results and applies every edit at once.
+- Choosing another project while something runs gives no feedback. The File menu closes and nothing
+  else happens. A short status message is a follow-up for slice 11.
+- If the DuckDB worker crashes during an edit on Bike, the edit never ends, because DuckDB drops the
+  requests that it was working on. The project then stays busy and cannot be left, so only a reload
+  helps. Before, it could be left if the edit was of a name or an expression.
+
+What the hosts still pass beside the session, and which slice removes it:
+
+- `controls` on a provider, with `unsaved` and `onLoading`, and `loading` and `onUnsaved` on
+  `Workflow`, for Structured's file controls (11). `locked` on the canvas goes with them.
+- `structured-project.tsx` still holds the graph behind its session, to save and replace it (11).
+- `operations` and `append` on the engine and its adapter, and what [slice
+12](#12-remove-the-legacy-surface) lists (12).
+
+Row 14 also changed tests. `branch`, `connect`, `filter`, `import`, `linked`, `profile` and
+`trace.spec.ts` open Code before they use the editor, and so do `alternate`, `code` and
+`menus.test.tsx`. Their assertions are the same.
+
+Existing tests that changed:
+
+- `e2e/filter.spec.ts` accepts the question about its broken draft and expects the draft to be gone
+  on return. It used to expect the draft and its message.
+- `e2e/profile-adapter.spec.ts` edits through the session that `openBikeSession` returns. Its
+  assertions are the same.
+- `e2e/session.spec.ts`: interaction 14 has no exception for Structured. 15 asks on every project and
+  covers three kinds of work.
+- `workspace.test.tsx` opens projects through providers. The test for a project whose cards cannot be
+  shown now says which layer released it. The one for a Bike engine without graph editing is
+  replaced by a test of `createStudioSession` and one of a DuckDB that does not start.
+- `remote-card.test.tsx` expects an open field to be gone after the user agreed to leave.
+- `structured-project.test.tsx`, `source-editor.test.tsx`, `alternate.test.tsx` and
+  `menus.test.tsx` supply a provider or a session. Their assertions are the same.
+- `studio.test.ts` is gone with `useOpenSession`. `workspace.test.tsx` covers opening once, closing
+  and StrictMode.
+- The Enso double opens a project again with the Code that it saved, as the server does.
+
+Real engine, 25 December 2026, 2026.1.1-dev on Windows, on the final code of this slice. The
+session suite and `e2e/enso.spec.ts` had the editing switch that the owner authorised, except for
+the restricted preview, which needs it unset.
+
+| Command                                                   | Result               |
+| --------------------------------------------------------- | -------------------- |
+| `pnpm exec playwright test e2e/session.spec.ts -g "Enso"` | 14 passed, 2 skipped |
+| `pnpm exec playwright test e2e/enso.spec.ts`              | 6 passed, 1 skipped  |
+| The skipped test, with `STUDIO_ENSO_EDIT` unset           | 1 passed             |
+| `pnpm exec vitest run src/enso-engine.test.ts`            | 1 passed             |
+| `pnpm test:server`                                        | 319 passed, no skips |
 
 ### 11. One project bar
 

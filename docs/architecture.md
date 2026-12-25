@@ -60,10 +60,12 @@ has been met.
 ### Shell
 
 [shell.tsx](../src/features/shell/shell.tsx) renders the header, the File
-and Edit menus and the theme selector. It also chooses the active project
-from a fixed list of examples plus the providers registered in
-[projects.ts](../src/projects.ts). Feature code adds menu items
-through React context slots.
+and Edit menus and the theme selector. File lists the providers from
+[studio-providers.ts](../src/studio-providers.ts), and the shell treats
+them all the same. A provider names its project and opens a session for it.
+Feature code adds menu items through React context slots. A project that is
+hidden behind another one gets no slots, so only the one on show appears in
+the menus.
 
 ### Workflow
 
@@ -71,10 +73,12 @@ One canvas and one card component serve every backend.
 
 | File                                                                    | Responsibility                                              |
 | ----------------------------------------------------------------------- | ----------------------------------------------------------- |
-| [workspace.tsx](../src/features/workflow/workspace.tsx)                 | Opens the active project and mounts its view.               |
-| [studio.ts](../src/features/workflow/studio.ts)                         | Opens, follows and closes a `StudioSession`.                |
-| [workflow.tsx](../src/features/workflow/workflow.tsx)                   | Canvas host, Code and Logs drawer, live status.             |
-| [cards.ts](../src/features/workflow/cards.ts)                           | Joins steps with results and diagnostics for every project. |
+| [workspace.tsx](../src/features/workflow/workspace.tsx)                 | Opens, shows, hides and closes projects.                    |
+| [open-project.ts](../src/features/workflow/open-project.ts)             | Opens a project with the work that the browser saved.       |
+| [project-bar.tsx](../src/features/workflow/project-bar.tsx)             | Saves, exports and replaces a project through its `files`.  |
+| [studio.ts](../src/features/workflow/studio.ts)                         | Follows the state of a `StudioSession`.                     |
+| [workflow.tsx](../src/features/workflow/workflow.tsx)                   | Canvas host, Code and Logs drawer, status, leave question.  |
+| [cards.ts](../src/features/workflow/cards.ts)                           | Joins nodes or steps with their results, for every project. |
 | [inspector.tsx](../src/features/workflow/inspector.tsx)                 | One card in detail, with its last confirmed result.         |
 | [use-code.ts](../src/features/workflow/use-code.ts)                     | Decides when Code is submitted, and what the status says.   |
 | [workflow-canvas.tsx](../src/features/workflow/workflow-canvas.tsx)     | Card list, undo and redo, delete, empty state.              |
@@ -96,6 +100,12 @@ One canvas and one card component serve every backend.
 CSS grid. Secondary sources sit just above their first use. Wires are SVG
 paths measured from the rendered ports. The canvas scrolls and has no pan
 or zoom.
+
+**Leaving a project.** Choosing another project asks once if a card edit or
+Code is unfinished, and agreeing discards it. The rule is the same for
+every project. A project whose provider says that it `stays`, such as Bike
+or Structured, is then hidden and keeps its session and undo history. An
+Enso project closes, because its server opens one at a time.
 
 **Code.** CodeMirror 6 with a small regular-expression tokeniser in
 [syntax.ts](../src/features/workflow/syntax.ts). The Bike example applies
@@ -160,10 +170,13 @@ talks to it over the [Studio HTTP protocol](protocol.md).
 
 ### Add a backend or a screen
 
-A read-only backend implements `WorkflowClient` and is injected in
-[main.tsx](../src/main.tsx) with a fresh query cache. Its optional
-`openSession` method provides a revisioned editing session. A remote
-backend registers a provider in [projects.ts](../src/projects.ts).
+Implement `SessionCore` for the backend and add a provider to
+[studio-providers.ts](../src/studio-providers.ts) whose `open` returns
+`createStudioSession(core)`. The project then appears under **File** and runs
+on the shared canvas. Give the session `files` to make it saveable, and set
+`stays` if it can remain loaded behind another project. The two Bike
+projects come from the `WorkflowClient` that
+[main.tsx](../src/main.tsx) injects.
 
 Add a screen under `src/features` and wire it into `src/routes`. Running
 Vite or building regenerates `src/routeTree.gen.ts`. Commit that file with
@@ -217,21 +230,20 @@ until they are complete.
 | Widgets              | Partial | Boolean, integer, float, string, date, time, datetime, enum choices and connections. Most kinds are only supplied by the Enso adapter with trusted editing on. Bike supplies integer and Structured supplies float. File and array are missing. Values travel as strings.                                   |
 | Expression editor    | Later   | A single-line text field stands in.                                                                                                                                                                                                                                                                         |
 | Visualisations       | Missing | Results are a table or a scalar chosen by a fixed branch. There is no registry.                                                                                                                                                                                                                             |
-| One implementation   | Partial | One canvas, card, widget and set of menus. The Structured example has its own host and file dialog, and no Inspector.                                                                                                                                                                                       |
+| One implementation   | Partial | One host, canvas, card, widget, Inspector and set of menus. The Structured example still has its own file controls.                                                                                                                                                                                         |
 | One look and feel    | Partial | Colour tokens cover light and dark. Controls mix Base UI, native selects, native dialogs and `details` menus.                                                                                                                                                                                               |
 
 ## Known structural gaps
 
 These are the changes that most affect the goals above.
 
-1. **One session interface.** The canvas, Code, results and the Inspector use
-   `StudioSession`. The file controls still use older shapes beside it. The
-   [session spec](superpowers/specs/2026-12-23-studio-session-design.md)
+1. **One session interface.** Every project reaches the interface as a
+   `StudioSession`. The engine behind Bike still has methods that nothing
+   uses. The [session spec](superpowers/specs/2026-12-23-studio-session-design.md)
    lists what is left.
-2. **Structured host.** [structured-project.tsx](../src/features/workflow/structured-project.tsx)
-   mounts the canvas directly with its own File items, confirmation and
-   persistence. It should run through the same host as the other
-   backends.
+2. **Structured files.** [structured-project.tsx](../src/features/workflow/structured-project.tsx)
+   has its own File items, confirmation and persistence. It should use the
+   shared project bar.
 3. **Typed protocol.** The server is untyped JavaScript and the client
    reads responses without validation. The wire format needs a shared
    schema, a version and a structured error.
