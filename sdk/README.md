@@ -49,16 +49,22 @@ function it returns afterwards.
   `pending` set. A failed evaluation returns `restored`, the revision at which
   the same document can be edited again. `source` holds Code as a draft:
   `change` never runs it, `submit` evaluates and commits it, and a `confirm`
-  result lists names that move between steps. Submit again with
-  `confirmRenames` to accept them. Code evaluated directly on the engine
-  appears as a draft that you can submit or discard.
+  result lists names that move between steps. Submit again with that list as
+  `confirmRenames` to accept them. If the draft has another list by then, it asks again.
+  Code evaluated directly on the engine
+  appears as a draft that you can submit or discard. `complete` offers text to add to
+  the end of Code, from the adapter's hook of the same name.
 - `readOnlySession(graphId, snapshot)` presents a copy of an evaluated snapshot. List
   steps in dependency order and pass a fresh graph ID for each session. It
   throws if a wire refers to a missing or later step.
 
-The canvas reads cards, menus, pickers, wires, history and lost connections from a session.
-Code still uses the older interfaces described below while it moves. To
-check an adapter, call `readingContract` and `editingContract` from `@analytics-studio/sdk/session-contract` in its Vitest
+The canvas, Code and the Inspector read everything from a session. For Code, follow
+`state.draft` and not the result of `submit`. A draft can be submitted when its status is
+`editing`, after `submitDelay` milliseconds without typing. A `conflict` cannot be submitted.
+`discard` clears it if the backend has the newer document. Otherwise it stays, with the text
+of the confirmed document and a `diagnostic` that says what to do.
+
+To check an adapter, call `readingContract` and `editingContract` from `@analytics-studio/sdk/session-contract` in its Vitest
 tests. The functions that open a session may be asynchronous. A fixture must
 open with empty history, and the suite closes its session. Set
 `failedEvaluation` to `rejects` if a failed evaluation leaves the document as
@@ -70,7 +76,8 @@ writes wait, `lose` if the reply to a write can be lost, `code` if it has editab
 abandons Code that is already running, and
 `released` if it holds something to release. Rules without
 their hook are reported as skipped. This entry point
-imports Vitest. Lint rejects it in features and routes outside tests.
+imports Vitest. `@analytics-studio/sdk/lenient-backend` is a small in-memory backend that commits
+failed evaluations. Lint rejects both in features and routes outside tests.
 
 # Graph snapshots
 
@@ -230,12 +237,12 @@ session restarts the revision counter. Keep that ID stable within the
 session. Reusing an ID and revision for a different evaluation would let
 a retained batch match the wrong graph. Bike generates a new ID on open.
 
-For applied source workflows, the card and Inspector use the same result
-batch. Match each step ID to a graph node with one output. A missing output,
+The card and Inspector use the same result
+batch on every project. Match each step ID to a graph node with one output. A missing output,
 invalid payload, kind mismatch or mismatched batch shows Result unavailable.
-The same applies when a projecting adapter disables execution. Read-only
-examples, adapters without both graph and results hooks, and Code drafts keep their embedded
-previews. Pending and invalid source edits keep the existing stale indicator.
+The same applies when an adapter disables execution or has no results hook.
+The last confirmed results stay in sight, marked stale, while Code is a draft or an edit runs.
+A step with an entry in `diagnostics` shows that message instead of a result.
 
 A results hook must return an array. Row IDs and column IDs must each be
 unique within a table. A malformed output invalidates the whole batch.
@@ -286,8 +293,9 @@ Supply `graph`, `planGraphEdit`, `components` and `capabilities` together.
 `sourceSession` needs all four to present a `WorkflowSession` to the canvas, and its
 capabilities decide which controls appear.
 `stepGraph` projects steps to a graph. Its `insertable` option marks the inputs that
-a step fits on. Completions in Code still require `operations`. The canvas no longer calls
-`patch`, `planConnection` or `reconnect`, or reads `insert` and `replacements` from a
+a step fits on. `complete` supplies completions in Code, for a selection given as offsets in
+the applied source. The app no longer calls
+`patch`, `planConnection`, `operations` or `reconnect`, or reads `insert` and `replacements` from a
 step. They will be removed.
 
 Use one output per step, matching node and step IDs, and input IDs matching

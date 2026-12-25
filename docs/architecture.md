@@ -62,31 +62,34 @@ has been met.
 [shell.tsx](../src/features/shell/shell.tsx) renders the header, the File
 and Edit menus and the theme selector. It also chooses the active project
 from a fixed list of examples plus the providers registered in
-[projects.ts](../src/projects.ts). Feature code adds menu items and status
+[projects.ts](../src/projects.ts). Feature code adds menu items
 through React context slots.
 
 ### Workflow
 
 One canvas and one card component serve every backend.
 
-| File                                                                    | Responsibility                                                  |
-| ----------------------------------------------------------------------- | --------------------------------------------------------------- |
-| [workspace.tsx](../src/features/workflow/workspace.tsx)                 | Opens the active project and mounts its view.                   |
-| [studio.ts](../src/features/workflow/studio.ts)                         | Opens, follows and closes a `StudioSession`.                    |
-| [workflow.tsx](../src/features/workflow/workflow.tsx)                   | Canvas host, Inspector, Code and Logs drawer, live Code drafts. |
-| [workflow-canvas.tsx](../src/features/workflow/workflow-canvas.tsx)     | Card list, undo and redo, delete, empty state.                  |
-| [graph.tsx](../src/features/workflow/graph.tsx)                         | Layout rules, wire drawing, input ports.                        |
-| [step-view.tsx](../src/features/workflow/step-view.tsx)                 | The card.                                                       |
-| [step-edit.tsx](../src/features/workflow/step-edit.tsx)                 | Names and expressions edited in place.                          |
-| [arguments.tsx](../src/features/workflow/arguments.tsx)                 | Argument widgets shown on a card.                               |
-| [calls.ts](../src/features/workflow/calls.ts)                           | Subscribes the canvas to its incomplete calls in the SDK.       |
-| [outputs.tsx](../src/features/workflow/outputs.tsx)                     | Output ports, drag to connect, connection choices.              |
-| [add-step.tsx](../src/features/workflow/add-step.tsx)                   | Component picker, to add a card or insert one on a wire.        |
-| [card-menu.tsx](../src/features/workflow/card-menu.tsx)                 | The menu of a card: Code, insert, bypass, move and delete.      |
-| [input-menu.tsx](../src/features/workflow/input-menu.tsx)               | The menu of an input port: insert, swap and connect.            |
-| [component-browser.tsx](../src/features/workflow/component-browser.tsx) | Search, categories and favourites.                              |
-| [source-editor.tsx](../src/features/workflow/source-editor.tsx)         | CodeMirror editor.                                              |
-| [data-table.tsx](../src/components/data-table.tsx)                      | Table preview and column profile.                               |
+| File                                                                    | Responsibility                                              |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------- |
+| [workspace.tsx](../src/features/workflow/workspace.tsx)                 | Opens the active project and mounts its view.               |
+| [studio.ts](../src/features/workflow/studio.ts)                         | Opens, follows and closes a `StudioSession`.                |
+| [workflow.tsx](../src/features/workflow/workflow.tsx)                   | Canvas host, Code and Logs drawer, live status.             |
+| [cards.ts](../src/features/workflow/cards.ts)                           | Joins steps with results and diagnostics for every project. |
+| [inspector.tsx](../src/features/workflow/inspector.tsx)                 | One card in detail, with its last confirmed result.         |
+| [use-code.ts](../src/features/workflow/use-code.ts)                     | Decides when Code is submitted, and what the status says.   |
+| [workflow-canvas.tsx](../src/features/workflow/workflow-canvas.tsx)     | Card list, undo and redo, delete, empty state.              |
+| [graph.tsx](../src/features/workflow/graph.tsx)                         | Layout rules, wire drawing, input ports.                    |
+| [step-view.tsx](../src/features/workflow/step-view.tsx)                 | The card.                                                   |
+| [step-edit.tsx](../src/features/workflow/step-edit.tsx)                 | Names and expressions edited in place.                      |
+| [arguments.tsx](../src/features/workflow/arguments.tsx)                 | Argument widgets shown on a card.                           |
+| [calls.ts](../src/features/workflow/calls.ts)                           | Subscribes the canvas to its incomplete calls in the SDK.   |
+| [outputs.tsx](../src/features/workflow/outputs.tsx)                     | Output ports, drag to connect, connection choices.          |
+| [add-step.tsx](../src/features/workflow/add-step.tsx)                   | Component picker, to add a card or insert one on a wire.    |
+| [card-menu.tsx](../src/features/workflow/card-menu.tsx)                 | The menu of a card: Code, insert, bypass, move and delete.  |
+| [input-menu.tsx](../src/features/workflow/input-menu.tsx)               | The menu of an input port: insert, swap and connect.        |
+| [component-browser.tsx](../src/features/workflow/component-browser.tsx) | Search, categories and favourites.                          |
+| [source-editor.tsx](../src/features/workflow/source-editor.tsx)         | CodeMirror editor.                                          |
+| [data-table.tsx](../src/components/data-table.tsx)                      | Table preview and column profile.                           |
 
 **Layout.** Positions are derived from the graph and never stored.
 `streamLayout` in graph.tsx places each main stream top to bottom on a
@@ -99,7 +102,10 @@ or zoom.
 each valid edit as you type. The Enso example shows Code read-only unless
 the development server was started on 127.0.0.1 with
 `STUDIO_ENSO_EDIT=1`. With it, Studio sends a
-debounced draft once the user has enabled live editing.
+debounced draft once the user has enabled live editing. One editor serves
+both. The session says how long to wait after typing, holds the draft and
+offers completions. Text that is still being composed with an input method
+never runs. The drawer always shows the status while Code can be edited.
 
 ### SDK
 
@@ -174,8 +180,8 @@ route changes so a clean checkout can type-check immediately.
    revision.
 4. Subscribers re-read the session. Cards show the previews attached to
    the new revision. Results that belong to an older revision are dropped.
-   Results are marked stale while an edit or history step runs, while a
-   draft is pending or invalid, or when the connection is lost.
+   Results are marked stale, on cards and in the Inspector, while an edit or
+   history step runs, while Code is a draft, or when the connection is lost.
 5. If evaluation fails, the previous document stays in place. The Enso
    adapter restores the previous module, which can run it again.
 
@@ -211,16 +217,15 @@ until they are complete.
 | Widgets              | Partial | Boolean, integer, float, string, date, time, datetime, enum choices and connections. Most kinds are only supplied by the Enso adapter with trusted editing on. Bike supplies integer and Structured supplies float. File and array are missing. Values travel as strings.                                   |
 | Expression editor    | Later   | A single-line text field stands in.                                                                                                                                                                                                                                                                         |
 | Visualisations       | Missing | Results are a table or a scalar chosen by a fixed branch. There is no registry.                                                                                                                                                                                                                             |
-| One implementation   | Partial | One canvas, card, widget and set of menus. The Structured example has its own host and file dialog. Code and results still use shapes beside the session.                                                                                                                                                   |
+| One implementation   | Partial | One canvas, card, widget and set of menus. The Structured example has its own host and file dialog, and no Inspector.                                                                                                                                                                                       |
 | One look and feel    | Partial | Colour tokens cover light and dark. Controls mix Base UI, native selects, native dialogs and `details` menus.                                                                                                                                                                                               |
 
 ## Known structural gaps
 
 These are the changes that most affect the goals above.
 
-1. **One session interface.** Cards, menus, pickers, wires and history use
-   `StudioSession`. Code, results and the file
-   controls still use older shapes beside it. The
+1. **One session interface.** The canvas, Code, results and the Inspector use
+   `StudioSession`. The file controls still use older shapes beside it. The
    [session spec](superpowers/specs/2026-12-23-studio-session-design.md)
    lists what is left.
 2. **Structured host.** [structured-project.tsx](../src/features/workflow/structured-project.tsx)
