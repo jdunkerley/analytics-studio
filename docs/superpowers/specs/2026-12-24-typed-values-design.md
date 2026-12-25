@@ -1820,7 +1820,8 @@ Depends on 4 and 9. The array widget and `multi-select`.
 
 ### 12. Files
 
-Depends on 7. Can run alongside 9 to 11. `argumentFiles`, staging, and the shared file widget.
+Depends on 7. Can run alongside 11. It takes turns with 9 and 10 on `server/enso`. `argumentFiles`, staging, and the
+shared file widget.
 
 - [ ] In a blank Enso project, `Data.read` reads a chosen CSV. Replace, undo, redo and reopen work.
 - [ ] Two files picked for two cards are both kept until their cards are complete.

@@ -443,7 +443,7 @@ interface WireNode {
 		id: string;
 		type: string;
 		/** What to call the type on screen. Left out, Studio shows the last part of `type`.
-		 * Empty, Studio shows no type. */
+		 * Empty, the component picker shows no type. */
 		typeName?: string;
 		shape: "table" | "scalar" | "unknown";
 	}[];
@@ -1301,16 +1301,25 @@ so it is not one of the eight changes.
 - `sessionCards` in `src/features/workflow/cards.ts` builds each card from a step of the `document`. Without a
   `document` it builds them from the graph alone, and passes on neither `results` nor `diagnostics`.
 - `step-view.tsx` draws the result area, and the diagnostic in it, only for a card that has such a step.
-- The Inspector reads the same card. It says "Result unavailable", whatever the session holds.
+- The Inspector reads the same card. On a project that runs steps it says "Result unavailable", whatever the session
+  holds. For such a card without a `label` it also shows the raw `type` of the first output and ignores `typeName`.
+- The same cards drop the `expression` of a node. The card offers the expression field, and the Inspector shows an
+  expression, only for a step of the `document`. An engine without Code that sends `expression`, or offers
+  `setExpression`, would pass conformance and show nothing. No required profile of the Python engine needs it. No slice
+  closes this part; whether one should is for the owner.
+- `immutableGraph` in `sdk/src/session.ts` copies named fields only. It keeps `typeName` on outputs and drops it on
+  inputs, which nothing reads today. Change 2's `shape` has to be added to that copy in slice 1.
 
-No backend on `main` has results without a `document`, so nothing shows this today. The Python engine would. It has no
+No backend on `main` has results without a `document`, so nothing shows this today. The reference project
+"Structured with results" would be the first, in slice 14, and then the Python engine. That engine has no
 Code but must meet the Results [profile](#profiles), and [slice 16](#16-a-second-language-in-studio-and-the-freeze)
 requires it to work with no change under `src/` or `sdk/src/`. The conformance suite would not notice, because it does
 not look at the canvas.
 
 [Slice 1](#1-session-contract-additions) closes the gap, once for every backend. Changes 2 and 3 alter the same code
 there, an in-memory backend is enough to prove it, and every later slice can then rely on it. A project that runs nothing,
-such as Structured, goes on showing no result area.
+such as Structured, goes on showing no result area. It also makes true what `sdk/README.md` says today, that results
+and diagnostics show on every card.
 
 #### The three rule changes that this spec asked for first
 
@@ -1351,8 +1360,9 @@ Change 1 also loosens the contract suite, as explained below the table.
 that was committed. It requires **every** diagnostic to name a node in the graph, and that node to have no result. A
 warning beside a healthy result, or a problem with the whole document, would fail it. It has to apply those checks only to
 errors that name a node, and require at least one of them. Two related checks change in the same way: `affected` counts
-every node with a diagnostic as touched by the failure, and the tests that undo one expect no diagnostics at all afterwards,
-and not those that were there before.
+every node with a diagnostic as touched by the failure, and three tests expect no diagnostics at all, where they should
+expect those that were there before: the two that undo a failure, and the one that submits Code again after a
+superseded run. Slice 1 changes all of these with `expectFailure`.
 
 #### Wording to follow
 
@@ -1367,6 +1377,8 @@ the eight changes above. [Decision 1](#for-active-thought) covers them.
 - **The comment on `SessionCore.commit`** says: "Refuses whatever `preview` refuses, for the same reason, and sends
   nothing." Proposed: "Refuses whatever `preview` refuses, for the same reason, and saves and evaluates
   nothing." See [Preview](#preview).
+
+Slice 7 makes the two wording changes together with its test.
 
 ## Registering engines
 
