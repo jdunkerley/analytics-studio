@@ -876,7 +876,8 @@ test("a project that opens at once shows no frame that says it is opening", asyn
 		new ResizeObserver(() => {
 			seen.frames++;
 			const { textContent } = document.querySelector("main") ?? {};
-			if (textContent?.includes("Opening")) seen.opening = true;
+			if (textContent?.includes("Opening Structured graph…"))
+				seen.opening = true;
 		}).observe(probe);
 		const next = () => {
 			probe.style.width = probe.style.width === "1px" ? "2px" : "1px";

@@ -1962,6 +1962,8 @@ Existing tests that changed:
 - `e2e/structured.spec.ts` opens and exports through the shared dialogs. It expects the shared
   words for a change in another tab, and the focus on **File** after a file has replaced the graph.
   The test for a file that is too large also makes `arrayBuffer` fail, which is what Studio reads.
+  The test for a frame that says "Opening" now looks for the whole message, because the closed
+  dialog of the project bar is on the page too and its text starts with that word.
 - `leaving`, `menus`, `remote-card` and `structured.test.tsx` expect "busy" where they expected
   false. The one test of `onUnsaved` now checks the guard.
 - `project-bar.test.tsx` checked the end of the advice with `/.$/`, which matches anything.
