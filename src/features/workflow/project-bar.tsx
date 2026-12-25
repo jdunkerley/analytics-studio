@@ -66,11 +66,20 @@ function Picker({
 	);
 }
 
-const advice: Record<Unfinished, string> = {
-	running: "A change is still running. Wait for it to finish.",
-	field: "Press Enter or Escape in the open field first.",
-	edit: "Finish or discard the unsaved card edit first.",
-};
+function advice(work: Unfinished) {
+	switch (work.kind) {
+		case "running":
+			return "A change is still running. Wait for it to finish.";
+		case "field":
+			return "Press Enter or Escape in the open field first.";
+		case "edit":
+			return `Finish or discard ${work.what} first.`;
+	}
+}
+/** Name of a downloaded copy of what the browser holds. An exported project has the name
+ * itself, and the user has to tell the two apart to open the right one. */
+const storedName = (fileName: string) =>
+	fileName.replace(/^[^.]*/, (name) => name + "-stored");
 const offline =
 	"Local storage is unavailable. Export your work before reloading. Once storage returns, your next edit is saved if the browser holds no other project.";
 /** Saves the project in the browser, and offers to export or replace it. It shows nothing
@@ -175,7 +184,13 @@ function Bar({
 	/** What the user has to finish first. An export only needs what is confirmed, but it waits
 	 * for a change that runs, and for an open field. */
 	const unfinished =
-		work && !(mode === "save" && work === "edit") ? advice[work] : undefined;
+		work && !(mode === "save" && work.kind === "edit")
+			? advice(work)
+			: undefined;
+	/** A change ran while the dialog was open. The dialog goes on by itself once it has
+	 * finished, and has to say so to a user who cannot see it. */
+	const [waited, setWaited] = useState(false);
+	const running = work?.kind === "running";
 	/** What the browser holds, if it could not be asked before. */
 	const [found, setFound] = useState<string | null>();
 	const [pickerKey, setPickerKey] = useState(recovery?.project ? 1 : 0);
@@ -188,6 +203,9 @@ function Bar({
 			shown.current = pickerKey;
 		}
 	}, [visible, pickerKey]);
+	useLayoutEffect(() => {
+		if (running && pickerKey && dialog.current?.open) setWaited(true);
+	}, [running, pickerKey]);
 	const cancelButton = useRef<HTMLButtonElement>(null);
 	const wasBusy = useRef(false);
 	useLayoutEffect(() => {
@@ -235,11 +253,13 @@ function Bar({
 		setProject(action === "open" ? recovery?.project : undefined);
 		setInput(undefined);
 		setInclude(false);
+		setWaited(false);
 
 		setError("");
 		setBusy(false);
 	}
 	function cancel() {
+		setWaited(false);
 		setProject(undefined);
 		setInput(undefined);
 		setMode("open");
@@ -249,6 +269,7 @@ function Bar({
 	}
 	async function run(action: (id: number) => Promise<void>) {
 		const id = ++operation.current;
+		setWaited(false);
 		setError("");
 		setBusy(true);
 		try {
@@ -265,10 +286,10 @@ function Bar({
 		}
 	}
 	/** Download the project on show, or the text that the browser holds. */
-	function save(what: "project" | "stored") {
+	function save(which: "project" | "stored") {
 		try {
 			const text =
-				what === "stored"
+				which === "stored"
 					? (stored.current ?? found)
 					: files.serialize({ includeData: include });
 			if (typeof text !== "string")
@@ -278,7 +299,8 @@ function Bar({
 				new Blob([text], { type: "application/json" }),
 			);
 			link.href = url;
-			link.download = files.fileName;
+			link.download =
+				which === "stored" ? storedName(files.fileName) : files.fileName;
 			try {
 				link.click();
 			} finally {
@@ -357,14 +379,21 @@ function Bar({
 							? "Export project"
 							: "Open Project"}
 				</h2>
-				{unfinished ? (
-					<p role="status">{unfinished}</p>
-				) : (
+				{/* One element, because a screen reader hears a status change only in a
+				region that was there before. */}
+				{(unfinished || waited) && (
+					<p role="status" className={unfinished ? undefined : "mb-4"}>
+						{unfinished ?? "The change has finished. You can go on."}
+					</p>
+				)}
+				{!unfinished && (
 					<>
 						{typeof found === "string" && (
 							<p className="mb-4">
-								This browser already holds a saved project. Reload to open it.
-								Replacing the project here overwrites it.
+								This browser already holds a saved project. Reload to open it.{" "}
+								{mode === "save"
+									? "An export does not change it. To replace it, open the exported file."
+									: "Replacing the project here overwrites it."}
 							</p>
 						)}
 						{mode === "open" && (

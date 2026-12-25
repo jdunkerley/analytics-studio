@@ -17,9 +17,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from "@/ui/select";
 export const ActiveProvider = createContext<StudioProvider | undefined>(
 	undefined,
 );
-/** What keeps the user from leaving: a change that runs, an open name or expression, or any
- * other edit that is not confirmed. */
-export type Unfinished = "running" | "field" | "edit";
+/** What keeps the user from leaving: a change that runs, an open name or expression, or
+ * other work that is not confirmed. That one says `what` in the words of the question. */
+export type Unfinished =
+	| { readonly kind: "running" | "field" }
+	| { readonly kind: "edit"; readonly what: string };
 interface Leaving {
 	/** Asks the user, if necessary, before another project is shown. Only set while there is
 	 * work that is not finished. False means that the user stays, and "busy" that something
@@ -27,11 +29,11 @@ interface Leaving {
 	current: (() => boolean | "busy") | null;
 	/** Set this before `current`, which tells the subscribers. */
 	work?: Unfinished;
-	subscribe?(listener: () => void): () => void;
+	subscribe(listener: () => void): () => void;
 }
 /** Null for a project that is not on show. */
 export const LeaveGuard = createContext<Leaving | null>(null);
-function createLeaving(): Leaving {
+export function createLeaving(): Leaving {
 	const listeners = new Set<() => void>();
 	let ask: Leaving["current"] = null;
 	return {

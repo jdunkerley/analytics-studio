@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { bikeFiles, type OpenBike } from "@/bike-files";
 import { projectLimit } from "@/import-table";
 import { openStructured } from "@/structured-files";
+import type { StudioProvider } from "@/studio-providers";
 import { button, card, settle, stubDialogs, stubLocks } from "@/test/canvas";
 import { openBike } from "@/test/real-sessions";
 import { entries, renderStudio } from "@/test/studio";
@@ -53,6 +54,7 @@ const cases = [
 		"Bike",
 		{
 			key: "studio.current",
+			copy: "workflow-stored.json",
 			entry: () => entries(() => startBike()).bike,
 			/** A project with a single number of this name. */
 			text: bike,
@@ -65,6 +67,7 @@ const cases = [
 		"Structured",
 		{
 			key: "studio.structured",
+			copy: "workflow-stored.graph.json",
 			entry: () => entries().structured,
 			text: async (name: string) => graph([name]),
 			invalid: /^Invalid graph file\. Your graph is unchanged\.$/,
@@ -101,6 +104,31 @@ async function rename(from: string, to: string) {
 	await act(async () => name.form?.requestSubmit());
 	await settle();
 }
+/** Collect every session that this project opens, also from the browser's storage. */
+function watch(provider: StudioProvider, seen: StudioSession[]) {
+	const open: StudioProvider["open"] = async (signal) => {
+		const session = await provider.open(signal);
+		seen.push(session);
+		const { prepare, ...rest } = files(session);
+		return Object.assign(session, {
+			files: {
+				...rest,
+				prepare(text: string) {
+					const project = prepare(text);
+					return {
+						...project,
+						async open(input?: string) {
+							const next = await project.open(input);
+							seen.push(next);
+							return next;
+						},
+					};
+				},
+			},
+		});
+	};
+	return { ...provider, open };
+}
 const warns = () =>
 	!window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
 /** Text that downloads as a file. */
@@ -122,7 +150,7 @@ function downloads() {
 }
 
 describe.each(cases)("%s files", (_, project) => {
-	const { key, entry, text, invalid, field, refused } = project;
+	const { key, entry, text, invalid, field, refused, copy } = project;
 	const stored = () => localStorage.getItem(key);
 	async function open(...names: string[]) {
 		const [name] = names;
@@ -328,6 +356,46 @@ describe.each(cases)("%s files", (_, project) => {
 		expect(dialog().getByLabelText("Workflow file")).toBeTruthy();
 		expect(screen.queryByLabelText("Name")).toBeNull();
 	});
+	it.each(["Open Project", "Export project"])(
+		"says that a change has finished when %s goes on",
+		async (action) => {
+			localStorage.setItem(key, await text("limit"));
+			const seen: StudioSession[] = [];
+			await renderStudio([watch(entry(), seen)]);
+			await settle();
+			const session = seen.at(-1);
+			if (!session) throw Error("Expected a session.");
+			// No edit takes time on Structured, so this holds one back on every project.
+			const { commit } = session;
+			let finish = () => {};
+			vi.spyOn(session, "commit").mockImplementationOnce(async (edit) => {
+				await new Promise<void>((resolve) => {
+					finish = resolve;
+				});
+				return commit(edit);
+			});
+			await press(action);
+			expect(dialog().queryByRole("status")).toBeNull();
+			act(() => card("limit").focus());
+			fireEvent.keyDown(card("limit"), { key: "Delete" });
+			await settle();
+			const status = dialog().getByRole("status");
+			expect(status.textContent).toBe(
+				"A change is still running. Wait for it to finish.",
+			);
+			await act(async () => finish());
+			await settle();
+			expect(screen.queryByRole("article", { name: "limit" })).toBeNull();
+			// A screen reader hears a region change only if it was there before.
+			expect(dialog().getByRole("status")).toBe(status);
+			expect(status.textContent).toBe(
+				"The change has finished. You can go on.",
+			);
+			await press("Cancel");
+			await press(action);
+			expect(dialog().queryByRole("status")).toBeNull();
+		},
+	);
 	it("exports the confirmed project under its own name", async () => {
 		const { texts, names } = downloads();
 		const { chosen } = await open("limit");
@@ -396,7 +464,7 @@ describe.each(cases)("%s files", (_, project) => {
 			"This browser already holds a saved project. Reload to open it. To keep your changes instead, export them and open that file, which replaces the saved project.",
 		);
 		// The saved project can be kept from every dialog, also before it is replaced.
-		const { texts } = downloads();
+		const { texts, names } = downloads();
 		for (const entry of ["Open Project", "Export project"]) {
 			await press(entry);
 			const { textContent } = screen.getByRole("dialog");
@@ -404,9 +472,21 @@ describe.each(cases)("%s files", (_, project) => {
 				"This browser already holds a saved project. Reload to open it.",
 			);
 			expect(textContent).toContain("Download it as stored.");
+			// An export replaces nothing by itself.
+			const exports = entry === "Export project";
+			expect(textContent?.includes("overwrites it")).toBe(!exports);
+			expect(
+				textContent?.includes(
+					"An export does not change it. To replace it, open the exported file.",
+				),
+			).toBe(exports);
 			await press("Download stored workflow");
 		}
 		expect(await Promise.all(texts)).toEqual([saved, saved]);
+		// The advice is to export and then open that file, so it cannot have the same name.
+		await press("Export project");
+		await press("Download project");
+		expect(names).toEqual([copy, copy, copy.replace("-stored", "")]);
 		await press("Open Project");
 		await pick(await text("other"));
 		expect(

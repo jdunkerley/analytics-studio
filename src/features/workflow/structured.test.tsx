@@ -1,7 +1,11 @@
 import type { SessionCore, StructuredGraph } from "@analytics-studio/sdk";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { ActiveProvider, LeaveGuard } from "@/features/shell/shell";
+import {
+	ActiveProvider,
+	createLeaving,
+	LeaveGuard,
+} from "@/features/shell/shell";
 import { entries, renderStudio } from "@/test/studio";
 import { Workspace } from "./workspace";
 
@@ -51,7 +55,7 @@ function save() {
 /** Open that graph, and the menu of one of its cards. */
 async function openMenu(card: string) {
 	save();
-	const guard: { current: (() => boolean) | null } = { current: null };
+	const guard = createLeaving();
 	render(
 		<LeaveGuard.Provider value={guard}>
 			<ActiveProvider.Provider value={entries().structured}>
