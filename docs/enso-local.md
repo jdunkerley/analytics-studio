@@ -38,6 +38,9 @@ constructors outside the current imports, up to 40 at a time. Use **Show
 more results** for the rest. You can read about these but not add them yet.
 If suggestions change during a search, reopen the picker.
 
+You can type while the components of **Add source** load. Enter chooses one
+once they are there.
+
 Each time you open the picker, Studio reads Enso's latest suggestions for
 the receiver and its parent types within the fixture's imports. Reopen
 the picker to see methods added, changed or removed during the session.

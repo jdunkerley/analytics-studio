@@ -56,8 +56,8 @@ function it returns afterwards.
   steps in dependency order and pass a fresh graph ID for each session. It
   throws if a wire refers to a missing or later step.
 
-The canvas reads cards, history and lost connections from a session. Pickers, wires,
-menus and Code still use the older interfaces described below while they move. To
+The canvas reads cards, menus, pickers, wires, history and lost connections from a session.
+Code still uses the older interfaces described below while it moves. To
 check an adapter, call `readingContract` and `editingContract` from `@analytics-studio/sdk/session-contract` in its Vitest
 tests. The functions that open a session may be asynchronous. A fixture must
 open with empty history, and the suite closes its session. Set
@@ -197,6 +197,14 @@ response. Show unavailable reasons and submit only ready commands using
 the original request revision and graph ID. The backend checks again at
 commit. A move from a connected input previews an atomic swap.
 
+A `sources` query asks the reverse: which outputs can feed an input. An `actions` query
+returns what can be done with a card: bypass, move and delete, each with its command and
+preview. `discoverGraph` answers both with the planner. Pass the session's capabilities as its
+last argument, so that it offers only actions that the project has. One that is unavailable for
+now is refused with its reason. Set `insertable` on an input if an `insert` query for it
+returns components. The canvas then shows a **+** on the wire, or **Insert step** in the menu
+of the input. Inserting sends the descriptor's `defaults` as its values.
+
 Use one `DiscoveryCursor` per interaction for asynchronous queries. Cancel
 outstanding requests with `cancel()` when the menu closes or the document changes. Newer
 queries supersede earlier ones even at the same revision. Results include
@@ -274,20 +282,13 @@ be saved, but edits and history are disabled.
 
 ### Source-backed controls
 
-This bridge migrates existing WorkflowSession controls to graph commands.
-The adapter still determines which controls appear. Supply these hooks
-and the corresponding step metadata for each control you expose.
-
-- Card edits and insert or remove actions require patch.
-- Threshold reconnect also requires reconnect set to true.
-- Wire controls require planConnection.
-- The canvas and output pickers require operations. Return an empty list
-  when there are no components to add.
-
-Supply graph, planGraphEdit and components together to route these controls
-through graph commands. Without all three they use the original methods.
-`stepGraph` projects such steps to a graph, and `sourceSession` presents the
-result to the canvas as a session.
+Supply `graph`, `planGraphEdit`, `components` and `capabilities` together.
+`sourceSession` needs all four to present a `WorkflowSession` to the canvas, and its
+capabilities decide which controls appear.
+`stepGraph` projects steps to a graph. Its `insertable` option marks the inputs that
+a step fits on. Completions in Code still require `operations`. The canvas no longer calls
+`patch`, `planConnection` or `reconnect`, or reads `insert` and `replacements` from a
+step. They will be removed.
 
 Use one output per step, matching node and step IDs, and input IDs matching
 arguments. Match Operation.component.key to the descriptor key within each
@@ -297,14 +298,11 @@ descriptors. The canvas picker combines sources and append operations.
 
 Wire gestures request all targets once and submit the previewed command.
 Reopen a connection menu after a failed evaluation to refresh its previews.
+The menus of a card and an input, and the picker that inserts a step, ask again
+themselves and stay open with the reason.
 Forms capture the applied revision on open. After a failed evaluation the
 submitting form can retry while the original snapshot remains current.
 After a conflict, reopen the control to work against the current graph.
-
-Removal uses graph bypass for the connected primary source. Other
-advertised replacements go through the adapter’s patch hook after the
-revision check. An unchanged create, insert or bypass leaves the
-form open for retry.
 
 ### Additional component search
 

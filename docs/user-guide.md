@@ -31,9 +31,12 @@ on Join. Choose a table for Join. For Filter, enter a number or choose
 a connection with a number. Remove the argument to leave the input unbound.
 A Number starts at zero. Edit its value on the card and press Enter or
 leave the field to commit. Escape restores the previous value.
-Select a port to swap or insert. Choosing Filter or Join inserts it
+Select a port to insert a step on it, swap it or connect it to another output.
+The **+** on a wire and **Insert before** in a card's menu open the same component
+browser. Choosing Filter or Join inserts it
 immediately. Use **+** on the new card to add optional inputs.
-The card menu offers delete and, for filters, move and bypass. Moving a filter reconnects
+Click a card's icon for its menu, which offers bypass, delete and, for filters, move.
+An entry that is not possible says why. Moving a filter reconnects
 all its old consumers to the upstream table before inserting it on one wire.
 
 Edits, undo and redo save automatically in this browser, separately from Bike.
@@ -154,15 +157,17 @@ The first **+** on an unused table continues its column. When a filter
 can be inserted, the **+** on the wire changes just that connection.
 The buttons appear only when compatible operations are available.
 **+ Source** stays in the first row beside the independent inputs.
+While you edit a name or an expression every **+** is disabled. Press Enter or
+Escape in that field first.
 
 In the editable example choose **+ Source**, then **Sum · from stations**.
 The new branch totals 855 alongside the filtered total of 596. Choose
-**Remove** from the busy icon menu and confirm stations as the replacement for every
-consumer. Both sums now show 855. Choose **Insert filter** from either sum’s icon menu
-or the wire’s **+**. Selecting the component immediately filters only that input
+**Bypass** from the busy icon menu. Every consumer now uses stations, and
+both sums show 855. Choose **Insert before** from either sum’s icon menu
+or the wire’s **+**, then **Insert filter**. This immediately filters only that input
 with a threshold of 200. Edit the threshold on the new card.
 Select an existing number in **at_least** to connect it. Cancel leaves history unchanged.
-The source cannot be removed without a compatible replacement.
+Only the filter can be bypassed. The menu says so on other cards.
 
 In Code, put the caret inside a table expression and press **Ctrl+Space**
 to see compatible operations. Enter appends the chosen declaration using

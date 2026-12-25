@@ -81,7 +81,9 @@ One canvas and one card component serve every backend.
 | [arguments.tsx](../src/features/workflow/arguments.tsx)                 | Argument widgets shown on a card.                               |
 | [calls.ts](../src/features/workflow/calls.ts)                           | Subscribes the canvas to its incomplete calls in the SDK.       |
 | [outputs.tsx](../src/features/workflow/outputs.tsx)                     | Output ports, drag to connect, connection choices.              |
-| [add-step.tsx](../src/features/workflow/add-step.tsx)                   | Component picker.                                               |
+| [add-step.tsx](../src/features/workflow/add-step.tsx)                   | Component picker, to add a card or insert one on a wire.        |
+| [card-menu.tsx](../src/features/workflow/card-menu.tsx)                 | The menu of a card: Code, insert, bypass, move and delete.      |
+| [input-menu.tsx](../src/features/workflow/input-menu.tsx)               | The menu of an input port: insert, swap and connect.            |
 | [component-browser.tsx](../src/features/workflow/component-browser.tsx) | Search, categories and favourites.                              |
 | [source-editor.tsx](../src/features/workflow/source-editor.tsx)         | CodeMirror editor.                                              |
 | [data-table.tsx](../src/components/data-table.tsx)                      | Table preview and column profile.                               |
@@ -209,20 +211,20 @@ until they are complete.
 | Widgets              | Partial | Boolean, integer, float, string, date, time, datetime, enum choices and connections. Most kinds are only supplied by the Enso adapter with trusted editing on. Bike supplies integer and Structured supplies float. File and array are missing. Values travel as strings.                                   |
 | Expression editor    | Later   | A single-line text field stands in.                                                                                                                                                                                                                                                                         |
 | Visualisations       | Missing | Results are a table or a scalar chosen by a fixed branch. There is no registry.                                                                                                                                                                                                                             |
-| One implementation   | Partial | One canvas, card and widget. The Structured example has its own host, dialogs and menus. Shared components branch on three session shapes.                                                                                                                                                                  |
+| One implementation   | Partial | One canvas, card, widget and set of menus. The Structured example has its own host and file dialog. Code and results still use shapes beside the session.                                                                                                                                                   |
 | One look and feel    | Partial | Colour tokens cover light and dark. Controls mix Base UI, native selects, native dialogs and `details` menus.                                                                                                                                                                                               |
 
 ## Known structural gaps
 
 These are the changes that most affect the goals above.
 
-1. **One session interface.** Cards, pickers, wires and history use
-   `StudioSession`. Bike's insert and remove menus, Code and the file
+1. **One session interface.** Cards, menus, pickers, wires and history use
+   `StudioSession`. Code, results and the file
    controls still use older shapes beside it. The
    [session spec](superpowers/specs/2026-12-23-studio-session-design.md)
    lists what is left.
 2. **Structured host.** [structured-project.tsx](../src/features/workflow/structured-project.tsx)
-   mounts the canvas directly with its own dialogs, File items and
+   mounts the canvas directly with its own File items, confirmation and
    persistence. It should run through the same host as the other
    backends.
 3. **Typed protocol.** The server is untyped JavaScript and the client
