@@ -47,7 +47,7 @@ test("edit and reopen a structured graph without Code or execution", async ({
 	await click("Connect · join.right");
 	await expect(card("join").getByText("right · table2")).toBeVisible();
 	await expect(p.locator(".canvas:visible path[data-producer]")).toHaveCount(4);
-	await expect(b("Code")).toHaveCount(0);
+	for (const name of ["Code", "Logs"]) await expect(b(name)).toHaveCount(0);
 	await expect(p.getByRole("table")).toHaveCount(0);
 	if (process.env.CAPTURE_WORKFLOW)
 		await p.screenshot({ path: ".playwright/structured.png" });
@@ -857,4 +857,40 @@ test("Escape cancels a rejected Number and blur commits through history", async 
 	await expect(field).toHaveValue("0");
 	await editAction(p, "Redo");
 	await expect(field).toHaveValue("25");
+});
+
+test("a project that opens at once shows no frame that says it is opening", async ({
+	page,
+}) => {
+	await page.goto("/");
+	await expect(page.getByText("855", { exact: true })).toBeVisible();
+	await page.evaluate(() => {
+		const seen = { opening: false, frames: 0 };
+		Object.assign(window, { openingFrames: seen });
+		const probe = document.body.appendChild(document.createElement("div"));
+		probe.style.cssText = "position:fixed;width:1px;height:1px";
+		// It runs after layout and before paint, so it sees what each frame shows.
+		new ResizeObserver(() => {
+			seen.frames++;
+			const { innerText } = document.querySelector("main") ?? {};
+			if (innerText?.includes("Opening")) seen.opening = true;
+		}).observe(probe);
+		const next = () => {
+			probe.style.width = probe.style.width === "1px" ? "2px" : "1px";
+			requestAnimationFrame(next);
+		};
+		next();
+	});
+	await openExample(page, "structured");
+	await expect(page.getByText("Start a workflow")).toBeVisible();
+	const seen = await page.evaluate(
+		() =>
+			(
+				window as unknown as {
+					openingFrames: { opening: boolean; frames: number };
+				}
+			).openingFrames,
+	);
+	expect(seen.frames).toBeGreaterThan(1);
+	expect(seen.opening).toBe(false);
 });

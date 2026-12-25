@@ -56,31 +56,8 @@ const skips: readonly Skip[] = [
 		reason: "Structured has no Code by design.",
 	},
 ];
-const differences: readonly Difference[] = [
-	{
-		id: "offer an Inspector",
-		studio: "Structured",
-		interaction: 14,
-		today: "There is no Inspector.",
-		row: 9,
-		slice: 10,
-	},
-	{
-		id: "ask before leaving a refused name",
-		studio: "Bike",
-		interaction: 15,
-		today:
-			"The project switches at once. The text is still in its field on return.",
-		slice: 10,
-	},
-	{
-		id: "ask before leaving a refused name",
-		studio: "Structured",
-		interaction: 15,
-		today: "The project switches at once and the text is lost.",
-		slice: 10,
-	},
-];
+// Every project now does what the spec approved. An entry here records one that does not.
+const differences: readonly Difference[] = [];
 
 interface Context {
 	readonly desk: Desk;
@@ -734,17 +711,12 @@ const interactions: readonly Interaction[] = [
 	},
 	{
 		title: "open the Inspector on a card",
-		async run({ desk, studio, behaves }) {
+		// Row 9: Structured has one too, which says that the project has no results.
+		async run({ desk, studio }) {
 			await studio.open(desk, "full");
 			const { card, result } = studio.inspect;
-			const toggle = desk.button("Inspector");
-			const available = await behaves("offer an Inspector", {
-				approved: (check) => check(toggle).toBeVisible(),
-				today: (check) => check(toggle).toHaveCount(0),
-			});
-			if (!available) return;
 			await desk.card(card).focus();
-			await toggle.click();
+			await desk.button("Inspector").click();
 			const inspector = desk.page.getByLabel("Inspector", { exact: true });
 			await desk.expect(inspector.getByRole("heading")).toHaveText(card);
 			await desk.expect(inspector).toContainText(result);
@@ -756,62 +728,112 @@ const interactions: readonly Interaction[] = [
 	},
 	{
 		title:
-			"switch project with unsaved work, first cancelling and then accepting",
-		async run({ desk, studio, expect, behaves }) {
+			"ask once before leaving unfinished work, keep it on cancel and discard it on accept",
+		async run({ desk, studio, expect }) {
 			await studio.open(desk, "full");
-			const project = desk.page.locator(".project-name");
+			const { page } = desk;
+			const project = page.locator(".project-name");
 			const opened = await project.innerText();
+			const before = await desk.graph();
 			const { card: renamed, taken } = studio.rename;
-			const name = desk.page.getByLabel("Name", { exact: true });
+			const redo = page.locator('[data-history="redo"]');
+			/** Stay at first, and then go and come back. */
+			async function leave(question: string, kept: () => Promise<void>) {
+				const { length } = desk.asked;
+				desk.accept = false;
+				await desk.file("Bike trips");
+				await expect.poll(() => desk.asked.slice(length)).toEqual([question]);
+				await expect(project).toHaveText(opened);
+				await kept();
+				desk.accept = true;
+				await desk.file("Bike trips");
+				await expect(project).toHaveText("Bike trips");
+				expect(desk.asked.slice(length)).toEqual([question, question]);
+				await expect(desk.card("stations")).toBeVisible();
+				await desk.file(opened);
+				await desk.reopened(renamed);
+				await desk.shows(before);
+				await expect(desk.canvas.getByRole("alert")).toHaveCount(0);
+				await expect(redo).toBeDisabled();
+			}
+			const cardEdit = "Discard the unsaved card edit and switch projects?";
+
+			// Code comes first, while the user has agreed to run it.
+			if (await desk.button("Code").count()) {
+				const editor = page.getByRole("textbox", { name: "Workflow source" });
+				await desk.showCode(true);
+				const source = await editor.innerText();
+				await desk.write("main =");
+				const reason = page.locator(".work-drawer:visible").getByRole("alert");
+				await expect(reason).toBeVisible();
+				await leave(
+					"Discard unsaved changes in Code and switch projects?",
+					async () => {
+						await expect(editor).toHaveText("main =");
+						await expect(reason).toBeVisible();
+					},
+				);
+				await desk.showCode(true);
+				await expect.poll(() => editor.innerText()).toBe(source);
+				await desk.showCode(false);
+			}
+
+			const name = page.getByLabel("Name", { exact: true });
 			await desk.button(`Rename ${renamed}`).click();
 			await name.fill(taken);
 			await name.press("Enter");
 			await expect(desk.card(renamed).getByRole("alert")).toBeVisible();
-			const before = desk.asked.length;
-			desk.accept = false;
-			await desk.file("Bike trips");
-			await behaves("ask before leaving a refused name", {
-				approved: async (check) => {
-					await check.poll(() => desk.asked.length).toBe(before + 1);
-					await check(project).toHaveText(opened);
-					await check(name).toHaveValue(taken);
-				},
-				today: async (check) => {
-					await check(project).toHaveText("Bike trips");
-					check(desk.asked).toHaveLength(before);
-				},
-			});
-			const left = (await project.innerText()) !== opened;
-			if (left) await desk.file(opened);
-			// Only Bike stays loaded behind another project, with the field still open.
-			if (left && studio.name !== "Bike")
-				await expect(desk.card(renamed)).toBeVisible();
-			else {
-				await expect(name).toHaveValue(taken);
-				await name.press("Escape");
-			}
+			await leave(cardEdit, () => expect(name).toHaveValue(taken));
 			await expect(name).toHaveCount(0);
-			await expect(desk.button(`Rename ${renamed}`)).toBeEnabled();
 
-			const { card, rejected } = studio.argument;
+			const { card, rejected, start } = studio.argument;
 			const field = desk.value(studio);
-			// A value that the project refused stays on the card and is not saved.
 			await field.fill(rejected);
 			await field.press("Enter");
 			await expect(desk.card(card).getByRole("alert")).toBeVisible();
-			const asked = desk.asked.length;
-			desk.accept = false;
-			await desk.file("Bike trips");
-			await expect.poll(() => desk.asked.length).toBe(asked + 1);
-			expect(desk.asked.at(-1)).toContain("Discard the unsaved card edit");
-			await expect(project).toHaveText(opened);
-			await expect(field).toHaveValue(rejected);
-			desk.accept = true;
+			await leave(cardEdit, () => expect(field).toHaveValue(rejected));
+			await expect(field).toHaveValue(start);
+
+			// Nothing is left to ask about.
+			const { length } = desk.asked;
 			await desk.file("Bike trips");
 			await expect(project).toHaveText("Bike trips");
-			expect(desk.asked).toHaveLength(asked + 2);
-			await expect(desk.card("stations")).toBeVisible();
-			await expect(field).toHaveCount(0);
+			expect(desk.asked).toHaveLength(length);
+		},
+	},
+	{
+		title:
+			"keep the undo history of a project that stays loaded, and offer it nowhere else",
+		async run({ desk, studio, expect }) {
+			await studio.open(desk, "full");
+			const { page } = desk;
+			const opened = await page.locator(".project-name").innerText();
+			const before = await desk.graph();
+			const name = page.getByLabel("Name", { exact: true });
+			await desk.button(`Rename ${studio.rename.card}`).click();
+			await name.fill("renamed");
+			await name.press("Enter");
+			await expect(desk.button("Rename renamed")).toBeEnabled();
+			const renamed = await desk.graph();
+			const { length } = desk.asked;
+			await desk.file("Bike trips");
+			expect(desk.asked).toHaveLength(length);
+			await page.getByLabel("Edit", { exact: true }).click();
+			await expect(
+				page.getByText("Read-only workflow", { exact: true }),
+			).toBeVisible();
+			await expect(page.locator("[data-history]")).toHaveCount(0);
+			await page.keyboard.press("Escape");
+
+			await desk.file(opened);
+			await desk.reopened("renamed");
+			await desk.shows(renamed);
+			const undo = page.locator('[data-history="undo"]');
+			if (!studio.stays) return expect(undo).toBeDisabled();
+			await desk.history("Undo");
+			await desk.shows(before);
+			await desk.history("Redo");
+			await desk.shows(renamed);
 		},
 	},
 ];

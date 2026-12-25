@@ -318,3 +318,37 @@ it("answers a query for live choices with none, and stops when the client leaves
 	await expect(reply).rejects.toThrow(/abort/i);
 	expect((await send("read")).http).toBe(200);
 });
+it("opens each project again with the Code that it saved, like the server", async () => {
+	const server = ensoDouble();
+	onTestFinished(() => server.stop());
+	const key = (n: number) => `00000000-0000-4000-9000-00000000000${n}`;
+	// Each opening has an owner of its own.
+	let owner = 0;
+	async function send(method: string, project: string, body: unknown = {}) {
+		if (method === "open") owner++;
+		const response = await server.fetch("/api/studio/" + method, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				"X-Studio-Session": key(owner),
+				"X-Studio-Project": project,
+			},
+			body: JSON.stringify(body),
+		});
+		return response.json();
+	}
+	const { graph } = await send("open", key(1));
+	const { graphId } = graph;
+	await send("commit", key(1), {
+		graphId,
+		baseRevision: 0,
+		commands: [rename],
+	});
+	await send("close", key(1));
+	const other = await send("open", key(2));
+	expect(other.snapshot.source).toMatch(/^trips = /);
+	await send("close", key(2));
+	const again = await send("open", key(1));
+	expect(again.snapshot.source).toMatch(/^orders = /);
+	expect(again).toMatchObject({ canUndo: false, graph: { revision: 0 } });
+});

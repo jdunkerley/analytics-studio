@@ -11,6 +11,9 @@ export interface Studio {
 	/** Steps that run something, during which older results are stale. Bike restores
 	 * earlier results without running anything. */
 	readonly runs: readonly ("edit" | "history")[];
+	/** It stays loaded behind another project. The Enso server opens one at a time, so its
+	 * project closes. */
+	readonly stays: boolean;
 	open(desk: Desk, workflow: Workflow): Promise<void>;
 	/** Two sources to add. `fill` completes a call that needs a value first. */
 	readonly sources: readonly Component[];
@@ -158,6 +161,12 @@ export class Desk {
 	async file(entry: string) {
 		await this.page.getByLabel("File", { exact: true }).click();
 		await this.button(entry).click();
+	}
+	/** Wait for a project that was left and chosen again. An engine has to start. */
+	async reopened(card: string) {
+		await this.expect(this.button(`Rename ${card}`)).toBeEnabled({
+			timeout: 120000,
+		});
 	}
 	async history(action: "Undo" | "Redo") {
 		await this.page.getByLabel("Edit", { exact: true }).click();
@@ -330,6 +339,7 @@ const bikeWorkflows: Record<Workflow, readonly string[]> = {
 export const bike: Studio = {
 	name: "Bike",
 	runs: ["edit"],
+	stays: true,
 	async open(desk, workflow) {
 		await desk.file("Filtered bike trips");
 		await desk
@@ -410,6 +420,7 @@ const structuredIds = Object.keys(structuredItems);
 export const structured: Studio = {
 	name: "Structured",
 	runs: [],
+	stays: true,
 	async open(desk, workflow) {
 		await desk.file("Structured graph");
 		const items = structuredWorkflows[workflow].map((key) => {
@@ -498,6 +509,7 @@ const ensoSource = (steps: readonly string[]) =>
 export const enso: Studio = {
 	name: "Enso",
 	runs: ["edit", "history"],
+	stays: false,
 	async open(desk, workflow) {
 		await desk.file("Enso tables");
 		await desk

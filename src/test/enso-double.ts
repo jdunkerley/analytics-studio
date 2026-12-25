@@ -11,7 +11,7 @@ import {
 	tablePreview,
 	type WorkflowSnapshot,
 } from "@analytics-studio/sdk";
-// Routing, request limits, ownership, planning, discovery and argument literals are
+// Routing, request limits, ownership, what is saved for a project, planning, discovery and argument literals are
 // the server's own code, and so is the module that Enso tables opens with.
 // Evaluation is simulated, because it needs an Enso engine. The rest of openProject
 // is copied by hand from server/enso/project.mjs and can drift: the busy flag, history
@@ -33,6 +33,8 @@ import { callChoices, wireSources } from "../../server/enso/discovery.mjs";
 import { tripsSource as fixtureSource } from "../../server/enso/fixture.mjs";
 // @ts-expect-error The server is plain JavaScript.
 import { literalCode } from "../../server/enso/literals.mjs";
+// @ts-expect-error The server is plain JavaScript.
+import { temporaryProjects } from "../../server/enso/project.mjs";
 // @ts-expect-error The server is plain JavaScript.
 import { projectRoutes } from "../../server/enso/transport.mjs";
 
@@ -422,6 +424,7 @@ function openProject(
 	initial: string,
 	evaluate: () => Promise<void>,
 	widgets: () => readonly ArgumentControl[],
+	save: (source: string) => void,
 ) {
 	let count = 0;
 	const next = () => "node-" + ++count;
@@ -549,6 +552,7 @@ function openProject(
 	async function apply(source: string, bindings: readonly Binding[]) {
 		await evaluate();
 		state = project(source, bindings, state.graph.revision + 1);
+		save(source);
 	}
 	return {
 		disconnected: false,
@@ -719,21 +723,26 @@ export function ensoDouble({ editable = true, source = opened } = {}) {
 		});
 	let offered: readonly ArgumentControl[] = [];
 	let project: ReturnType<typeof openProject> | undefined;
-	async function start() {
+	async function start(
+		_signal: AbortSignal,
+		saved: string | undefined,
+		save: (source: string) => void,
+	) {
 		project = openProject(
 			editable,
-			source,
+			saved ?? source,
 			async () => {
 				const wait = gate;
 				gate = undefined;
 				await wait;
 			},
 			() => offered,
+			save,
 		);
 		return project;
 	}
 	// The blank project opens with the same sample as the other one.
-	const routes = projectRoutes(start, undefined, editable);
+	const routes = projectRoutes(temporaryProjects(start), undefined, editable);
 	async function fetch(url: string, init: RequestInit) {
 		const method = url.replace("/api/studio/", "");
 		if (init.body instanceof Blob) {
