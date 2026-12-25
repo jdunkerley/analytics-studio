@@ -585,6 +585,29 @@ it("speaks of code and rows in an export only if a project has rows to include",
 	expect(screen.getByRole("dialog").textContent).toMatch(/External rows/);
 	expect(screen.getByRole("checkbox")).toBeTruthy();
 });
+it("takes what it says about rows and tables from the project", async () => {
+	const { bike } = entries(async () => {
+		const session = await startBike();
+		return Object.assign(session, {
+			files: {
+				...files(session),
+				dataNote: "Rows stay behind.",
+				pasteExample: "City\tPeople",
+			},
+		});
+	});
+	await renderStudio([bike]);
+	await press("Export project");
+	const { textContent } = screen.getByRole("dialog");
+	expect(textContent).toContain("Rows stay behind.");
+	expect(textContent).not.toMatch(/External rows|literals and comments/);
+	await press("Cancel");
+	await press("New Project");
+	await press("Paste table");
+	expect(
+		screen.getByLabelText<HTMLTextAreaElement>("Table data").placeholder,
+	).toBe("City\tPeople");
+});
 it("offers a new project only where the files can make one", async () => {
 	const { structured, bike } = entries(() => startBike());
 	const { choose } = await renderStudio([structured, bike]);

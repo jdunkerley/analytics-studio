@@ -454,10 +454,9 @@ function Bar({
 							<div className="my-4 space-y-3">
 								{files.dataLabel && (
 									<>
-										<p className="text-muted">
-											Workflow only keeps code, including literals and comments.
-											External rows must be reconnected.
-										</p>
+										{files.dataNote && (
+											<p className="text-muted">{files.dataNote}</p>
+										)}
 										<label className="flex gap-2 rounded-lg border border-line p-3">
 											<input
 												type="checkbox"
@@ -513,6 +512,7 @@ function Bar({
 								key={`import-${pickerKey}-${inputKey}`}
 								paste={imports.paste}
 								csv={imports.csv}
+								example={files.pasteExample}
 								busy={busy}
 								accept={(preview) =>
 									void run(async (id) => {

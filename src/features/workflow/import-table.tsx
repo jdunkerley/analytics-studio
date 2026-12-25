@@ -42,11 +42,14 @@ function editText(raw: string, next: string, caret: number) {
 export function ImportTable({
 	paste,
 	csv,
+	example,
 	busy,
 	accept,
 }: {
 	paste?: (text: string) => TableImport;
 	csv?: (text: string) => TableImport;
+	/** A table that the project could take, for the empty field. */
+	example?: string;
 	busy: boolean;
 	accept: (preview: TableImport) => void;
 }) {
@@ -132,7 +135,7 @@ export function ImportTable({
 						<>
 							<textarea
 								aria-label="Table data"
-								placeholder={"Station\tTrips\nMarket\t4"}
+								placeholder={example}
 								rows={4}
 								className="w-full rounded border border-line p-2 font-mono text-xs"
 								value={text.replace(/\r\n?/g, "\n")}
