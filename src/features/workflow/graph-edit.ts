@@ -46,3 +46,12 @@ export interface CardEdits {
 	/** Open the menu of an input. */
 	input(target: PortRef, from: HTMLButtonElement): void;
 }
+/** Whether the project offers no way at all to change it. */
+export function readOnly({
+	code,
+	execution: _runs,
+	history: _undoes,
+	...edits
+}: SessionCapabilities) {
+	return code !== "draft" && !Object.values(edits).some(Boolean);
+}

@@ -709,3 +709,8 @@ it("closes a backend that it cannot present, because nobody else could", () => {
 	).toThrow();
 	expect(close).toHaveBeenCalledOnce();
 });
+it("passes on the files of a project that has them", () => {
+	const files = { storageKey: "saved" } as never;
+	expect(open(() => ({ files })).session.files).toBe(files);
+	expect(open().session).not.toHaveProperty("files");
+});

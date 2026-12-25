@@ -20,7 +20,6 @@ import { type GraphBinding, type GraphSnapshot, graphEdges } from "./graph";
 import type {
 	Connection,
 	Operation,
-	ProjectFiles,
 	StepEdit,
 	WorkflowSnapshot,
 } from "./index";
@@ -209,7 +208,6 @@ export interface EvaluationAdapter {
 	capabilities?(snapshot: WorkflowSnapshot): SessionCapabilities;
 	/** Set true only when patch supports reconnect edits. Defaults to disabled. */
 	readonly reconnect?: boolean;
-	readonly files?: ProjectFiles;
 	/** Patch only bound tokens. Throw on invalid input or a name collision. */
 	patch?(source: string, edit: StepEdit): string;
 	/** Adapters may normalize source. The session preserves the submitted text. */
@@ -266,9 +264,6 @@ export class WorkflowSession implements GraphEditor, ObservableEditor {
 			(context) => this.adapter.components?.(this.applied, context) ?? [],
 			this.capabilities,
 		);
-	}
-	get files() {
-		return this.adapter.files;
 	}
 	private applied: WorkflowSnapshot;
 	private past: WorkflowSnapshot[] = [];

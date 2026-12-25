@@ -67,6 +67,11 @@ was refused as `invalid`, because an editor submits every new `editing` draft. A
 also be `rejected` because nothing was sent, as after a lost connection. Then the draft may stay
 `editing`.
 
+A project that can be saved supplies `files`. `serialize()` gives the confirmed project as text
+and `prepare(text)` checks a file before anything is replaced. `storageKey` says where the browser
+keeps it. Every session that `files` opens belongs to the caller, who closes it. A project
+without `files` shows no file controls.
+
 Call `session.discard()` when the user agrees to leave unfinished work behind. It drops the Code
 draft and every call that is not confirmed, also those that `redo` could bring back. Confirmed
 edits and their history stay, so a project can remain open behind another one.

@@ -1,16 +1,22 @@
-import type { ProjectFiles, WorkflowSession } from "@analytics-studio/sdk";
+import {
+	canEdit,
+	type PreparedProject,
+	type SessionFiles,
+	type StudioSession,
+} from "@analytics-studio/sdk";
 import {
 	useContext,
 	useEffect,
 	useLayoutEffect,
 	useRef,
 	useState,
-	useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
-import { EditableExample, FileSlot } from "@/features/shell/shell";
+import { FileSlot, ProjectSlot } from "@/features/shell/shell";
 import { projectLimit } from "@/import-table";
 import { ImportTable } from "./import-table";
+import type { OpenProject, ProjectControls } from "./open-project";
+import { useStudio } from "./studio";
 
 async function read(file: File, limit = projectLimit) {
 	if (file.size > limit)
@@ -49,28 +55,49 @@ function Picker({
 function formOpen() {
 	return !!document.querySelector(".step form");
 }
-export function ProjectBar({
+/** Saves the project in the browser, and offers to export or replace it. It shows nothing
+ * for a project without files. */
+export function ProjectBar({ project, replace }: ProjectControls) {
+	const header = useContext(ProjectSlot);
+	const shown = !!useContext(FileSlot);
+	const { files } = project.session;
+	return (
+		files &&
+		header &&
+		createPortal(
+			<div hidden={!shown}>
+				<Bar
+					key={project.replaced}
+					{...project}
+					files={files}
+					replace={replace}
+				/>
+			</div>,
+			header,
+		)
+	);
+}
+function Bar({
 	recovery,
 	stored,
 	replaced,
 	session,
 	files,
 	replace,
-}: {
-	recovery?: string;
-	stored: { current: string | null };
-	replaced: boolean;
-	session: WorkflowSession;
-	files: ProjectFiles;
-	replace: (next: WorkflowSession) => void;
+}: OpenProject & {
+	files: SessionFiles;
+	replace: (next: StudioSession) => void;
 }) {
-	const state = useSyncExternalStore(session.subscribe, session.read);
+	const state = useStudio(session);
+	const { document: confirmed } = state;
+	const { revision } = state.graph;
+	const blocked = !canEdit(state);
 	const [storageError, setStorageError] = useState("");
 	const menu = useContext(FileSlot);
 	const [mode, setMode] = useState<"save" | "open" | "new">("open");
-	const [project, setProject] = useState<
-		ReturnType<ProjectFiles["prepare"]> | undefined
-	>(() => (recovery ? files.prepare(recovery) : undefined));
+	const [project, setProject] = useState<PreparedProject | undefined>(
+		recovery?.project,
+	);
 	const [input, setInput] = useState<string>();
 	const [include, setInclude] = useState(false);
 
@@ -86,26 +113,22 @@ export function ProjectBar({
 		[],
 	);
 	useLayoutEffect(() => {
-		if (
-			state.status !== "applied" ||
-			(!replaced && !state.revision) ||
-			recovery !== undefined
-		)
-			return;
+		void confirmed;
+		if (blocked || (!replaced && !revision) || recovery) return;
 		const write = Symbol();
 		unsavedWrite.current = write;
 		// Serialize cooperating tabs. Never fall back to an unlocked overwrite.
 		async function persist() {
-			await navigator.locks.request("studio.current", () => {
+			await navigator.locks.request(files.storageKey, () => {
 				if (write !== unsavedWrite.current) return;
-				const text = files.serialize(state.source, false);
-				if (localStorage.getItem("studio.current") !== stored.current) {
+				const text = files.serialize();
+				if (localStorage.getItem(files.storageKey) !== stored.current) {
 					setStorageError(
 						"Project changed in another tab. Export your copy before reloading.",
 					);
 					return;
 				}
-				localStorage.setItem("studio.current", text);
+				localStorage.setItem(files.storageKey, text);
 				stored.current = text;
 				unsavedWrite.current = null;
 				setStorageError("");
@@ -115,12 +138,11 @@ export function ProjectBar({
 			if (write === unsavedWrite.current)
 				setStorageError("Local storage unavailable. Export a copy.");
 		});
-	}, [state, files, replaced, stored, recovery]);
-	const blocked = state.status !== "applied";
+	}, [confirmed, revision, blocked, files, replaced, stored, recovery]);
 	const [editingCard, setEditingCard] = useState(false);
-	const [pickerKey, setPickerKey] = useState(recovery ? 1 : 0);
+	const [pickerKey, setPickerKey] = useState(recovery?.project ? 1 : 0);
 	const [inputKey, setInputKey] = useState(0);
-	const visible = useContext(EditableExample);
+	const visible = !!menu;
 	const shown = useRef(0);
 	useLayoutEffect(() => {
 		if (visible && pickerKey !== shown.current) {
@@ -136,7 +158,7 @@ export function ProjectBar({
 	);
 	useLayoutEffect(() => {
 		function warn(event: BeforeUnloadEvent) {
-			if (storageError || unsavedWrite.current || blocked || formOpen()) {
+			if (storageError || unsavedWrite.current) {
 				event.preventDefault();
 				event.returnValue = true;
 			}
@@ -145,15 +167,13 @@ export function ProjectBar({
 		return () => {
 			window.removeEventListener("beforeunload", warn);
 		};
-	}, [storageError, blocked]);
+	}, [storageError]);
 
 	function show(action: "save" | "open" | "new") {
 		setPickerKey((n) => n + 1);
 		setEditingCard(formOpen());
 		setMode(action);
-		setProject(
-			action === "open" && recovery ? files.prepare(recovery) : undefined,
-		);
+		setProject(action === "open" ? recovery?.project : undefined);
 		setInput(undefined);
 		setInclude(false);
 
@@ -187,17 +207,16 @@ export function ProjectBar({
 	}
 	function save() {
 		try {
-			const text =
-				recovery === undefined
-					? files.serialize(state.source, include)
-					: stored.current;
+			const text = recovery
+				? stored.current
+				: files.serialize({ includeData: include });
 			if (text === null) throw new Error("No local project to download.");
 			const link = document.createElement("a");
 			const url = URL.createObjectURL(
 				new Blob([text], { type: "application/json" }),
 			);
 			link.href = url;
-			link.download = "workflow.json";
+			link.download = files.fileName;
 			try {
 				link.click();
 			} finally {
@@ -219,7 +238,6 @@ export function ProjectBar({
 		<div className="project-bar flex items-center gap-2 text-sm">
 			{storageError && <span role="alert">{storageError}</span>}
 			{menu &&
-				visible &&
 				createPortal(
 					<>
 						{files.create && (
@@ -312,7 +330,7 @@ export function ProjectBar({
 								)}
 							</fieldset>
 						)}
-						{recovery !== undefined && (
+						{recovery && (
 							<div className="my-4 space-y-2">
 								<p>
 									Keep a copy of the stored workflow before replacing it.
@@ -328,21 +346,23 @@ export function ProjectBar({
 								</button>
 							</div>
 						)}
-						{mode === "save" && recovery === undefined && (
+						{mode === "save" && !recovery && (
 							<div className="my-4 space-y-3">
 								<p className="text-muted">
 									Workflow only keeps code, including literals and comments.
 									External rows must be reconnected.
 								</p>
-								<label className="flex gap-2 rounded-lg border border-line p-3">
-									<input
-										type="checkbox"
-										checked={include}
-										disabled={busy}
-										onChange={(e) => setInclude(e.currentTarget.checked)}
-									/>
-									Include data · {files.inputLabel}
-								</label>
+								{files.dataLabel && (
+									<label className="flex gap-2 rounded-lg border border-line p-3">
+										<input
+											type="checkbox"
+											checked={include}
+											disabled={busy}
+											onChange={(e) => setInclude(e.currentTarget.checked)}
+										/>
+										Include data · {files.dataLabel}
+									</label>
+								)}
 								<button
 									type="button"
 									disabled={busy}

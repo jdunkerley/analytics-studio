@@ -122,6 +122,7 @@ function present(core: SessionCore): StudioSession {
 		...(core.consent && { consent: core.consent }),
 		...(core.controls && { controls: core.controls.bind(core) }),
 		...(core.argumentForm && { argumentForm: core.argumentForm.bind(core) }),
+		...(core.files && { files: core.files }),
 		read: () => state,
 		subscribe(listener) {
 			if (closed()) return () => {};

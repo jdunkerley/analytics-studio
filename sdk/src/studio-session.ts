@@ -12,6 +12,7 @@ import type { ArgumentFile, EditPreview, EditResult, GraphEdit } from "./edits";
 import type { GraphSnapshot, PortRef } from "./graph";
 import type { WorkflowSnapshot } from "./index";
 import type { GraphResults } from "./results";
+import type { Row } from "./table";
 
 /** Absent means unsupported, so hide the control. A reason means not now. */
 export type Availability = true | { readonly unavailable: string };
@@ -118,6 +119,42 @@ export interface SessionState {
 	};
 }
 
+/** A table read from text, before anything is replaced. */
+export interface TableImport {
+	readonly columns: readonly { label: string; type: string }[];
+	readonly rows: readonly Row[];
+	readonly note?: string;
+	open(): Promise<StudioSession>;
+}
+/** A project file that was read and found valid. */
+export interface PreparedProject {
+	/** Data that the file leaves out and the user has to supply. */
+	readonly missingInput?: string;
+	csv?(text: string): TableImport;
+	paste?(text: string): TableImport;
+	/** Pass the text of the missing input, if there is one. */
+	open(input?: string): Promise<StudioSession>;
+}
+/** How a project is saved, opened and replaced. Whatever opens a session here hands it over
+ * to the caller, who closes it. */
+export interface SessionFiles {
+	/** Where the browser keeps the project. */
+	readonly storageKey: string;
+	/** Name of an exported file. */
+	readonly fileName: string;
+	/** Describes the data that an export can include. Absent if there is none to choose. */
+	readonly dataLabel?: string;
+	/** The confirmed project as text. */
+	serialize(options?: { readonly includeData?: boolean }): string;
+	/** Validate before replacing anything. Throws if the text is not such a project. */
+	prepare(text: string): PreparedProject;
+	/** Start an empty project. */
+	create?(): Promise<StudioSession>;
+	/** Start a project from a table. */
+	csv?(text: string): TableImport;
+	paste?(text: string): TableImport;
+}
+
 /** What a backend implements. Expected outcomes resolve as results and never throw. */
 export interface SessionCore {
 	/** Returns the same object until something changes. */
@@ -149,6 +186,8 @@ export interface SessionCore {
 	): Promise<ControlResult>;
 	/** Map a nested editor from `controls` to a form. Runs nothing. */
 	argumentForm?: GraphDiscovery["argumentForm"];
+	/** Present when the project can be saved and opened. */
+	readonly files?: SessionFiles;
 	close(): void;
 }
 

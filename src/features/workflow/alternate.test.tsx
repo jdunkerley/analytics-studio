@@ -1,6 +1,9 @@
 import {
 	type ComponentDescriptor,
+	createStudioSession,
 	type EvaluationAdapter,
+	type StudioSession,
+	sourceSession,
 	stepGraph,
 	WorkflowSession,
 	type WorkflowSnapshot,
@@ -14,7 +17,6 @@ import { expect, it, vi } from "vitest";
 import { viewSession } from "@/test/remote-session";
 import { Expression } from "./step-edit";
 import { Workflow } from "./workflow";
-import { type BikeProject, bikeProject } from "./workspace";
 
 function snapshot(source: string): WorkflowSnapshot {
 	const expression = source.slice(6);
@@ -77,7 +79,7 @@ function arrow(
 		evaluate,
 		close: () => {},
 	});
-	return { session, project: bikeProject(session) };
+	return { session, project: present(session) };
 }
 /** For tests of Code alone, whose engine plans no graph edits. */
 const codeOnly: Partial<EvaluationAdapter> = {
@@ -88,8 +90,10 @@ const codeOnly: Partial<EvaluationAdapter> = {
 		throw Error("Code only.");
 	},
 };
-const Live = ({ project }: { project: BikeProject }) => (
-	<Workflow session={project.session} showCode />
+const present = (engine: WorkflowSession) =>
+	createStudioSession(sourceSession(engine));
+const Live = ({ project }: { project: StudioSession }) => (
+	<Workflow session={project} showCode />
 );
 // jsdom has no layout. CodeMirror measures text ranges during animation frames.
 Object.assign(Range.prototype, {
@@ -136,7 +140,7 @@ it("retains CRLF during edits and clears local undo on workflow Undo", async () 
 		evaluate: async (source) => snapshot(source),
 		close: () => {},
 	});
-	render(<Live project={bikeProject(session)} />);
+	render(<Live project={present(session)} />);
 	const view = EditorView.findFromDOM(await screen.findByRole("textbox"));
 	if (!view) throw new Error("Missing editor");
 	for (const insert of ["300", "161"]) {
@@ -290,7 +294,7 @@ it.each(["move only", "old first", "new first"])(
 				}),
 			close: () => {},
 		});
-		render(<Live project={bikeProject(session)} />);
+		render(<Live project={present(session)} />);
 		const view = EditorView.findFromDOM(await screen.findByRole("textbox"));
 		if (!view) throw new Error("Missing editor");
 		await userEvent

@@ -124,36 +124,44 @@ it("guards a disconnected write until it settles, then permits discarding the dr
 			</RemoteStudio>
 		</LeaveGuard.Provider>
 	);
+	/** Whether the user can leave. Agreeing to that discards the draft. */
+	const leave = () => {
+		let left: boolean | undefined;
+		act(() => {
+			left = guard.current?.();
+		});
+		return left;
+	};
 	try {
 		const ui = render(view(false));
 		fireEvent.click(button("Change expression for trips"));
 		const draft = screen.getByLabelText("Expression");
 		fireEvent.change(draft, { target: { value: "table.take 7" } });
-		expect(guard.current?.()).toBe(false);
-		expect(guard.current?.()).toBe(true);
+		expect(leave()).toBe(false);
+		expect(screen.getByLabelText("Expression")).toBe(draft);
+		expect(leave()).toBe(true);
+		expect(screen.queryByLabelText("Expression")).toBeNull();
 		expect(writer.commitGraphEdit).not.toHaveBeenCalled();
 		confirm.mockClear().mockReturnValueOnce(false);
-		fireEvent.keyDown(draft, { key: "Escape" });
 		fireEvent.click(button("Rename trips"));
 		const input = screen.getByLabelText("Name") as HTMLInputElement;
 		fireEvent.change(input, { target: { value: "rides" } });
 		expect(writer.commitGraphEdit).not.toHaveBeenCalled();
-		expect(guard.current?.()).toBe(false);
-		expect(guard.current?.()).toBe(true);
+		expect(leave()).toBe(false);
 		confirm.mockClear().mockReturnValueOnce(false);
 		if (!input.form) throw Error("Missing form");
 		fireEvent.submit(input.form);
 		ui.rerender(view(true));
-		expect(guard.current?.()).toBe(false);
+		expect(leave()).toBe(false);
 		expect(confirm).not.toHaveBeenCalled();
 		fail(Error("Connection lost"));
 		await screen.findByText("Connection lost");
 		fireEvent.blur(input);
 		expect(screen.getByText("Connection lost")).toBeTruthy();
 		expect(writer.commitGraphEdit).toHaveBeenCalledOnce();
-		expect(guard.current?.()).toBe(false);
+		expect(leave()).toBe(false);
 		expect(input.value).toBe("rides");
-		expect(guard.current?.()).toBe(true);
+		expect(leave()).toBe(true);
 		expect(confirm).toHaveBeenCalledWith(
 			expect.stringContaining("unsaved card edit"),
 		);

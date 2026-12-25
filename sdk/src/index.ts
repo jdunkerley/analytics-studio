@@ -33,7 +33,8 @@ export {
 	tablePreview,
 } from "./table";
 
-import type { EvaluationState, WorkflowSession } from "./session";
+import type { EvaluationState } from "./session";
+import type { StudioSession } from "./studio-session";
 
 export {
 	type EvaluationAdapter,
@@ -158,26 +159,6 @@ export interface Operation {
 	/** Append one declaration, validating names and arguments in the adapter. */
 	append(name: string, values: readonly string[]): string;
 }
-export interface TableImport {
-	readonly columns: readonly { label: string; type: string }[];
-	readonly rows: readonly import("./table").Row[];
-	readonly note?: string;
-	open(): Promise<WorkflowSession>;
-}
-export interface ProjectFiles {
-	csv?(text: string): TableImport;
-	paste?(text: string): TableImport;
-	create?(): Promise<WorkflowSession>;
-	readonly inputLabel: string;
-	serialize(source: string, includeData: boolean): string;
-	/** Validate before replacing anything. Only explicitly selected input text is supplied. */
-	prepare(text: string): {
-		readonly missingInput?: string;
-		csv?(text: string): TableImport;
-		paste?(text: string): TableImport;
-		open(input?: string): Promise<WorkflowSession>;
-	};
-}
 
 export interface WorkflowSnapshot {
 	readonly steps: readonly Step[];
@@ -188,5 +169,6 @@ export interface WorkflowSnapshot {
 /** A minimal read boundary. Implementations own transport and source syntax. */
 export interface WorkflowClient {
 	readWorkflow(): Promise<WorkflowSnapshot>;
-	openSession?(): Promise<WorkflowSession>;
+	/** Open the project that can be edited. */
+	openSession?(): Promise<StudioSession>;
 }

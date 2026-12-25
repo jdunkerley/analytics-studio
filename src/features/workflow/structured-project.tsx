@@ -1,6 +1,7 @@
 import {
-	type GraphNode,
+	createStudioSession,
 	StructuredGraph,
+	type StudioSession,
 	structuredSession,
 } from "@analytics-studio/sdk";
 import {
@@ -9,86 +10,78 @@ import {
 	useLayoutEffect,
 	useRef,
 	useState,
-	useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
-import { FileSlot, LeaveGuard } from "@/features/shell/shell";
+import { FileSlot } from "@/features/shell/shell";
 import { projectLimit } from "@/import-table";
-import { useOpenSession } from "./studio";
+import type { ProjectControls } from "./open-project";
 import { nothingFocused } from "./window-focus";
-import { WorkflowCanvas } from "./workflow-canvas";
 
 /** A graph from a file that the user has not confirmed yet. */
 interface Replacement {
 	readonly next: StructuredGraph;
 	readonly baseline?: string | null;
 }
+interface Restored {
+	readonly graph: StructuredGraph;
+	/** What the browser held. Undefined if it could not be asked. */
+	readonly text?: string | null;
+	readonly failed: boolean;
+}
 const storageKey = "studio.structured";
-function restore() {
+function restore(): Restored {
+	const create = () =>
+		StructuredGraph.create(
+			crypto.getRandomValues(new Uint32Array(4)).join("-"),
+		);
 	let text: string | null | undefined;
 	try {
 		text = localStorage.getItem(storageKey);
-		return {
-			text,
-			failed: false,
-			editor:
-				text === null
-					? StructuredGraph.create(
-							crypto.getRandomValues(new Uint32Array(4)).join("-"),
-						)
-					: StructuredGraph.open(text),
-		};
+		const graph = text === null ? create() : StructuredGraph.open(text);
+		return { text, failed: false, graph };
 	} catch {
-		return {
-			text,
-			failed: true,
-			editor: StructuredGraph.create(
-				crypto.getRandomValues(new Uint32Array(4)).join("-"),
-			),
-		};
+		return { text, failed: true, graph: create() };
 	}
 }
-const button = "disclosure disabled:opacity-50";
-function label(node: GraphNode) {
-	if (node.inputs.some((p) => p.id === "right")) return "Join";
-	if (node.inputs.some((p) => p.id === "minimum")) return "Filter";
-	return node.outputs[0]?.type === "number" ? "Number" : "Table";
+// The controls below save and replace the graph itself. Slice 11 gives them `session.files`.
+const restored = new WeakMap<StudioSession, Restored>();
+function present(project: Restored) {
+	const session = createStudioSession(structuredSession(project.graph));
+	restored.set(session, project);
+	return session;
 }
-function inlineArgument(node: GraphNode, id: string) {
-	return node.parameters?.arguments.some((a) => a.label === id);
-}
-export function StructuredProject({ active }: { active: boolean }) {
-	const menuSlot = useContext(FileSlot);
+/** Open the graph that this browser saved, or an empty one. */
+export const openStructured = async () => present(restore());
 
-	const [initial] = useState(restore);
+const button = "disclosure disabled:opacity-50";
+/** Saves a Structured graph in the browser, and offers to export or replace it. */
+export function StructuredFiles({
+	project: { session },
+	replace,
+	unsaved,
+	onLoading,
+}: ProjectControls) {
+	const menuSlot = useContext(FileSlot);
+	const project = restored.get(session);
+	if (!project) throw Error("Expected a Structured project.");
+	const { graph } = project;
+	const [initial] = useState(project);
 	const stored = useRef(initial.text);
 	// A confirmed import can seed a recovery attempt, but only a successful
 	// write establishes the saved baseline for subsequent imports.
 	const recovery = useRef<string | null | undefined>(undefined);
 	const latestWrite = useRef(0);
-	const unsaved = useRef(false);
-	const [callStatus, onCalls] = useState<"idle" | "draft" | "pending">("idle");
-	const guard = useContext(LeaveGuard);
-	useLayoutEffect(() => {
-		if (!active || !guard || callStatus === "idle") return;
-		guard.current = () =>
-			callStatus !== "pending" &&
-			window.confirm("Discard the unsaved card edit and switch projects?");
-		return () => {
-			guard.current = null;
-		};
-	}, [active, guard, callStatus]);
-	const [cardForm, register] = useState<HTMLFormElement | null>(null);
+	const unwritten = useRef(false);
 	useLayoutEffect(() => {
 		function protect(event: BeforeUnloadEvent) {
-			if (unsaved.current || cardForm || callStatus !== "idle") {
+			if (unwritten.current) {
 				event.preventDefault();
 				event.returnValue = true;
 			}
 		}
 		window.addEventListener("beforeunload", protect);
 		return () => window.removeEventListener("beforeunload", protect);
-	}, [cardForm, callStatus]);
+	}, []);
 	const [warning, warn] = useState(
 		initial.text === undefined
 			? "Local storage is unavailable. Export your work before reloading. Once storage returns, open a project to resume saving."
@@ -96,30 +89,23 @@ export function StructuredProject({ active }: { active: boolean }) {
 				? "Could not restore the local graph. Changes are unsaved. Open a valid project and confirm replacement to resume saving."
 				: "",
 	);
-	const [editor, replace] = useState(initial.editor);
-
-	const trigger = useRef<HTMLButtonElement>(null);
-	const graph = useSyncExternalStore(editor.subscribe, editor.readGraph);
-	// Undo history belongs to the graph. Calls that were left incomplete do not outlive a
-	// switch to another project, because the user was asked about them.
-	const session = useOpenSession(
-		active ? editor : undefined,
-		structuredSession,
-	);
 	const saveChange = useEffectEvent(() => changed());
-	useLayoutEffect(() => editor.subscribe(() => saveChange()), [editor]);
+	useLayoutEffect(() => graph.subscribe(() => saveChange()), [graph]);
 	const [replacement, offer] = useState<Replacement>();
 	const [error, report] = useState("");
 	const dialog = useRef<HTMLDialogElement>(null);
-
 	const cancelButton = useRef<HTMLButtonElement>(null);
 	const file = useRef<HTMLInputElement>(null);
-	const [loading, load] = useState(false);
+	const [loading, setLoading] = useState(false);
+	function load(loading: boolean) {
+		setLoading(loading);
+		onLoading(loading);
+	}
 	useLayoutEffect(() => {
-		if (!active) {
+		// Another project covers this one.
+		if (!menuSlot) {
 			report("");
 			offer(undefined);
-
 			return;
 		}
 		if (replacement) {
@@ -128,36 +114,16 @@ export function StructuredProject({ active }: { active: boolean }) {
 		} else if (dialog.current?.open) {
 			dialog.current.close();
 			// The file was chosen from a menu that has closed since.
-			if (nothingFocused()) trigger.current?.focus();
+			if (nothingFocused())
+				menuSlot.closest("details")?.querySelector("summary")?.focus();
 		}
-	}, [active, replacement]);
+	}, [menuSlot, replacement]);
 
-	if (!active) return null;
-	const { nodes } = graph;
-	const projectNode = (n: GraphNode) => ({
-		id: n.id,
-		name: n.name,
-		bindings: n.inputs.flatMap((p) =>
-			p.binding.kind === "connection"
-				? [
-						{
-							argument: p.id,
-							kind:
-								p.role === "parameter"
-									? ("scalar" as const)
-									: ("table" as const),
-							stepId: p.binding.source.nodeId,
-						},
-					]
-				: [],
-		),
-	});
-
-	function changed(next = editor) {
+	function changed(next = graph) {
 		report("");
-		unsaved.current = true;
+		unwritten.current = true;
 		// Preserve unreadable data until the user confirms a replacement.
-		if (initial.failed && next === initial.editor) return;
+		if (initial.failed && next === initial.graph) return;
 		const write = ++latestWrite.current;
 		async function persist() {
 			try {
@@ -170,7 +136,7 @@ export function StructuredProject({ active }: { active: boolean }) {
 					localStorage.setItem(storageKey, text);
 					stored.current = text;
 					recovery.current = undefined;
-					unsaved.current = false;
+					unwritten.current = false;
 					warn("");
 				});
 			} catch {
@@ -184,7 +150,7 @@ export function StructuredProject({ active }: { active: boolean }) {
 	function save() {
 		const a = document.createElement("a");
 		const url = URL.createObjectURL(
-			new Blob([editor.save()], { type: "application/json" }),
+			new Blob([graph.save()], { type: "application/json" }),
 		);
 		a.href = url;
 		a.download = "workflow.graph.json";
@@ -245,7 +211,7 @@ export function StructuredProject({ active }: { active: boolean }) {
 						<button
 							className={button}
 							type="button"
-							disabled={loading || !!cardForm || callStatus !== "idle"}
+							disabled={loading || unsaved}
 							onClick={() => {
 								file.current?.click();
 							}}
@@ -257,28 +223,6 @@ export function StructuredProject({ active }: { active: boolean }) {
 				)}
 			{warning && <p role="alert">{warning}</p>}
 			{!replacement && error && <p role="alert">{error}</p>}
-			{session && (
-				<WorkflowCanvas
-					session={session}
-					locked={loading}
-					addTrigger={trigger}
-					onForm={register}
-					onCalls={onCalls}
-					nodes={nodes.map((node) => ({
-						...projectNode(node),
-						kind: node.outputs[0]?.type === "table" ? "table" : "scalar",
-						label: label(node),
-						inputs: node.inputs.filter(
-							(p) =>
-								!(
-									p.required &&
-									p.binding.kind === "literal" &&
-									inlineArgument(node, p.id)
-								),
-						),
-					}))}
-				/>
-			)}
 			<dialog
 				ref={dialog}
 				className="component-panel structured-dialog"
@@ -308,7 +252,7 @@ export function StructuredProject({ active }: { active: boolean }) {
 								onClick={() => {
 									const { next, baseline } = replacement;
 									recovery.current = baseline;
-									replace(next);
+									replace(present({ graph: next, failed: false }));
 									changed(next);
 									offer(undefined);
 								}}

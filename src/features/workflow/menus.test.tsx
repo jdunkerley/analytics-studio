@@ -690,7 +690,7 @@ it("keeps the project and its Code while a bypass runs on Bike", async () => {
 	const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
 	render(
 		<LeaveGuard.Provider value={guard}>
-			<Workflow session={session} active showCode />
+			<Workflow session={session} showCode />
 		</LeaveGuard.Provider>,
 	);
 	const view = EditorView.findFromDOM(

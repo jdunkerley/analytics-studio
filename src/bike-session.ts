@@ -1,4 +1,7 @@
 import {
+	createStudioSession,
+	type StudioSession,
+	sourceSession,
 	stepResults,
 	tablePreview,
 	WorkflowSession,
@@ -11,36 +14,18 @@ import wasm from "@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url";
 import { bikeCapabilities } from "./bike-capabilities";
 import { planBikeConnection } from "./bike-connection";
 import { planBikeEdit } from "./bike-edits";
+import { bikeFiles } from "./bike-files";
 import { bikeGraph } from "./bike-graph";
 import { bikeCompletions, describeBikeComponents } from "./bike-operations";
-import { readBikeProject, serializeBike, type Table } from "./bike-project";
+import type { Table } from "./bike-project";
 import { declarations, parseBikeSource, patchBikeSource } from "./bike-source";
 import { bikeSteps } from "./bike-steps";
-import { parseTable } from "./import-table";
 
-function importTable(text: string, format: "csv" | "tsv", source?: string) {
-	const table = parseTable(text, format);
-	const numeric = table.columns.some(
-		(c) => c.label === "Trips" && c.type === "Number",
-	);
-	const initial =
-		source ??
-		'stations = input("Stations")' +
-			(numeric ? '\ntotal = sum(stations, column="Trips")' : "");
-	return {
-		columns: table.columns,
-		rows: table.rows,
-		note: numeric
-			? undefined
-			: "Sum and Filter require a numeric Trips column.",
-		open: () => openBikeSession(table, initial),
-	};
-}
 export async function openBikeSession(
 	input?: Table,
 	initialSource?: string,
 	external = input !== undefined,
-): Promise<WorkflowSession> {
+): Promise<StudioSession> {
 	const table: Table = input ?? bikeInput();
 	const trips = table.columns.findIndex((c) => c.label === "Trips");
 	const numeric =
@@ -187,7 +172,7 @@ export async function openBikeSession(
 		// Serialize access to the prepared statement. The SDK rejects superseded replies.
 		let tail = Promise.resolve();
 		const graphId = crypto.getRandomValues(new Uint32Array(4)).join("-");
-		return new WorkflowSession(initial, {
+		const engine = new WorkflowSession(initial, {
 			results: stepResults,
 			capabilities: (snapshot) => bikeCapabilities(snapshot, numeric),
 			components: (snapshot, context) =>
@@ -199,32 +184,6 @@ export async function openBikeSession(
 			complete: (snapshot, selection) =>
 				bikeCompletions(snapshot, selection, numeric),
 			reconnect: true,
-			files: {
-				paste: (text) => importTable(text, "tsv"),
-				csv: (text) => importTable(text, "csv"),
-				create: () => openBikeSession(undefined, ""),
-				inputLabel: `${external ? "Stations" : "Bike trips"} · ${table.rows.length} rows`,
-				serialize: (source, include) =>
-					serializeBike(source, { table, external }, include),
-				prepare(text) {
-					const project = readBikeProject(text);
-					return {
-						missingInput: project.missingInput,
-						paste: project.missingInput
-							? (text) => importTable(text, "tsv", project.source)
-							: undefined,
-						csv: project.missingInput
-							? (text) => importTable(text, "csv", project.source)
-							: undefined,
-						open: (input) =>
-							openBikeSession(
-								project.resolve(input),
-								project.source,
-								project.external,
-							),
-					};
-				},
-			},
 			patch: patchBikeSource,
 			close,
 			evaluate(source) {
@@ -235,6 +194,15 @@ export async function openBikeSession(
 				);
 				return next;
 			},
+		});
+		const core = sourceSession(engine);
+		return createStudioSession({
+			...core,
+			files: bikeFiles(
+				() => engine.read().snapshot.source,
+				{ table, external },
+				openBikeSession,
+			),
 		});
 	} catch (error) {
 		close();
