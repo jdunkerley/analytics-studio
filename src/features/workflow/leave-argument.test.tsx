@@ -5,7 +5,11 @@ import { expect, it, vi } from "vitest";
 import { Canvas } from "@/test/canvas";
 import { type Remote, RemoteStudio } from "@/test/remote-session";
 
-type Parameter = { readonly label: string; readonly choices?: string[] };
+type Parameter = {
+	readonly label: string;
+	readonly choices?: string[];
+	readonly portId?: string;
+};
 const labels = ["first", "second", "third"];
 /** A card with these arguments, each with a text field. */
 const project = (
@@ -225,6 +229,30 @@ it("leaves the focus alone if another argument took the place of a removed one",
 	await start();
 	await finish([{ label: "second" }, { label: "third" }]);
 	expect(document.activeElement).toBe(document.body);
+});
+it("finds the argument again by its label if its port has another id by now", async () => {
+	const { start, finish } = await leave(
+		(u) => u.tab({ shift: true }),
+		[{ label: "first", portId: "#1" }, { label: "second" }, { label: "third" }],
+	);
+	await start();
+	await finish([
+		{ label: "first", portId: "#2", choices: ["one"] },
+		{ label: "second" },
+		{ label: "third" },
+	]);
+	expect(document.activeElement).toBe(
+		screen.getByRole("combobox", { name: "first" }),
+	);
+});
+it("leaves the port of an argument's row to be read as the wires read it", async () => {
+	await leave(
+		(u) => u.tab(),
+		[{ label: "first", portId: "#1" }, { label: "second" }, { label: "third" }],
+	);
+	const row = control("first").closest<HTMLElement>("[data-input]");
+	// As in `outputs.tsx`, which takes `data-argument` before `data-input` for the port.
+	expect(row?.dataset.argument ?? row?.dataset.input).toBe("#1");
 });
 it("waits for live choices that the edit made out of date", async () => {
 	let load: () => void = () => {};

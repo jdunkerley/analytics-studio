@@ -803,9 +803,9 @@ function useNextFocus(
 				// id, so look for it by label.
 				const label = target.getAttribute("aria-label");
 				const row = [
-					...(pane.current?.querySelectorAll<HTMLElement>("[data-argument]") ??
+					...(pane.current?.querySelectorAll<HTMLElement>("[data-label]") ??
 						[]),
-				].find((r) => r.dataset.argument === next.argument);
+				].find((r) => r.dataset.label === next.argument);
 				const controls = [
 					...(row?.querySelectorAll<HTMLElement>(
 						":is(select,input,button):enabled",
@@ -831,12 +831,10 @@ function useNextFocus(
 			const byTab = tabbed.current;
 			tabbed.current = false;
 			if (!(control instanceof HTMLElement)) return;
-			const row = control.closest<HTMLElement>("[data-argument]");
+			const row = control.closest<HTMLElement>("[data-label]");
 			setNext({
 				control,
-				argument: pane.current?.contains(row)
-					? row?.dataset.argument
-					: undefined,
+				argument: pane.current?.contains(row) ? row?.dataset.label : undefined,
 				byTab,
 			});
 		},
@@ -1066,7 +1064,7 @@ export function CardArguments({ id }: { id: string }) {
 						data-index={i}
 						data-live={labels?.size || undefined}
 						data-input={a.portId ?? a.label}
-						data-argument={a.label}
+						data-label={a.label}
 						data-anchor={!c.existing ? a.label : undefined}
 						className="flex flex-wrap items-center gap-1 max-w-full"
 					>

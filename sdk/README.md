@@ -284,15 +284,16 @@ changed argument for another control) needs a `leave` entry: an argument with a 
 field, the button after it, and a field on another card.
 
 A backend without wires, like the example, passes 1, 4, 5, 14, 15 and 16, and can skip 3, 6, 12, 13, 17 and
-18 if they do not apply. It can run 19 if a card has such an argument; the example has none, so it cannot. These it cannot run, and cannot skip either:
+18 if they do not apply. These it cannot run, and cannot skip either:
 
-| Interaction                     | Needs                                                                                                      |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| 2 and 10                        | A **+** on an output, and components for it                                                                |
-| 7 and 8                         | Outputs and inputs that can be connected                                                                   |
-| 9                               | More than two **+** buttons on the canvas, so also one on an output                                        |
-| 3, if a component needs a value | A missing input that an output can fill. The check behind the skip takes any "Missing …" on a card for one |
-| 11, if it can delete            | A card whose deletion leaves an input of another card missing                                              |
+| Interaction                     | Needs                                                                                                                               |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 2 and 10                        | A **+** on an output, and components for it                                                                                         |
+| 7 and 8                         | Outputs and inputs that can be connected                                                                                            |
+| 9                               | More than two **+** buttons on the canvas, so also one on an output                                                                 |
+| 3, if a component needs a value | A missing input that an output can fill. The check behind the skip takes any "Missing …" on a card for one                          |
+| 11, if it can delete            | A card whose deletion leaves an input of another card missing                                                                       |
+| 19                              | An argument with a selector before its text field, a button after it, and a field on another card. The example has no such argument |
 
 To include such a backend, make `table`, `components`, `connect`, `swap`, `leave` and the `consumer` of `remove`
 optional in `Studio`, and let these interactions leave out what a project does not have, or give them a
