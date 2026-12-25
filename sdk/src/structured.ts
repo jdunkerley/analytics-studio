@@ -17,6 +17,8 @@ import type { GraphSnapshot, PortRef } from "./graph";
 import {
 	type Document,
 	feedChoice,
+	hasNodeId,
+	hasRevision,
 	type Item,
 	numberArgument,
 	type Operation,
@@ -99,8 +101,7 @@ function add(
 	doc: Document,
 	cmd: Extract<GraphCommand, { kind: "create" | "insert" }>,
 ) {
-	if (doc.next === Number.MAX_SAFE_INTEGER)
-		throw Error("Node ID limit reached.");
+	if (!hasNodeId(doc)) throw Error("Node ID limit reached.");
 	const key = operation(cmd.operationId);
 	// Discovery filters by the published input type. Here an earlier
 	// command may have left a temporary mismatch that a later one repairs.
@@ -305,7 +306,7 @@ export class StructuredGraph implements GraphEditor, GraphDiscovery {
 		if (
 			// Only these add a step.
 			["source", "append", "insert"].includes(request.context.kind) &&
-			this.doc.next === Number.MAX_SAFE_INTEGER
+			!hasNodeId(this.doc)
 		)
 			return {
 				kind: "unavailable" as const,
@@ -428,7 +429,7 @@ export class StructuredGraph implements GraphEditor, GraphDiscovery {
 		};
 	}
 	private get canAdvance() {
-		return this.doc.revision < Number.MAX_SAFE_INTEGER;
+		return hasRevision(this.doc);
 	}
 	get historyPosition() {
 		return this.published.position;

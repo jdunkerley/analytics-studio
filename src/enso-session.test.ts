@@ -982,17 +982,22 @@ it("announces nothing when Code is unchanged or a discard removes nothing", asyn
 		undefined,
 	]);
 });
-it("refuses stale insert discovery like any other", async () => {
-	const { session, server } = await open();
-	const { graphId, revision } = session.read().graph;
-	const context = {
-		kind: "insert",
-		target: { nodeId: "node-3", portId: "self" },
-	} as const;
-	for (const stale of [
-		{ graphId, revision: revision + 1, context },
-		{ graphId: "other", revision, context },
-	])
-		expect(await session.discover(stale)).toEqual({ kind: "conflict" });
-	expect(server.sent("discover")).toEqual([]);
+it("refuses stale discovery that it answers itself like any other", async () => {
+	const target = { nodeId: "node-3", portId: "self" };
+	for (const editable of [true, false]) {
+		const { session, server } = await open({ editable });
+		const { graphId, revision } = session.read().graph;
+		for (const context of [
+			{ kind: "insert", target },
+			{ kind: "sources", target },
+			{ kind: "actions", nodeId: "node-3" },
+		] as const)
+			for (const stale of [
+				{ graphId, revision: revision + 1, context },
+				{ graphId: "other", revision, context },
+			])
+				expect(await session.discover(stale)).toEqual({ kind: "conflict" });
+		expect(server.sent("discover")).toEqual([]);
+		session.close();
+	}
 });

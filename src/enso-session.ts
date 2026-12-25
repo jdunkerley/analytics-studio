@@ -347,24 +347,24 @@ function present(
 			if (closed()) return { kind: "conflict" };
 			if (connection === "lost") return { kind: "unavailable", ...lost };
 			if (!canEdit(state)) return { kind: "conflict" };
-			// The server treats an unknown query as an error that ends the session.
-			if (request.context.kind === "insert") {
-				const { graphId, revision } = confirmed.graph;
-				return request.graphId === graphId && request.revision === revision
-					? {
-							kind: "unavailable",
-							message: "Enso projects cannot insert a step on a connection.",
-						}
-					: { kind: "conflict" };
-			}
-			if (
-				request.context.kind === "actions" ||
-				request.context.kind === "sources"
-			) {
-				const { graph, capabilities } = confirmed;
-				return request.context.kind === "sources" && !capabilities.connect
-					? { kind: "unavailable", message: "Connections are read-only." }
-					: discoverGraph(graph, request, project, () => [], capabilities);
+			const { graph, capabilities } = confirmed;
+			const { kind } = request.context;
+			// The server treats an unknown query as an error that ends the session, so these
+			// are answered here. A stale one is a conflict, whatever the project can do.
+			if (kind === "insert" || kind === "actions" || kind === "sources") {
+				if (
+					request.graphId !== graph.graphId ||
+					request.revision !== graph.revision
+				)
+					return { kind: "conflict" };
+				if (kind === "insert")
+					return {
+						kind: "unavailable",
+						message: "Enso projects cannot insert a step on a connection.",
+					};
+				if (kind === "sources" && !capabilities.connect)
+					return { kind: "unavailable", message: "Connections are read-only." };
+				return discoverGraph(graph, request, project, () => [], capabilities);
 			}
 			try {
 				const found = await project.discovery.discover(request);
