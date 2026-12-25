@@ -3,6 +3,7 @@ import type { GraphResults } from "./results";
 import type { WorkflowSession } from "./session";
 import {
 	canEdit,
+	type Rename,
 	type SessionCore,
 	type SessionState,
 	type SourceDraft,
@@ -16,6 +17,16 @@ function results(engine: WorkflowSession): GraphResults | undefined {
 	} catch {
 		// Cards explain that a result is unavailable. The document stays editable.
 	}
+}
+
+/** Whether the user approved exactly these renames, in any order. */
+function approves(approved: readonly Rename[], renames: readonly Rename[]) {
+	return (
+		approved.length === renames.length &&
+		renames.every(({ from, to }) =>
+			approved.some((pair) => pair.from === from && pair.to === to),
+		)
+	);
 }
 
 /** Present a source-backed engine as a session. It also follows edits made directly on the engine. */
@@ -151,7 +162,7 @@ export function sourceSession(engine: WorkflowSession): SessionCore {
 			};
 			publish();
 		},
-		async submit({ confirmRenames = false } = {}) {
+		async submit({ confirmRenames = [] } = {}) {
 			const { draft, pending } = state;
 			if (closed() || pending) return conflict();
 			if (!draft) return { status: "unchanged" };
@@ -201,7 +212,7 @@ export function sourceSession(engine: WorkflowSession): SessionCore {
 					: conflict();
 			}
 			const renames = engine.ambiguousRenames;
-			if (renames.length && !confirmRenames) {
+			if (renames.length && !approves(confirmRenames, renames)) {
 				waiting = true;
 				publish();
 				return { status: "confirm", renames };

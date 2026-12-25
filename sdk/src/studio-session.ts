@@ -61,9 +61,11 @@ export interface SourceDrafts {
 	/** Replace the draft text. Never runs code. */
 	change(source: string): void;
 	/** Run and commit the draft. Follow `state.draft` rather than the result: a draft
-	 * can remain after `committed`, and becomes `editing` when it can be submitted. */
+	 * can remain after `committed`, and becomes `editing` when it can be submitted.
+	 * `confirm` lists the names that would move to other steps. Pass that list back as
+	 * `confirmRenames` to approve it. A draft with any other list asks again. */
 	submit(options?: {
-		readonly confirmRenames?: boolean;
+		readonly confirmRenames?: readonly Rename[];
 	}): Promise<SourceResult>;
 	/** Drop the draft. A run that cannot be abandoned keeps its own text until it ends,
 	 * and a conflict that only reopening can resolve stays. */
