@@ -135,8 +135,11 @@ function Bar({
 		[],
 	);
 	const [opened] = useState(revision);
+	/** Set once another project takes the place of this one. This bar then saves nothing more. */
+	const left = useRef(false);
 	useLayoutEffect(() => {
 		void confirmed;
+		if (left.current) return;
 		if (blocked || (!replaced && revision === opened)) return;
 		const write = Symbol();
 		unsavedWrite.current = write;
@@ -145,7 +148,7 @@ function Bar({
 		// Serialize cooperating tabs. Never fall back to an unlocked overwrite.
 		async function persist() {
 			await navigator.locks.request(files.storageKey, () => {
-				if (write !== unsavedWrite.current) return;
+				if (left.current || write !== unsavedWrite.current) return;
 				const text = files.serialize();
 				const { current, agreed } = stored;
 				const expected = current === undefined ? (agreed ?? null) : current;
@@ -223,8 +226,11 @@ function Bar({
 			// A file can still be opened without saving it.
 		}
 	}
-	/** The user agreed to what the dialog said. */
+	/** The user agreed to what the dialog said. Only the project that comes in may use that, so
+	 * a save of this one that still waits for the lock is given up first. */
 	function accept(next: StudioSession) {
+		left.current = true;
+		unsavedWrite.current = null;
 		stored.agreed = found;
 		replace(next);
 	}
