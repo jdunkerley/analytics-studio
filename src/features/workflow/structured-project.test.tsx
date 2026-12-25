@@ -2,6 +2,7 @@ import type { SessionCore, StructuredGraph } from "@analytics-studio/sdk";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { ActiveProvider, LeaveGuard } from "@/features/shell/shell";
+import { stubLocks } from "@/test/canvas";
 import { entries, renderStudio } from "@/test/studio";
 import { Workspace } from "./workspace";
 
@@ -144,4 +145,44 @@ it("replaces the graph only once the user confirms, with a history of its own", 
 	expect(
 		screen.getByRole<HTMLButtonElement>("button", { name: "Undo" }).disabled,
 	).toBe(true);
+});
+it("keeps the canvas and its file entries from being used while a file loads", async () => {
+	save();
+	const { structured } = entries();
+	await renderStudio([structured]);
+	let loaded = (_text: string) => {};
+	const file = new File([], "graph.json");
+	file.text = () =>
+		new Promise((resolve) => {
+			loaded = resolve;
+		});
+	const inert = () =>
+		screen.getByRole("region", { name: "Workflow" }).hasAttribute("inert");
+	const fileEntries = () =>
+		["Open Project", "Export project"].map(
+			(name) =>
+				screen.getByRole<HTMLButtonElement>("button", { name }).disabled,
+		);
+	expect([inert(), ...fileEntries()]).toEqual([false, false, false]);
+	await act(async () =>
+		fireEvent.change(screen.getByLabelText("Graph file"), {
+			target: { files: [file] },
+		}),
+	);
+	expect([inert(), ...fileEntries()]).toEqual([true, true, true]);
+	await act(async () => loaded("not a graph"));
+	expect([inert(), ...fileEntries()]).toEqual([false, false, false]);
+});
+it("saves a graph that replaced another one, and nothing before the user confirms", async () => {
+	stubLocks();
+	save();
+	const { structured } = entries();
+	await renderStudio([structured]);
+	const stored = () =>
+		JSON.parse(localStorage.getItem("studio.structured") ?? "").graphId;
+	const empty = { format: "structured-1", revision: 0, next: 1, items: [] };
+	await chooseFile(JSON.stringify({ ...empty, graphId: "other" }));
+	expect(stored()).toBe("saved");
+	await press("Replace graph");
+	expect(stored()).toBe("other");
 });

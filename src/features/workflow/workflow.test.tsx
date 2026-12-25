@@ -82,6 +82,37 @@ it("shows the type and inputs of a card that has no expression, and says why the
 		"otherTableThis project has no results.",
 	);
 });
+it("says that a source is missing if a connection names a step that is not there", async () => {
+	const { session } = await openStructured();
+	const state = session.read();
+	const [table] = state.graph.nodes;
+	const gone = { nodeId: "gone", portId: "result" };
+	const graph = {
+		...state.graph,
+		nodes: [
+			{
+				id: "join",
+				name: "join",
+				label: "Join",
+				inputs: [
+					{
+						id: "right",
+						type: "table",
+						role: "secondary" as const,
+						required: false,
+						binding: { kind: "connection" as const, source: gone },
+					},
+				],
+				outputs: table?.outputs ?? [],
+			},
+		],
+	};
+	const broken = { ...state, graph };
+	render(<Workflow session={{ ...session, read: () => broken }} />);
+	fireEvent.click(button("Inspector"));
+	expect(inspector().textContent).toContain("right · Missing");
+	expect(button("right · Missing")).toBeTruthy();
+});
 it("draws a graph without a document as its own host did", async () => {
 	const session = await showStructured();
 	expect(button("minimum · limit")).toBeTruthy();

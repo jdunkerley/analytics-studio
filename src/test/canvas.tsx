@@ -69,6 +69,17 @@ export function stubDialogs() {
 		Object.assign(HTMLDialogElement.prototype, { showModal, close });
 	});
 }
+/** jsdom has no locks. One page needs no more than this. */
+export function stubLocks() {
+	const locks = { request: async (_: string, run: () => void) => run() };
+	Object.defineProperty(navigator, "locks", {
+		value: locks,
+		configurable: true,
+	});
+	onTestFinished(() => {
+		Reflect.deleteProperty(navigator, "locks");
+	});
+}
 export const button = (name: string | RegExp) =>
 	screen.getByRole<HTMLButtonElement>("button", { name });
 export const card = (name: string) => screen.getByRole("article", { name });

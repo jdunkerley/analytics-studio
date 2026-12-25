@@ -74,7 +74,8 @@ without `files` shows no file controls.
 
 Call `session.discard()` when the user agrees to leave unfinished work behind. It drops the Code
 draft and every call that is not confirmed, also those that `redo` could bring back. Confirmed
-edits and their history stay, so a project can remain open behind another one.
+edits and their history stay, so a project can remain open behind another one. An edit that is
+already running goes on, and a call that is refused comes back with the reason.
 `createStudioSession` closes a backend that it cannot present, and then throws.
 
 To check an adapter, call `readingContract` and `editingContract` from `@analytics-studio/sdk/session-contract` in its Vitest

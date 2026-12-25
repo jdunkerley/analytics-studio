@@ -779,7 +779,12 @@ of slices 6 to 9 had left to it. The [decisions](#10-one-host) give the reasons.
 - Agreeing discards that work. On Bike, unfinished cards, a refused name and a Code draft used to
   be there on return.
 - If both a card and Code are unfinished, the question names both. Before, it named only the card.
-- Bike cannot be left while Code is being evaluated, as on Enso. That takes some milliseconds.
+- Agreeing also drops calls that Redo could still return, such as one that was undone before. The
+  question names only what is unfinished. **Awaiting the owner.**
+- Bike cannot be left while Code is being evaluated, or while the edit of a name or an expression
+  runs, as on Enso. That takes some milliseconds.
+- On Bike the browser also warns before a reload about Code that has not run yet, as while text is
+  being composed. It already warned about Code that was refused and about an open field.
 - After agreeing on Bike, folded cards are open again on return.
 - Structured keeps what the user had revealed or opened on its cards when they switch away and
   back, as Bike does. Redo can then also bring back a call that was undone before leaving.
@@ -1752,8 +1757,11 @@ Decisions made in this slice:
   not see it, no other project behaves that way, and a hidden draft blocks every edit on return.
 - **Agreeing discards.** `StudioSession.discard()` drops the draft and the calls, and the canvas
   starts anew, because text in a field exists only there. Calls that Redo could return go as well,
-  since a discarded edit must not come back. Calls go before the draft, or a queued one would run
-  as soon as the draft no longer holds it back. Rejected: closing the session and opening another,
+  since a discarded edit must not come back. Whether they should is a question for the owner,
+  because the user is not told. Calls go before the draft, or a queued one would run
+  as soon as the draft no longer holds it back. A call that is already running goes on, and comes
+  back with its reason if it is refused. Studio never gets there, because it does not leave while
+  something runs. Rejected: closing the session and opening another,
   which on Bike starts DuckDB again and loses the undo history that has to stay.
 - **Nobody leaves while something runs**, without a question, as before. This now includes Code on
   Bike, so that a project that is hidden never changes.
@@ -1767,7 +1775,9 @@ Decisions made in this slice:
   because the header shows them before the project is open.
 - **The host restores saved work through `SessionFiles`.** `openProject` reads `storageKey`, prepares
   the text and opens it. Text that cannot be read, or that lacks its data, is kept and explained, as
-  before. `ProjectBar` shows nothing for a session without `files`.
+  before. The explanation offers a new project only if `files` can create one. `ProjectBar` shows
+  nothing for a session without `files`. Replacing a project starts its view anew, so the Inspector
+  closes, as before.
 - **The Bike adapter supplies `files`** in `src/bike-files.ts`, and `openBikeSession` returns a
   `StudioSession`. `WorkflowSession` no longer has files, so no engine reaches the app.
 - **A core that cannot be presented is closed by `createStudioSession`.** Each host used to do this
@@ -1789,6 +1799,11 @@ Limits:
   Safari may not do that, and then a refusal could still close the menu there. This has not been
   tested, because Playwright's WebKit was not installed where this slice was built.
 - Structured never shows a stale result, because it has no results and applies every edit at once.
+- Choosing another project while something runs gives no feedback. The File menu closes and nothing
+  else happens. A short status message is a follow-up for slice 11.
+- If the DuckDB worker crashes during an edit on Bike, the edit never ends, because DuckDB drops the
+  requests that it was working on. The project then stays busy and cannot be left, so only a reload
+  helps. Before, it could be left if the edit was of a name or an expression.
 
 What the hosts still pass beside the session, and which slice removes it:
 

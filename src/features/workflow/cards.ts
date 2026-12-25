@@ -13,7 +13,10 @@ export function inputText(
 ) {
 	switch (binding.kind) {
 		case "connection":
-			return nodes.find((n) => n.id === binding.source.nodeId)?.name;
+			// A backend may name a step that it does not list.
+			return (
+				nodes.find((n) => n.id === binding.source.nodeId)?.name ?? "Missing"
+			);
 		case "literal":
 			return String(binding.value);
 		case "missing":

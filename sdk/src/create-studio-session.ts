@@ -14,7 +14,11 @@ export function createStudioSession(core: SessionCore): StudioSession {
 	try {
 		return present(core);
 	} catch (cause) {
-		core.close();
+		try {
+			core.close();
+		} catch {
+			// The first failure says more than the one that followed from it.
+		}
 		throw cause;
 	}
 }

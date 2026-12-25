@@ -107,6 +107,7 @@ export function Workflow({
 	useLayoutEffect(() => {
 		onUnsaved?.(unsaved);
 	}, [unsaved, onUnsaved]);
+	useLayoutEffect(() => () => onUnsaved?.(false), [onUnsaved]);
 	// One rule for leaving any project. A project that stays loaded behind another one gives
 	// up the same work as one that closes, so nothing unconfirmed is left out of sight.
 	useLayoutEffect(() => {

@@ -176,11 +176,12 @@ export class CallSession {
 				removed: [...removed, card],
 			});
 	};
-	/** Forget every call for good, unless one of them is running. */
+	/** Forget every call for good, except one that is running. */
 	clear() {
 		const { drafts, removed, pending } = this.state;
-		if (pending === undefined && (drafts.length || removed.length))
-			this.publish({ drafts: [], removed: [] });
+		const running = drafts.filter((c) => c.id === pending);
+		if (running.length < drafts.length || removed.length)
+			this.publish({ drafts: running, removed: [] });
 	}
 	/** Return false to route this step to confirmed history. */
 	undo = () => {

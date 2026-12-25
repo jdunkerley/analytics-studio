@@ -208,6 +208,58 @@ it("says in Edit that a project is read-only", () => {
 	rerender(view(null));
 	expect(screen.queryByText("Read-only workflow")).toBeNull();
 });
+it("asks once about an open condition, and keeps or removes it", async () => {
+	const { session, server } = await openEnso();
+	session.consent?.authorize();
+	const count = { value: "0", label: "<Number Value>", parameters: [] };
+	server.offer([
+		{
+			name: "range",
+			editor: {
+				kind: "single",
+				choices: [
+					{
+						value: "..First",
+						label: "First",
+						parameters: [
+							{ name: "count", editor: { kind: "single", choices: [count] } },
+						],
+					},
+				],
+			},
+		},
+	]);
+	const { leave } = show(session);
+	await act(async () => fireEvent.click(button("Load choices for rest")));
+	const condition = () =>
+		screen.findByLabelText<HTMLSelectElement>("range condition");
+	fireEvent.change(await condition(), { target: { value: "..First" } });
+	fireEvent.change(screen.getByLabelText("range count"), {
+		target: { value: "2" },
+	});
+	expect(button("Cancel range")).toBeTruthy();
+	expect(leave(false)).toEqual({ asked: [cardQuestion], left: false });
+	expect((await condition()).value).toBe("..First");
+	expect(screen.getByLabelText<HTMLInputElement>("range count").value).toBe(
+		"2",
+	);
+	expect(leave(true)).toEqual({ asked: [cardQuestion], left: true });
+	expect(screen.queryByRole("button", { name: "Cancel range" })).toBeNull();
+	expect(screen.queryByLabelText("range count")).toBeNull();
+	expect(server.sent("commit")).toEqual([]);
+	expect(leave(true)).toEqual({ asked: [], left: true });
+});
+it("says that nothing is unsaved any more once it goes", async () => {
+	const { session } = openBike();
+	const heard: boolean[] = [];
+	const { unmount } = render(
+		<Workflow session={session} onUnsaved={(unsaved) => heard.push(unsaved)} />,
+	);
+	fireEvent.click(button("Rename minimum"));
+	expect(heard.at(-1)).toBe(true);
+	unmount();
+	expect(heard.at(-1)).toBe(false);
+});
 it("does not leave while an edit runs", async () => {
 	const { session, hold } = openBike();
 	const { leave, cover, guard } = show(session);

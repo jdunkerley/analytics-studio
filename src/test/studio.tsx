@@ -1,6 +1,5 @@
 import type { StudioSession, WorkflowSnapshot } from "@analytics-studio/sdk";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { ReactNode } from "react";
 import { Shell } from "@/features/shell/shell";
 import { Workspace } from "@/features/workflow/workspace";
 import { type StudioProvider, studioProviders } from "@/studio-providers";
@@ -15,14 +14,10 @@ export function entries(openSession?: () => Promise<StudioSession>) {
 	return { original, bike, structured };
 }
 /** Studio as a user has it, with its header and menus. The first entry is open. */
-export async function renderStudio(
-	providers: readonly StudioProvider[],
-	after?: ReactNode,
-) {
+export async function renderStudio(providers: readonly StudioProvider[]) {
 	const view = render(
 		<Shell providers={providers}>
 			<Workspace />
-			{after}
 		</Shell>,
 	);
 	await act(async () => {});

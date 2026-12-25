@@ -246,7 +246,9 @@ export interface StudioSession extends SessionCore {
 	readonly calls: CallActions;
 	/** Give up all work that is not confirmed: Code, and calls that wait, were refused or
 	 * could still be redone. Confirmed edits and their history stay. For a user who agreed to
-	 * it on leaving the project. An edit that is running is not affected. */
+	 * it on leaving the project. An edit or history step that is already running goes on: it
+	 * is confirmed if it succeeds, and a call that is refused comes back with the reason.
+	 * `source.discard` says what becomes of Code that is running. */
 	discard(): void;
 }
 

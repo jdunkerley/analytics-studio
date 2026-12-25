@@ -714,3 +714,75 @@ it("passes on the files of a project that has them", () => {
 	expect(open(() => ({ files })).session.files).toBe(files);
 	expect(open().session).not.toHaveProperty("files");
 });
+it("drops a queued call but not the running one when both have to be discarded", async () => {
+	const answers: ((result: EditResult) => void)[] = [];
+	const sent: string[] = [];
+	let blocked: Partial<SessionState> = {};
+	let state: SessionState | undefined;
+	const listeners = new Set<() => void>();
+	const publish = (patch: Partial<SessionState>) => {
+		blocked = { ...blocked, ...patch };
+		state = undefined;
+		notifySubscribers(listeners);
+	};
+	const { session } = open((core) => ({
+		read: () => {
+			state ??= { ...core.read(), ...blocked };
+			return state;
+		},
+		subscribe(listener) {
+			listeners.add(listener);
+			return () => {
+				listeners.delete(listener);
+			};
+		},
+		commit(edit) {
+			const [command] = edit.commands;
+			if (command?.kind === "create") sent.push(command.name);
+			publish({ pending: { kind: "edit" } });
+			return new Promise((resolve) => answers.push(resolve));
+		},
+		source: {
+			submitDelay: 0,
+			change: (source) =>
+				publish({ draft: { source, baseRevision: 0, status: "editing" } }),
+			submit: async () => ({ status: "unchanged" }),
+			discard: () => publish({ draft: undefined }),
+		},
+	}));
+	const release = session.calls.hold();
+	const waiting = await session.calls.start(take);
+	const removed = await session.calls.start(take);
+	session.calls.discard(removed);
+	const running = session.calls.start({ ...take, defaults: ["1"] });
+	session.source?.change("typed");
+	expect(session.read().calls.drafts).toHaveLength(2);
+	session.discard();
+	release();
+	expect(session.read().draft).toBeUndefined();
+	const { drafts, removed: kept, pending } = session.read().calls;
+	expect(kept).toEqual([]);
+	expect(drafts.map((c) => c.id)).toEqual([pending]);
+	expect(pending).not.toBe(waiting);
+	// It goes on, and a refusal still has to be explained.
+	publish({ pending: undefined });
+	answers[0]?.({ status: "rejected", message: "Not now." });
+	await running;
+	expect(session.read().calls.drafts).toMatchObject([
+		{ id: pending, error: "Not now." },
+	]);
+	expect(sent).toHaveLength(1);
+});
+it("gives the reason why it cannot present a backend that does not close either", () => {
+	const core = structuredSession(StructuredGraph.create("structured"));
+	const failing = {
+		...core,
+		read: () => {
+			throw Error("No graph.");
+		},
+		close: () => {
+			throw Error("Worker gone.");
+		},
+	};
+	expect(() => createStudioSession(failing)).toThrow("No graph.");
+});

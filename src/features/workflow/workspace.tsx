@@ -85,6 +85,22 @@ function OpenFailed({
 		</div>
 	);
 }
+/** Shown in place of a saved project that could not be opened. */
+function Recovery({
+	project: { session, recovery },
+}: {
+	project: OpenProject;
+}) {
+	const missing = recovery?.project?.missingInput;
+	const create = session.files?.create;
+	return (
+		<p className="p-6 text-muted">
+			{missing
+				? `Use Open Project to reconnect ${missing}${create ? ", or start a new project" : ""}.`
+				: `Could not restore the local project. Open another project${create ? " or start a new one" : ""}.`}
+		</p>
+	);
+}
 /** Opens a project, shows it, and closes it when it goes. */
 function ProjectView({
 	provider,
@@ -161,11 +177,7 @@ function ProjectView({
 					/>
 					<ConnectionLost session={project.session} label={provider.label} />
 					{project.recovery ? (
-						<p className="p-6 text-muted">
-							{project.recovery.project
-								? `Use Open Project to reconnect ${project.recovery.project.missingInput}, or start a new project.`
-								: "Could not restore the local project. Open another project or start a new one."}
-						</p>
+						<Recovery project={project} />
 					) : (
 						<Workflow
 							key={project.replaced}

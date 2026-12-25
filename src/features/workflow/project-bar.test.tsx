@@ -3,7 +3,7 @@ import { bikeInput } from "@analytics-studio/sdk/example";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { beforeEach, expect, it, onTestFinished } from "vitest";
 import { bikeFiles, type OpenBike } from "@/bike-files";
-import { stubDialogs } from "@/test/canvas";
+import { stubDialogs, stubLocks } from "@/test/canvas";
 import { openBike } from "@/test/real-sessions";
 import { entries, renderStudio } from "@/test/studio";
 
@@ -16,16 +16,8 @@ Object.assign(Range.prototype, {
 const key = "studio.current";
 beforeEach(() => {
 	stubDialogs();
-	// jsdom has no locks. One page needs no more than this.
-	const locks = { request: async (_: string, run: () => void) => run() };
-	Object.defineProperty(navigator, "locks", {
-		value: locks,
-		configurable: true,
-	});
-	onTestFinished(() => {
-		Reflect.deleteProperty(navigator, "locks");
-		localStorage.clear();
-	});
+	stubLocks();
+	onTestFinished(() => localStorage.clear());
 });
 /** Bike with its real files and no DuckDB. */
 const start: OpenBike = async (
@@ -117,6 +109,33 @@ it("asks for the data that a saved project leaves out, once it is on show", asyn
 	await choose(bike);
 	expect(JSON.parse(stored() ?? "").source).toBe(input);
 });
+it.each([
+	["leaves its data out", input, true],
+	["cannot be read", undefined, false],
+])(
+	"offers a new project beside a saved one that %s only if there can be one",
+	async (_, source, external) => {
+		const text = source ? await saved(source, external) : "{";
+		for (const creates of [true, false]) {
+			localStorage.setItem(key, text);
+			const { bike } = entries(async () => {
+				const session = await start();
+				const { create, ...rest } = files(session);
+				return Object.assign(session, {
+					files: creates ? { ...rest, create } : rest,
+				});
+			});
+			const { unmount } = await renderStudio([bike]);
+			const advice = screen.getByText(/Open (Project|another project)/, {
+				selector: "p.text-muted",
+			}).textContent;
+			expect(advice).toContain(source ? "reconnect Stations" : "Could not");
+			expect(/start a new/.test(advice ?? "")).toBe(creates);
+			expect(advice).toMatch(/.$/);
+			unmount();
+		}
+	},
+);
 it("keeps a saved project that it cannot read", async () => {
 	localStorage.setItem(key, "{");
 	await open();
