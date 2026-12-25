@@ -169,10 +169,9 @@ export function immutableGraph(
 export interface EvaluationAdapter {
 	/** Project already evaluated outputs for this exact applied document. No execution or side effects. */
 	results?(snapshot: WorkflowSnapshot): readonly OutputResult[];
-	/** Route existing controls through graph commands with graph and planGraphEdit.
-	 * Visibility still requires patch for cards and stream actions, patch plus
-	 * reconnect for thresholds, planConnection for wires and operations for pickers.
-	 * Step IDs, argument IDs and component
+	/** List what fits a place in the graph. Supply it with graph, planGraphEdit and
+	 * capabilities, which sourceSession needs together. Capabilities decide which controls
+	 * appear. Step IDs, argument IDs and component
 	 * keys map to nodes, input ports and descriptor keys within each producer context. One output per step. */
 	components?(
 		snapshot: WorkflowSnapshot,
@@ -189,12 +188,13 @@ export interface EvaluationAdapter {
 	 * Validate without evaluating or mutating the workflow. Preview and
 	 * confirmation call this separately. Return identical source and description
 	 * for the same snapshot and connection, independent of mutable settings.
-	 * To expose the canvas + control, also supply operations (it may return []).
+	 * Only `connect` and `previewConnection` use it. Sessions plan wires with planGraphEdit.
 	 */
 	planConnection?(
 		snapshot: WorkflowSnapshot,
 		connection: Connection,
 	): { source: string; description: string };
+	/** Completions in Code. The pickers use components. */
 	operations?(snapshot: WorkflowSnapshot): readonly Operation[];
 	/** What the user can do with this applied document. Required by sourceSession. */
 	capabilities?(snapshot: WorkflowSnapshot): SessionCapabilities;
