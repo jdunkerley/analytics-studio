@@ -2102,10 +2102,16 @@ Existing tests that changed:
 - The tests with a leave guard use the real one, from `createLeaving`.
 - The frame test in `e2e/structured.spec.ts` looks at every status and not only at the first. With a hidden
   status put before the others, the old check no longer saw a project open, and the new one does.
+- The test in `project-files.test.tsx` for the focus after a file has been read failed now and then, 15 times in
+  144 runs on a busy machine. It assumed that jsdom leaves the focus on a disabled control. jsdom takes it away at the
+  next frame, as a browser does, so a file that took longer than a frame made the dialog give the focus to **Cancel**,
+  correctly. The test now has the focus on a control that is not disabled, and always waits for that frame. It passed
+  144 of 144 runs under the same load.
 
 Real engine, 25 December 2026, 2026.1.1-dev on Windows, on the final code of this slice. The
 session suite and `e2e/enso.spec.ts` had the editing switch that the owner authorised, except for
-the restricted preview, which needs it unset.
+the restricted preview, which needs it unset. The first two ran again after the review. The other three did not,
+because the review changed neither the server nor the Enso adapter.
 
 | Command                                                   | Result               |
 | --------------------------------------------------------- | -------------------- |
