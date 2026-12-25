@@ -76,6 +76,20 @@ function apply(
 	}
 }
 
+/** The IDs of what differs. New ones come first, because a call takes the first one for the
+ * card that it created. */
+function changes(before: readonly Item[], after: readonly Item[]) {
+	const find = (items: readonly Item[], { id }: Item) =>
+		items.find((i) => i.id === id);
+	const created = after.filter((i) => !find(before, i));
+	const changed = after.filter((i) => {
+		const old = find(before, i);
+		return old && (old.name !== i.name || old.value !== i.value);
+	});
+	const removed = before.filter((i) => !find(after, i));
+	return [...created, ...changed, ...removed].map((i) => i.id);
+}
+
 /** Use a new graph ID for each session, because revisions start again. */
 export function numberSession(graphId: string): SessionCore {
 	let items: readonly Item[] = [];
@@ -144,9 +158,9 @@ export function numberSession(graphId: string): SessionCore {
 				(done, command) => apply(done, command, () => `n${id++}`),
 				items,
 			);
-			if (JSON.stringify(planned) === JSON.stringify(items))
-				return { status: "unchanged" as const };
-			return { status: "ready" as const, planned, next: id };
+			const affected = changes(items, planned);
+			if (!affected.length) return { status: "unchanged" as const };
+			return { status: "ready" as const, planned, affected, next: id };
 		} catch (error) {
 			const message = error instanceof Error ? error.message : "Not possible.";
 			return { status: "rejected" as const, message };
@@ -154,9 +168,9 @@ export function numberSession(graphId: string): SessionCore {
 	}
 	function preview(edit: GraphEdit): EditPreview {
 		const planned = plan(edit);
-		return planned.status === "ready"
-			? { status: "ready", description: "Edit numbers", affected: [] }
-			: planned;
+		if (planned.status !== "ready") return planned;
+		const { affected } = planned;
+		return { status: "ready", description: "Edit numbers", affected };
 	}
 	async function restore(from: typeof past, to: typeof past, action: string) {
 		if (state.connection !== "open") return conflict();
@@ -190,7 +204,7 @@ export function numberSession(graphId: string): SessionCore {
 			past.push(items);
 			future.length = 0;
 			next = planned.next;
-			return land(planned.planned, "Edit numbers");
+			return land(planned.planned, "Edit numbers", planned.affected);
 		},
 		undo: () => restore(past, future, "undo"),
 		redo: () => restore(future, past, "redo"),

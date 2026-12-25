@@ -57,6 +57,7 @@ it("adds, edits, renames and deletes on the shared canvas, with undo", async () 
 	]);
 	await press("Add source");
 	await press("Number");
+	expect(document.activeElement).toBe(card("number"));
 	const value = () =>
 		within(card("number")).getByLabelText<HTMLInputElement>("value");
 	async function enter(text: string) {

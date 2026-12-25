@@ -71,6 +71,9 @@ export interface GraphEdit {
 
 export interface EditSummary {
 	readonly description: string;
+	/** The nodes that a committed edit created, changed or removed. A `create` names its new
+	 * node first, which is how a call finds the card that replaces it. A preview may leave
+	 * out a node that has no ID yet. Undo, redo and Code leave this empty. */
 	readonly affected: readonly string[];
 }
 

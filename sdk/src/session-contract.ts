@@ -2,16 +2,19 @@ import { expect, it, onTestFinished } from "vitest";
 import {
 	type ComponentDescriptor,
 	canEdit,
+	createStudioSession,
 	type DiscoveryContext,
 	type EditPreview,
 	type GraphCommand,
 	type GraphEdit,
 	type GraphNode,
 	type GraphSnapshot,
+	missingArguments,
 	type SessionCore,
 	type SessionState,
 	type StepDiagnostic,
 	type StudioSession,
+	startCall,
 } from "./index";
 
 /** Backends that connect first can return a promise. */
@@ -393,6 +396,64 @@ async function undoAndRedo(
 	}
 }
 
+/** The nodes that a command is about. A new one has no ID yet. */
+function named(command: GraphCommand): readonly string[] {
+	switch (command.kind) {
+		case "create":
+			return [];
+		case "setInput":
+		case "insert":
+			return [command.target.nodeId];
+		case "swapInputs":
+			return [command.first.nodeId, command.second.nodeId];
+		case "delete":
+		case "bypass":
+			return command.nodeIds;
+		default:
+			return [command.nodeId];
+	}
+}
+/** Commit an edit, and check that its answer names what it created and changed. */
+async function commitNamed(session: SessionCore, edit: GraphEdit) {
+	const ids = () => session.read().graph.nodes.map((n) => n.id);
+	const before = ids();
+	const result = await session.commit(edit);
+	if (result.status !== "committed") throw Error(JSON.stringify(result));
+	const after = ids();
+	const created = after.filter((id) => !before.includes(id));
+	expect(result.affected).toEqual(
+		expect.arrayContaining([...edit.commands.flatMap(named), ...created]),
+	);
+	for (const id of result.affected) expect([...before, ...after]).toContain(id);
+	return { affected: result.affected, created };
+}
+/** A component that can be added now without a value from the user. */
+async function complete(session: SessionCore) {
+	const { graphId, revision, nodes } = session.read().graph;
+	for (const context of [
+		{ kind: "source" } as const,
+		...nodes.flatMap(({ id, outputs }) =>
+			outputs.map((port) => ({
+				kind: "append" as const,
+				producer: { nodeId: id, portId: port.id },
+			})),
+		),
+	]) {
+		const found = await session.discover({ graphId, revision, context });
+		if (found.kind !== "components") continue;
+		for (const component of found.components) {
+			const { name, values } = startCall(
+				component,
+				nodes.map((n) => n.name),
+			);
+			if (component.unavailable || missingArguments(component, values).length)
+				continue;
+			return { component, name, values };
+		}
+	}
+	throw Error("Expected a component that needs no value.");
+}
+
 /** Rules for every session that accepts graph edits. Each call opens a new one. */
 export function editingContract(name: string, create: Open<EditingFixture>) {
 	async function open() {
@@ -414,6 +475,42 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		});
 		expect(graph.revision).toBeGreaterThan(before.revision);
 		expect(history.position).toBe(position + 1);
+	});
+	it(`${name}: names the nodes that a commit created and changed`, async () => {
+		const { session, edit, batch } = await open();
+		await commitNamed(session, edit());
+		if (batch) await commitNamed(session, batch());
+	});
+	it(`${name}: names a node that it creates first, so that a call finds its card`, async (test) => {
+		const { session } = await open();
+		const { createSource, append } = session.read().capabilities;
+		if (createSource !== true && append !== true)
+			return test.skip("This backend creates no cards.");
+		const { component, name: nodeName, values } = await complete(session);
+		const { graphId, revision } = session.read().graph;
+		const { affected, created } = await commitNamed(session, {
+			graphId,
+			baseRevision: revision,
+			commands: [
+				{
+					kind: "create",
+					operationId: component.key,
+					producer: component.producer,
+					name: nodeName,
+					values,
+				},
+			],
+		});
+		expect(created).toHaveLength(1);
+		expect(affected[0]).toBe(created[0]);
+		// What the canvas does with it.
+		await session.undo();
+		const studio = createStudioSession(session);
+		onTestFinished(() => studio.close());
+		const id = await studio.calls.start((await complete(studio)).component);
+		const { graph, calls } = studio.read();
+		expect(graph.nodes.map((n) => n.id)).toContain(id);
+		expect([...calls.created.keys()]).toEqual([id]);
 	});
 	it(`${name}: previews without changing or announcing anything`, async () => {
 		const { session, edit, refused } = await open();

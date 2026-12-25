@@ -107,7 +107,11 @@ export function lenientBackend() {
 		status: "conflict" as const,
 		revision: state.graph.revision,
 	});
-	function land(next: Version, description: string): EditResult {
+	function land(
+		next: Version,
+		description: string,
+		affected: readonly string[] = [],
+	): EditResult {
 		version = next;
 		revision++;
 		confirmed = project(version);
@@ -116,7 +120,7 @@ export function lenientBackend() {
 			status: "committed" as const,
 			revision,
 			description,
-			affected: [],
+			affected,
 		};
 		publish();
 		return result;
@@ -224,7 +228,9 @@ export function lenientBackend() {
 			if (connection !== "open") return conflict();
 			past.push(version);
 			future.length = 0;
-			return land({ source, failed: passed ? [] : [nodeId] }, "Edit step");
+			return land({ source, failed: passed ? [] : [nodeId] }, "Edit step", [
+				nodeId,
+			]);
 		},
 		undo: () => restore("undo"),
 		redo: () => restore("redo"),
