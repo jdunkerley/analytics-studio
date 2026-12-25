@@ -928,6 +928,8 @@ interactions against each project, opened through the normal File menu.
     project offers none. On Enso the project has closed.
 17. Save, export, and open a file only once the user agrees.
 18. Try to leave while a change runs, and see why not.
+19. Leave a changed argument by Tab, by Shift+Tab and by clicking another field. The focus is
+    there once the edit has ended.
 
 A project skips an interaction only when its capability is absent or its
 components cannot represent it. Each skip is listed in the suite with a
@@ -2268,9 +2270,13 @@ Carried by #81, which lists what the Enso backend needs:
   choices and takes no files, so only `e2e/enso.spec.ts` covers those, on an engine. It does not simulate a rollback
   that fails, and its logs are always empty.
 
-Carried by #99:
+Fixed since, in #99:
 
-- Tab from a changed argument to the next field can lose the focus while the edit runs.
+- Leaving a changed argument for another control lost the focus on Bike and Enso, because the edit
+  disables every control before the browser moves the focus. `CardArguments` now remembers the control
+  that Tab, Shift+Tab or a click went to, on any card, and gives it the focus once the edit has ended,
+  also after a refusal. It does not if something else has the focus or the user has clicked since.
+  Keys that are pressed while the edit runs still go nowhere. Interaction 19 checks it on every project.
 
 Without an issue. The reviewers think that these deserve one:
 

@@ -946,6 +946,55 @@ const interactions: readonly Interaction[] = [
 			return ran();
 		},
 	},
+	{
+		title:
+			"keep the focus where the user took it when leaving a changed argument",
+		async run({ desk, studio, expect }) {
+			await studio.open(desk, "full");
+			const { page } = desk;
+			const { card, argument, added, role, values, next, other } = studio.leave;
+			if (added) {
+				await desk.button(`Add argument to ${card}`).click();
+				await desk.button(argument).click();
+			}
+			const field = desk
+				.card(card)
+				.getByRole(role, { name: RegExp(`^${argument}`) });
+			const selector = desk
+				.card(card)
+				.getByRole("combobox", { name: argument, exact: true });
+			/** Leave the field, and wait until the edit that this commits has ended. */
+			async function leave(value: string, go: () => Promise<void>) {
+				await go();
+				await expect(desk.canvas).toHaveAttribute("data-stale", "false");
+				await expect(field).toBeEnabled();
+				await expect(field).toHaveValue(value);
+			}
+			await field.fill(values[0]);
+			await leave(values[0], () => page.keyboard.press("Shift+Tab"));
+			await expect(selector).toBeFocused();
+			// The keys go on from there. Tab selects the text, so typing replaces it.
+			await page.keyboard.press("Tab");
+			await expect(field).toBeFocused();
+			await page.keyboard.type(values[1]);
+			await leave(values[1], () => page.keyboard.press("Tab"));
+			await expect(desk.button(next)).toBeFocused();
+			await page.keyboard.press("Shift+Tab");
+			await expect(field).toBeFocused();
+
+			// A click on a field of another card, which the edit also disables.
+			const target = desk.value({ argument: other });
+			const before = await target.inputValue();
+			await page.keyboard.type(values[2]);
+			await leave(values[2], () => target.click());
+			await expect(target).toBeFocused();
+			await page.keyboard.press("End");
+			await page.keyboard.type("5");
+			await expect(target).toHaveValue(`${before}5`);
+			await page.keyboard.press("Escape");
+			await expect(target).toHaveValue(before);
+		},
+	},
 ];
 
 test("every listed skip and difference belongs to an interaction that checks it", () => {
