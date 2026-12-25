@@ -14,16 +14,11 @@ export type OpenBike = (
 	external?: boolean,
 ) => Promise<StudioSession>;
 
-/** Reads the Code that a session has confirmed. The engine's own snapshot can hold Code that
- * was evaluated and still waits for an answer, which must never be saved. */
-export function confirmedSource(core: Pick<SessionCore, "read">) {
-	return () => core.read().document?.source ?? "";
-}
-
-/** What Studio can save, open and import for a Bike project. `source` reads the confirmed
- * Code. */
+/** What Studio can save, open and import for a Bike project. It writes the Code that `core`
+ * has confirmed. The engine's own snapshot can hold Code that was evaluated and still waits
+ * for an answer, which must never be saved. */
 export function bikeFiles(
-	source: () => string,
+	core: Pick<SessionCore, "read">,
 	{ table, external }: { readonly table: Table; readonly external: boolean },
 	open: OpenBike,
 ): SessionFiles {
@@ -52,8 +47,12 @@ export function bikeFiles(
 		paste: (text) => imported(text, "tsv"),
 		csv: (text) => imported(text, "csv"),
 		create: () => open(undefined, ""),
-		serialize: ({ includeData = false } = {}) =>
-			serializeBike(source(), { table, external }, includeData),
+		serialize({ includeData = false } = {}) {
+			const { document } = core.read();
+			// Never an empty project in place of one that cannot be read.
+			if (!document) throw Error("This project has no Code to save.");
+			return serializeBike(document.source, { table, external }, includeData);
+		},
 		prepare(text) {
 			const { missingInput, source, external, resolve } = readBikeProject(text);
 			return {
