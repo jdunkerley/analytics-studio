@@ -220,6 +220,12 @@ it("leaves the focus alone if the edit removed the argument", async () => {
 	await finish([{ label: "first" }, { label: "second" }]);
 	expect(document.activeElement).toBe(document.body);
 });
+it("leaves the focus alone if another argument took the place of a removed one", async () => {
+	const { start, finish } = await leave((u) => u.tab({ shift: true }));
+	await start();
+	await finish([{ label: "second" }, { label: "third" }]);
+	expect(document.activeElement).toBe(document.body);
+});
 it("waits for live choices that the edit made out of date", async () => {
 	let load: () => void = () => {};
 	const controls = vi.fn(async (): Promise<readonly ArgumentControl[]> => {

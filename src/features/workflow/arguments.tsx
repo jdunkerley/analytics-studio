@@ -780,7 +780,7 @@ function useNextFocus(
 	const tabbed = useRef(false);
 	const [next, setNext] = useState<{
 		readonly control: HTMLElement;
-		readonly index?: string;
+		readonly input?: string;
 		readonly byTab: boolean;
 	}>();
 	useLayoutEffect(() => {
@@ -799,12 +799,15 @@ function useNextFocus(
 			if (!target.isConnected) {
 				// The edit can replace the controls of an argument, or load its choices again.
 				if (loading) return;
+				// Its place can belong to another argument by now, so look for it by name.
 				const label = target.getAttribute("aria-label");
+				const row = [
+					...(pane.current?.querySelectorAll<HTMLElement>("[data-input]") ??
+						[]),
+				].find((r) => r.dataset.input === next.input);
 				const controls = [
-					...(pane.current?.querySelectorAll<HTMLElement>(
-						'[data-index="' +
-							next.index +
-							'"] :is(select,input,button):enabled',
+					...(row?.querySelectorAll<HTMLElement>(
+						":is(select,input,button):enabled",
 					) ?? []),
 				];
 				target =
@@ -827,10 +830,10 @@ function useNextFocus(
 			const byTab = tabbed.current;
 			tabbed.current = false;
 			if (!(control instanceof HTMLElement)) return;
-			const row = control.closest<HTMLElement>("[data-index]");
+			const row = control.closest<HTMLElement>("[data-input]");
 			setNext({
 				control,
-				index: pane.current?.contains(row) ? row?.dataset.index : undefined,
+				input: pane.current?.contains(row) ? row?.dataset.input : undefined,
 				byTab,
 			});
 		},

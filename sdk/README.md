@@ -279,7 +279,9 @@ The suite expects a backend that can add two sources, add a component to an outp
 inputs, edit an argument and refuse a value, rename, and undo. Only these interactions can be skipped,
 because only they can check that a skip still holds: 3 (a call with a missing input), 6 (an optional
 argument), 11 (delete a card that another one uses), 12 (insert and bypass), 13 (Code), 17 (files) and 18 (an
-edit that takes a while). A backend that has what one of them checks has to run it.
+edit that takes a while). A backend that has what one of them checks has to run it. Interaction 19 (leave a
+changed argument for another control) needs a `leave` entry: an argument with a selector before its text
+field, the control after it, and a field on another card.
 
 A backend without wires, like the example, passes 1, 4, 5, 14, 15 and 16, and can skip 3, 6, 12, 13, 17 and
 18 if they do not apply. These it cannot run, and cannot skip either:
