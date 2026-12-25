@@ -245,7 +245,8 @@ const interactions: readonly Interaction[] = [
 			const count = await cards.count();
 			for (const trigger of ["Add source", `Add step from ${studio.table}`]) {
 				// A project without wires has nothing to add to an output.
-				if (!(await desk.button(trigger).count())) continue;
+				if (trigger !== "Add source" && !(await desk.button(trigger).count()))
+					continue;
 				await desk.button(trigger).click();
 				const choices = desk.dialog.locator(".component-choice");
 				await expect(choices.first()).toBeVisible();

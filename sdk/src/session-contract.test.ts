@@ -1,9 +1,17 @@
 import { expect, it } from "vitest";
-import type { GraphCommand, SessionCore, SessionState } from "./index";
+import {
+	type ComponentDescriptor,
+	type DiscoveryResult,
+	type GraphCommand,
+	type SessionCore,
+	type SessionState,
+	StructuredGraph,
+	structuredSession,
+} from "./index";
 import { lenientBackend as lenient } from "./lenient-backend";
 import {
+	checkCreate,
 	commitNamed,
-	complete,
 	editingContract,
 	expectFailure,
 	expectKept,
@@ -22,8 +30,74 @@ it("treats absent and empty diagnostics alike after a refused write", () => {
 	const failed = [{ nodeId: "a", message: "Failed." }];
 	expect(() => expectKept({ ...state, diagnostics: failed }, none)).toThrow();
 });
-it("finds no component where every one needs a value, or none is offered", async () => {
-	expect(await complete(lenient().session)).toBeUndefined();
+/** A backend that can add cards, with another answer to what fits. */
+const offering = (answer: DiscoveryResult): SessionCore => ({
+	...structuredSession(StructuredGraph.create("offers")),
+	discover: async () => answer,
+});
+const table: ComponentDescriptor = {
+	key: "table",
+	label: "Table",
+	name: "table",
+	category: "",
+	aliases: [],
+	result: "Table",
+	arguments: [],
+	defaults: [],
+};
+const needy: ComponentDescriptor = {
+	...table,
+	arguments: [{ label: "value", choices: [], literal: true }],
+	defaults: [""],
+};
+const components = (...list: ComponentDescriptor[]): DiscoveryResult => ({
+	kind: "components",
+	components: list,
+});
+it("starts a call of a component that needs no value", async () => {
+	const session = offering(components(needy, table));
+	expect(await checkCreate({ session })).toBeUndefined();
+});
+it("says what it could not check if every component needs a value", async () => {
+	const session = offering(components(needy));
+	expect(await checkCreate({ session })).toMatch(
+		/^Every component needs a value\. Supply `create`/,
+	);
+	const { graphId, revision } = session.read().graph;
+	const command: GraphCommand = {
+		kind: "create",
+		operationId: "table",
+		name: "table",
+		values: [],
+	};
+	const create = () => ({
+		graphId,
+		baseRevision: revision,
+		commands: [command],
+	});
+	expect(await checkCreate({ session, create })).toMatch(
+		/^No call was started, because every component needs a value\./,
+	);
+});
+it("fails if a backend that can add cards offers none", async () => {
+	const check = (answer: DiscoveryResult) =>
+		checkCreate({ session: offering(answer) });
+	await expect(check(components())).rejects.toThrow(
+		"This backend can add cards, but offers no component.",
+	);
+	await expect(
+		check(components({ ...needy, unavailable: "Not now." })),
+	).rejects.toThrow(
+		"This backend can add cards, but every component is unavailable.",
+	);
+	await expect(
+		check({ kind: "unavailable", message: "No catalogue." }),
+	).rejects.toThrow(
+		"This backend can add cards, but discovery answered unavailable.",
+	);
+	await expect(check({ kind: "conflict" })).rejects.toThrow(
+		"This backend can add cards, but discovery answered conflict.",
+	);
 });
 /** The small backend, with other words for what an edit changed. */
 function answering(affected: readonly string[]) {

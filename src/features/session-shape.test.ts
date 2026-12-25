@@ -44,21 +44,16 @@ const backends = new Set(["bike", "enso", "structured", "duckdb"]);
 /** What a step has says something about its card, and not about the session. */
 const ofSteps = new Set(["member", "result"]);
 const session = /^(session|core|engine|backend|adapter)$/i;
-/** `in` may ask what the browser offers. Any other object can hold a session under another
- * name, which the text alone does not show, so `in` is refused for all of them. */
-const platform = new Set([
-	"window",
-	"document",
-	"navigator",
-	"event",
-	"nativeEvent",
-]);
+/** `in` may ask what the browser offers, by one of these names alone. Any other name can stand
+ * for a session or a part of it, which the text does not show. `document` often does. */
+const platform = new Set(["window", "navigator", "event", "nativeEvent"]);
 /** Functions of `Object` and `Reflect` that tell what an object has or is. */
 const questions = new Set([
 	"entries",
 	"getOwnPropertyDescriptor",
 	"getOwnPropertyDescriptors",
 	"getOwnPropertyNames",
+	"getOwnPropertySymbols",
 	"get",
 	"getPrototypeOf",
 	"has",
@@ -131,14 +126,20 @@ function offences(
 	}
 	function check(node: Syntax) {
 		switch (node.type) {
-			case "BinaryExpression":
+			case "BinaryExpression": {
+				if (node.operator !== "in") break;
+				const { left, right } = node;
+				const browser =
+					isSyntax(right) &&
+					right.type === "Identifier" &&
+					platform.has(nameOf(right));
 				if (
-					node.operator === "in" &&
-					!platform.has(nameOf(node.right)) &&
-					!(ofSteps.has(nameOf(node.left)) && nameOf(node.right) === "step")
+					!browser &&
+					!(ofSteps.has(nameOf(left)) && nameOf(right) === "step")
 				)
 					report(node, "tests for a property");
 				break;
+			}
 			case "ForInStatement":
 				if (session.test(nameOf(node.right)))
 					report(node, "tests for a property");
@@ -288,6 +289,10 @@ it.each([
 	["const a = useDuckDBWorker();", "names a backend"],
 	["const a = Object.getPrototypeOf(session);", "tests for a property"],
 	['const a = "editor" in props;', "tests for a property"],
+	['const a = "steps" in document;', "tests for a property"],
+	['const a = "steps" in state.document;', "tests for a property"],
+	['const a = "editor" in project.window;', "tests for a property"],
+	["const a = Object.getOwnPropertySymbols(session);", "tests for a property"],
 	["const a = <p>Starting DuckDB</p>;", "names a backend"],
 	["const a = /enso/i.test(provider.label);", "names a backend"],
 ])("notices %s", (line, reason) => {
