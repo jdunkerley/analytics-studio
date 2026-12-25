@@ -32,6 +32,18 @@ export interface Studio {
 		/** Check the card's result for a value. */
 		shows?(desk: Desk, value: string): Promise<void>;
 	};
+	/** An argument in `full` with a selector before its text field, the button that Tab
+	 * reaches after it, and a field of another card. */
+	readonly leave: {
+		readonly card: string;
+		readonly argument: string;
+		/** The card shows the argument only once it is added. */
+		readonly added?: true;
+		readonly role: "textbox" | "spinbutton";
+		readonly values: readonly [string, string, string];
+		readonly next: string;
+		readonly other: Pick<Studio["argument"], "card" | "role" | "field">;
+	};
 	/** A component with a required input that nothing fills in. */
 	readonly call?: {
 		readonly component: Component & Required<Pick<Component, "input">>;
@@ -212,7 +224,11 @@ export class Desk {
 			.toBe(present);
 	}
 	/** The field that holds the card's value to edit. */
-	value({ argument }: Studio) {
+	value({
+		argument,
+	}: {
+		readonly argument: Pick<Studio["argument"], "card" | "role" | "field">;
+	}) {
 		return this.card(argument.card).getByRole(argument.role, {
 			name: argument.field,
 		});
@@ -380,6 +396,14 @@ export const bike: Studio = {
 				.expect(desk.card("minimum").locator(".step-result"))
 				.toHaveText(value),
 	},
+	leave: {
+		card: "busy",
+		argument: "at_least",
+		role: "spinbutton",
+		values: ["210", "220", "230"],
+		next: "Change expression for busy",
+		other: { card: "minimum", role: "spinbutton", field: /^Value$/ },
+	},
 	connect: {
 		from: "minimum",
 		to: { card: "busy", input: "at_least" },
@@ -495,6 +519,15 @@ export const structured: Studio = {
 		values: ["2", "3", "4"],
 		rejected: "-0",
 	},
+	leave: {
+		card: "filter",
+		argument: "minimum",
+		added: true,
+		role: "spinbutton",
+		values: ["2", "3", "4"],
+		next: "Remove minimum",
+		other: { card: "limit", role: "spinbutton", field: /^value$/ },
+	},
 	optional: {
 		component: { choice: "Filter", search: "fil", card: "filter" },
 		argument: "minimum",
@@ -584,6 +617,14 @@ export const enso: Studio = {
 		// Four rows, less those dropped, below a heading.
 		shows: (desk, value) =>
 			desk.expect(desk.card("rest").getByRole("row")).toHaveCount(5 - +value),
+	},
+	leave: {
+		card: "rest",
+		argument: "range",
+		role: "textbox",
+		values: ["1", "3", "4"],
+		next: "Remove range",
+		other: { card: "trips", role: "textbox", field: /columns/ },
 	},
 	call: {
 		component: { choice: "zip", search: "zip", card: "zip", input: "self" },
