@@ -2176,8 +2176,9 @@ Checked on the branch of slice 12, which holds all twelve slices. The acceptance
 
 "Contract" is `sdk/src/session-contract.ts`, run by `structured-session.test.ts`, `read-only-session.test.ts`
 and `create-studio-session.test.ts` in `sdk/src`, and by `src/bike-source-session.test.ts`,
-`src/enso-session.test.ts` and `src/number-session.test.tsx`. "Interaction" with a number is that one in `e2e/session.spec.ts`. Any other test file
-without a folder is in `src/features/workflow`.
+`src/enso-session.test.ts` and `src/number-session.test.tsx`. "Interaction" with a number is that one in `e2e/session.spec.ts`. `session-shape.test.ts` is
+in `src/features` and `projects.test.ts` in `src`. Any other test file without a folder is in
+`src/features/workflow`.
 
 ### Epic #82
 

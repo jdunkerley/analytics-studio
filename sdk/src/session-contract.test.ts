@@ -131,7 +131,7 @@ it("requires an edit to name what it changed, but not a card that stays as it wa
 	await expect(answering(["b"])).rejects.toThrow();
 	await expect(answering(["a", "absent"])).rejects.toThrow();
 });
-it("requires a move to name the card that it leaves its place to, too", async () => {
+it("requires a move to name the card at its new place, too", async () => {
 	// Only what the check reads: two cards, and a move that changes both.
 	function moving(affected: readonly string[]) {
 		let nodes = [

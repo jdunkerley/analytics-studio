@@ -125,8 +125,9 @@ function that checks the whole edit and works out the next version. Use it in `p
 
 An edit whose only command is a `create` names its new node first in `affected`. That is what a call sends. The card
 with that ID replaces it, and `calls.start` resolves with the ID. Without it the card is there, but nothing
-connects it to the call. In any other edit the order says nothing. You may also list nodes that changed
-with the ones that a command names, such as the consumers of a renamed step, but you do not have to.
+connects it to the call. In any other edit the order says nothing. You may also list other
+nodes, such as the consumers of a renamed step, but you do not have to. The suite does not ask that each of
+those changed.
 
 Replace the whole state at once and call `notifySubscribers(listeners)` once, before the promise
 resolves. If the backend has to wait, publish `pending` first and refuse other writes until it has
