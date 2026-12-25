@@ -704,7 +704,8 @@ December 2026:
 - While a name or an expression is open, every **+** is disabled on every project: **Add
   source**, the one on an output and the one on a wire. Its title and a text for screen readers
   say "Press Enter or Escape in the open field first." On Bike the picker used to open and say
-  so there.
+  so there. An open condition already disabled them, and now also says why: "Apply or cancel the
+  open condition first."
 - A picker without **Connect to an input…** starts in search, on every project, also while its
   components load. Enter does nothing until they arrive, and text that was typed early stays.
 
@@ -723,6 +724,10 @@ It changed more than the table lists. The [decisions](#8-card-and-input-menus) g
   replaced the menu in the middle of the page.
 - On Bike the icon of a card stays a button, disabled at full strength, while no edit is
   possible. Before, the button turned into a plain icon, and the name beside it moved.
+- The project cannot be left, and Code cannot be changed, while an edit from a menu or a deletion
+  runs. Slice 7 did this for wires. Before, a dialog covered the page while Bike's insert and
+  remove ran, and nothing prevented either during a deletion.
+- If a menu is closed while its edit runs and the edit is refused, the canvas gives the reason.
 - The reason for a refused connection goes when its menu closes. Before, it stayed beside the
   output's **+**. The same reason twice is announced twice.
 
@@ -1473,6 +1478,14 @@ Decisions made in this slice:
   number as its key. The connection menu, the card menu, the input menu, the insertion picker and
   the canvas share it. The reason for a connection whose menu has already closed, as after a lost
   connection, is shown beside the output instead.
+- **An edit from a menu counts as a running call, and its reason always has a place.** The canvas
+  commits for the card menu, the input menu, the insertion picker and a deletion, and marks itself
+  busy as it does for a wire. A popover can be closed while its edit runs, and a browser can force
+  a dialog shut, so the menu says whether it could show the reason. If not, the canvas does.
+  Rejected: keeping the popover open until the edit ends, because it closes when the user turns to
+  something else. When the edit succeeds, the focus only returns to the icon from the menu itself.
+- **A menu that cannot ask for its choices says "Nothing can be edited right now."** Nothing
+  reaches this today, because every state that blocks edits also blocks the menu.
 - **A refused connection keeps its place.** The focus returns to that choice if it is still
   enabled, then to the first choice, then to **Cancel**. As before, a choice that Bike refused
   while running it belongs to the revision before, so choosing it again asks to start again.
@@ -1485,6 +1498,18 @@ Decisions made in this slice:
 `nothingFocused` in `window-focus.ts` is the one check for whether a control may be given the
 focus. Four places in `arguments.tsx` still compare `document.activeElement` with the body
 themselves, until slice 12.
+
+Limits:
+
+- The reason on a disabled **+** is a tooltip and a text for screen readers. A sighted user of the
+  keyboard cannot reach it, because a disabled button does not take the focus. To be revisited.
+- The input menu is one component on the canvas of every project, but only the port button opens
+  it, and a card has that button only if it has no expression. Today that means Structured. On Bike
+  and Enso, `sources` is therefore exercised by contract and unit tests alone. Neither had an input
+  menu before this slice either.
+- The interaction suite does not check an edit whose menu was closed while it ran. Structured
+  applies it at once, Bike's cannot be held back in a browser, and Enso has no edits in its menus.
+  `menus.test.tsx` checks it on Bike and Structured.
 
 What the hosts still pass beside the session, and which slice removes it:
 

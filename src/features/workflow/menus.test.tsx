@@ -1,4 +1,9 @@
-import type { GraphCommand, StudioSession } from "@analytics-studio/sdk";
+import type {
+	EditResult,
+	GraphCommand,
+	StudioSession,
+} from "@analytics-studio/sdk";
+import { EditorView } from "@codemirror/view";
 import {
 	act,
 	fireEvent,
@@ -8,10 +13,18 @@ import {
 	within,
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { LeaveGuard } from "@/features/shell/shell";
 import { button, Canvas, card, settle, stubDialogs } from "@/test/canvas";
 import { openBike, openEnso, openStructured } from "@/test/real-sessions";
 
+import { Live } from "./workspace";
+
 beforeEach(stubDialogs);
+// jsdom has no layout, which CodeMirror measures.
+Object.assign(Range.prototype, {
+	getClientRects: () => [],
+	getBoundingClientRect: () => new DOMRect(),
+});
 
 const lines = (...text: string[]) => text.join("\n");
 const stations = 'stations = sample("Bike trips")';
@@ -92,6 +105,24 @@ async function openMenu(name: string) {
 	fireEvent.click(button(`Actions for ${name}`));
 	await settle();
 }
+/** Hold the next edit back until its answer is given. The graph stays as it is. */
+function holdCommit(session: StudioSession) {
+	let answer!: (result: EditResult) => void;
+	vi.spyOn(session, "commit").mockReturnValueOnce(
+		new Promise((resolve) => {
+			answer = resolve;
+		}),
+	);
+	const give = (result: EditResult) => act(async () => answer(result));
+	return {
+		refuse: () => give({ status: "rejected", message: "Not now." }),
+		accept: () =>
+			give({ status: "committed", revision: 0, description: "", affected: [] }),
+	};
+}
+/** What the canvas itself says, outside every menu. */
+const canvasAlert = () =>
+	within(screen.getByRole("region", { name: "Workflow" })).getByRole("alert");
 const describedBy = (el: HTMLElement) =>
 	document.getElementById(el.getAttribute("aria-describedby") ?? "")
 		?.textContent;
@@ -235,6 +266,84 @@ describe.each(cases)(
 			expect(document.activeElement).toBe(button(`Actions for ${fixed}`));
 			await openMenu(fixed);
 			expect(screen.queryByRole("alert")).toBeNull();
+		});
+		it.each(["Escape", "a click elsewhere", "its icon"])(
+			"says on the canvas what became of an edit whose menu was closed by %s",
+			async (how) => {
+				const session = await open();
+				render(
+					<>
+						<Canvas session={session} />
+						<button type="button">Elsewhere</button>
+					</>,
+				);
+				await openMenu(fixed);
+				const { refuse } = holdCommit(session);
+				entry("Delete").focus();
+				await act(async () => fireEvent.click(entry("Delete")));
+				if (how === "Escape")
+					fireEvent.keyDown(entry("Delete"), { key: "Escape" });
+				else if (how === "its icon")
+					fireEvent.click(button(`Actions for ${fixed}`));
+				else act(() => button("Elsewhere").focus());
+				await settle();
+				expect(document.querySelector(".step-actions")).toBeNull();
+				await refuse();
+				expect(canvasAlert().textContent).toBe("Not now.");
+				// The next edit starts without it.
+				await openMenu(fixed);
+				expect(menu().querySelector("[role=alert]")).toBeNull();
+				await act(async () => fireEvent.click(entry("Delete")));
+				await settle();
+				expect(screen.queryByText("Not now.")).toBeNull();
+			},
+		);
+		// Not every browser focuses a button that is clicked, and then the menu stays open.
+		it.each([true, false])(
+			"leaves the user where they went while an edit ran (from a focused entry: %s)",
+			async (focused) => {
+				const session = await open();
+				render(
+					<>
+						<Canvas session={session} />
+						<button type="button">Elsewhere</button>
+					</>,
+				);
+				await openMenu(to);
+				const { accept } = holdCommit(session);
+				if (focused) entry("Delete").focus();
+				await act(async () => fireEvent.click(entry("Delete")));
+				act(() => button("Elsewhere").focus());
+				await accept();
+				await settle();
+				expect(document.activeElement).toBe(button("Elsewhere"));
+				expect(screen.queryByRole("alert")).toBeNull();
+				expect(document.querySelector(".step-actions")).toBeNull();
+			},
+		);
+		it("says on the canvas what became of an insertion whose picker has gone", async () => {
+			const session = await open();
+			render(<Canvas session={session} />);
+			fireEvent.click(button(`Insert between ${from} and ${to}`));
+			await settle();
+			const { refuse } = holdCommit(session);
+			await act(async () => fireEvent.click(button(choice)));
+			// A browser closes a dialog on the second Escape, whatever the page says.
+			act(() => screen.getByRole<HTMLDialogElement>("dialog").close());
+			await settle();
+			await refuse();
+			expect(canvasAlert().textContent).toBe("Not now.");
+		});
+		it("counts an edit from a menu as running, so that nothing else can start", async () => {
+			const session = await open();
+			render(<Canvas session={session} />);
+			await openMenu(fixed);
+			const { refuse } = holdCommit(session);
+			await act(async () => fireEvent.click(entry("Delete")));
+			for (const name of [`Add step from ${from}`, `Rename ${to}`])
+				expect(button(name).disabled).toBe(true);
+			await refuse();
+			expect(button(`Rename ${to}`).disabled).toBe(false);
 		});
 		it("keeps the menu for reading while a field is open if it leads to Code", async () => {
 			const session = await open();
@@ -406,6 +515,33 @@ describe("Structured's own actions", () => {
 		fireEvent.click(button("Join"));
 		await waitFor(() => expect(document.activeElement).toBe(card("join2")));
 	});
+	it("opens again at once, before the browser says that it has closed", async () => {
+		const session = await structured();
+		render(<Canvas session={session} />);
+		await openInput("table · table");
+		fireEvent.click(button("Cancel"));
+		fireEvent.click(button("table · table"));
+		expect(inputMenu().getByText("Connect from")).toBeTruthy();
+		// The event of the first menu arrives now.
+		await settle();
+		expect(inputMenu().getByText("Connect from")).toBeTruthy();
+		expect(inputMenu().getByRole("button", { name: "Insert step" })).toBe(
+			document.activeElement,
+		);
+	});
+	it("says on the canvas what became of a connection whose menu has gone", async () => {
+		const session = await structured();
+		render(<Canvas session={session} />);
+		await openInput("table · table");
+		const { refuse } = holdCommit(session);
+		await act(async () =>
+			fireEvent.click(inputMenu().getByRole("button", { name: "other" })),
+		);
+		act(() => screen.getByRole<HTMLDialogElement>("dialog").close());
+		await settle();
+		await refuse();
+		expect(canvasAlert().textContent).toBe("Not now.");
+	});
 	it("points to the card for an argument that is edited there", async () => {
 		const session = await structured();
 		render(<Canvas session={session} />);
@@ -455,4 +591,50 @@ it("lets the canvas hear that the user went from the menu to Code", async () => 
 	await settle();
 	expect(document.activeElement).toBe(screen.getByLabelText("Code"));
 	expect(card("busy").dataset.selected).toBe("false");
+});
+it("keeps the project and its Code while a bypass runs on Bike", async () => {
+	const { engine, session, hold } = openBike();
+	const guard: { current: (() => boolean) | null } = { current: null };
+	const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+	render(
+		<LeaveGuard.Provider value={guard}>
+			<Live project={{ engine, session }} active />
+		</LeaveGuard.Provider>,
+	);
+	const view = EditorView.findFromDOM(
+		await screen.findByRole("textbox", { name: "Workflow source" }),
+	);
+	if (!view) throw Error("Missing editor");
+	const type = () =>
+		act(() => view.dispatch({ changes: { from: 0, insert: "# note\n" } }));
+	const { source } = engine.read();
+	await openMenu("busy");
+	const { fail } = hold();
+	fireEvent.click(entry("Bypass"));
+	await waitFor(() => expect(session.read().pending).toBeDefined());
+	fireEvent.keyDown(entry("Bypass"), { key: "Escape" });
+	// Switching is refused without a question, as while a wire is being connected.
+	expect(guard.current?.()).toBe(false);
+	expect(confirm).not.toHaveBeenCalled();
+	type();
+	expect(view.state.doc.toString()).toBe(source);
+	await act(async () => fail());
+	await settle();
+	expect(canvasAlert().textContent).toContain("Query failed.");
+	expect(guard.current).toBeNull();
+	type();
+	expect(view.state.doc.toString()).toContain("# note");
+	confirm.mockRestore();
+});
+it("says that nothing can be edited instead of loading for ever", async () => {
+	const { session } = openBike();
+	render(<Canvas session={session} onSelect={() => {}} />);
+	act(() => session.source?.change("stations = "));
+	await openMenu("busy");
+	expect(screen.queryByText("Loading actions…")).toBeNull();
+	expect(menu().textContent).toContain("Nothing can be edited right now.");
+	act(() => session.source?.discard());
+	await settle();
+	expect(screen.queryByText("Nothing can be edited right now.")).toBeNull();
+	expect(entry("Bypass")).toBeTruthy();
 });

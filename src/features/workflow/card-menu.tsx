@@ -32,6 +32,8 @@ export function CardMenu({
 	const { open: blocked, reason: unfinished } = useContext(CardForm);
 	const paused = useContext(Calls)?.paused;
 	const trigger = useRef<HTMLButtonElement>(null);
+	/** Empty once the menu has closed or its card has gone. */
+	const menu = useRef<HTMLDivElement>(null);
 	const hint = useId();
 	const [open, show] = useState(false);
 	const [problem, report] = useProblem();
@@ -40,9 +42,10 @@ export function CardMenu({
 	const { bypass, move, delete: remove } = capabilities;
 	const actions = !!confirmed && !!(bypass || move || remove);
 	const wire = insertion(confirmed, capabilities);
-	const { answer, loading, ready } = useChoices(
+	const { answer, waiting, ready } = useChoices(
 		session,
 		open && actions ? { kind: "actions", nodeId: node.id } : undefined,
+		"Loading actions…",
 	);
 	if (!select && !actions && !wire) return icon;
 	function close() {
@@ -58,10 +61,21 @@ export function CardMenu({
 		if (running.current || !answer) return;
 		running.current = true;
 		report();
-		const refused = await edits.act(command, answer.graph, trigger.current);
+		const done = await edits.act(
+			command,
+			answer.graph,
+			(reason) => {
+				if (!menu.current) return false;
+				report(reason);
+				return true;
+			},
+			trigger.current,
+		);
 		running.current = false;
-		if (refused) return report(refused);
-		leave();
+		if (!done || !menu.current) return;
+		// The user can have gone on while the edit ran. The canvas repairs a focus that was lost.
+		if (menu.current.contains(document.activeElement)) trigger.current?.focus();
+		close();
 	}
 	const entry = (choice: MenuChoice) => (
 		<MenuEntry
@@ -104,7 +118,10 @@ export function CardMenu({
 				{icon}
 			</button>
 			{open && (
-				<div className="step-actions absolute left-0 top-full z-20 w-56 max-h-80 overflow-y-auto rounded-lg border border-line bg-white p-2 text-sm shadow-lg">
+				<div
+					ref={menu}
+					className="step-actions absolute left-0 top-full z-20 w-56 max-h-80 overflow-y-auto rounded-lg border border-line bg-white p-2 text-sm shadow-lg"
+				>
 					{select && (
 						<MenuEntry
 							label="Show in Code"
@@ -131,7 +148,7 @@ export function CardMenu({
 							}}
 						/>
 					)}
-					{loading && <p role="status">Loading actions…</p>}
+					{waiting && <p role="status">{waiting}</p>}
 					{choices.filter((c) => c.command.kind === "bypass").map(entry)}
 					{moves.length > 0 && (
 						<>

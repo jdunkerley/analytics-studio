@@ -940,7 +940,7 @@ it.each([
 		expect(commitGraphEdit).not.toHaveBeenCalled();
 		if (wire) {
 			expect(calls().pending).toBe(false);
-			act(() => calls().setWirePending(true));
+			act(() => calls().setCommitting(true));
 			// The canvas uses this state to block leaving during a wire write.
 			expect(calls().pending).toBe(true);
 		}
@@ -955,7 +955,7 @@ it.each([
 		}
 		if (wire) {
 			expect(commitGraphEdit).not.toHaveBeenCalled();
-			await act(async () => calls().setWirePending(false));
+			await act(async () => calls().setCommitting(false));
 		}
 		expect(commitGraphEdit).toHaveBeenCalledOnce();
 		return;
@@ -2971,10 +2971,13 @@ it("nested condition locks connected wires until cancelled", async () => {
 		target: { value: "..Greater" },
 	});
 	expect(move.disabled).toBe(true);
+	const add = screen.getByRole("button", { name: "Add step from source" });
+	expect(add.title).toBe("Apply or cancel the open condition first.");
 	fireEvent.click(move);
 	expect(screen.queryByRole("dialog")).toBeNull();
 	fireEvent.click(screen.getByLabelText("Cancel count"));
 	expect(move.disabled).toBe(false);
+	expect(add.title).toBe("Drag to an input or click to browse");
 });
 
 it("nested condition warns on reopen when the lookup has no keys without offering an empty picker", async () => {

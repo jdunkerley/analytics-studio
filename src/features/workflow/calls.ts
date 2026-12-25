@@ -32,13 +32,14 @@ export function useCalls(
 	} = state.calls;
 	const [editingCondition, setEditingCondition] = useState<string>();
 	const [inlineEdits, trackInline] = useState(0);
-	const [wirePending, setWirePending] = useState(false);
+	/** An edit that a menu or a wire makes. It counts as a running call. */
+	const [committing, setCommitting] = useState(false);
 	const pending = pendingId !== undefined;
-	const blocked = locked || pending || wirePending || !canEdit(state);
+	const blocked = locked || pending || committing || !canEdit(state);
 	/** The canvas accepts no edits, and not just because the user is making one. */
 	const paused = blocked && !fieldOpen && editingCondition === undefined;
 	// A queued edit would interrupt a condition that is still being built.
-	const held = locked || wirePending || editingCondition !== undefined;
+	const held = locked || committing || editingCondition !== undefined;
 	useLayoutEffect(() => {
 		const release = session.calls.hold();
 		if (!held) return release();
@@ -138,7 +139,7 @@ export function useCalls(
 			}));
 	}
 	return {
-		setWirePending,
+		setCommitting,
 		inlineEdits,
 		trackInline,
 		editingCondition,
@@ -154,7 +155,7 @@ export function useCalls(
 		list,
 		blocked,
 		paused,
-		pending: pending || wirePending,
+		pending: pending || committing,
 		pendingId,
 		change,
 		discard: (c: Call) => session.calls.discard(c.id),

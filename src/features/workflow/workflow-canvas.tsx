@@ -100,31 +100,40 @@ export function WorkflowCanvas({
 			return;
 		}
 		if (!editable || acting.current) return;
-		report();
 		const { graph } = session.read();
-		const refused = await act({ kind: "delete", nodeIds: [id] }, graph);
-		if (refused) return report(refused);
-		activate(undefined);
+		const command = { kind: "delete", nodeIds: [id] } as const;
+		if (await act(command, graph, () => false)) activate(undefined);
 	}
-	async function act(
-		command: GraphCommand,
-		graph: GraphSnapshot,
-		from?: HTMLElement | null,
-	) {
+	async function commit(command: GraphCommand, graph: GraphSnapshot) {
 		if (acting.current) return "An edit is in progress.";
 		acting.current = true;
+		// It counts as a running call, so the project and its Code wait for the outcome.
+		calls.setCommitting(true);
 		try {
 			const result = await session.commit(request(graph, command));
 			// The menus offer nothing that is known to change nothing.
 			if (result.status === "unchanged") return "This changes nothing.";
-			const problem = editProblem(result);
-			if (problem) return problem;
+			return editProblem(result);
 		} catch (reason) {
 			// A session answers for every edit. This is a fault, which must not lock the menu.
 			const text = reason instanceof Error && reason.message.trim();
 			return text || "Edit failed.";
 		} finally {
 			acting.current = false;
+			calls.setCommitting(false);
+		}
+	}
+	async function act(
+		command: GraphCommand,
+		graph: GraphSnapshot,
+		tell: (reason: string) => boolean,
+		from?: HTMLElement | null,
+	) {
+		report();
+		const refused = await commit(command, graph);
+		if (refused) {
+			if (!tell(refused)) report(refused);
+			return false;
 		}
 		// The control that was used can have gone with its card, or was disabled meanwhile.
 		requestAnimationFrame(() => {
@@ -132,6 +141,7 @@ export function WorkflowCanvas({
 			const there = from?.isConnected && !from.matches(":disabled");
 			(there ? from : addTrigger.current)?.focus();
 		});
+		return true;
 	}
 	const picker = useRef<PickerHandle>(null);
 	const inputs = useRef<InputMenuHandle>(null);
@@ -256,9 +266,12 @@ export function WorkflowCanvas({
 						!!calls.editingCondition,
 					adding: !paused && !calls.pending,
 					reason:
-						form && accepts && !locked
-							? "Press Enter or Escape in the open field first."
-							: undefined,
+						!accepts || locked
+							? undefined
+							: form
+								? "Press Enter or Escape in the open field first."
+								: calls.editingCondition &&
+									"Apply or cancel the open condition first.",
 					register,
 				}}
 			>

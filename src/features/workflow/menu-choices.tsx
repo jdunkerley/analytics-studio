@@ -28,8 +28,13 @@ interface Answer {
 	readonly error?: string;
 }
 /** What a card or an input offers while its menu is open. Without a question there is no
- * query. Older choices stay in sight until those for the current graph replace them. */
-export function useChoices(session: StudioSession, context?: Question) {
+ * query. Older choices stay in sight until those for the current graph replace them.
+ * `loading` is what to say until the first answer. */
+export function useChoices(
+	session: StudioSession,
+	context: Question | undefined,
+	loading: string,
+) {
 	const state = useStudio(session);
 	const { graph } = state;
 	const editable = canEdit(state);
@@ -74,7 +79,13 @@ export function useChoices(session: StudioSession, context?: Question) {
 	const current = answer?.question === question ? answer : undefined;
 	return {
 		answer: current,
-		loading: !!question && !current,
+		/** Why there are no choices yet, if there will be any. */
+		waiting:
+			!question || current
+				? undefined
+				: editable
+					? loading
+					: "Nothing can be edited right now.",
 		/** Whether the choices can be used as they are. */
 		ready: editable && current?.graph === graph,
 	};

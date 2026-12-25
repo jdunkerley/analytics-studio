@@ -47,7 +47,8 @@ export function InputMenu({
 			from.current = trigger;
 			swap(false);
 			report();
-			open(target);
+			// A new object also opens an input again whose menu is still closing.
+			open({ ...target });
 		},
 		[report],
 	);
@@ -61,7 +62,7 @@ export function InputMenu({
 	);
 	const canConnect = capabilities.connect === true;
 	const wire = insertion(node, capabilities, port?.id);
-	const { answer, loading, ready } = useChoices(
+	const { answer, waiting, ready } = useChoices(
 		session,
 		!target || !port || !canConnect
 			? undefined
@@ -70,15 +71,17 @@ export function InputMenu({
 				: inline
 					? undefined
 					: { kind: "sources", target },
+		"Checking connections…",
 	);
 	const shown = !!port;
+	// The event of an earlier close can still be on its way, so look at the dialog itself.
 	useLayoutEffect(() => {
-		if (shown && !dialog.current?.open) dialog.current?.showModal();
-	}, [shown]);
+		if (target && shown && !dialog.current?.open) dialog.current?.showModal();
+	}, [target, shown]);
 	// Start at the first thing that can be done, once it is known.
-	const settled = shown && !loading;
+	const settled = shown && !waiting;
 	useLayoutEffect(() => {
-		if (settled)
+		if (target && settled)
 			(
 				dialog.current?.querySelector<HTMLElement>(
 					".menu-choices button:not([aria-disabled])",
@@ -87,7 +90,7 @@ export function InputMenu({
 					"button:not([aria-disabled])",
 				)
 			)?.focus();
-	}, [settled]);
+	}, [target, settled]);
 	// Another edit can take the input away.
 	useEffect(() => {
 		if (target && !shown) open(undefined);
@@ -97,10 +100,18 @@ export function InputMenu({
 		if (busy || !answer) return;
 		setBusy(true);
 		report();
-		const refused = await edits.act(command, answer.graph, from.current);
+		const done = await edits.act(
+			command,
+			answer.graph,
+			(reason) => {
+				if (!dialog.current?.open) return false;
+				report(reason);
+				return true;
+			},
+			from.current,
+		);
 		setBusy(false);
-		if (refused) report(refused);
-		else dialog.current?.close();
+		if (done) dialog.current?.close();
 	}
 	const choices = answer?.choices.map((choice) => (
 		<MenuEntry
@@ -156,7 +167,7 @@ export function InputMenu({
 						</p>
 					)}
 					{!swapping && !inline && canConnect && <h2>Connect from</h2>}
-					{loading && <p role="status">Checking connections…</p>}
+					{waiting && <p role="status">{waiting}</p>}
 					{answer && !answer.error && !choices?.length && (
 						<p>
 							{swapping

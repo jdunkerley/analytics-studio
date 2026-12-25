@@ -560,7 +560,7 @@ export function Outputs({
 										report();
 										setPending(true);
 										submitting.current = true;
-										calls?.setWirePending(true);
+										calls?.setCommitting(true);
 										try {
 											const { edit } = item;
 											if (!enabled || !edit) throw Error("Input unavailable.");
@@ -585,7 +585,7 @@ export function Outputs({
 										} finally {
 											submitting.current = false;
 											setPending(false);
-											calls?.setWirePending(false);
+											calls?.setCommitting(false);
 										}
 									}}
 								>

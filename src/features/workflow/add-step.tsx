@@ -428,7 +428,7 @@ export function ComponentPicker({
 		if (inserting || !act) return;
 		setInserting(true);
 		refuse();
-		const refused = await act(
+		const done = await act(
 			{
 				kind: "insert",
 				target,
@@ -436,13 +436,16 @@ export function ComponentPicker({
 				values: component.defaults,
 			},
 			graph,
+			(reason) => {
+				if (!dialog.current?.open) return false;
+				// The picker asks again if the graph has moved on, so that the user can try again.
+				openedAt.current = session.read().graph.revision;
+				refuse(reason);
+				return true;
+			},
 			anchor.current,
 		);
-		if (refused) {
-			// The picker asks again if the graph has moved on, so that the user can try again.
-			openedAt.current = session.read().graph.revision;
-			refuse(refused);
-		} else {
+		if (done) {
 			dialog.current?.close();
 			inserted?.(graph);
 		}

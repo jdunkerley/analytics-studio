@@ -33,12 +33,14 @@ export function insertion(
 /** What the menus of a card ask the canvas to do. `from` is the control that was used. It
  * gets the focus back if it is still there. */
 export interface CardEdits {
-	/** Commit one command. Resolves with the reason if it did not happen. */
+	/** Commit one command. Resolves with whether it happened. `tell` shows the reason if it
+	 * did not, and returns false if its menu has gone. Then the canvas shows it. */
 	act(
 		command: GraphCommand,
 		graph: GraphSnapshot,
+		tell: (reason: string) => boolean,
 		from?: HTMLElement | null,
-	): Promise<string | undefined>;
+	): Promise<boolean>;
 	/** Choose a step to insert on an input. */
 	insert(target: PortRef, from: HTMLButtonElement): void;
 	/** Open the menu of an input. */

@@ -1,6 +1,7 @@
 import type { SessionCore, StructuredGraph } from "@analytics-studio/sdk";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, onTestFinished, vi } from "vitest";
+import { LeaveGuard } from "@/features/shell/shell";
 import { StructuredProject } from "./structured-project";
 
 const commit = vi.hoisted(() => vi.fn<SessionCore["commit"]>());
@@ -45,8 +46,14 @@ async function openMenu(card: string) {
 		localStorage.clear();
 		commit.mockClear();
 	});
-	render(<StructuredProject active />);
+	const guard: { current: (() => boolean) | null } = { current: null };
+	render(
+		<LeaveGuard.Provider value={guard}>
+			<StructuredProject active />
+		</LeaveGuard.Provider>,
+	);
 	await press("Actions for " + card);
+	return guard;
 }
 const press = (name: string) =>
 	act(async () => fireEvent.click(screen.getByRole("button", { name })));
@@ -56,6 +63,20 @@ it.each(["Delete", "Bypass"])("sends %s to the session", async (name) => {
 	await press(name);
 	expect(commit).toHaveBeenCalledOnce();
 	expect(screen.queryByRole("article", { name: "filter" })).toBeNull();
+});
+it("cannot be left while an edit from a menu runs", async () => {
+	const guard = await openMenu("filter");
+	let refuse = () => {};
+	commit.mockReturnValueOnce(
+		new Promise((resolve) => {
+			refuse = () => resolve({ status: "rejected", message: "Not now." });
+		}),
+	);
+	await press("Delete");
+	expect(guard.current?.()).toBe(false);
+	await act(async () => refuse());
+	expect(guard.current).toBeNull();
+	expect(screen.getByRole("alert").textContent).toBe("Not now.");
 });
 it("stays usable when an edit fails without an answer", async () => {
 	await openMenu("filter");
