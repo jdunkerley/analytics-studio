@@ -412,13 +412,16 @@ function named(command: GraphCommand): readonly string[] {
 		case "delete":
 		case "bypass":
 			return command.nodeIds;
+		case "move":
+			// The card at the new place gets another source.
+			return [command.nodeId, command.target.nodeId];
 		default:
 			return [command.nodeId];
 	}
 }
 /** Commit an edit, and check that its answer names the nodes that it created and removed, and
- * those that its commands name and that it changed. An adapter may name others that changed
- * with them. Exported for the suite's own tests. */
+ * those that its commands name and that it changed. An adapter may name others as well, such as
+ * those that changed with them. The check does not ask that each of those changed. Exported for the suite's own tests. */
 export async function commitNamed(session: SessionCore, edit: GraphEdit) {
 	const read = () =>
 		new Map(

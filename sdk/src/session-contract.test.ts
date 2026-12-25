@@ -131,6 +131,39 @@ it("requires an edit to name what it changed, but not a card that stays as it wa
 	await expect(answering(["b"])).rejects.toThrow();
 	await expect(answering(["a", "absent"])).rejects.toThrow();
 });
+it("requires a move to name the card that it leaves its place to, too", async () => {
+	// Only what the check reads: two cards, and a move that changes both.
+	function moving(affected: readonly string[]) {
+		let nodes = [
+			{ id: "moved", at: 1 },
+			{ id: "target", input: "other" },
+		];
+		const session = {
+			read: () => ({ graph: { nodes } }),
+			async commit() {
+				nodes = [
+					{ id: "moved", at: 2 },
+					{ id: "target", input: "moved" },
+				];
+				return { status: "committed", revision: 1, affected };
+			},
+		} as unknown as SessionCore;
+		return commitNamed(session, {
+			graphId: "g",
+			baseRevision: 0,
+			commands: [
+				{
+					kind: "move",
+					nodeId: "moved",
+					target: { nodeId: "target", portId: "input" },
+				},
+			],
+		});
+	}
+	await expect(moving(["moved", "target"])).resolves.toBeDefined();
+	await expect(moving(["target"])).rejects.toThrow();
+	await expect(moving(["moved"])).rejects.toThrow();
+});
 it("accepts kept results that are listed in another order", async () => {
 	const { session, hold } = lenient();
 	const before = session.read();

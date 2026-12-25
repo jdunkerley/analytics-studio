@@ -533,8 +533,8 @@ The contract suite checks each rule against every adapter.
     `connection: "closed"`. Subscribers are not told, so other views must
     not wait for it.
 11. **Affected nodes.** A `committed` edit names in `affected` the nodes that it created and
-    removed, and those that its commands name and that it changed. It may name others that changed
-    with them, as Bike does for the consumers of a renamed step. An edit whose only command is a `create` names
+    removed, and those that its commands name and that it changed. It may name others as well,
+    as Bike does for the consumers of a renamed step. The suite does not ask that each of those changed. An edit whose only command is a `create` names
     the new node first, because a call finds the card that replaces it that way. In any other edit the
     order says nothing. Undo, redo and Code leave the list empty.
 
@@ -2174,10 +2174,10 @@ On merged `main`, from the normal Studio entry point:
 Checked on the branch of slice 12, which holds all twelve slices. The acceptance list asks for merged
 `main`, so the checks have to be repeated there once slices 8 to 12 have landed.
 
-"Contract" is `sdk/src/session-contract.ts`, run by `structured-session.test.ts`, `read-only-session.test.ts`,
-`create-studio-session.test.ts`, `src/bike-source-session.test.ts`, `src/enso-session.test.ts` and
-`src/number-session.test.tsx`. "Interaction" with a number is that one in `e2e/session.spec.ts`. Test files without a
-folder are in `src/features/workflow`.
+"Contract" is `sdk/src/session-contract.ts`, run by `structured-session.test.ts`, `read-only-session.test.ts`
+and `create-studio-session.test.ts` in `sdk/src`, and by `src/bike-source-session.test.ts`,
+`src/enso-session.test.ts` and `src/number-session.test.tsx`. "Interaction" with a number is that one in `e2e/session.spec.ts`. Any other test file
+without a folder is in `src/features/workflow`.
 
 ### Epic #82
 
