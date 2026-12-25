@@ -1,6 +1,7 @@
 import { expect } from "@playwright/test";
 import { engine } from "./engine";
 import { test } from "./enso-cleanup";
+import { chooseFile, exportProject, replaceProject } from "./menus";
 import {
 	bike,
 	Desk,
@@ -54,6 +55,17 @@ const skips: readonly Skip[] = [
 		studio: "Structured",
 		interaction: 13,
 		reason: "Structured has no Code by design.",
+	},
+	{
+		studio: "Enso",
+		interaction: 17,
+		reason: "An Enso project is temporary and has no files.",
+	},
+	{
+		studio: "Structured",
+		interaction: 18,
+		reason:
+			"Structured applies every edit at once, so nothing is left running.",
 	},
 ];
 // Every project now does what the spec approved. An entry here records one that does not.
@@ -834,6 +846,101 @@ const interactions: readonly Interaction[] = [
 			await desk.shows(before);
 			await desk.history("Redo");
 			await desk.shows(renamed);
+		},
+	},
+	{
+		title:
+			"save the project in the browser, export it, and open a file only once the user agrees",
+		async run({ desk, studio, expect }) {
+			await studio.open(desk, "full");
+			const { page } = desk;
+			const { storageKey } = studio;
+			if (!storageKey) throw Error("Expected a project that can be saved.");
+			const opened = await page.locator(".project-name").innerText();
+			const before = await desk.graph();
+			const path = await exportProject(page);
+			const { card, taken } = studio.rename;
+			const name = page.getByLabel("Name", { exact: true });
+			await desk.button(`Rename ${card}`).click();
+			await name.fill("renamed");
+			await name.press("Enter");
+			await expect(desk.button("Rename renamed")).toBeEnabled();
+			const edited = await desk.graph();
+			const saved = () =>
+				page.evaluate((key) => localStorage.getItem(key), storageKey);
+			await expect.poll(saved).toContain("renamed");
+
+			// Unfinished work has to be finished or given up first.
+			await desk.button("Rename renamed").click();
+			await name.fill(taken);
+			await name.press("Enter");
+			await expect(desk.card("renamed").getByRole("alert")).toBeVisible();
+			await desk.file("Open Project");
+			await expect(desk.dialog).toContainText(
+				"Press Enter or Escape in the open field first.",
+			);
+			await desk.button("Cancel").click();
+			await expect(name).toHaveValue(taken);
+			await name.press("Escape");
+
+			await chooseFile(page, path);
+			await expect(desk.dialog).toContainText("clears its undo history");
+			await desk.button("Cancel").click();
+			await desk.shows(edited);
+			expect(await saved()).toContain("renamed");
+			await replaceProject(page, path);
+			await desk.shows(before);
+			await expect(page.locator('[data-history="undo"]')).toBeDisabled();
+			await expect(page.getByLabel("File", { exact: true })).toBeFocused();
+			await expect.poll(saved).not.toContain("renamed");
+
+			await page.reload();
+			await desk.file(opened);
+			await desk.reopened(card);
+			await desk.shows(before);
+		},
+		async possible({ desk, studio }) {
+			await studio.open(desk, "full");
+			await desk.page.getByLabel("File", { exact: true }).click();
+			return (await desk.button("Open Project").count()) > 0;
+		},
+	},
+	{
+		title: "say why the project cannot be left while a change runs",
+		async run({ desk, studio, expect }) {
+			await studio.open(desk, "full");
+			const { page } = desk;
+			const project = page.locator(".project-name");
+			const opened = await project.innerText();
+			const { length } = desk.asked;
+			const release = await studio.runLong?.(desk);
+			if (!release) throw Error("Expected an edit that takes a while.");
+			await expect(desk.canvas).toHaveAttribute("data-stale", "true");
+			const { asked } = desk;
+			const before = asked.length;
+			await desk.file("Bike trips");
+			const reason = page.getByText(
+				"A change is still running. Switch projects once it has finished.",
+			);
+			await expect(reason).toBeVisible();
+			await expect(project).toHaveText(opened);
+			expect(asked).toHaveLength(before);
+			await release();
+			await expect(desk.canvas).toHaveAttribute("data-stale", "false");
+			await desk.file("Bike trips");
+			await expect(project).toHaveText("Bike trips");
+			await expect(reason).toHaveCount(0);
+			// Only the question about running code can have come up, on Enso.
+			expect(asked.length - length).toBeLessThanOrEqual(1);
+		},
+		async possible({ desk, studio }) {
+			await studio.open(desk, "full");
+			const ran = await desk.watchStale();
+			const [value] = studio.argument.values;
+			await desk.value(studio).fill(value);
+			await desk.value(studio).press("Enter");
+			await desk.expect(desk.value(studio)).toHaveValue(value);
+			return ran();
 		},
 	},
 ];

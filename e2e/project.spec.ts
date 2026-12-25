@@ -1,6 +1,13 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
-import { editAction, openExample } from "./menus";
+import { written } from "../src/test/saved-projects";
+import {
+	editAction,
+	exportProject,
+	openExample,
+	projectFile,
+	replaceProject,
+} from "./menus";
 
 function button(p: Page, name: string) {
 	return p.getByRole("button", { name, exact: true });
@@ -260,4 +267,58 @@ test("a competing tab cannot overwrite a project during replacement", async ({
 		),
 	).toBe(false);
 	await other.close();
+});
+test("opens what an earlier Studio saved in the browser and exported", async ({
+	page: p,
+}) => {
+	test.setTimeout(60000);
+	const card = (name: string) => p.getByRole("article", { name, exact: true });
+	const stored = (key: string) =>
+		p.evaluate((name) => localStorage.getItem(name), key);
+	const structured = async () => {
+		await expect(p.locator(".canvas:visible [data-node]")).toHaveCount(5);
+		await expect(button(p, "table · Missing")).toBeVisible();
+		await expect(button(p, "minimum · number")).toBeVisible();
+		await expect(button(p, "minimum · 1.5")).toBeVisible();
+		await expect(card('Café "sales"  2026')).toBeVisible();
+	};
+	await p.goto("/");
+	await p.evaluate((saved) => {
+		localStorage.setItem("studio.structured", saved.structuredSaved);
+		localStorage.setItem("studio.current", saved.bikeSaved);
+	}, written);
+	await p.reload();
+	await openExample(p, "structured");
+	await structured();
+	await openExample(p, "filter");
+	await expect(total(p)).toContainText("757", { timeout: 15000 });
+	// Nothing is written until the user changes something.
+	expect(await stored("studio.structured")).toBe(written.structuredSaved);
+	expect(await stored("studio.current")).toBe(written.bikeSaved);
+
+	await replaceProject(p, projectFile(written.bikeExternalExportData));
+	await expect(total(p)).toContainText("621");
+	await expect(card("stations")).toContainText("North, 1");
+	for (const text of [written.bikeExport, written.bikeExportData]) {
+		await replaceProject(p, projectFile(text));
+		await expect(total(p)).toContainText("757");
+	}
+	await openExample(p, "structured");
+	await button(p, "Add source").click();
+	await button(p, "Table").click();
+	await expect(card("table")).toBeVisible();
+	await replaceProject(p, projectFile(written.structuredExport));
+	await structured();
+	// It is also written as before.
+	const path = await exportProject(p);
+	expect(await readFile(path, "utf8")).toBe(written.structuredExport);
+
+	await p.evaluate((saved) => {
+		localStorage.setItem("studio.current", saved.bikeExternalSaved);
+	}, written);
+	await p.reload();
+	await openExample(p, "filter");
+	await expect(p.getByText("Missing input · Stations")).toBeVisible();
+	await p.keyboard.press("Escape");
+	expect(await stored("studio.current")).toBe(written.bikeExternalSaved);
 });

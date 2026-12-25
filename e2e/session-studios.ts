@@ -1,5 +1,6 @@
 import type { expect as Expect, Locator, Page } from "@playwright/test";
 import { ensoDouble, tripsSource } from "../src/test/enso-double";
+import { projectFile, replaceProject } from "./menus";
 import type { StudioName } from "./session-suite";
 
 /** Starting workflows. Each project writes them in its own form. */
@@ -72,6 +73,11 @@ export interface Studio {
 		/** Why the first of the two cards cannot be bypassed. */
 		readonly fixed: string;
 	};
+	/** Start an edit in `full` that runs until the result is called. Omit for a project that
+	 * applies every edit at once. */
+	runLong?(desk: Desk): Promise<() => Promise<void>>;
+	/** Where the browser keeps the project, if it can be saved and opened. */
+	readonly storageKey?: string;
 	/** A card in `full` and what its result contains. */
 	readonly inspect: { readonly card: string; readonly result: string };
 }
@@ -296,7 +302,8 @@ export class Desk {
 						.loadingFrames.loading,
 			);
 	}
-	/** Note whether results are marked stale at any time from now on. */
+	/** Note whether results are marked stale at any time from now on. That is also whether an
+	 * edit is ever seen to run. */
 	async watchStale() {
 		await this.page.evaluate(() => {
 			const seen = { stale: false };
@@ -398,6 +405,33 @@ export const bike: Studio = {
 		fixed: "Only the filter can be bypassed.",
 	},
 	inspect: { card: "stations", result: "4 rows" },
+	storageKey: "studio.current",
+	// DuckDB runs in a worker, so a query that is not sent to it is not answered.
+	async runLong(desk) {
+		const { page } = desk;
+		await page.evaluate(() => {
+			const { prototype } = Worker;
+			const send = prototype.postMessage;
+			const held: (() => void)[] = [];
+			prototype.postMessage = function (this: Worker, ...message: unknown[]) {
+				held.push(() => Reflect.apply(send, this, message));
+			};
+			Object.assign(window, {
+				releaseWorker() {
+					prototype.postMessage = send;
+					for (const run of held) run();
+				},
+			});
+		});
+		// Unlike `minimum`, this value feeds a query.
+		const threshold = desk.card("busy").getByRole("spinbutton");
+		await threshold.fill("210");
+		await threshold.press("Enter");
+		return () =>
+			page.evaluate(() =>
+				(window as unknown as { releaseWorker: () => void }).releaseWorker(),
+			);
+	},
 };
 
 const structuredItems = {
@@ -428,10 +462,9 @@ export const structured: Studio = {
 			const id = `n${structuredIds.indexOf(key) + 1}`;
 			return { id, name, operation, values };
 		});
-		await desk.page.getByLabel("Graph file").setInputFiles({
-			name: "workflow.graph.json",
-			mimeType: "application/json",
-			buffer: Buffer.from(
+		await replaceProject(
+			desk.page,
+			projectFile(
 				JSON.stringify({
 					format: "structured-1",
 					graphId: "session-suite",
@@ -440,8 +473,7 @@ export const structured: Studio = {
 					items,
 				}),
 			),
-		});
-		await desk.button("Replace graph").click();
+		);
 		await desk
 			.expect(desk.canvas.locator("[data-node]"))
 			.toHaveCount(items.length);
@@ -489,6 +521,7 @@ export const structured: Studio = {
 		fixed: "Only a filter can be bypassed or moved.",
 	},
 	inspect: { card: "table", result: "no results" },
+	storageKey: "studio.structured",
 };
 
 const ensoSteps = ["rest = trips.drop 2", "both = trips.zip right=rest"];
@@ -581,6 +614,21 @@ export const enso: Studio = {
 		reads: ["drop 1", "drop 3"],
 	},
 	inspect: { card: "trips", result: "4 rows" },
+	async runLong(desk) {
+		const { page } = desk;
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		await page.route("**/api/studio/commit", async (route) => {
+			await held;
+			await route.fallback();
+		});
+		const range = desk.card("rest").getByRole("textbox", { name: /range/ });
+		await range.fill("1");
+		await range.press("Enter");
+		return async () => release();
+	},
 };
 
 /** Answer the page's requests with the test double. The page closes the project. */
