@@ -1,7 +1,7 @@
 import type { StudioSession } from "@analytics-studio/sdk";
 import { bikeInput } from "@analytics-studio/sdk/example";
 import { expect, it, vi } from "vitest";
-import { bikeFiles, type OpenBike } from "./bike-files";
+import { bikeFiles, confirmedSource, type OpenBike } from "./bike-files";
 import { openBike } from "./test/real-sessions";
 
 const source = 'stations = sample("Bike trips")';
@@ -28,6 +28,19 @@ it("writes the confirmed source, with rows only on request", () => {
 	expect(JSON.parse(bike.serialize({ includeData: true })).rows).toHaveLength(
 		4,
 	);
+});
+it("reads the confirmed Code, not Code that still waits for an answer", async () => {
+	const confirmed = "minimum = 1\nhigher = 2";
+	// Each name moves to the other number, so Studio has to ask first.
+	const waiting = "higher = 1\nminimum = 2";
+	const { core, engine } = openBike(confirmed);
+	const read = confirmedSource(core);
+	expect(read()).toBe(confirmed);
+	core.source?.change(waiting);
+	expect((await core.source?.submit())?.status).toBe("confirm");
+	// The engine has evaluated the new text, and nobody has agreed to it.
+	expect(engine.read().snapshot.source).toBe(waiting);
+	expect(read()).toBe(confirmed);
 });
 it("opens what it wrote as a session, and an empty project", async () => {
 	const { files: bike, open, session } = files();

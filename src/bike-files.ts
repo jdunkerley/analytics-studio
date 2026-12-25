@@ -1,4 +1,8 @@
-import type { SessionFiles, StudioSession } from "@analytics-studio/sdk";
+import type {
+	SessionCore,
+	SessionFiles,
+	StudioSession,
+} from "@analytics-studio/sdk";
 import { readBikeProject, serializeBike, type Table } from "./bike-project";
 import { parseTable } from "./import-table";
 
@@ -9,6 +13,12 @@ export type OpenBike = (
 	source?: string,
 	external?: boolean,
 ) => Promise<StudioSession>;
+
+/** Reads the Code that a session has confirmed. The engine's own snapshot can hold Code that
+ * was evaluated and still waits for an answer, which must never be saved. */
+export function confirmedSource(core: Pick<SessionCore, "read">) {
+	return () => core.read().document?.source ?? "";
+}
 
 /** What Studio can save, open and import for a Bike project. `source` reads the confirmed
  * Code. */
