@@ -1843,6 +1843,10 @@ Decisions made in this slice:
   closes, as before.
 - **The Bike adapter supplies `files`** in `src/bike-files.ts`, and `openBikeSession` returns a
   `StudioSession`. `WorkflowSession` no longer has files, so no engine reaches the app.
+  It takes the session's core and writes the Code that the core has confirmed. It first read the
+  engine's snapshot, which can hold Code that was evaluated and still waits for an answer about
+  reused names. A save that waited for the browser's lock could then have written that Code. The
+  review of the pull request found it. It refuses to write a project that has no Code.
 - **A core that cannot be presented is closed by `createStudioSession`.** Each host used to do this
   itself. The message "Could not open this project for editing." is gone, because only a Bike engine
   without graph editing led to it and none can reach the host.

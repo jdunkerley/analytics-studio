@@ -7,12 +7,14 @@ import { openBike } from "./test/real-sessions";
 const source = 'stations = sample("Bike trips")';
 /** The files of a project, and what each session was asked to open with. */
 function files(text = source, external = false) {
-	const { session } = openBike(source);
+	const { session, core, engine } = openBike(text);
 	const open = vi.fn<OpenBike>(async () => session);
 	return {
 		session,
+		core,
+		engine,
 		open,
-		files: bikeFiles(() => text, { table: bikeInput(), external }, open),
+		files: bikeFiles(core, { table: bikeInput(), external }, open),
 	};
 }
 it("keeps the storage key and file name of saved Bike projects", () => {
@@ -32,6 +34,38 @@ it("writes the confirmed source, with rows only on request", () => {
 	expect(JSON.parse(bike.serialize({ includeData: true })).rows).toHaveLength(
 		4,
 	);
+});
+it("reads the confirmed Code, not Code that still waits for an answer", async () => {
+	const confirmed = "minimum = 1\nhigher = 2";
+	// Each name moves to the other number, so Studio has to ask first.
+	const waiting = "higher = 1\nminimum = 2";
+	const { files: bike, core, engine } = files(confirmed);
+	const written = () => JSON.parse(bike.serialize()).source;
+	expect(written()).toBe(confirmed);
+	core.source?.change(waiting);
+	expect((await core.source?.submit())?.status).toBe("confirm");
+	// The engine has evaluated the new text, and nobody has agreed to it.
+	expect(engine.read().snapshot.source).toBe(waiting);
+	expect(written()).toBe(confirmed);
+	expect(
+		(
+			await core.source?.submit({
+				confirmRenames: [
+					{ from: "minimum", to: "higher" },
+					{ from: "higher", to: "minimum" },
+				],
+			})
+		)?.status,
+	).toBe("committed");
+	expect(written()).toBe(waiting);
+});
+it("refuses to write a project that has no Code", () => {
+	const bike = bikeFiles(
+		{ read: () => ({ ...openBike().core.read(), document: undefined }) },
+		{ table: bikeInput(), external: false },
+		async () => openBike().session,
+	);
+	expect(() => bike.serialize()).toThrow("This project has no Code to save.");
 });
 it("opens what it wrote as a session, and an empty project", async () => {
 	const { files: bike, open, session } = files();

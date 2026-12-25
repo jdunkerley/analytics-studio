@@ -194,11 +194,7 @@ export async function openBikeSession(
 		const core = sourceSession(engine);
 		return createStudioSession({
 			...core,
-			files: bikeFiles(
-				() => engine.read().snapshot.source,
-				{ table, external },
-				openBikeSession,
-			),
+			files: bikeFiles(core, { table, external }, openBikeSession),
 		});
 	} catch (error) {
 		close();

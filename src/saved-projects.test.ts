@@ -15,9 +15,8 @@ const startBike: OpenBike = async (
 	external = false,
 ) => {
 	const { session } = openBike(source);
-	const code = () => session.read().document?.source ?? "";
 	return Object.assign(session, {
-		files: bikeFiles(code, { table, external }, vi.fn(startBike)),
+		files: bikeFiles(session, { table, external }, vi.fn(startBike)),
 	});
 };
 const files = (session: StudioSession) => session.files as SessionFiles;
