@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { editAction, openExample } from "./menus";
+import { editAction, openCode, openExample } from "./menus";
 
 test("links graph edits, Code and document history by stable identity", async ({
 	page,
@@ -22,6 +22,7 @@ test("links graph edits, Code and document history by stable identity", async ({
 		await page.keyboard.press("ControlOrMeta+a");
 		await page.keyboard.insertText(text);
 	};
+	await openCode(page);
 	await editor.press("ControlOrMeta+End");
 	await expect(total).toHaveAttribute("data-selected", "true");
 	await button("Actions for minimum").click();

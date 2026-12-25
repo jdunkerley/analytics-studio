@@ -25,8 +25,6 @@ export interface StudioProvider {
 	/** The project stays loaded behind another one and keeps its undo history. Otherwise it
 	 * closes when the user leaves it. */
 	readonly stays?: boolean;
-	/** Start with Code open. */
-	readonly showCode?: boolean;
 	/** Reject with a message for the user. Whoever calls it closes the session. */
 	open(signal: AbortSignal): Promise<StudioSession>;
 	/** Newest Code known to be saved, to show if the project cannot open. Runs nothing. */
@@ -65,7 +63,6 @@ export function studioProviders(
 			label: "Filtered bike trips",
 			opening: "Starting DuckDB and loading stations…",
 			stays: true,
-			showCode: true,
 			async open() {
 				try {
 					if (!client.openSession) throw Error("Editing unavailable");

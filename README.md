@@ -67,8 +67,8 @@ Studio asks before it opens another project.
 
 A first tour of **Filtered bike trips**:
 
-1. Change `minimum = 200` to `minimum = 160` in **Code**. The filtered
-   total changes from 596 to 757.
+1. Open **Code** below the canvas and change `minimum = 200` to
+   `minimum = 160`. The filtered total changes from 596 to 757.
 2. Choose the **+** below a table to browse compatible components. Search
    by name or alias, such as `total`.
 3. Drag an output **+** onto a highlighted input to connect it, then

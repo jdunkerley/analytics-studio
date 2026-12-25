@@ -107,6 +107,21 @@ it("opens a project once, when it is first chosen, and keeps it if it stays", as
 	expect(first.close).toHaveBeenCalledOnce();
 	expect(kept.close).toHaveBeenCalledOnce();
 });
+it("starts every project with Code closed, and keeps it as the user leaves it", async () => {
+	const { session } = openBike();
+	const { original, bike } = entries(async () => session);
+	const { choose } = await renderStudio([original, bike]);
+	const code = () => screen.getByRole("button", { name: "Code" });
+	const shown = () => code().getAttribute("aria-expanded");
+	expect(shown()).toBe("false");
+	await choose(bike);
+	expect(shown()).toBe("false");
+	fireEvent.click(code());
+	await choose(original);
+	expect(shown()).toBe("false");
+	await choose(bike);
+	expect(shown()).toBe("true");
+});
 it("opens one session and closes it, also under StrictMode, which mounts twice", async () => {
 	const session = viewSession(snapshot(""));
 	const close = vi.spyOn(session, "close");

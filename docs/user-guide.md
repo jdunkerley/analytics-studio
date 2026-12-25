@@ -86,7 +86,7 @@ accepts spaces for underscores.
 Back keeps the search and category. Use the arrow keys and Enter to select a
 component, or Escape to return without changing the workflow.
 
-Change `minimum = 200` to `minimum = 160` to see three rows and a total
+Open **Code** and change `minimum = 200` to `minimum = 160` to see three rows and a total
 of 757 instead of 596. Valid Code changes update the project automatically.
 Incomplete Code keeps the last valid results visible. Correct it or press
 Escape to restore the last valid source. **Undo** and **Redo** move between

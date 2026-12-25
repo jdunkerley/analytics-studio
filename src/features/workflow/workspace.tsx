@@ -170,7 +170,6 @@ function ProjectView({
 						<Workflow
 							key={project.replaced}
 							session={project.session}
-							showCode={provider.showCode}
 							loading={loading}
 							onUnsaved={setUnsaved}
 						/>

@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
-import { editAction, openExample } from "./menus";
+import { editAction, openCode, openExample } from "./menus";
 
 const data = "Station\tTrips\nNorth\t1\nEast\t\nWest\t1\nSouth\t4";
 const csv =
@@ -305,6 +305,7 @@ test("rejects bad rows, keeps zero and blocks text arithmetic", async ({
 	await button(p, "Use table").click();
 	await waitForImport(p);
 	await expect(total(p)).toHaveCount(0);
+	await openCode(p);
 	const editor = p.getByLabel("Workflow source");
 	await editor.press("ControlOrMeta+End");
 	await p.keyboard.insertText('\ntotal = sum(stations, column="Trips")');

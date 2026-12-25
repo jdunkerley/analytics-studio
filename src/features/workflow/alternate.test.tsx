@@ -10,7 +10,13 @@ import {
 } from "@analytics-studio/sdk";
 import { isolateHistory, undoDepth } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { expect, it, vi } from "vitest";
@@ -92,9 +98,11 @@ const codeOnly: Partial<EvaluationAdapter> = {
 };
 const present = (engine: WorkflowSession) =>
 	createStudioSession(sourceSession(engine));
-const Live = ({ project }: { project: StudioSession }) => (
-	<Workflow session={project} showCode />
-);
+/** Show the project with Code open. */
+function renderLive(project: StudioSession) {
+	render(<Workflow session={project} />);
+	fireEvent.click(screen.getByRole("button", { name: "Code" }));
+}
 // jsdom has no layout. CodeMirror measures text ranges during animation frames.
 Object.assign(Range.prototype, {
 	getClientRects: () => [],
@@ -107,7 +115,7 @@ HTMLDialogElement.prototype.showModal ??= function () {
 it("selects and edits through an adapter using arrow syntax", async () => {
 	const { project } = arrow("n <-  160");
 	const user = userEvent.setup();
-	render(<Live project={project} />);
+	renderLive(project);
 	const editor = await screen.findByRole("textbox", {
 		name: "Workflow source",
 	});
@@ -140,7 +148,7 @@ it("retains CRLF during edits and clears local undo on workflow Undo", async () 
 		evaluate: async (source) => snapshot(source),
 		close: () => {},
 	});
-	render(<Live project={present(session)} />);
+	renderLive(present(session));
 	const view = EditorView.findFromDOM(await screen.findByRole("textbox"));
 	if (!view) throw new Error("Missing editor");
 	for (const insert of ["300", "161"]) {
@@ -176,7 +184,7 @@ it.each([
 			return snapshot(source);
 		});
 		const user = userEvent.setup();
-		render(<Live project={project} />);
+		renderLive(project);
 		const editor = await screen.findByRole("textbox");
 		const view = EditorView.findFromDOM(editor);
 		if (!view) throw new Error("Missing editor");
@@ -228,7 +236,7 @@ it.each(["success", "failure"])(
 				}),
 		);
 		const user = userEvent.setup();
-		render(<Live project={project} />);
+		renderLive(project);
 		await screen.findByRole("textbox");
 		const click = (name: string) =>
 			user.click(screen.getByRole("button", { name }));
@@ -294,7 +302,7 @@ it.each(["move only", "old first", "new first"])(
 				}),
 			close: () => {},
 		});
-		render(<Live project={present(session)} />);
+		renderLive(present(session));
 		const view = EditorView.findFromDOM(await screen.findByRole("textbox"));
 		if (!view) throw new Error("Missing editor");
 		await userEvent
@@ -333,7 +341,7 @@ it("retains the new card and attempted name after a delayed append failure", asy
 			}),
 	);
 	const user = userEvent.setup();
-	render(<Live project={project} />);
+	renderLive(project);
 	const add = screen.getByRole("button", { name: "Add step from n" });
 	const dialog = add.parentElement?.querySelector<HTMLDialogElement>(
 		'dialog[aria-label="Add step"]',

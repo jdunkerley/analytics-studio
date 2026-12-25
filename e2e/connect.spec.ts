@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { editAction, openExample } from "./menus";
+import { editAction, openCode, openExample } from "./menus";
 
 const button = (p: Page, name: string) =>
 	p.getByRole("button", { name, exact: true });
@@ -69,6 +69,7 @@ test("drag to literal, cancel, reject cycle, connect and undo once", async ({
 	await b("Connect minimum to an input…").press("Enter");
 	await b("Connect · busy.at_least: 200 → minimum").press("Enter");
 	await expect(card(p, "total")).toContainText("757");
+	await openCode(p);
 	await expect(
 		p.getByRole("textbox", { name: "Workflow source" }),
 	).toContainText("at_least=minimum");

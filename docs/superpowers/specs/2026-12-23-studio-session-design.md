@@ -646,6 +646,7 @@ result for each is below. Everything not listed stays as it is.
 | 11  | Changed name and expression text commits on Enter and on blur on Bike and Structured. Enso needs Enter.   | Commit on Enter and on blur.                                                                                                                       |
 | 12  | Names and expressions dim whenever they cannot be edited. Bike shows most of them as plain text.          | Full strength while the canvas accepts no edits. They dim only while another field is open.                                                        |
 | 13  | Switching window or tab commits an open field: arguments on all, names on Bike and Structured.            | Commit nothing. The field stays open and commits on Enter or when it is left in Studio.                                                            |
+| 14  | Bike starts with Code open. Every other project starts with it closed.                                    | Start with Code closed. **Awaiting the owner. Built in slice 10 as a commit of its own, which can be dropped.**                                    |
 
 Row 11 in detail:
 
@@ -782,6 +783,8 @@ of slices 6 to 9 had left to it. The [decisions](#10-one-host) give the reasons.
 - After agreeing on Bike, folded cards are open again on return.
 - Structured keeps what the user had revealed or opened on its cards when they switch away and
   back, as Bike does. Redo can then also bring back a call that was undone before leaving.
+- On Bike, Code is closed at the start and after another project has replaced it (row 14, awaiting
+  the owner). It then stays as the user leaves it.
 - After a file has replaced a Structured graph, the focus goes to **File** if nothing else has it.
   Before, it went to **Add source**.
 
@@ -1676,8 +1679,9 @@ Decisions made in this slice:
   while it opens still has to release the project at once. A project that opened but cannot be shown
   is released as well, so that **Retry** can open it.
 
-Open question for the owner: should every project start with Code open, or closed? Bike opens it
-and Enso does not, as before this slice.
+Open question for the owner: should every project start with Code open, or closed? Bike opened it
+and Enso did not, as before this slice. [Slice 10](#10-one-host) builds closed, as row 14, and still
+waits for the answer.
 
 Limits:
 
@@ -1737,8 +1741,8 @@ Depends on 8 and 9. Every File entry is a provider that opens a session.
 An entry of the File menu is a `StudioProvider` in `src/studio-providers.ts`. It has a label, a
 note for the header, an `open(signal)` that resolves with a `StudioSession`, and `stays` if the
 project remains loaded behind another one. `Shell` lists the providers and `Workspace` shows the
-chosen one. Neither knows which project that is. `Workflow` takes a session and nothing about
-whether the project stays.
+chosen one. Neither knows which project that is. `Workflow` takes a session and nothing about how
+the project opens or whether it stays.
 
 Decisions made in this slice:
 
@@ -1791,9 +1795,12 @@ What the hosts still pass beside the session, and which slice removes it:
 - `controls` on a provider, with `unsaved` and `onLoading`, and `loading` and `onUnsaved` on
   `Workflow`, for Structured's file controls (11). `locked` on the canvas goes with them.
 - `structured-project.tsx` still holds the graph behind its session, to save and replace it (11).
-- `showCode` on a provider, because Bike opens with Code shown. The owner decides whether it goes.
 - `operations` and `append` on the engine and its adapter, and what [slice
 12](#12-remove-the-legacy-surface) lists (12).
+
+Row 14 also changed tests. `branch`, `connect`, `filter`, `import`, `linked`, `profile` and
+`trace.spec.ts` open Code before they use the editor, and so do `alternate`, `code` and
+`menus.test.tsx`. Their assertions are the same.
 
 Existing tests that changed:
 

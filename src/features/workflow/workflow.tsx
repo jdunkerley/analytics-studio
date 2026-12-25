@@ -68,13 +68,10 @@ class EditorBoundary extends Component<{ children: ReactNode }> {
 /** The canvas, Code, Logs and Inspector of an open session. */
 export function Workflow({
 	session,
-	showCode = false,
 	loading = false,
 	onUnsaved,
 }: {
 	session: StudioSession;
-	/** Start with Code open. */
-	showCode?: boolean;
 	/** A file loads, so nothing can be used. Structured has this until slice 11 of
 	 * docs/superpowers/specs/2026-12-23-studio-session-design.md, and `onUnsaved` too. */
 	loading?: boolean;
@@ -141,9 +138,7 @@ export function Workflow({
 	const current =
 		cards.find((c) => c.id === (inspected ?? selected)) ?? cards[0];
 	const [request, setRequest] = useState<{ id: string }>();
-	const [panel, setPanel] = useState<"Code" | "Logs" | null>(
-		showCode ? "Code" : null,
-	);
+	const [panel, setPanel] = useState<"Code" | "Logs" | null>(null);
 	const { code: access, execution } = state.capabilities;
 	const hasCode = access !== "none";
 	/** A project without Code that runs nothing has nothing to show below the canvas. */
