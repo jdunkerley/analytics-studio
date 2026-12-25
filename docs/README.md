@@ -24,8 +24,8 @@ table says so.
 | 2026-12-21 | [Inline argument widgets](superpowers/specs/2026-12-21-inline-argument-widgets-design.md) | Mostly delivered. Its one canvas contract came with One session interface. Password binding is unavailable.                                             |
 | 2026-12-21 | [Theme dropdown](superpowers/specs/2026-12-21-theme-dropdown-design.md)                   | Delivered.                                                                                                                                              |
 | 2026-12-23 | [One session interface](superpowers/specs/2026-12-23-studio-session-design.md)            | Delivered in twelve slices under #82. It ends with the evidence and with what is left.                                                                  |
-| 2026-12-24 | [Engine protocol version 1](superpowers/specs/2026-12-24-engine-protocol-design.md)       | Draft, awaiting owner approval. Nothing is built.                                                                                                       |
-| 2026-12-24 | [Typed argument values](superpowers/specs/2026-12-24-typed-values-design.md)              | Draft, awaiting owner approval. Nothing is built. Its decision 11 comes before the protocol is approved.                                                |
+| 2026-12-24 | [Engine protocol version 1](superpowers/specs/2026-12-24-engine-protocol-design.md)       | Draft, awaiting owner approval. Merging the document does not approve it. Nothing is built.                                                             |
+| 2026-12-24 | [Typed argument values](superpowers/specs/2026-12-24-typed-values-design.md)              | Draft, awaiting owner approval. Merging the document does not approve it. Nothing is built. Its decision 11 comes before the protocol is approved.      |
 
 ## Experiments
 

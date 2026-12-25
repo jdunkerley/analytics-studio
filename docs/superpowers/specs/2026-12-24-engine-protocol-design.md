@@ -1,11 +1,11 @@
 # Engine protocol version 1
 
-Status: **draft, awaiting the owner's approval.** Nothing here is approved, and no plan or code
-follows until it is. It went through three rounds of design review on 24 December 2026. On 25 December it
-was brought up to date with `main` at e9a9ea9, where the session interface (epic
+Status: **draft, awaiting the owner's approval.** Nothing here is approved, and no plan or code follows until it is.
+Merging this document does not approve it. It went through three rounds of design review on 24 December 2026. On 25
+December it was brought up to date with `main` at e9a9ea9, where the session interface (epic
 [#82](https://github.com/jdunkerley/analytics-studio/issues/82)) and the Enso component picker stack
-([#70](https://github.com/jdunkerley/analytics-studio/issues/70)) are complete. That update changed no
-decision, and has not been reviewed again.
+([#70](https://github.com/jdunkerley/analytics-studio/issues/70)) are complete. Council reviewed that update on 25
+December 2026. The decisions themselves are unchanged since the design reviews of 24 December, and none is approved.
 
 **What the owner is asked to decide:** the 24 points under [Decisions needed](#decisions-needed). Points 1 to
 12 need active thought, and 13 to 24 are defaults. One question is shared with the
@@ -39,11 +39,12 @@ application code contains nothing specific to either engine.
 
 ## Current state
 
-The session interface is done: every project reaches the canvas through a `StudioSession`, and shared code cannot
-tell which backend it was given. A test reads the source of `src/features` and fails if it names one. What is left
-is below the session, between Enso's adapter and its server. Issue
-[#81](https://github.com/jdunkerley/analytics-studio/issues/81) lists what the Enso backend lacks. This spec covers
-its protocol group, and [#108](https://github.com/jdunkerley/analytics-studio/issues/108) in part.
+The session interface is done: every project reaches the canvas through a `StudioSession`, and shared code cannot tell
+which backend it was given. A test reads the source of `src/features` and fails if it names one. What is left is below
+the session, between Enso's adapter and its server, apart from [one gap in the shared
+card](#a-gap-in-the-shared-card). Issue [#81](https://github.com/jdunkerley/analytics-studio/issues/81) lists what the
+Enso backend lacks. This spec covers its protocol group, and
+[#108](https://github.com/jdunkerley/analytics-studio/issues/108) in part.
 
 | Problem                       | Where                                                                                                                                                                                                                                                         |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -441,7 +442,8 @@ interface WireNode {
 	outputs: {
 		id: string;
 		type: string;
-		/** What to call the type on screen. Left out, Studio shows the last part of `type`. */
+		/** What to call the type on screen. Left out, Studio shows the last part of `type`.
+		 * Empty, Studio shows no type. */
 		typeName?: string;
 		shape: "table" | "scalar" | "unknown";
 	}[];
@@ -467,6 +469,8 @@ interface Diagnostic {
 
 - `inputs` have the shape of the SDK's `GraphInput`, with its `typeName` and `insertable`. An input is
   `insertable` if a step can be inserted on its wire, and the canvas then shows a **+** there.
+- An **empty** `typeName` is not the same as none. Send it when `type` only names the kind of result, such as `table`,
+  and would tell the user nothing. The SDK's `stepGraph` does this. The conversion keeps the two cases apart.
 - `graph.capabilities` is not sent. The client fills the SDK's
   `GraphSnapshot.capabilities` from the session capabilities, so there is one
   source for each answer.
@@ -536,7 +540,9 @@ SDK function, `sourceSteps(graph, source, results)`, builds them in the client:
 `editableExpression`, `insert` and `replacements` have left `Step`. Capabilities, `insertable` and the
 `actions` query replaced them.
 
-An engine with no text supplies no `document`, as Structured does, and the canvas draws from the graph.
+An engine with no text supplies no `document`, as Structured does, and the canvas draws its cards from the graph. On
+`main` those cards show no result and no diagnostic, even if the session has them. Slice 1 closes
+[that gap](#a-gap-in-the-shared-card).
 
 ### Edits
 
@@ -594,8 +600,9 @@ should not lose it because one step fails. Requiring rejection now would force a
 new major version later, because it would change what `committed` means.
 
 The merged session contract already allows it: session rules 4 and 8, `SessionState.diagnostics`, and a fixture that
-declares `commits`. The shared card and the Inspector show a step's diagnostic in place of its result. No backend in
-the app commits failures yet, so only an in-memory backend in the suite's own tests has proven it.
+declares `commits`. The shared card and the Inspector show a step's diagnostic in place of its result, but only in a
+project with a `document`. [Slice 1](#1-session-contract-additions) adds the rest. No backend in the app commits
+failures yet, so only an in-memory backend with Code, in tests, has proven it.
 
 **What differs.** The SDK's `StepDiagnostic` is a node ID and a message, and says why a step has **no result**. The
 `Diagnostic` above is wider: it can be a warning, can concern the whole document and can have a range. If the client
@@ -632,7 +639,7 @@ request had no session, which is so for `hello`, `saved-source` and a failed `op
 | `busy`                | 409  | host   | `none`, retry                                               | does not occur                                 | Every session slot is taken, one is still closing, or saved source cannot be read during a run. Offers **Retry**.                    |
 | `session_closed`      | 409  | either | `none`, no retry                                            | `closed`, no retry                             | This token has no open session, or has already been closed.                                                                          |
 | `too_large`           | 413  | host   | `none`, no retry                                            | `open`, no retry                               | The edit is rejected and the text is kept.                                                                                           |
-| `engine_failed`       | 503  | either | `none`, retry                                               | `closed`, no retry                             | The engine stopped, its state is uncertain, or its reply was invalid.                                                                |
+| `engine_failed`       | 503  | either | `none`, retry                                               | `closed`, no retry                             | The engine stopped, its state is uncertain, or its reply was invalid. [Host rule 6](#host-rules) has two exceptions.                 |
 | `engine_refused`      | 502  | host   | `none`, no retry                                            | `closed`, no retry                             | The engine rejected the host's token. Says to check the engine's configuration.                                                      |
 | `engine_unreachable`  | 502  | host   | `none`, retry                                               | `closed`, no retry                             | Nothing answers at the engine's address, so its sessions have gone too.                                                              |
 | `engine_timeout`      | 504  | either | `none`, retry                                               | read: `open`, retry. Write: `closed`, no retry | A read passed its deadline, or a write passed its limit and its outcome is unknown.                                                  |
@@ -646,6 +653,12 @@ or malformed error is treated as `engine_failed`. A write is never sent again, w
 An error to a write also decides its result. `open` proves that nothing was saved, so the result is
 `rejected` with the message. Any other error, or none, gives `unknown`. That can call an edit unknown that was in
 fact refused, but never the reverse. Session slice 5 chose the same direction for Enso.
+
+**A known cost.** Some errors do not say `open` although the engine never acted on the write: `engine_unreachable` when
+the host could not connect, `session_closed` when the session had already ended, `engine_refused`, and the host's own
+`forbidden` and `unsupported_version`. Nothing can have been saved, but the result is still `unknown`, because the
+client acts on `session` and never on the code. The user reads that the change may have been saved, and reopening shows
+that it was not.
 
 **Engine text.** v0 replaces engine messages with fixed text, because they can
 contain values. v1 allows an engine to send its own, since the reader is the owner
@@ -790,9 +803,10 @@ form again.
 | `sources` | The outputs that can feed the input `target`, each named by its step, with the command that would connect it and the preview of that command. An output suits an input if `compatibleSources` names its node, or if there is no such list and the types match.   |
 | `actions` | What can be done with the node `nodeId`: bypass, one move for each wire it can go to, and delete, each with its command and preview. An action whose capability is absent is left out. An impossible one is included with its reason.                            |
 
-`sources` and `actions` came with session slices 7 and 8. Today the Enso adapter answers them in the page, because
-v0 ends the session on a query that it does not know. `discoverGraph` answers all of them from a planner, so an engine
-in JavaScript can call it with its own.
+`sources` and `actions` came with session slices 7 and 8. Today the Enso adapter answers them in the page, because v0
+ends the session on a query that it does not know. Both are in v1's base and not behind a feature, so every engine has
+to answer them. `discoverGraph` answers all of them from a planner, so an engine in JavaScript can call it with its
+own.
 
 ```ts
 type WireDiscovery =
@@ -993,7 +1007,7 @@ Enso over v1 still waits, along with everything after it.
 
 An invalid reply is never partly applied. For `discover` the result is `unavailable`,
 and for `preview` it is `rejected`. For an open, a state or a write the client can no
-longer be sure of the project, so the connection becomes `lost`.
+longer be sure of the project, so the connection becomes `lost`. [Host rule 6](#host-rules) follows this.
 
 ### Drafts
 
@@ -1092,7 +1106,9 @@ Tested once, in this repository.
    that is running gives the text in the last state, and for any other gives `busy`.
 6. **Validation.** Requests are checked against the schema, the session's active features and the
    size limit before forwarding, and replies before returning. An invalid reply becomes
-   `engine_failed`.
+   `engine_failed`, which ends the session. There are two exceptions, as the
+   [compatibility rules](#compatibility-rules) say: an invalid reply to `discover` becomes `unavailable`, and one to
+   `preview` becomes `rejected`. Neither puts the project in doubt, so the session stays open.
 7. **Idle.** A session unused for 15 minutes is closed. State checks do not count as use. The
    time does not run during an `open` or a write.
 8. **Write limit.** An `open` or a write may take 15 minutes, or the time set for that engine in
@@ -1208,6 +1224,9 @@ as its preview. Two things follow:
 - A refused commit shows as `pending` for one round trip. Nothing is evaluated or saved.
 - If the user has not agreed to run code yet, they may be asked about an edit that the engine then refuses.
 
+The client could send a `preview` first and avoid both, at the cost of one more round trip for each edit. That is an
+option and is not proposed here.
+
 The rule itself holds, but the comment on `SessionCore.commit` also says that a refused commit "sends nothing". See
 [Wording to follow](#wording-to-follow).
 
@@ -1263,16 +1282,35 @@ spec does not propose it.
 Each is made once for all backends, in the slice shown. The session interface was built while this spec was in review,
 and the last column says what `main` has now.
 
-| #   | Change                                                                                                                                                                                                            | Reason                                                                | Slice | On `main`                                                                                                                                                                                                                       |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | `rejected`, `SessionState` and `WorkflowSnapshot` gain optional `diagnostics`.                                                                                                                                    | Structured problems reach the canvas.                                 | 1     | **In part.** `SessionState.diagnostics` exists as a node ID and a message, for failed steps only.                                                                                                                               |
-| 2   | `GraphPort` gains optional `shape`.                                                                                                                                                                               | Cards need it without steps or results.                               | 1     | Not yet. `typeName` was added, which only words the type on screen.                                                                                                                                                             |
-| 3   | `Step` gains `kind`, and `result` becomes optional. `tone()` in `syntax.ts`, `stepGraph` in `sdk/src/step-graph.ts` and `sessionCards` in `cards.ts` use `kind`, and `stepResults` skips a step without a result. | A missing result is not invented. `InputBinding.kind` stays required. | 1     | Not yet. Cards already take the result from `results`, but its kind and colour still come from `Step.result`. A backend with a failed step has to invent one and mark the step `blocked`, as `sdk/src/lenient-backend.ts` does. |
-| 4   | `SessionCapabilities` gains `setValue`.                                                                                                                                                                           | `setValue`, and `setInput` with a value, have no capability.          | 1     | Not yet.                                                                                                                                                                                                                        |
-| 5   | `hold` in the contract suite allows `fail` to be missing.                                                                                                                                                         | Only an engine in this repository can fail on cue.                    | 1     | Not yet. A fixture can leave out `hold`, but not `fail` alone.                                                                                                                                                                  |
-| 6   | A failed `discover` does not have to publish `lost`.                                                                                                                                                              | A brief fault should not end a session.                               | 7     | **Holds**, in session rule 3. Enso's adapter still ends the session on an HTTP error, and not on a failed fetch.                                                                                                                |
-| 7   | A server-reported Code conflict clears on discard.                                                                                                                                                                | v1 supplies the newer state.                                          | 7     | **Holds.** The contract allows it. Enso's adapter keeps the conflict, only because v0 cannot supply the newer document.                                                                                                         |
-| 8   | A fixture declares whether a failed evaluation `rejects` or `commits`. Three tests have a second form for `commits`.                                                                                              | An engine that commits a failure could not pass otherwise.            | 1     | **Done.** `failedEvaluation` in the fixture, and session rules 4 and 8.                                                                                                                                                         |
+| #   | Change                                                                                                                                                                                                            | Reason                                                                | Slice | On `main`                                                                                                                                                                                                                                                       |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `rejected`, `SessionState` and `WorkflowSnapshot` gain optional `diagnostics`. `expectFailure` in the contract suite has to [change with it](#changes-this-spec-asks-of-the-session-spec).                        | Structured problems reach the canvas.                                 | 1     | **In part.** `SessionState.diagnostics` exists as a node ID and a message, for failed steps only.                                                                                                                                                               |
+| 2   | `GraphPort` gains optional `shape`.                                                                                                                                                                               | Cards need it without steps or results.                               | 1     | Not yet. `typeName` was added, which only words the type on screen.                                                                                                                                                                                             |
+| 3   | `Step` gains `kind`, and `result` becomes optional. `tone()` in `syntax.ts`, `stepGraph` in `sdk/src/step-graph.ts` and `sessionCards` in `cards.ts` use `kind`, and `stepResults` skips a step without a result. | A missing result is not invented. `InputBinding.kind` stays required. | 1     | Not yet. In a project with a `document`, cards already take the result from `results`, but its kind and colour still come from `Step.result`. A backend with a failed step has to invent one and mark the step `blocked`, as `sdk/src/lenient-backend.ts` does. |
+| 4   | `SessionCapabilities` gains `setValue`.                                                                                                                                                                           | `setValue`, and `setInput` with a value, have no capability.          | 1     | Not yet.                                                                                                                                                                                                                                                        |
+| 5   | `hold` in the contract suite allows `fail` to be missing.                                                                                                                                                         | Only an engine in this repository can fail on cue.                    | 1     | Not yet. A fixture can leave out `hold`, but not `fail` alone.                                                                                                                                                                                                  |
+| 6   | A failed `discover` does not have to publish `lost`.                                                                                                                                                              | A brief fault should not end a session.                               | 7     | **Holds**, in session rule 3. Enso's adapter still ends the session on an HTTP error, and not on a failed fetch.                                                                                                                                                |
+| 7   | A server-reported Code conflict clears on discard.                                                                                                                                                                | v1 supplies the newer state.                                          | 7     | **Holds.** The contract allows it. Enso's adapter keeps the conflict, only because v0 cannot supply the newer document.                                                                                                                                         |
+| 8   | A fixture declares whether a failed evaluation `rejects` or `commits`. Three tests have a second form for `commits`.                                                                                              | An engine that commits a failure could not pass otherwise.            | 1     | **Done.** `failedEvaluation` in the fixture, and session rules 4 and 8.                                                                                                                                                                                         |
+
+#### A gap in the shared card
+
+This is a further difference between `main` and what this spec assumed. It is in the shared UI and not in the contract,
+so it is not one of the eight changes.
+
+- `sessionCards` in `src/features/workflow/cards.ts` builds each card from a step of the `document`. Without a
+  `document` it builds them from the graph alone, and passes on neither `results` nor `diagnostics`.
+- `step-view.tsx` draws the result area, and the diagnostic in it, only for a card that has such a step.
+- The Inspector reads the same card. It says "Result unavailable", whatever the session holds.
+
+No backend on `main` has results without a `document`, so nothing shows this today. The Python engine would. It has no
+Code but must meet the Results [profile](#profiles), and [slice 16](#16-a-second-language-in-studio-and-the-freeze)
+requires it to work with no change under `src/` or `sdk/src/`. The conformance suite would not notice, because it does
+not look at the canvas.
+
+[Slice 1](#1-session-contract-additions) closes the gap, once for every backend. Changes 2 and 3 alter the same code
+there, an in-memory backend is enough to prove it, and every later slice can then rely on it. A project that runs nothing,
+such as Structured, goes on showing no result area.
 
 #### The three rule changes that this spec asked for first
 
@@ -1299,6 +1337,7 @@ Code that failed after a discard, with its reason until it is undone".
 
 These are changes 1 to 5. None alters a contract rule or what a backend does today. Each adds to or loosens a type, so
 the [interface](2026-12-23-studio-session-design.md#the-interface) in the session spec is amended when slice 1 lands.
+Change 1 also loosens the contract suite, as explained below the table.
 
 | #   | Current text                                                                                                                                   | Proposed text                                                                                                                                                                                                                                                                                                                                                                               |
 | --- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1308,18 +1347,26 @@ the [interface](2026-12-23-studio-session-design.md#the-interface) in the sessio
 | 4   | `SessionCapabilities` lists ten actions, from `createSource` to `delete`.                                                                      | Adds `setValue?: Availability`, for setting a value in place on a node or an input.                                                                                                                                                                                                                                                                                                         |
 | 5   | In the suite: `hold?(): { release(): void; fail(): void }`                                                                                     | `hold?(): { release(): void; fail?(): void }`. Without `fail`, the tests that need it are skipped and listed.                                                                                                                                                                                                                                                                               |
 
+**Change 1 needs the contract suite changed too.** `expectFailure` in `sdk/src/session-contract.ts` checks a failure
+that was committed. It requires **every** diagnostic to name a node in the graph, and that node to have no result. A
+warning beside a healthy result, or a problem with the whole document, would fail it. It has to apply those checks only to
+errors that name a node, and require at least one of them. Two related checks change in the same way: `affected` counts
+every node with a diagnostic as touched by the failure, and the tests that undo one expect no diagnostics at all afterwards,
+and not those that were there before.
+
 #### Wording to follow
 
-Two texts would then no longer say quite what is meant. Neither changes what a backend does today, and neither is one
-of the eight changes above.
+The approved session contract needs three more small changes. None changes what a backend does today, and none is one of
+the eight changes above. [Decision 1](#for-active-thought) covers them.
 
 - **Session rule 2** says that one write runs at a time. That a waiting backend shows it **before the call returns** is
-  only implied. The SDK README says to publish `pending` first. The suite checks this for `commit`, and only the Enso
-  adapter's own tests check it for history. Proposed addition: "A backend that has to wait publishes `pending`
-  before `commit`, `undo` or `redo` returns its promise." Slice 7 adds the test for undo and redo.
+  only implied. The SDK README says to publish `pending` first. Proposed addition: "A backend that has to wait publishes
+  `pending` before `commit`, `undo` or `redo` returns its promise."
+- **The contract suite** checks this for `commit`, and only the Enso adapter's own tests check it for history. Slice 7
+  adds a test for undo and redo, for every backend that makes them wait.
 - **The comment on `SessionCore.commit`** says: "Refuses whatever `preview` refuses, for the same reason, and sends
-  nothing." Proposed: "Refuses whatever `preview` refuses, for the same reason, and evaluates nothing." See
-  [Preview](#preview).
+  nothing." Proposed: "Refuses whatever `preview` refuses, for the same reason, and saves and evaluates
+  nothing." See [Preview](#preview).
 
 ## Registering engines
 
@@ -1583,10 +1630,12 @@ The contract suite may skip a test for three reasons only, and reports which:
 Over v1, `abandonsCode` is always false, even for Bike, because the client treats every engine as
 unable to abandon Code.
 
-**Lost replies are never skipped over v1.** Any remote reply can be lost, and a fixture for `remoteSession` can hold back
-or drop one between the host and the client, whatever the engine. It therefore always supplies `hold` and `lose`. That
-turns on three tests, for a commit, an undo and Code, which require `unknown` and never `rejected` or `conflict`. It
-also makes the suite expect `unknown` from a write that `close` interrupts.
+**Lost replies.** Any remote reply can be lost, and a fixture for `remoteSession` can hold back or drop one between the
+host and the client, whatever the engine. It therefore always supplies `hold` and `lose`. That turns on three tests, which
+require `unknown` and never `rejected` or `conflict`. Those for a commit and an undo are never skipped over v1. The one for
+Code is skipped only where the first reason applies, as for the two Structured
+[reference projects](#reference-engine), which have no Code. Supplying `lose` also makes the suite expect `unknown` from a
+write that `close` interrupts.
 
 **`affected` is checked in both layers.** The session suite checks session rule 11 only for the edits that a fixture
 supplies and for one `create`. The protocol layer checks it for every command that has a sample.
@@ -1693,22 +1742,22 @@ planners today. Adding one to a protocol that is about to go would be wasted wor
 Everything that this spec waited for is on `main`. The first draft was written against open pull requests, which have
 since merged:
 
-| Work                                                                                                                                                                                                                                                                                                                      | State                                                                                                             | Gives this spec                                                                                                                                                                 |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Session spec](2026-12-23-studio-session-design.md), epic #82                                                                                                                                                                                                                                                             | Approved on 24 December 2026 and delivered in twelve slices. Closed.                                              | `SessionCore`, `StudioSession`, capabilities, the contract and interaction suites, and one File menu                                                                            |
-| [#71](https://github.com/jdunkerley/analytics-studio/pull/71)                                                                                                                                                                                                                                                             | Merged                                                                                                            | Session slice 1: the contract and the Structured adapter                                                                                                                        |
-| [#75](https://github.com/jdunkerley/analytics-studio/pull/75)                                                                                                                                                                                                                                                             | Merged. It carries [#72](https://github.com/jdunkerley/analytics-studio/pull/72), which was closed in its favour. | Session slices 2 and 3: `restored`, `sourceSession`, the Bike fixture, the remote state machine and the rules for Code that cannot be abandoned                                 |
-| #96 to #98, and #100 to #105                                                                                                                                                                                                                                                                                              | Merged                                                                                                            | Session slices 4 to 12: the interaction suite, incomplete calls in the SDK, `unknown`, `sources` and `actions`, diagnostics on the card, and the end of the old editing surface |
-| [#74](https://github.com/jdunkerley/analytics-studio/pull/74), [#76](https://github.com/jdunkerley/analytics-studio/pull/76), [#78](https://github.com/jdunkerley/analytics-studio/pull/78), [#79](https://github.com/jdunkerley/analytics-studio/pull/79), [#80](https://github.com/jdunkerley/analytics-studio/pull/80) | Merged. #70 is closed.                                                                                            | Paged search, component metadata, live choices, CSV files, conditions and the blank project                                                                                     |
+| Work                                                                                                                                                                                                                                                                                                                      | State                                                                                                             | Gives this spec                                                                                                                                                                                                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Session spec](2026-12-23-studio-session-design.md), epic #82                                                                                                                                                                                                                                                             | Approved on 24 December 2026 and delivered in twelve slices. Closed.                                              | `SessionCore`, `StudioSession`, capabilities, the contract and interaction suites, and one File menu                                                                                                           |
+| [#71](https://github.com/jdunkerley/analytics-studio/pull/71)                                                                                                                                                                                                                                                             | Merged                                                                                                            | Session slice 1: the contract and the Structured adapter                                                                                                                                                       |
+| [#75](https://github.com/jdunkerley/analytics-studio/pull/75)                                                                                                                                                                                                                                                             | Merged. It carries [#72](https://github.com/jdunkerley/analytics-studio/pull/72), which was closed in its favour. | Session slices 2 and 3: `restored`, `sourceSession`, the Bike fixture, the remote state machine and the rules for Code that cannot be abandoned                                                                |
+| #96 to #98, and #100 to #105                                                                                                                                                                                                                                                                                              | Merged                                                                                                            | Session slices 4 to 12: the interaction suite, incomplete calls in the SDK, `unknown`, `sources` and `actions`, diagnostics on the card of a project with a `document`, and the end of the old editing surface |
+| [#74](https://github.com/jdunkerley/analytics-studio/pull/74), [#76](https://github.com/jdunkerley/analytics-studio/pull/76), [#78](https://github.com/jdunkerley/analytics-studio/pull/78), [#79](https://github.com/jdunkerley/analytics-studio/pull/79), [#80](https://github.com/jdunkerley/analytics-studio/pull/80) | Merged. #70 is closed.                                                                                            | Paged search, component metadata, live choices, CSV files, conditions and the blank project                                                                                                                    |
 
 Still open, and related:
 
-| Issue                                                           | Relation                                                                                                                                                                                   |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| #81                                                             | What the Enso backend needs. This spec is its group 6, apart from packaging, and the tested refusals of group 7. The commands of its group 1 need no change to v1, which already has them. |
-| #108                                                            | v1 brings the newer state with a conflict. A lost reply still needs a reopen.                                                                                                              |
-| #77                                                             | Newer engine builds do not open. Runs on real Enso need an older one until then.                                                                                                           |
-| [#99](https://github.com/jdunkerley/analytics-studio/issues/99) | A focus fault in the shared argument fields, being fixed separately. It does not touch the protocol.                                                                                       |
+| Issue                                                           | Relation                                                                                                                                                                                                        |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #81                                                             | What the Enso backend needs. This spec is its group 6, apart from packaging, and the tested refusals of group 7. The commands of its group 1 need no change to v1, which already has them.                      |
+| #108                                                            | v1 brings the newer state with a conflict. A lost reply still needs a reopen.                                                                                                                                   |
+| #77                                                             | Newer engine builds do not open. Runs on real Enso need an older one until then.                                                                                                                                |
+| [#99](https://github.com/jdunkerley/analytics-studio/issues/99) | A focus fault in the shared argument fields, being fixed separately. It does not touch the protocol, but typed values slice 2 waits for it. If the SDK is typed first, slice 7 here therefore waits for it too. |
 
 ### What the merged session work changes here
 
@@ -1717,6 +1766,8 @@ Still open, and related:
 - **`SessionCore` has live choices.** It has `controls`, `argumentForm` and `state.controlVersion`. An earlier draft
   left open whether it would. v1's base has no operation for them, so [slice 13](#13-features-from-70) adds one, or the
   typed values design replaces them with `resolve`.
+- **Cards without a `document` show no results or diagnostics.** This spec assumed that they do. See
+  [A gap in the shared card](#a-gap-in-the-shared-card).
 - **`SessionFiles` is about saving a project** in the browser. A remote engine supplies none. It has nothing to do with
   a file that is an argument's value.
 - **Rules for Code** affect only `remoteSession`, unless running Code must be abandoned. That needs
@@ -1755,22 +1806,23 @@ the same in both specs.
   starts sooner.
 
 The cost of a yes has fallen since both specs were written. #70 and every session slice are on
-`main`, so protocol slices 7, 8 and 10 would wait for typed values slices 1, 2, 3, 5 and 6 and for
-nothing else outside the protocol.
+`main`, so protocol slices 7, 8 and 10 would wait for typed values slices 1, 2, 3, 5 and 6 and,
+through slice 2, for the fix of [#99](https://github.com/jdunkerley/analytics-studio/issues/99). They
+would wait for nothing else outside the protocol.
 
 **The combined order, if the answer is yes.** "V" is a slice of the typed values spec and "P" a slice of
 the protocol spec. Work in the same stage can run in parallel unless a note says otherwise. The session slices
 and #70 are done and no longer appear.
 
-| Stage | Work                                  | Notes                                                                                                                         |
-| ----- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| 1     | V1. P1, P3, P6                        | None needs unfinished work. V1 and P1 both change `sdk/src/results.ts`, so they take turns.                                   |
-| 2     | P2, then P4, P5. P11. V2, then V3, V4 | P2 needs P1 and V1. P4 needs P2 and P3, and P5 needs P4. P11 follows P3, because both change `server/enso`.                   |
-| 3     | V5, then V6                           | V5 follows P6, because both change Enso's client. V6 needs V3. It moves the reference engine off the bridge if P5 has landed. |
-| 4     | P7, then P8, P10. V7                  | P7 needs P5, P6, V5 and V6. V7 needs V6 and follows P11.                                                                      |
-| 5     | V8, V9, V10, V11, V12, V13            | V9, V10, V12 and V13 change `server/enso`, so they take turns. V11 follows V4 and V9.                                         |
-| 6     | P12, then P13. V14                    | P12 needs P8, P11 and V7, and waits for the server slices in stage 5. P13 needs V9, V11 and V12. V14 needs all of V.          |
-| 7     | P14, then P15, P16                    | P14 needs P13. P16 also needs P10 and the approved designs that the protocol's freeze asks for.                               |
+| Stage | Work                                  | Notes                                                                                                                                                                               |
+| ----- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | V1. P1, P3, P6                        | None needs unfinished work. V1 and P1 take turns, because both change `sdk/src/results.ts` and how a card shows a result.                                                           |
+| 2     | P2, then P4, P5. P11. V2, then V3, V4 | P2 needs P1 and V1. P4 needs P2 and P3, and P5 needs P4. P11 follows P3, because both change `server/enso`. V2 needs V1 and waits for the fix of #99. V3 needs V2, and V4 needs V3. |
+| 3     | V5, then V6                           | V5 needs V1 and follows P6, because both change Enso's client. V6 needs V3 and V5. It moves the reference engine off the bridge if P5 has landed.                                   |
+| 4     | P7, then P8, P10. V7                  | P7 needs P5, P6, V5 and V6. P8 needs P7, and P10 needs P8. V7 needs V6 and follows P11.                                                                                             |
+| 5     | V8, V9, V10, V11, V12, V13            | V8 needs V4 and V7. V9, V10 and V12 need V7. V11 needs V4 and V9. V13 needs only V1. V9, V10, V12 and V13 change `server/enso`, so they take turns.                                 |
+| 6     | P12, then P13. V14                    | P12 needs P8, P11 and V7, and waits for the server slices in stage 5. P13 needs P12, V9, V11 and V12. V14 needs all of V.                                                           |
+| 7     | P14, then P15, P16                    | P14 needs P13. P15 needs P14 and the owner's own use of it. P16 needs P10, P15 and the approved designs that the protocol's freeze asks for.                                        |
 
 P9 does not exist in this order. Nothing in it waits for something in a later stage.
 
@@ -1782,13 +1834,20 @@ first is [above](#typing-the-sdk-before-the-client).
 
 ### 1. Session contract additions
 
-Needs nothing that is unfinished. Contract changes 1 to 5, for the backends that exist. Change 8 is already on `main`,
-with its tests and a small in-memory backend with Code that commits failures (`sdk/src/lenient-backend.ts`).
+Needs nothing that is unfinished. Contract changes 1 to 5, for the backends that exist, with the change to
+`expectFailure` that [change 1 needs](#changes-this-spec-asks-of-the-session-spec), and [the gap in the shared
+card](#a-gap-in-the-shared-card). Change 8 is already on `main`, with its tests and a small in-memory backend with
+Code that commits failures (`sdk/src/lenient-backend.ts`).
 
 - [ ] Bike and Structured declare `setValue`, and pass the suite.
 - [ ] A step without a result shows "Result unavailable" on the card and in the Inspector, keeps its colour, and
       does not make other results absent.
+- [ ] A session with `execution`, `results` and `diagnostics` but no `document` shows the result of each step, on the card
+      and in the Inspector. A failed step shows its diagnostic in both places instead. An in-memory backend without Code
+      proves it through the shared canvas.
 - [ ] A warning, and a diagnostic without a node, reach the state and never replace a result.
+- [ ] `expectFailure` accepts both of those beside an error that names a node. It still fails a backend that gives no such
+      error, or that keeps a result for the step it names.
 - [ ] The three tests of change 8 still pass, without an invented result in the in-memory backend. A broken one fails.
 - [ ] Existing screens are unchanged.
 
@@ -1866,7 +1925,7 @@ contract already allows, and the third conformance layer.
       that does not say `open`. One that says `open` is `rejected`, and the session stays usable.
 - [ ] `pending` is readable as soon as `commit`, `undo` or `redo` has been called. The contract suite checks this for
       undo and redo as well, for every backend that makes them wait.
-- [ ] A commit without a preview is refused with the words of the preview, and evaluates nothing.
+- [ ] A commit without a preview is refused with the words of the preview, and saves and evaluates nothing.
 - [ ] One unanswered check does not end the session. Two do, and so does one that says it is closed.
 - [ ] Switching between two entries of a single-session engine never gives `busy`.
 
@@ -1960,8 +2019,8 @@ Needs 13. Every File entry has opened a session since session slice 10, so the s
       against real Enso. This replaces the browser-level Enso double from session slice 4. A project skips only what the
       suite can check, as the SDK guide lists.
 - [ ] `calls.ts`, `graph.tsx` and `sdk/src/incomplete-calls.ts` use the `primary` role and no port name.
-- [ ] A failed node shows its diagnostic on the shared card, from an engine over v1. The card itself can do this since
-      session slice 9.
+- [ ] A failed node shows its diagnostic on the shared card, from an engine over v1, both with Code and without. The
+      card can do the first since session slice 9, and the second since [slice 1](#1-session-contract-additions).
 - [ ] `e2e/enso.spec.ts` passes on a real engine with editing off and on, with assertions changed only where this
       spec says so.
 - [ ] A second configured engine appears in the File menu with no source change.
@@ -2037,8 +2096,8 @@ session they have. This feature needs no exception to it.
 **Moved, not rewritten:** session ownership from `transport.mjs`, the state machine from `src/enso-session.ts`, and
 Enso's wire and append planners.
 
-**Shared gaps closed once:** the [contract changes](#changes-to-the-session-contract), of which five of eight remain, and
-the receiver port.
+**Shared gaps closed once:** the [contract changes](#changes-to-the-session-contract), of which five of eight remain,
+the receiver port, and [results and diagnostics on cards without a `document`](#a-gap-in-the-shared-card).
 
 **Gaps left open:** the value model, connections from nodes with several outputs, Code colouring for each language, no
 per-node progress, and one evaluation per edit with no cancel.
@@ -2066,8 +2125,8 @@ Each is a feature under rule 3, agreed by both sides, unless stated.
 
 - **Waiting on other work.** The session interface and #70 are done, which leaves two designs: the value model before
   slice 9, and the execution model before the freeze. Slices 1 to 8 need neither, and already give tests without Enso and
-  a client to build engines against. If the SDK is typed first, slice 2 waits for one typed values slice and slice 7 for
-  five.
+  a client to build engines against. If the SDK is typed first, slice 2 waits for one typed values slice, and slice 7 for
+  five and the fix of #99.
 - **Length.** There are sixteen slices. Most are small, and the owner can stop after slice 10 with a tested protocol, a
   second engine and no user-visible change.
 - **Two protocols for a while.** v0 and v1 coexist from slice 12 to 15. Sharing sessions and planning limits the
@@ -2095,6 +2154,12 @@ Each is a feature under rule 3, agreed by both sides, unless stated.
 > - **One decision there comes before this approval.** If the SDK is typed before v1's client, this spec is amended first.
 >   See [Typing the SDK before the client](#typing-the-sdk-before-the-client).
 > - **Two Studios should not share an engine.** The second can end the first one's session.
+> - **A refused edit is noticed later than today.** The page now plans Enso's edits itself, and refuses what its planner can
+>   refuse before it sends anything. Over v1 only the engine plans. The card of a refused edit shows as running for a round
+>   trip, and you may be asked for permission to run code for an edit that the engine then refuses. As an option, the client
+>   could ask for a preview before each commit, at the cost of one more round trip. See [Preview](#preview).
+> - **Approving this also changes the session contract that you approved.** Decision 1 lists what is asked of it.
+> - **`sources` and `actions` are now in v1's base**, so even a small engine must answer both. See [Discovery](#discovery).
 
 ### For active thought
 
@@ -2104,7 +2169,12 @@ Three of these are the most costly to reverse and are marked **costly**.
    [contract changes](#changes-to-the-session-contract)?
    Recommended: yes. Everything below assumes it.
    _Note, 25 December: mostly settled._ The session spec is approved and built, with 6, 7 and 8 in it. What is left is
-   to accept changes 1 to 5, which add to or loosen types and alter no rule.
+   to accept changes 1 to 5, which add to or loosen types and alter no rule. Change 1 also loosens a check in the contract
+   suite. Three requests under [Wording to follow](#wording-to-follow) belong here too:
+   - a sentence added to session rule 2: a backend that has to wait publishes `pending` before `commit`, `undo` or `redo`
+     returns its promise
+   - a changed comment on `SessionCore.commit`: a refused commit "saves and evaluates nothing", in place of "sends nothing"
+   - a new test in the contract suite for undo and redo, on every backend that makes them wait
 2. **Approve approach A**, versioned requests over HTTP beneath `SessionCore`?
    Recommended: yes.
 3. **Costly. Who owns sessions, the host or each engine**?
@@ -2114,7 +2184,8 @@ Three of these are the most costly to reverse and are marked **costly**.
    Recommended: yes, as a choice for each engine. Enso and Bike keep rejecting for now. Changing later alters what
    `committed` means.
    _Note, 25 December: partly settled, and cheaper._ The owner approved this for the session contract on 24 December. The
-   contract, its tests, the card and the Inspector support it. This point now asks only whether v1 carries it too.
+   contract and its tests support it. So do the card and the Inspector in a project with a `document`, and
+   [slice 1](#a-gap-in-the-shared-card) adds the rest. This point now asks only whether v1 carries it too.
 5. **Costly. What must be settled before v1 is frozen**?
    Recommended: approved designs, but not builds, for the value model and the execution model.
 6. **Start the value model design now**, and require its approval before slice 9?
@@ -2150,7 +2221,7 @@ Three of these are the most costly to reverse and are marked **costly**.
 21. A small Python engine is built in slice 10, before Enso moves to v1 if possible, and is proven in the menu before the
     freeze. It waits for the value model only if that design is approved by the time slice 8 merges.
     _Note, 25 December:_ if the SDK is typed first, the engine is typed from the start and waits, through slice 7, for
-    five typed values slices.
+    five typed values slices and the fix of #99.
 22. A command with no sample is reported as unproven, and does not fail by itself.
 23. The reference engine appears in the File menu, but only in browser tests.
 24. This is a new epic with one sub-issue per slice, linked to #70, with the closed #36 and #50 as background.

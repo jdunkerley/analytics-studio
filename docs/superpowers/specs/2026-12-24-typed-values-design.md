@@ -1,11 +1,11 @@
 # Typed argument values and a widget registry
 
-Status: **draft, awaiting the owner's approval.** Nothing here is approved, and no plan
-or code exists yet. It went through two rounds of design review on 24 December 2026. On 25 December it was
-brought up to date with `main` at e9a9ea9, where the session interface (epic
+Status: **draft, awaiting the owner's approval.** Nothing here is approved, and no plan or code exists yet. Merging
+this document does not approve it. It went through two rounds of design review on 24 December 2026. On 25 December it
+was brought up to date with `main` at e9a9ea9, where the session interface (epic
 [#82](https://github.com/jdunkerley/analytics-studio/issues/82)) and the Enso component picker stack
-([#70](https://github.com/jdunkerley/analytics-studio/issues/70)) are complete. That update changed no
-decision, and has not been reviewed again.
+([#70](https://github.com/jdunkerley/analytics-studio/issues/70)) are complete. Council reviewed that update on 25
+December 2026. The decisions themselves are unchanged since the design reviews of 24 December, and none is approved.
 
 **What the owner is asked to decide:** the 29 points under [Decisions needed](#decisions-needed). Points 1 to 23
 need active thought, and 24 to 29 are defaults. Point 11 also concerns the
@@ -113,7 +113,8 @@ session method". What it built bears on this design:
   An input can also be `insertable`.
 - **An unknown outcome.** An edit whose reply was lost is `unknown`, and not `rejected`. The value stays in its field.
 - **Small backends that prove the contract**: the example `src/test/number-session.ts` and
-  `sdk/src/lenient-backend.ts`. Both speak strings, so they change with the others.
+  `sdk/src/lenient-backend.ts`. Only the first has arguments, whose values are strings, so it changes with the others. The
+  second offers no component and accepts only `setExpression`.
 - **A guard.** `src/features/session-shape.test.ts` fails if shared features import an adapter, name a backend, or ask
   for a property with `in`. New widgets are covered without being listed. Code that tells values apart has to use
   `kind`.
@@ -526,7 +527,7 @@ export function describeValue(
   used without our host must check them itself.
 - **An invalid reply to `discover` or `resolve` gives `unavailable`**, and the session stays open. These
   replies describe choices and not the project, so nothing about the project is in doubt. v1's compatibility
-  rules already say this for `discover`, and its host rule on invalid replies needs the same exception.
+  rules and its host rule 6 already say this for `discover`. `resolve` joins it there.
 - **An invalid state makes the connection lost.** One badly spelled value in `values` or a binding is enough,
   because Studio can no longer be sure what the project holds. The author guide must say so prominently, and
   advise an engine to send an `expression` or `opaque` whenever it is unsure. This is
@@ -1410,8 +1411,10 @@ deliberate. Cells are bulk data for tables and charts, and are never sent back i
 **Without `valueKind`, text is ambiguous.** `2026-12-24` could be a date or a string. Studio then shows it
 as text, which is right in both cases. A column of mixed types leaves `valueKind` out.
 
-[Slice 1](#1-the-value-model-in-the-sdk) adds the types and shows a boolean, so that v1 has them from the start.
-[Slice 13](#13-table-cells) makes Enso send them. Formatting, sorting and editing by type are separate work.
+[Slice 1](#1-the-value-model-in-the-sdk) adds the types and shows a boolean, so that v1 has them from the start. On
+`main` only a card of a project with a `document` shows a result at all. [v1 slice
+1](2026-12-24-engine-protocol-design.md#a-gap-in-the-shared-card) closes that for the others. [Slice
+13](#13-table-cells) makes Enso send them. Formatting, sorting and editing by type are separate work.
 
 ## What this requires of v1
 
@@ -1430,7 +1433,7 @@ string encoding is never published.
 | `rename` row                                 | "Every binding is the same" becomes "every connection is the same". An `expression` that names the node is rewritten, so that binding changes.                            |
 | `delete`, `bypass`, `move` and `insert` rows | Refused where a `within` input is involved, as in the table [above](#steps-named-inside-an-expression).                                                                   |
 | `targets` and `sources`                      | "An existing connection is `unchanged`" gains an exception: a `within` input is always `rejected`.                                                                        |
-| Host rule on invalid replies                 | An invalid `discover` or `resolve` reply gives `unavailable` and leaves the session open.                                                                                 |
+| Host rule on invalid replies                 | The exception for an invalid `discover` reply covers `resolve` too: it gives `unavailable` and leaves the session open.                                                   |
 | `setInput.binding`                           | `ArgumentValue`. `omitted` replaces `unbound`. `missing` is not allowed.                                                                                                  |
 | `setValue.value`                             | `Value`.                                                                                                                                                                  |
 | Command table                                | The [capability rules](#commands-and-capabilities) above, including the changed `delete` row.                                                                             |
@@ -1484,25 +1487,28 @@ v1's client returns a `SessionCore`. While that carries strings, there is no los
 file or a variant. A lossy conversion would have to be designed, tested and thrown away. This design avoids one
 by typing the SDK before v1's client:
 
-| v1 slice                 | Needs from here                                                          | Why                                                                                                                                                                                                                                                                                                  |
-| ------------------------ | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1, 3, 6                  | Nothing                                                                  | They do not touch values. Slice 6 wraps the present client, and takes turns with slice 5 here.                                                                                                                                                                                                       |
-| 2. Schema and conversion | Slice 1                                                                  | Schemas are typed from the start, including boolean cells and `valueKind`. `convert.ts` maps the wire to the typed SDK types that slice 1 exports, so its round trip is lossless.                                                                                                                    |
-| 4. Host                  | Slice 1                                                                  | Runs `parseValue`.                                                                                                                                                                                                                                                                                   |
-| 5. Reference engine      | Slice 1                                                                  | Wraps today's Bike and Structured, which speak strings. The bridge runs in the right direction here: from their descriptors up to typed ones, and from typed values down to strings they offered. Slice 6 here then removes the bridge from it. The component with every kind comes with v1 slice 7. |
-| 7. Client                | **Slices 5 and 6**                                                       | `SessionCore` must carry typed commands, bindings and components.                                                                                                                                                                                                                                    |
-| 8, 10                    | Through 7                                                                | The Python engine starts typed.                                                                                                                                                                                                                                                                      |
-| 9. The value model       | Removed                                                                  | Nothing is left to change.                                                                                                                                                                                                                                                                           |
-| 11. Prepare Enso         | Must not overlap slices 7, 9, 10, 12 or 13 here                          | All of them change `server/enso`.                                                                                                                                                                                                                                                                    |
-| 12. Enso over v1         | Slice 7. A new dependency. Must not overlap 9, 10, 12 or 13 here either. | Reuses `values.mjs`, and changes `server/enso`.                                                                                                                                                                                                                                                      |
-| 13. Features from #70    | Slices 9, 11 and 12                                                      | Carries over `resolve`, variants, lists and `files/add`.                                                                                                                                                                                                                                             |
+| v1 slice                 | Needs from here                                                          | Why                                                                                                                                                                                                                                                                                                                      |
+| ------------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1, 3, 6                  | Nothing                                                                  | They do not touch values, but they take turns. Slice 1 does with slice 1 here, because both change `sdk/src/results.ts` and how a card shows a result. Slice 3 does with slices 7, 9, 10, 12 and 13 here, because all of them change `server/enso`. Slice 6 wraps the present client, and takes turns with slice 5 here. |
+| 2. Schema and conversion | Slice 1                                                                  | Schemas are typed from the start, including boolean cells and `valueKind`. `convert.ts` maps the wire to the typed SDK types that slice 1 exports, so its round trip is lossless.                                                                                                                                        |
+| 4. Host                  | Slice 1                                                                  | Runs `parseValue`.                                                                                                                                                                                                                                                                                                       |
+| 5. Reference engine      | Slice 1                                                                  | Wraps today's Bike and Structured, which speak strings. The bridge runs in the right direction here: from their descriptors up to typed ones, and from typed values down to strings they offered. Slice 6 here then removes the bridge from it. The component with every kind comes with v1 slice 7.                     |
+| 7. Client                | **Slices 5 and 6**                                                       | `SessionCore` must carry typed commands, bindings and components.                                                                                                                                                                                                                                                        |
+| 8, 10                    | Through 7                                                                | The Python engine starts typed.                                                                                                                                                                                                                                                                                          |
+| 9. The value model       | Removed                                                                  | Nothing is left to change.                                                                                                                                                                                                                                                                                               |
+| 11. Prepare Enso         | Must not overlap slices 7, 9, 10, 12 or 13 here                          | All of them change `server/enso`.                                                                                                                                                                                                                                                                                        |
+| 12. Enso over v1         | Slice 7. A new dependency. Must not overlap 9, 10, 12 or 13 here either. | Reuses `values.mjs`, and changes `server/enso`.                                                                                                                                                                                                                                                                          |
+| 13. Features from #70    | Slices 9, 11 and 12                                                      | Carries over `resolve`, variants, lists and `files/add`.                                                                                                                                                                                                                                                                 |
 
-**The cost** is that v1 slices 7, 8 and 10 wait for slices 1, 2, 3, 5 and 6 here. When this was first written they also
-had to wait for most of #70 and for five session slices. Those are done. The alternative is to build v1 on strings as
-drafted and convert in its slice 9. That lets its client start sooner, and does the schema, guide, conversion, suite and
-reference engine twice.
+**The cost** is that v1 slices 7, 8 and 10 wait for slices 1, 2, 3, 5 and 6 here and, through slice 2, for the fix of
+#99. When this was first written they also had to wait for most of #70 and for session slices 1 to 5. Those are done.
+The alternative is to build v1 on strings as drafted and convert in its slice 9. That lets its client start sooner,
+and does the schema, guide, conversion, suite and reference engine twice.
 
 ## What this requires of the session contract
+
+That contract is approved and delivered. These changes add to it, and take some of it away again. They are part of what the
+owner decides here, under decisions 1, 6 and 24.
 
 - `CallActions.change` takes an `ArgumentValue`, and `cancelArgument` returns one. Arguments are named and not
   numbered. Today `change` takes a position, a string or a file, and `{ live: true }` for a value from a live list. The
@@ -1583,7 +1589,7 @@ saves numbers and node IDs, and incomplete cards are never saved.
 | Work                                                            | Relationship                                                                                                                                                                                                                                                                                                                  |
 | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | #70                                                             | Done. Slices 2, 3 and 7 waited for it and no longer do.                                                                                                                                                                                                                                                                       |
-| Session slices 1 to 12                                          | Done. Slices 5 and 6 were meant to go before session slices 6 to 8, so that those would be written once, against the final types. They were written against strings instead. Slices 5 and 6 therefore also change `incomplete-calls.ts`, `cards.ts`, the input and card menus, the contract suite and its small backends.     |
+| Session slices 1 to 12                                          | Done. Slices 5 and 6 were meant to go before session slices 6 to 8, so that those would be written once, against the final types. They were written against strings instead. Slices 5 and 6 therefore also change `incomplete-calls.ts`, `cards.ts`, the input and card menus, the contract suite and the example backend.    |
 | #99                                                             | A fix in `arguments.tsx`, in progress. It should land before slice 2, which moves that code.                                                                                                                                                                                                                                  |
 | [#81](https://github.com/jdunkerley/analytics-studio/issues/81) | What the Enso backend needs. This feature delivers the lists of its group 5, and typed cells from group 4. Wires into part of an argument, browsing files and secrets stay there. If `insert`, `delete` or `setValue` are built for Enso meanwhile, they change `server/enso` and take turns with slices 7, 9, 10, 12 and 13. |
 | [#77](https://github.com/jdunkerley/analytics-studio/issues/77) | Newer engine builds do not open in Studio. The recorded runs need an older one until then, so the newer widget interface is only tested on captured replies.                                                                                                                                                                  |
@@ -1607,22 +1613,23 @@ the same in both specs.
   starts sooner.
 
 The cost of a yes has fallen since both specs were written. #70 and every session slice are on
-`main`, so protocol slices 7, 8 and 10 would wait for typed values slices 1, 2, 3, 5 and 6 and for
-nothing else outside the protocol.
+`main`, so protocol slices 7, 8 and 10 would wait for typed values slices 1, 2, 3, 5 and 6 and,
+through slice 2, for the fix of [#99](https://github.com/jdunkerley/analytics-studio/issues/99). They
+would wait for nothing else outside the protocol.
 
 **The combined order, if the answer is yes.** "V" is a slice of the typed values spec and "P" a slice of
 the protocol spec. Work in the same stage can run in parallel unless a note says otherwise. The session slices
 and #70 are done and no longer appear.
 
-| Stage | Work                                  | Notes                                                                                                                         |
-| ----- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| 1     | V1. P1, P3, P6                        | None needs unfinished work. V1 and P1 both change `sdk/src/results.ts`, so they take turns.                                   |
-| 2     | P2, then P4, P5. P11. V2, then V3, V4 | P2 needs P1 and V1. P4 needs P2 and P3, and P5 needs P4. P11 follows P3, because both change `server/enso`.                   |
-| 3     | V5, then V6                           | V5 follows P6, because both change Enso's client. V6 needs V3. It moves the reference engine off the bridge if P5 has landed. |
-| 4     | P7, then P8, P10. V7                  | P7 needs P5, P6, V5 and V6. V7 needs V6 and follows P11.                                                                      |
-| 5     | V8, V9, V10, V11, V12, V13            | V9, V10, V12 and V13 change `server/enso`, so they take turns. V11 follows V4 and V9.                                         |
-| 6     | P12, then P13. V14                    | P12 needs P8, P11 and V7, and waits for the server slices in stage 5. P13 needs V9, V11 and V12. V14 needs all of V.          |
-| 7     | P14, then P15, P16                    | P14 needs P13. P16 also needs P10 and the approved designs that the protocol's freeze asks for.                               |
+| Stage | Work                                  | Notes                                                                                                                                                                               |
+| ----- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | V1. P1, P3, P6                        | None needs unfinished work. V1 and P1 take turns, because both change `sdk/src/results.ts` and how a card shows a result.                                                           |
+| 2     | P2, then P4, P5. P11. V2, then V3, V4 | P2 needs P1 and V1. P4 needs P2 and P3, and P5 needs P4. P11 follows P3, because both change `server/enso`. V2 needs V1 and waits for the fix of #99. V3 needs V2, and V4 needs V3. |
+| 3     | V5, then V6                           | V5 needs V1 and follows P6, because both change Enso's client. V6 needs V3 and V5. It moves the reference engine off the bridge if P5 has landed.                                   |
+| 4     | P7, then P8, P10. V7                  | P7 needs P5, P6, V5 and V6. P8 needs P7, and P10 needs P8. V7 needs V6 and follows P11.                                                                                             |
+| 5     | V8, V9, V10, V11, V12, V13            | V8 needs V4 and V7. V9, V10 and V12 need V7. V11 needs V4 and V9. V13 needs only V1. V9, V10, V12 and V13 change `server/enso`, so they take turns.                                 |
+| 6     | P12, then P13. V14                    | P12 needs P8, P11 and V7, and waits for the server slices in stage 5. P13 needs P12, V9, V11 and V12. V14 needs all of V.                                                           |
+| 7     | P14, then P15, P16                    | P14 needs P13. P15 needs P14 and the owner's own use of it. P16 needs P10, P15 and the approved designs that the protocol's freeze asks for.                                        |
 
 P9 does not exist in this order. Nothing in it waits for something in a later stage.
 
@@ -1633,9 +1640,9 @@ and at a narrow width. Slices 7 to 13 also need a recorded run on a real Enso en
 
 ### 1. The value model in the SDK
 
-Depends on nothing. `values.ts`, the descriptor types, the bridge for plain arguments, and their tests. Also the table
-types: `boolean` in `Cell` and in a scalar preview, and `valueKind` on `Column`. No visible change, because no backend sends
-them yet.
+Depends on nothing, and takes turns with v1 slice 1. `values.ts`, the descriptor types, the bridge for plain
+arguments, and their tests. Also the table types: `boolean` in `Cell` and in a scalar preview, and `valueKind` on
+`Column`. No visible change, because no backend sends them yet.
 
 The new `GraphBinding`, component and command types are exported only from a separate entry point,
 `@analytics-studio/sdk/typed`. That gives v1 something to compile against without two types of one name in shared
@@ -1654,8 +1661,8 @@ the types into place and remove the entry point and that line.
 - [ ] A `TypeAddress` finds the right field through a list and an option.
 - [ ] [results.ts](../../../sdk/src/results.ts) accepts boolean cells and keeps `valueKind` when it copies a table.
       `DataTable` and the card show `true` and `false`. React shows nothing for a bare boolean, so this needs its own test.
-- [ ] For every descriptor and value without a condition or a file that Bike, Structured, the two small backends and the
-      Enso tests produce, the bridge returns the original string for an unchanged value.
+- [ ] For every descriptor and value without a condition or a file that Bike, Structured, `src/test/number-session.ts`
+      and the Enso tests produce, the bridge returns the original string for an unchanged value.
 
 ### 2. The field and the registry
 
@@ -1696,10 +1703,10 @@ expression and the source picker.
 
 ### 5. Typed bindings
 
-Depends on 1. `GraphBinding`, `setInput`, `setValue` and `GraphInput.within` in the SDK,
-`graphEdges`, the cards that show inputs, `discoverGraph`, Bike, Structured and the two small backends. Enso's client
-converts what v0 sends. A name or expression field on a card also sends `setValue` for a number that is a step of its
-own, and builds a typed value from then on.
+Depends on 1. `GraphBinding`, `setInput`, `setValue` and `GraphInput.within` in the SDK, `graphEdges`, the cards that
+show inputs, `discoverGraph`, Bike and Structured. The two small backends have no inputs, so they have no bindings to
+convert. Enso's client converts what v0 sends. A name or expression field on a card also sends `setValue` for a number
+that is a step of its own, and builds a typed value from then on.
 
 - [ ] A required input that is `omitted` fails `graphEdges`. Deleting a producer gives `missing` or `omitted` as
       stated.
@@ -1712,8 +1719,8 @@ own, and builds a typed value from then on.
 ### 6. Typed calls
 
 Depends on 3 and 5. `ComponentDescriptor`, `create`, `insert`, `configure` with changes, and targets, in
-`IncompleteCalls` and `CallSession`. Bike, Structured and the two small backends convert natively, and so does the example
-in the SDK guide. The bridge moves into Enso's client.
+`IncompleteCalls` and `CallSession`. Bike, Structured and `src/test/number-session.ts`, the example in the SDK guide,
+convert natively. `sdk/src/lenient-backend.ts` has no arguments to convert. The bridge moves into Enso's client.
 
 - [ ] Renaming a step while a draft refers to it keeps the connection, with no lookup by name.
 - [ ] A step named like a listed option, and one named `42`, can both be told apart from the values.
@@ -1833,7 +1840,7 @@ cells by `valueKind`.
 - [ ] A real Enso table with a boolean column shows its values. Today the reader refuses that preview.
 - [ ] An integer beyond 2^53 − 1 shows every digit.
 - [ ] A mixed column has no `valueKind` and shows as text.
-- [ ] Bike and Structured results are unchanged.
+- [ ] Bike's results are unchanged. Structured runs nothing and has none.
 
 ### 14. Finish
 
@@ -1848,21 +1855,24 @@ Depends on all the others.
 
 ```text
 Slice  Needs here   Needs elsewhere
- 1     –            –
+ 1     –            takes turns with v1 slice 1
  2     1            the fix for #99
  3     2            –
  4     3            –
  5     1            takes turns with v1 slice 6
  6     3, 5         –
- 7     6            takes turns with v1 slice 11
+ 7     6            takes turns with v1 slices 3 and 11
  8     4, 7         –
- 9     7            –
-10     7            –
+ 9     7            takes turns with v1 slices 3, 11 and 12
+10     7            takes turns with v1 slices 3, 11 and 12
 11     4, 9         –
-12     7            –
-13     1            –
+12     7            takes turns with v1 slices 3, 11 and 12
+13     1            takes turns with v1 slices 3, 11 and 12
 14     all          –
 ```
+
+Slices 7, 9, 10, 12 and 13 all change `server/enso`, so they also take turns with each other. v1 slice 12 needs slice 7, so
+those two cannot meet.
 
 ## Testing
 
@@ -2006,6 +2016,11 @@ sends `setValue` with text for a number that is a step of its own.
 >   card, undo or redo, or add a source.
 > - **v1's client and the first Python engine wait for this feature** (decision 11), and the v1 design must be amended before you
 >   approve it. The wait is shorter than when this was written, because #70 and the session work are done.
+> - **The session contract that you approved, and that is delivered, changes again.** Slice 9 removes `controls`,
+>   `argumentForm` and `state.controlVersion` from it, and `resolve` replaces them. `CallActions.change` takes a typed value
+>   for a named argument, and no longer a position with a string or a file. `state.pending.kind` gains `"file"`, so nothing
+>   can be edited while a file uploads. Decisions 1, 6 and 24 cover this. See
+>   [What this requires of the session contract](#what-this-requires-of-the-session-contract).
 
 Those marked **costly** become hard to change once v1 is frozen or another engine exists.
 
@@ -2013,6 +2028,8 @@ Those marked **costly** become hard to change once v1 is frozen or another engin
 
 1. **Costly. Approve approach A**: tagged values, converted by the engine?
    Recommended: yes.
+   _Note, 25 December:_ this changes the delivered session contract. `CallActions.change` takes an argument's name and a
+   typed value, in place of its position and a string or a file.
 2. **Costly. Send every number in an argument as text**, including floats?
    Recommended: yes. The alternative is JSON numbers for floats only. It is a little more natural, but loses negative zero
    and needs special cases for `NaN` and infinity.
@@ -2024,7 +2041,9 @@ Those marked **costly** become hard to change once v1 is frozen or another engin
 5. **Costly. Datetimes keep wall time, offset and zone separately**, and engines reject what they cannot hold?
    Recommended: yes. Storing one instant would lose the zone that the user chose.
 6. **Costly. Files are references issued by the engine**, uploaded before the edit, with no paths in them?
-   Recommended: yes. It replaces the upload inside a commit from #70, which is on `main` as it is.
+   Recommended: yes. It replaces the upload inside a commit from #70, which lands first as it is.
+   _Note, 25 December:_ #70 has landed as it is. Uploading first also changes the delivered session contract:
+   `SessionCore` gains `argumentFiles`, and `state.pending.kind` gains `"file"`.
 
 ### Connections
 
@@ -2047,13 +2066,15 @@ Those marked **costly** become hard to change once v1 is frozen or another engin
 11. **Type the SDK before v1's client**, so that v1 is typed from its first draft and its slice 9 disappears?
     Recommended: yes. Two consequences:
     - **It delays the minimal Python engine.** The v1 design puts that engine early, as the cheapest independent test of the
-      protocol. It would now wait for slices 1, 2, 3, 5 and 6 here.
+      protocol. It would now wait for #70 up to its Join and Filter slice, for session slice 5, and for slices 2, 3, 5 and 6
+      here. The session design holds its slices from 4 onwards until #70 has landed, so in practice most of #70 comes first.
     - **It means amending the v1 design before you approve it**, with the changes under
       [What this requires of v1](#what-this-requires-of-v1).
 
     If an early engine matters more, keep v1's slice 9, build its client on strings, and accept building that part twice.
-    _Note, 25 December: cheaper than before._ The engine would also have waited for most of #70 and for session slice 5.
-    Both are done. Both specs describe this decision [in the same words](#typing-the-sdk-before-the-client).
+    _Note, 25 December: cheaper than before._ #70 and session slices 1 to 5 are done. The engine would now wait only
+    for slices 1, 2, 3, 5 and 6 here and, through slice 2, for the fix of #99. Both specs describe this decision [in
+the same words](#typing-the-sdk-before-the-client).
 12. **Costly. Is the scale of a decimal part of its value**, so that `1.5` and `1.50` differ?
     Recommended: yes. It lets a user change the scale. An engine that does not keep scale may return the shorter form.
 13. **Costly. Tables share names and spellings, but cells are not tagged**, so a float is a JSON number in a cell and text in
@@ -2106,7 +2127,9 @@ Those marked **costly** become hard to change once v1 is frozen or another engin
 ### Defaults, unless the owner objects
 
 24. #70 lands unchanged. Slice 9 is committed to removing the conditions it builds in the browser.
-    _Note, 25 December: the first half is done._ #70 landed unchanged. The commitment stands.
+    _Note, 25 December: the first half is done._ #70 landed unchanged. The commitment stands. Slice 9 also takes
+    `controls`, `argumentForm` and `state.controlVersion` out of the session contract, which has since been approved and
+    delivered with them. `resolve` replaces them.
 25. Slice 6 waits for session slice 5, and slices 5 and 6 go before session slices 6 to 8.
     _Note, 25 December: moot._ All session slices are done, so nothing waits. The second half did not happen, and slices 5
     and 6 have somewhat more code to change. See [Order against other work](#order-against-other-work).
