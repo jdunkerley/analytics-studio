@@ -177,7 +177,10 @@ it("lists confirmed cards with their values and the producer they use", () => {
 			existing: true,
 			values: ["1", ""],
 			revision: 0,
-			op: { producer: "trips", component: { key: "take" } },
+			op: {
+				producer: { nodeId: "trips", portId: "out" },
+				component: { key: "take" },
+			},
 		},
 	]);
 	expect(calls.read().cards[0]?.choiceGraph).toBe(graph());
@@ -728,4 +731,40 @@ it("recovers a waiting call whose producer was removed once it is back", async (
 	await vi.waitFor(() => expect(only().stale).toBe(false));
 	expect(only()).toMatchObject({ values: ["", "Trips"], error: undefined });
 	expect(edits).toEqual([]);
+});
+it("adds a call to the output it was discovered for, on a node with several", async () => {
+	const split = {
+		...node("split"),
+		outputs: [
+			{ id: "matched", type: "Table" },
+			{ id: "other", type: "Table" },
+		],
+	};
+	const { calls, edits, discover, advance, only } = open({ nodes: [split] });
+	const producer = { nodeId: "split", portId: "other" };
+	const id = await calls.start({ ...take, producer });
+	expect(only().error).toBeUndefined();
+	discover.mockClear();
+	advance(0);
+	await vi.waitFor(() => expect(only().revision).toBe(1));
+	expect(only().stale).toBeFalsy();
+	expect(discover.mock.calls.map(([q]) => q.context)).toEqual([
+		{ kind: "append", producer },
+	]);
+	void calls.change(id, 0, "2");
+	expect(edits[0]?.commands).toMatchObject([{ kind: "create", producer }]);
+});
+it("keeps a waiting call whose output has gone from its node", async () => {
+	const { calls, discover, advance, graph, only } = open();
+	await calls.start(choose(take));
+	discover.mockClear();
+	const nodes = graph().nodes.map((n) => ({
+		...n,
+		outputs: [{ id: "renamed", type: "Table" }],
+	}));
+	advance(1, { graph: { ...graph(), revision: 1, nodes } });
+	await vi.waitFor(() => expect(only().stale).toBe(true));
+	expect(only().error).toBe("Output unavailable.");
+	// A server may take a query about an output that is not there for a fault.
+	expect(discover).not.toHaveBeenCalled();
 });

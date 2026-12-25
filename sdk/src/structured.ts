@@ -250,6 +250,13 @@ function apply(doc: Document, cmd: GraphCommand) {
 	}
 }
 
+/** What the menu of a card can offer. */
+export const structuredActions = {
+	bypass: true,
+	move: true,
+	delete: true,
+} as const;
+
 export class StructuredGraph implements GraphEditor, GraphDiscovery {
 	private graph: GraphSnapshot;
 	private past: Item[][] = [];
@@ -296,16 +303,32 @@ export class StructuredGraph implements GraphEditor, GraphDiscovery {
 				message: "Revision limit reached.",
 			};
 		if (
-			request.context.kind !== "targets" &&
+			// Only these add a step.
+			["source", "append", "insert"].includes(request.context.kind) &&
 			this.doc.next === Number.MAX_SAFE_INTEGER
 		)
 			return {
 				kind: "unavailable" as const,
 				message: "Node ID limit reached.",
 			};
-		const result = discoverGraph(this.graph, request, this, (context) =>
-			components(this.doc, context),
+		const { context } = request;
+		const result = discoverGraph(
+			this.graph,
+			request,
+			this,
+			(context) => components(this.doc, context),
+			structuredActions,
 		);
+		if (
+			result.kind === "actions" &&
+			context.kind === "actions" &&
+			find(this.doc, context.nodeId).operation !== "filter"
+		)
+			// Every place would be refused for the reason that Bypass already gives.
+			return {
+				...result,
+				choices: result.choices.filter((c) => c.command.kind !== "move"),
+			};
 		if (result.kind !== "targets") return result;
 		return {
 			...result,

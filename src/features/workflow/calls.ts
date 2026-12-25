@@ -12,8 +12,8 @@ import type { CanvasNode } from "./workflow-canvas";
 
 /** The cards of a session, and what the canvas adds while the user works on them.
  * `locked` says that something on the canvas must not be interrupted. `focus` hears of a
- * new card that waits for its input or was refused. `fieldOpen` says that a name, an
- * expression or Bike's reconnect form is open. */
+ * new card that waits for its input or was refused. `fieldOpen` says that a name or an
+ * expression is open. */
 export function useCalls(
 	confirmed: readonly CanvasNode[],
 	session: StudioSession,
@@ -32,13 +32,14 @@ export function useCalls(
 	} = state.calls;
 	const [editingCondition, setEditingCondition] = useState<string>();
 	const [inlineEdits, trackInline] = useState(0);
-	const [wirePending, setWirePending] = useState(false);
+	/** An edit that a menu or a wire makes. It counts as a running call. */
+	const [committing, setCommitting] = useState(false);
 	const pending = pendingId !== undefined;
-	const blocked = locked || pending || wirePending || !canEdit(state);
+	const blocked = locked || pending || committing || !canEdit(state);
 	/** The canvas accepts no edits, and not just because the user is making one. */
 	const paused = blocked && !fieldOpen && editingCondition === undefined;
 	// A queued edit would interrupt a condition that is still being built.
-	const held = locked || wirePending || editingCondition !== undefined;
+	const held = locked || committing || editingCondition !== undefined;
 	useLayoutEffect(() => {
 		const release = session.calls.hold();
 		if (!held) return release();
@@ -75,7 +76,7 @@ export function useCalls(
 					!(pendingId === c.id && confirmed.some((n) => n.name === c.name)),
 			)
 			.map((c) => {
-				const self = confirmed.find((n) => n.id === c.op.producer);
+				const self = confirmed.find((n) => n.id === c.op.producer?.nodeId);
 				const bindings = self
 					? [{ argument: "self", kind: self.kind, stepId: self.id }]
 					: [];
@@ -138,7 +139,7 @@ export function useCalls(
 			}));
 	}
 	return {
-		setWirePending,
+		setCommitting,
 		inlineEdits,
 		trackInline,
 		editingCondition,
@@ -154,7 +155,7 @@ export function useCalls(
 		list,
 		blocked,
 		paused,
-		pending: pending || wirePending,
+		pending: pending || committing,
 		pendingId,
 		change,
 		discard: (c: Call) => session.calls.discard(c.id),

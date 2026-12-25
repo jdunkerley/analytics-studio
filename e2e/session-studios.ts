@@ -66,6 +66,8 @@ export interface Studio {
 		readonly to: string;
 		readonly choice: string;
 		readonly card: string;
+		/** Why the first of the two cards cannot be bypassed. */
+		readonly fixed: string;
 	};
 	/** A card in `full` and what its result contains. */
 	readonly inspect: { readonly card: string; readonly result: string };
@@ -368,7 +370,13 @@ export const bike: Studio = {
 		reads: ['sum(stations, column="Trips")', 'sum(busy, column="Trips")'],
 	},
 	remove: { card: "busy", consumer: "total" },
-	insert: { from: "stations", to: "total", choice: "Filter", card: "busy" },
+	insert: {
+		from: "stations",
+		to: "total",
+		choice: "Filter",
+		card: "busy",
+		fixed: "Only the filter can be bypassed.",
+	},
 	inspect: { card: "stations", result: "4 rows" },
 };
 
@@ -452,7 +460,13 @@ export const structured: Studio = {
 	},
 	rename: { card: "limit", taken: "table" },
 	remove: { card: "table", consumer: "filter" },
-	insert: { from: "table", to: "filter", choice: "Filter", card: "filter2" },
+	insert: {
+		from: "table",
+		to: "filter",
+		choice: "Filter",
+		card: "filter2",
+		fixed: "Only a filter can be bypassed or moved.",
+	},
 	inspect: { card: "table", result: "no results" },
 };
 

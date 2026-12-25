@@ -6,6 +6,7 @@ import {
 import {
 	bikeComponents,
 	bikeNumberArgument,
+	takesFilter,
 	thresholdArgument,
 } from "./bike-operations";
 
@@ -50,6 +51,8 @@ export function bikeGraph(
 	return stepGraph(graphId, snapshot, {
 		history: true,
 		parameters: (step) => parameters(snapshot.steps, step),
+		insertable: (step, argument) =>
+			takesFilter(snapshot.steps, step.id, argument),
 		literal: (text) =>
 			text === "missing()"
 				? { kind: "missing" }

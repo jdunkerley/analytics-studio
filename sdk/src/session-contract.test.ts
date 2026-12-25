@@ -200,11 +200,15 @@ function lenient() {
 			};
 		},
 		async discover(request) {
-			return canEdit(state) &&
-				request.graphId === state.graph.graphId &&
-				request.revision === revision
+			if (
+				!canEdit(state) ||
+				request.graphId !== state.graph.graphId ||
+				request.revision !== revision
+			)
+				return { kind: "conflict" };
+			return ["source", "append"].includes(request.context.kind)
 				? { kind: "components", components: [] }
-				: { kind: "conflict" };
+				: { kind: "unavailable", message: "Expressions only." };
 		},
 		async preview(edit) {
 			const planned = plan(edit);

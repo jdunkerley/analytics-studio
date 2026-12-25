@@ -2,6 +2,7 @@ import type {
 	ComponentContext,
 	ComponentDescriptor,
 	Operation,
+	Step,
 	WorkflowSnapshot,
 } from "@analytics-studio/sdk";
 import { parseBikeSource } from "./bike-source";
@@ -162,33 +163,40 @@ export function bikeOperations({
 	return ops;
 }
 
+/** A filter fits on the wire of a sum of all stations, unless there is one already. Any
+ * number has to be declared before it. */
+export function takesFilter(
+	steps: readonly Pick<Step, "id" | "bindings">[],
+	stepId: string,
+	argument: string,
+) {
+	const later = steps.slice(steps.findIndex((s) => s.id === stepId) + 1);
+	return (
+		(stepId === "total" || stepId === "secondTotal") &&
+		!steps.some((s) => s.id === "busy") &&
+		!later.some((s) => s.id === "minimum" || s.id === "alternate") &&
+		!!steps
+			.find((s) => s.id === stepId)
+			?.bindings?.some(
+				(b) => b.argument === argument && b.stepId === "stations",
+			)
+	);
+}
 export function describeBikeComponents(
 	snapshot: WorkflowSnapshot,
 	context: ComponentContext,
 	numeric: boolean,
 ): ComponentDescriptor[] {
 	if (context.kind === "insert") {
-		const step = snapshot.steps.find((s) => s.id === context.target.nodeId);
-		const insert = step?.insert;
-		if (
-			!numeric ||
-			!insert?.component ||
-			insert.argument !== context.target.portId
-		)
-			return [];
+		const { nodeId, portId } = context.target;
+		if (!numeric || !takesFilter(snapshot.steps, nodeId, portId)) return [];
 		return [
 			{
-				...insert.component,
-				label: insert.label,
+				...bikeComponents.Filter,
+				label: "Insert filter",
 				name: "",
-				arguments: [
-					{
-						label: insert.parameterLabel ?? "Minimum",
-						literal: true,
-						choices: [],
-					},
-				],
-				defaults: [insert.defaultValue],
+				arguments: [{ label: "Minimum trips", literal: true, choices: [] }],
+				defaults: ["200"],
 			},
 		];
 	}

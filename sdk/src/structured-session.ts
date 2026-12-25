@@ -1,5 +1,5 @@
 import type { EditResult } from "./edits";
-import type { StructuredGraph } from "./structured";
+import { type StructuredGraph, structuredActions } from "./structured";
 import type {
 	SessionCapabilities,
 	SessionCore,
@@ -17,9 +17,7 @@ const capabilities: SessionCapabilities = Object.freeze({
 	rename: true,
 	connect: true,
 	insert: true,
-	bypass: true,
-	move: true,
-	delete: true,
+	...structuredActions,
 });
 
 const logs: readonly string[] = Object.freeze([]);

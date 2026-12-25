@@ -29,6 +29,13 @@ const rename = (name: string): GraphCommand => ({
 });
 
 readingContract("Bike", () => open().session);
+readingContract(
+	"Bike without a filter",
+	() =>
+		open(
+			'stations = sample("Bike trips")\ntotal = sum(stations, column="Trips")',
+		).session,
+);
 function editing(
 	session: SessionCore,
 	{ close, hold }: ReturnType<typeof open>,

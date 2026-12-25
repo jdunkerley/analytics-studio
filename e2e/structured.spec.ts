@@ -77,7 +77,12 @@ test("edit and reopen a structured graph without Code or execution", async ({
 	await expect(value).toHaveValue("12");
 	await click("Actions for table");
 	await expect(b("Delete")).toBeEnabled();
-	await click("Cancel");
+	await expect(b("Bypass")).toBeDisabled();
+	await expect(b("Bypass")).toHaveAccessibleDescription(
+		"Only a filter can be bypassed or moved.",
+	);
+	await p.keyboard.press("Escape");
+	await expect(b("Actions for table")).toBeFocused();
 	const download = p.waitForEvent("download");
 	await p.getByLabel("File", { exact: true }).filter({ visible: true }).click();
 	await click("Export project");
@@ -97,6 +102,9 @@ test("edit and reopen a structured graph without Code or execution", async ({
 	await editAction(p, "Redo");
 	await expect.poll(storedGraph).toContain('"revision":13');
 	await click("Actions for filter");
+	await expect(b("join.table")).toHaveAccessibleDescription(
+		"Already connected.",
+	);
 	await click("join.right");
 	await expect(card("join").getByText("right · filter")).toBeVisible();
 	await click("Actions for filter");
@@ -276,7 +284,7 @@ test("a rejected inline rename can be corrected without competing graph actions"
 	for (const name of [
 		"Actions for table",
 		"minimum · Unbound",
-		"Insert before filter",
+		"Insert between table and filter",
 		"Add step from table",
 		"Add source",
 	])

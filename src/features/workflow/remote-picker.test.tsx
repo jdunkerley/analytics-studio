@@ -940,7 +940,7 @@ it.each([
 		expect(commitGraphEdit).not.toHaveBeenCalled();
 		if (wire) {
 			expect(calls().pending).toBe(false);
-			act(() => calls().setWirePending(true));
+			act(() => calls().setCommitting(true));
 			// The canvas uses this state to block leaving during a wire write.
 			expect(calls().pending).toBe(true);
 		}
@@ -955,7 +955,7 @@ it.each([
 		}
 		if (wire) {
 			expect(commitGraphEdit).not.toHaveBeenCalled();
-			await act(async () => calls().setWirePending(false));
+			await act(async () => calls().setCommitting(false));
 		}
 		expect(commitGraphEdit).toHaveBeenCalledOnce();
 		return;
@@ -1354,7 +1354,7 @@ it("pages additional suggestions and ignores answers to a previous search", asyn
 	expect(screen.queryByText("Extra")).toBeNull();
 });
 
-function searchPicker(menu = ["near"], paged = true) {
+function searchPicker(menu = ["near"], paged = true, fail = false) {
 	const entry = (name: string) => ({
 		name,
 		key: name,
@@ -1367,7 +1367,7 @@ function searchPicker(menu = ["near"], paged = true) {
 		qualifiedName: "Other." + name,
 		unavailable: "Import required.",
 	});
-	const state = { version: 7, fail: false };
+	const state = { version: 7, fail };
 	const discover = vi.fn<Remote["discovery"]["discover"]>(
 		async ({ search }) => {
 			if (state.fail) throw Error("Could not load components. Try again.");
@@ -1588,6 +1588,23 @@ it("keeps the typed search when a refresh fails with no initial components", asy
 	);
 });
 
+it("starts a new search after the first components could not be loaded", async () => {
+	const { state, searches, refresh } = searchPicker(["near"], true, true);
+	// The user can type before the answer, which then takes the field away.
+	fireEvent.change(screen.getByRole("searchbox"), {
+		target: { value: "find" },
+	});
+	expect((await screen.findByRole("alert")).textContent).toContain(
+		"Could not load",
+	);
+	expect(screen.queryByRole("searchbox")).toBeNull();
+	state.fail = false;
+	await refresh();
+	expect(screen.getByRole<HTMLInputElement>("searchbox").value).toBe("");
+	expect(screen.getByRole("button", { name: "near" })).toBeTruthy();
+	expect(screen.queryByRole("button", { name: "find" })).toBeNull();
+	expect(searches()).toBe(0);
+});
 it("clears the search when the workflow changes under an open picker", async () => {
 	const { searches, refresh } = searchPicker();
 	fireEvent.change(await screen.findByRole("searchbox"), {
@@ -2954,10 +2971,13 @@ it("nested condition locks connected wires until cancelled", async () => {
 		target: { value: "..Greater" },
 	});
 	expect(move.disabled).toBe(true);
+	const add = screen.getByRole("button", { name: "Add step from source" });
+	expect(add.title).toBe("Apply or cancel the open condition first.");
 	fireEvent.click(move);
 	expect(screen.queryByRole("dialog")).toBeNull();
 	fireEvent.click(screen.getByLabelText("Cancel count"));
 	expect(move.disabled).toBe(false);
+	expect(add.title).toBe("Drag to an input or click to browse");
 });
 
 it("nested condition warns on reopen when the lookup has no keys without offering an empty picker", async () => {

@@ -2,20 +2,14 @@ import {
 	createStudioSession,
 	type StudioSession,
 	sourceSession,
-	WorkflowSession,
 } from "@analytics-studio/sdk";
-import { evaluateBikeTrips } from "@analytics-studio/sdk/example";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createElement, createRef } from "react";
+import { createElement } from "react";
 import { expect, it, vi } from "vitest";
 import { CardArguments } from "@/features/workflow/arguments";
 import { Calls, useCalls } from "@/features/workflow/calls";
-import { changeStep } from "@/features/workflow/graph-edit";
 import { Outputs } from "@/features/workflow/outputs";
-import { StreamAction } from "@/features/workflow/stream-action";
-import { bikeGraph } from "./bike-graph";
-import { bikeComponents } from "./bike-operations";
 import { bikeEngine } from "./test/bike-fixture";
 
 /** The shared Bike engine, with its discovery watched. */
@@ -71,54 +65,6 @@ it("offers sources and what extends a card in one answer", async () => {
 	expect(discover).toHaveBeenCalledTimes(1);
 });
 
-const threshold = (literal: string) => ({
-	id: "busy",
-	name: "busy",
-	reconnect: { argument: "at_least", literal },
-});
-it("lets only the submitting form retry a rejected evaluation", async () => {
-	const { session, evaluate } = setup();
-	const form = { current: 0 };
-	const edit = threshold("201");
-	evaluate.mockRejectedValueOnce(Error("Query failed"));
-	await expect(changeStep(session, edit, form)).rejects.toThrow("Query failed");
-	expect(form.current).toBe(1);
-	await expect(changeStep(session, edit, { current: 0 })).rejects.toThrow(
-		"Workflow changed",
-	);
-	await changeStep(session, threshold("202"), form);
-	expect(session.read().source).toContain("at_least=202");
-	expect(evaluate).toHaveBeenCalledTimes(2);
-	session.undo();
-	expect(session.read().source).toBe(evaluateBikeTrips(200).source);
-});
-it("does not refresh a form when a pending submission is discarded", async () => {
-	const { session } = setup();
-	const form = { current: 0 };
-	const edit = threshold("201");
-	const pending = changeStep(session, edit, form);
-	session.discard();
-	await expect(pending).rejects.toThrow("Workflow changed");
-	expect(form.current).toBe(0);
-	await expect(changeStep(session, edit, form)).rejects.toThrow(
-		"Workflow changed",
-	);
-});
-it("accepts an unchanged reconnect without evaluation or history", async () => {
-	const { session, evaluate } = setup();
-	await changeStep(
-		session,
-		{
-			id: "busy",
-			name: "busy",
-			reconnect: { argument: "at_least", stepId: "minimum" },
-		},
-		{ current: 0 },
-	);
-	expect(evaluate).not.toHaveBeenCalled();
-	expect(session.read().revision).toBe(0);
-	expect(session.canUndo).toBe(false);
-});
 HTMLDialogElement.prototype.showModal ??= function () {
 	this.open = true;
 };
@@ -153,75 +99,6 @@ it("requests one target batch for a pointer click on a connected output", async 
 	expect(button.setPointerCapture).toHaveBeenCalledTimes(1);
 	expect(discover).toHaveBeenCalledTimes(1);
 });
-it.each([true, false])(
-	"uses discovered insert availability and defaults (%s)",
-	async (available) => {
-		const { session, discover, evaluate } = setup(
-			evaluateBikeTrips(200)
-				.source.replace(/^busy = .*\n/m, "")
-				.replace("sum(busy", "sum(stations"),
-		);
-		const steps = session.read().snapshot.steps;
-		const total = steps.find((s) => s.id === "total");
-		if (!total) throw Error("Expected sum");
-		const step = {
-			...total,
-			insert: {
-				argument: "table",
-				label: "Insert filter",
-				defaultValue: "200",
-				component: bikeComponents.Filter,
-			},
-		};
-		discover.mockReturnValue({
-			kind: "components",
-			components: available
-				? [
-						{
-							...bikeComponents.Filter,
-							label: "Insert custom filter",
-							name: "custom",
-							arguments: [{ label: "Threshold", choices: [], literal: true }],
-							defaults: ["123"],
-						},
-					]
-				: [],
-		});
-		render(
-			createElement(StreamAction, {
-				step,
-				steps,
-				session,
-				trigger: createRef<HTMLButtonElement>(),
-			}),
-		);
-		fireEvent.click(
-			screen.getByRole("button", { name: /Insert filter before/ }),
-		);
-		expect(discover).toHaveBeenCalledTimes(1);
-		if (available) {
-			const pick = screen.getByRole("button", { name: "Insert custom filter" });
-			expect(screen.queryByLabelText("Threshold")).toBeNull();
-			evaluate.mockRejectedValueOnce(Error("Query failed"));
-			const user = userEvent.setup();
-			await user.click(pick);
-			expect((await screen.findByRole("alert")).textContent).toContain(
-				"Query failed",
-			);
-			await user.click(pick);
-			expect(session.read().source).toContain("at_least=123");
-			expect(evaluate).toHaveBeenCalledTimes(2);
-			expect(screen.queryByRole("dialog")).toBeNull();
-			session.undo();
-			expect(session.read().source).toContain("sum(stations");
-		} else {
-			expect(screen.getByRole("alert").textContent).toContain(
-				"Insert unavailable",
-			);
-			expect(screen.queryByRole("button", { name: "Insert" })).toBeNull();
-		}
-	},
-);
 function NumberCard({ session }: { session: StudioSession }) {
 	const calls = useCalls([], session, false, () => {});
 	return createElement(
@@ -268,82 +145,6 @@ it("keeps the typed card value for an in-place retry after evaluation fails", as
 	);
 	expect(evaluate).toHaveBeenCalledTimes(3);
 });
-
-it("preserves an advertised non-primary replacement through the adapter patch", async () => {
-	const { session: original, evaluate } = setup();
-	const snapshot = original.read().snapshot;
-	const patch = vi.fn(() => snapshot.source.split("total =")[0] ?? "");
-	const session = new WorkflowSession(
-		{
-			...snapshot,
-			steps: snapshot.steps.map((step) =>
-				step.id === "total"
-					? { ...step, replacements: ["busy", "stations"] }
-					: step,
-			),
-		},
-		{
-			graph: (s) => bikeGraph("sample", s),
-			components: () => [],
-			planGraphEdit() {
-				throw Error("Unexpected bypass");
-			},
-			patch,
-			evaluate,
-			close() {},
-		},
-	);
-	const edit = {
-		id: "total",
-		name: "total",
-		stream: { kind: "remove" as const, replacement: "stations" },
-	};
-	await expect(changeStep(session, edit, { current: 1 })).rejects.toThrow(
-		/Workflow changed/,
-	);
-	expect(patch).not.toHaveBeenCalled();
-	const form = { current: 0 };
-	evaluate.mockRejectedValueOnce(Error("Query failed"));
-	await expect(changeStep(session, edit, form)).rejects.toThrow("Query failed");
-	await changeStep(session, edit, form);
-	expect(
-		session.read().snapshot.steps.some((step) => step.id === "total"),
-	).toBe(false);
-	expect(patch).toHaveBeenCalledWith(snapshot.source, edit);
-});
-
-it.each(["insert", "bypass"])(
-	"keeps an unchanged %s open for retry",
-	async (kind) => {
-		const insert = kind === "insert";
-		const { session, evaluate } = setup(
-			insert
-				? 'stations = sample("Bike trips")\ntotal = sum(stations, column="Trips")'
-				: undefined,
-		);
-		const id = insert ? "total" : "busy";
-		const edit = {
-			id,
-			name: id,
-			stream: insert
-				? { kind: "insert" as const, argument: "table", value: "200" }
-				: { kind: "remove" as const, replacement: "stations" },
-		};
-		const form = { current: 0 };
-		vi.spyOn(session, "commitGraphEdit").mockResolvedValueOnce({
-			status: "unchanged",
-		});
-		await expect(changeStep(session, edit, form)).rejects.toThrow(
-			/did not change/,
-		);
-		expect(evaluate).not.toHaveBeenCalled();
-		await changeStep(session, edit, form);
-		expect(
-			session.read().snapshot.steps.some((step) => step.id === "busy"),
-		).toBe(insert);
-		expect(evaluate).toHaveBeenCalledTimes(1);
-	},
-);
 
 it.each(["minimum", "stations"])(
 	"keeps the same disabled Number widget during a pending %s rename",

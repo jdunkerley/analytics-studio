@@ -29,7 +29,7 @@ import { StructuredProject } from "./structured-project";
 import { useOpenSession, useStudio } from "./studio";
 import { ReadOnlyCode, Workflow } from "./workflow";
 
-/** A Bike project. The engine still serves Code, files and menus beside its session.
+/** A Bike project. The engine still serves Code and files beside its session.
  * Closing the session closes the engine. */
 export interface BikeProject {
 	readonly engine: WorkflowSession;

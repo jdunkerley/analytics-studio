@@ -2,12 +2,12 @@ import {
 	canEdit,
 	type EvaluationState,
 	editProblem,
+	type GraphCommand,
 	type GraphNode,
-	type PortRef,
+	type GraphSnapshot,
 	type Preview,
 	type Step,
 	type StudioSession,
-	type WorkflowSession,
 } from "@analytics-studio/sdk";
 import {
 	type ReactNode,
@@ -19,11 +19,13 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { EditSlot } from "@/features/shell/shell";
-import { AddStep } from "./add-step";
+import { AddStep, ComponentPicker, type PickerHandle } from "./add-step";
 import { Calls, useCalls } from "./calls";
 import { CardForm } from "./card-form";
 import { Graph, streamLayout } from "./graph";
-import { request } from "./graph-edit";
+import { type CardEdits, request } from "./graph-edit";
+import { InputMenu, type InputMenuHandle } from "./input-menu";
+import { ProblemAlert, useProblem } from "./problem";
 import { StepView } from "./step-view";
 import { useStudio } from "./studio";
 import { nothingFocused } from "./window-focus";
@@ -34,17 +36,12 @@ export type CanvasNode = Pick<Step, "id" | "name" | "bindings"> & {
 	inputs?: GraphNode["inputs"];
 	kind: "table" | "scalar";
 	label?: string;
-	onActions?: () => void;
-	onInput?: (target: PortRef) => void;
-	onInsert?: (target: PortRef) => void;
 };
 type Props = {
 	nodes: readonly CanvasNode[];
 	session: StudioSession;
-	/** For Bike's insert and remove menus, until slice 8 of
+	/** A file loads. Structured has this until slice 11 of
 	 * docs/superpowers/specs/2026-12-23-studio-session-design.md. */
-	engine?: WorkflowSession;
-	/** A dialog applies an edit or a file loads. Structured has both until slices 8 and 11. */
 	locked?: boolean;
 	/** False while another project covers this one. */
 	active?: boolean;
@@ -52,7 +49,6 @@ type Props = {
 	status?: EvaluationState["status"];
 	/** Code differs from the document whose results are shown. */
 	drafted?: boolean;
-	pendingStepId?: string;
 	selected?: string;
 	onInspect?: (id?: string) => void;
 	onSelect?: (id: string) => void;
@@ -65,12 +61,10 @@ type Props = {
 export function WorkflowCanvas({
 	nodes: confirmed,
 	session,
-	engine,
 	locked = false,
 	active: shown = true,
 	status = "applied",
 	drafted = false,
-	pendingStepId,
 	selected,
 	onInspect,
 	onSelect,
@@ -88,8 +82,8 @@ export function WorkflowCanvas({
 	const [form, register] = useState<HTMLFormElement | null>(null);
 	const canvas = useRef<HTMLElement>(null);
 	const [active, activate] = useState<string>();
-	const [error, report] = useState("");
-	const deleting = useRef(false);
+	const [problem, report] = useProblem();
+	const acting = useRef(false);
 	const editable = capabilities.delete === true && accepts && !form && !locked;
 	function canRemove(id: string) {
 		return (
@@ -105,20 +99,57 @@ export function WorkflowCanvas({
 			calls.discard(draft);
 			return;
 		}
-		if (!editable || deleting.current) return;
-		deleting.current = true;
-		report("");
-		const result = await session.commit(
-			request(session.read().graph, { kind: "delete", nodeIds: [id] }),
-		);
-		deleting.current = false;
-		const problem = editProblem(result);
-		if (problem) return report(problem);
-		activate(undefined);
-		requestAnimationFrame(() => {
-			if (document.activeElement === document.body) addTrigger.current?.focus();
-		});
+		if (!editable || acting.current) return;
+		const { graph } = session.read();
+		const command = { kind: "delete", nodeIds: [id] } as const;
+		if (await act(command, graph, () => false)) activate(undefined);
 	}
+	async function commit(command: GraphCommand, graph: GraphSnapshot) {
+		if (acting.current) return "An edit is in progress.";
+		acting.current = true;
+		// It counts as a running call, so the project and its Code wait for the outcome.
+		calls.setCommitting(true);
+		try {
+			const result = await session.commit(request(graph, command));
+			// The menus offer nothing that is known to change nothing.
+			if (result.status === "unchanged") return "This changes nothing.";
+			return editProblem(result);
+		} catch (reason) {
+			// A session answers for every edit. This is a fault, which must not lock the menu.
+			const text = reason instanceof Error && reason.message.trim();
+			return text || "Edit failed.";
+		} finally {
+			acting.current = false;
+			calls.setCommitting(false);
+		}
+	}
+	async function act(
+		command: GraphCommand,
+		graph: GraphSnapshot,
+		tell: (reason: string) => boolean,
+		from?: HTMLElement | null,
+	) {
+		report();
+		const refused = await commit(command, graph);
+		if (refused) {
+			if (!tell(refused)) report(refused);
+			return false;
+		}
+		// The control that was used can have gone with its card, or was disabled meanwhile.
+		requestAnimationFrame(() => {
+			if (!nothingFocused()) return;
+			const there = from?.isConnected && !from.matches(":disabled");
+			(there ? from : addTrigger.current)?.focus();
+		});
+		return true;
+	}
+	const picker = useRef<PickerHandle>(null);
+	const inputs = useRef<InputMenuHandle>(null);
+	const edits: CardEdits = {
+		act,
+		insert: (target, from) => picker.current?.(from, target),
+		input: (target, from) => inputs.current?.(target, from),
+	};
 
 	const [added, focusAdded] = useState<string>();
 	const calls = useCalls(
@@ -193,17 +224,13 @@ export function WorkflowCanvas({
 			?.querySelector<HTMLElement>('[data-node="' + CSS.escape(added) + '"]')
 			?.focus();
 	}, [added]);
-	// Bike's pickers open beside an open field and ask to finish it there first, until
-	// slice 8 decides which of the two every project does.
-	const paused =
-		locked || !accepts || (!engine && !!form) || !!calls.editingCondition;
+	const paused = locked || !accepts || !!form || !!calls.editingCondition;
 	const add = capabilities.createSource && (
 		<AddStep trigger={addTrigger} session={session} disabled={paused} />
 	);
 	async function step(action: "undo" | "redo") {
-		report("");
-		const problem = editProblem(await session[action]());
-		if (problem) report(problem);
+		report();
+		report(editProblem(await session[action]()));
 	}
 	const commands =
 		capabilities.history &&
@@ -238,6 +265,13 @@ export function WorkflowCanvas({
 						calls.pending ||
 						!!calls.editingCondition,
 					adding: !paused && !calls.pending,
+					reason:
+						!accepts || locked
+							? undefined
+							: form
+								? "Press Enter or Escape in the open field first."
+								: calls.editingCondition &&
+									"Apply or cancel the open condition first.",
 					register,
 				}}
 			>
@@ -303,7 +337,7 @@ export function WorkflowCanvas({
 							} else if (!e.target.closest("dialog")) activate(undefined);
 						}}
 					>
-						{error && <p role="alert">{error}</p>}
+						<ProblemAlert problem={problem} />
 						{add && !count ? (
 							<div className="mx-auto mt-16 max-w-md rounded-xl border border-line bg-white p-8 text-center shadow-sm">
 								<h2 className="text-lg font-semibold">Start a workflow</h2>
@@ -321,8 +355,7 @@ export function WorkflowCanvas({
 										nodes={nodes}
 										steps={sourceSteps}
 										session={session}
-										engine={engine}
-										menus={status === "applied" || pendingStepId === node.id}
+										edits={edits}
 										position={positions.get(node.id)}
 										stale={stale}
 										selected={(active ?? selected) === node.id}
@@ -341,6 +374,17 @@ export function WorkflowCanvas({
 							</Graph>
 						)}
 					</section>
+					<ComponentPicker
+						ref={picker}
+						session={session}
+						act={act}
+						inserted={(before) => {
+							const known = new Set(before.nodes.map((n) => n.id));
+							const { nodes } = session.read().graph;
+							focusAdded(nodes.find((n) => !known.has(n.id))?.id);
+						}}
+					/>
+					<InputMenu ref={inputs} session={session} edits={edits} />
 					{inspector}
 				</div>
 			</CardForm.Provider>

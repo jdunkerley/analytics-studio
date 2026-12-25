@@ -1,6 +1,7 @@
 import type { EditPreview, GraphCommand, GraphEditor } from "./edits";
 import type { GraphSnapshot, PortRef } from "./graph";
 import type { ComponentInfo } from "./index";
+import type { Availability, SessionCapabilities } from "./studio-session";
 
 /** Dynamic controls resolved for individual arguments. Values are opaque adapter tokens. */
 export interface ArgumentControl {
@@ -95,7 +96,11 @@ export type DiscoveryContext =
 			readonly kind: "targets";
 			readonly producer: PortRef;
 			readonly from?: PortRef;
-	  };
+	  }
+	/** Which outputs can feed an input. */
+	| { readonly kind: "sources"; readonly target: PortRef }
+	/** What can be done with a card. */
+	| { readonly kind: "actions"; readonly nodeId: string };
 /** Search beyond the initial menu. Send its version with every page. */
 export interface ComponentSearch {
 	readonly text: string;
@@ -117,6 +122,15 @@ export interface TargetChoice {
 	readonly command: Extract<GraphCommand, { kind: "setInput" | "swapInputs" }>;
 	readonly preview: EditPreview;
 }
+export interface ActionChoice {
+	/** The input that a move goes to, or the name of any other action. */
+	readonly label: string;
+	readonly command: Extract<
+		GraphCommand,
+		{ kind: "bypass" | "move" | "delete" }
+	>;
+	readonly preview: EditPreview;
+}
 export type DiscoveryResult =
 	| { readonly kind: "conflict" }
 	| {
@@ -131,7 +145,10 @@ export type DiscoveryResult =
 			readonly next?: number;
 			readonly components: readonly ComponentDescriptor[];
 	  }
-	| { readonly kind: "targets"; readonly choices: readonly TargetChoice[] };
+	| { readonly kind: "targets"; readonly choices: readonly TargetChoice[] }
+	/** Named by the step whose output each choice connects. */
+	| { readonly kind: "sources"; readonly choices: readonly TargetChoice[] }
+	| { readonly kind: "actions"; readonly choices: readonly ActionChoice[] };
 
 export interface ControlRequest {
 	readonly graphId: string;
@@ -227,12 +244,89 @@ export function withProducer(
 	};
 }
 
-/** Run on the backend side of the boundary. One request serves the entire gesture. */
+/** Commands that connect an input to each output that suits it. */
+function connectionsTo(graph: GraphSnapshot, target: PortRef) {
+	const port = input(graph, target);
+	const known = port?.compatibleSources;
+	return graph.nodes.flatMap((node) =>
+		node.outputs
+			.filter(({ type }) =>
+				known ? known.includes(node.id) : type === port?.type,
+			)
+			.map(({ id }) => ({
+				target,
+				name: node.outputs.length > 1 ? node.name + "." + id : node.name,
+				command: {
+					kind: "setInput" as const,
+					target,
+					binding: {
+						kind: "connection" as const,
+						source: { nodeId: node.id, portId: id },
+					},
+				},
+			})),
+	);
+}
+/** Commands for one card. A step can move to any wire of the kind that it is on. */
+function actionsOf(
+	graph: GraphSnapshot,
+	nodeId: string,
+	offers: ActionOffers,
+): readonly (Omit<ActionChoice, "preview"> & { offer: Availability })[] {
+	const { bypass, move, delete: remove } = offers;
+	const primary = graph.nodes
+		.find((n) => n.id === nodeId)
+		?.inputs.find((p) => p.role === "primary");
+	const wires = graph.nodes.flatMap((n) =>
+		n.id === nodeId
+			? []
+			: n.inputs
+					.filter(
+						(p) => p.type === primary?.type && p.binding.kind === "connection",
+					)
+					.map((p) => ({
+						label: n.name + "." + p.id,
+						target: { nodeId: n.id, portId: p.id },
+					})),
+	);
+	return [
+		...(bypass
+			? [
+					{
+						label: "Bypass",
+						command: { kind: "bypass" as const, nodeIds: [nodeId] },
+						offer: bypass,
+					},
+				]
+			: []),
+		...(move
+			? wires.map(({ label, target }) => ({
+					label,
+					command: { kind: "move" as const, nodeId, target },
+					offer: move,
+				}))
+			: []),
+		...(remove
+			? [
+					{
+						label: "Delete",
+						command: { kind: "delete" as const, nodeIds: [nodeId] },
+						offer: remove,
+					},
+				]
+			: []),
+	];
+}
+type ActionOffers = Pick<SessionCapabilities, "bypass" | "move" | "delete">;
+
+/** Run on the backend side of the boundary. One request serves the entire gesture.
+ * `offers` says which actions the project has at all. */
 export function discoverGraph(
 	graph: GraphSnapshot | undefined,
 	request: DiscoveryRequest,
 	editor: Pick<GraphEditor, "previewGraphEdit"> | undefined,
 	components: (context: ComponentContext) => readonly ComponentDescriptor[],
+	offers: ActionOffers = {},
 ): DiscoveryResult {
 	const { graphId, revision, context } = request;
 	if (!graph || graph.graphId !== graphId || graph.revision !== revision)
@@ -242,15 +336,58 @@ export function discoverGraph(
 		(!context.producer || !outputExists(graph, context.producer))
 	)
 		return { kind: "unavailable", message: "Output unavailable." };
-	if (context.kind === "insert" && !input(graph, context.target))
+	if (
+		(context.kind === "insert" || context.kind === "sources") &&
+		!input(graph, context.target)
+	)
 		return { kind: "unavailable", message: "Input unavailable." };
-	if (context.kind !== "targets")
+	if (
+		context.kind === "actions" &&
+		!graph.nodes.some((n) => n.id === context.nodeId)
+	)
+		return { kind: "unavailable", message: "Step unavailable." };
+	if (
+		context.kind === "source" ||
+		context.kind === "append" ||
+		context.kind === "insert"
+	)
 		return withProducer(context, {
 			kind: "components",
 			components: components(context),
 		});
 	if (!editor)
 		return { kind: "unavailable", message: "Connection previews unavailable." };
+	const preview = (command: GraphCommand) =>
+		editor.previewGraphEdit({
+			graphId,
+			baseRevision: revision,
+			commands: [command],
+		});
+	const conflicts = (choices: readonly { preview: EditPreview }[]) =>
+		choices.some((c) => c.preview.status === "conflict");
+	if (context.kind === "sources") {
+		const choices = connectionsTo(graph, context.target).map((choice) => ({
+			...choice,
+			preview: preview(choice.command),
+		}));
+		return conflicts(choices)
+			? { kind: "conflict" }
+			: { kind: "sources", choices };
+	}
+	if (context.kind === "actions") {
+		const choices = actionsOf(graph, context.nodeId, offers).map(
+			({ offer, ...choice }) => ({
+				...choice,
+				preview:
+					offer === true
+						? preview(choice.command)
+						: { status: "rejected" as const, message: offer.unavailable },
+			}),
+		);
+		return conflicts(choices)
+			? { kind: "conflict" }
+			: { kind: "actions", choices };
+	}
 	const { producer, from } = context;
 	if (from) {
 		const binding = input(graph, from)?.binding;
@@ -272,17 +409,13 @@ export function discoverGraph(
 						target,
 						binding: { kind: "connection", source: producer },
 					};
-			const preview = editor.previewGraphEdit({
-				graphId,
-				baseRevision: revision,
-				commands: [command],
-			});
-			if (preview.status === "conflict") return { kind: "conflict" };
+			const planned = preview(command);
+			if (planned.status === "conflict") return { kind: "conflict" };
 			choices.push({
 				target,
 				name: node.name + "." + port.id,
 				command,
-				preview,
+				preview: planned,
 			});
 		}
 	return { kind: "targets", choices };

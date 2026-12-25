@@ -1,6 +1,7 @@
 import {
 	canEdit,
 	createStudioSession,
+	type DiscoveryContext,
 	type GraphCommand,
 	type SessionCore,
 } from "@analytics-studio/sdk";
@@ -620,6 +621,37 @@ it("answers insert discovery itself, because the server would end the session", 
 		context: { kind: "insert", target: { nodeId: "node-3", portId: "self" } },
 	});
 	expect(result.kind).toBe("unavailable");
+	expect(session.read().connection).toBe("open");
+	expect(server.sent("discover")).toEqual([]);
+});
+it("answers for a card and an input itself, because the server knows neither query", async () => {
+	const { session, server } = await open();
+	const { graphId, revision } = session.read().graph;
+	const ask = (context: DiscoveryContext) =>
+		session.discover({ graphId, revision, context });
+	const target = { nodeId: "node-3", portId: "self" };
+	expect(await ask({ kind: "actions", nodeId: "node-3" })).toEqual({
+		kind: "actions",
+		choices: [],
+	});
+	const sources = await ask({ kind: "sources", target });
+	if (sources.kind !== "sources") throw Error(sources.kind);
+	expect(sources.choices.map((c) => [c.name, c.preview.status])).toEqual([
+		["trips", "unchanged"],
+		["rides", "ready"],
+	]);
+	const preview = (await open({ editable: false })).session;
+	const { graph } = preview.read();
+	const context = { kind: "sources", target } as const;
+	expect(
+		(
+			await preview.discover({
+				graphId: graph.graphId,
+				revision: graph.revision,
+				context,
+			})
+		).kind,
+	).toBe("unavailable");
 	expect(session.read().connection).toBe("open");
 	expect(server.sent("discover")).toEqual([]);
 });

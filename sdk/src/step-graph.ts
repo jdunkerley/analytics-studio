@@ -10,12 +10,15 @@ export function stepGraph(
 		readonly history?: boolean;
 		readonly literal?: (text: string) => GraphBinding;
 		readonly parameters?: (step: Step) => GraphNode["parameters"];
+		/** Whether a step fits on the connection of this argument. */
+		readonly insertable?: (step: Step, argument: string) => boolean;
 	} = {},
 ): Omit<GraphSnapshot, "revision"> {
 	const {
 		history = false,
 		literal = (value): GraphBinding => ({ kind: "literal", value }),
 		parameters,
+		insertable,
 	} = options;
 	return {
 		graphId,
@@ -38,6 +41,7 @@ export function stepGraph(
 								? "primary"
 								: "secondary",
 					required: true,
+					...(insertable?.(step, input.argument) && { insertable: true }),
 					binding:
 						input.stepId !== undefined
 							? {

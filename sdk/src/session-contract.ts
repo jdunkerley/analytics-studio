@@ -1,6 +1,9 @@
 import { expect, it, onTestFinished } from "vitest";
 import {
 	canEdit,
+	type DiscoveryContext,
+	type EditPreview,
+	type GraphCommand,
 	type GraphEdit,
 	type GraphNode,
 	type GraphSnapshot,
@@ -29,6 +32,13 @@ async function expectNoDiscovery(session: SessionCore) {
 		{ kind: "source" },
 		{ kind: "append", producer },
 		{ kind: "targets", producer },
+		{ kind: "actions", nodeId: node.id },
+		...nodes.flatMap((n) =>
+			n.inputs.slice(0, 1).map((p) => ({
+				kind: "sources" as const,
+				target: { nodeId: n.id, portId: p.id },
+			})),
+		),
 	] as const)
 		expect(await session.discover({ graphId, revision, context })).toEqual({
 			kind: "conflict",
@@ -111,6 +121,54 @@ export function readingContract(name: string, create: Open<SessionCore>) {
 		if (found.kind !== "components") return;
 		for (const { producer } of found.components)
 			if (producer) expect(outputs).toContainEqual(producer);
+	});
+	it(`${name}: offers for a card and an input only what it can do`, async () => {
+		const session = await open();
+		const { graph, capabilities } = session.read();
+		const { graphId, revision } = graph;
+		const ask = (context: DiscoveryContext) =>
+			session.discover({ graphId, revision, context });
+		/** A choice that is ready has to be accepted as it is. */
+		async function agrees(command: GraphCommand, preview: EditPreview) {
+			const edit = { graphId, baseRevision: revision, commands: [command] };
+			if (preview.status === "ready")
+				expect((await session.preview(edit)).status).toBe("ready");
+		}
+		for (const { id: nodeId, inputs } of graph.nodes) {
+			const actions = await ask({ kind: "actions", nodeId });
+			if (actions.kind === "actions")
+				for (const { command, preview } of actions.choices) {
+					expect(capabilities[command.kind]).toBeDefined();
+					await agrees(command, preview);
+				}
+			else expect(actions.kind).toBe("unavailable");
+			for (const { id: portId, insertable } of inputs) {
+				const target = { nodeId, portId };
+				const sources = await ask({ kind: "sources", target });
+				if (sources.kind === "sources") {
+					expect(capabilities.connect).toBeDefined();
+					for (const choice of sources.choices) {
+						expect(choice.target).toEqual(target);
+						await agrees(choice.command, choice.preview);
+					}
+				} else expect(sources.kind).toBe("unavailable");
+				if (!insertable) continue;
+				expect(capabilities.insert).toBeDefined();
+				const steps = await ask({ kind: "insert", target });
+				if (steps.kind !== "components") throw Error(steps.kind);
+				expect(steps.components).not.toHaveLength(0);
+				for (const {
+					key: operationId,
+					defaults,
+					unavailable,
+				} of steps.components)
+					if (!unavailable)
+						await agrees(
+							{ kind: "insert", target, operationId, values: defaults },
+							{ status: "ready", description: "", affected: [] },
+						);
+			}
+		}
 	});
 	it(`${name}: resolves discovery that is under way when the session closes`, async () => {
 		const session = await open();

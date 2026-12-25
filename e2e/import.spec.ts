@@ -160,7 +160,7 @@ test("paste, profile, filter, reopen and reconnect", async ({
 		p.getByRole("row", { name: /Trips/ }).getByRole("cell"),
 	).toHaveText(["1", "2", "1", "4", "2"]);
 	await button(p, "Actions for total").click();
-	await button(p, "Insert filter before total").click();
+	await button(p, "Insert before total").click();
 	await button(p, "Insert filter").click();
 	const threshold = p
 		.getByRole("article", { name: "busy" })
