@@ -1,7 +1,7 @@
 import type { InputSource } from "@analytics-studio/sdk";
 
 /** A change to one declaration. Only one kind at a time. */
-export interface BikeStepEdit {
+interface BikeStepEdit {
 	readonly id: string;
 	readonly name: string;
 	/** Digits in place of a number. */

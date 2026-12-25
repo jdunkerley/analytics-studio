@@ -361,6 +361,23 @@ it("shows a card edit that starts on the engine after text was typed", async () 
 	expect(session.read().pending).toBeUndefined();
 	expect(session.read().draft?.status).toBe("conflict");
 });
+it("stops showing a card edit that Code on the engine replaced, while text is typed", async () => {
+	const { session, engine, code, hold } = open();
+	const { release } = hold();
+	const write = engine.commitGraphEdit(rename(session));
+	code.change(changed);
+	expect(session.read().pending?.kind).toBe("edit");
+	const direct = engine.edit(later);
+	expect(session.read().pending).toBeUndefined();
+	expect(session.read().draft?.source).toBe(changed);
+	release();
+	await direct;
+	expect((await write).status).toBe("conflict");
+	expect(session.read().draft).toMatchObject({
+		source: changed,
+		status: "editing",
+	});
+});
 it("does not claim a run that the engine had already started", async () => {
 	const { session, engine, code, hold } = open();
 	const { release } = hold();
