@@ -101,7 +101,8 @@ export function Workflow({ session }: { session: StudioSession }) {
 			event.preventDefault();
 			event.returnValue = true;
 		}
-		if (guard)
+		if (guard) {
+			guard.work = running ? "running" : form ? "field" : "edit";
 			guard.current = () => {
 				if (running) return "busy";
 				if (!window.confirm(`Discard ${work} and switch projects?`))
@@ -111,12 +112,13 @@ export function Workflow({ session }: { session: StudioSession }) {
 				restartCanvas((n) => n + 1);
 				return true;
 			};
+		}
 		window.addEventListener("beforeunload", warn);
 		return () => {
 			if (guard) guard.current = null;
 			window.removeEventListener("beforeunload", warn);
 		};
-	}, [unsaved, running, work, guard, session]);
+	}, [unsaved, running, form, work, guard, session]);
 	const drawer = useId();
 	const [inspect, setInspect] = useState(false);
 	const [inspected, setInspected] = useState<string>();

@@ -153,9 +153,12 @@ it("replaces the project, saves the new one at once and closes the old one", asy
 	expect(screen.getByText("Start a workflow")).toBeTruthy();
 	expect(code()).toBe("");
 });
-it("does not replace a project while a field is open", async () => {
+it("does not replace a project while a refused name is open", async () => {
 	await open();
 	await press("Rename minimum");
+	const name = screen.getByLabelText<HTMLInputElement>("Name");
+	fireEvent.change(name, { target: { value: "busy" } });
+	await act(async () => name.form?.requestSubmit());
 	await press("New Project");
 	expect(screen.getByRole("dialog").textContent).toContain(
 		"Press Enter or Escape in the open field first.",

@@ -18,13 +18,13 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { EditSlot } from "@/features/shell/shell";
+import { ProblemAlert, useProblem } from "@/ui/problem";
 import { AddStep, ComponentPicker, type PickerHandle } from "./add-step";
 import { Calls, useCalls } from "./calls";
 import { CardForm } from "./card-form";
 import { Graph, streamLayout } from "./graph";
 import { type CardEdits, readOnly, request } from "./graph-edit";
 import { InputMenu, type InputMenuHandle } from "./input-menu";
-import { ProblemAlert, useProblem } from "./problem";
 import { StepView } from "./step-view";
 import { useStudio } from "./studio";
 import { nothingFocused } from "./window-focus";

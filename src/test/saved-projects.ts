@@ -23,4 +23,16 @@ export const written = {
 	/** **Export project** of that project with **Include data**. */
 	bikeExternalExportData:
 		'{"version":5,"adapter":"bike-trips","source":"stations = input(\\"Stations\\")\\ntotal = sum(stations, column=\\"Trips\\")","input":"external","steps":[{"id":"stations","name":"stations","bindings":[]},{"id":"total","name":"total","bindings":[{"argument":"table","kind":"table","stepId":"stations"}]}],"csv":"Station,Trips\\n\\"North, 1\\",410\\nSouth,211\\n"}',
+	/** `studio.current` in version 2: a filter without a number card. */
+	bikeLiteralSaved:
+		'{\n  "version": 2,\n  "adapter": "bike-trips",\n  "source": "stations = sample(\\"Bike trips\\")\\nbusy = stations.filter(column=\\"Trips\\", at_least=200)\\ntotal = sum(busy, column=\\"Trips\\")",\n  "input": "bike-trips",\n  "steps": [\n    {\n      "id": "stations",\n      "name": "stations",\n      "bindings": []\n    },\n    {\n      "id": "busy",\n      "name": "busy",\n      "bindings": [\n        {\n          "argument": "table",\n          "kind": "table",\n          "stepId": "stations"\n        },\n        {\n          "argument": "at_least",\n          "kind": "scalar",\n          "literal": "200"\n        }\n      ]\n    },\n    {\n      "id": "total",\n      "name": "total",\n      "bindings": [\n        {\n          "argument": "table",\n          "kind": "table",\n          "stepId": "busy"\n        }\n      ]\n    }\n  ]\n}',
+	/** `studio.current` in version 6: a filter that has lost its table. */
+	bikeMissingSaved:
+		'{\n  "version": 6,\n  "adapter": "bike-trips",\n  "source": "busy = missing().filter(column=\\"Trips\\", at_least=200)\\ntotal = sum(busy, column=\\"Trips\\")",\n  "input": "bike-trips",\n  "steps": [\n    {\n      "id": "busy",\n      "name": "busy",\n      "bindings": [\n        {\n          "argument": "at_least",\n          "kind": "scalar",\n          "literal": "200"\n        }\n      ]\n    },\n    {\n      "id": "total",\n      "name": "total",\n      "bindings": [\n        {\n          "argument": "table",\n          "kind": "table",\n          "stepId": "busy"\n        }\n      ]\n    }\n  ]\n}',
+	/** **Export project** with **Include data** for a pasted table, in version 4. */
+	bikePastedExportData:
+		'{"version":4,"adapter":"bike-trips","source":"stations = input(\\"Stations\\")\\ntotal = sum(stations, column=\\"Trips\\")","input":"external","steps":[{"id":"stations","name":"stations","bindings":[]},{"id":"total","name":"total","bindings":[{"argument":"table","kind":"table","stepId":"stations"}]}],"tsv":"Station\\tTrips\\nNorth\\t410\\nSouth\\t211"}',
+	/** The same once the table was deleted, in version 6. */
+	bikeMissingExportData:
+		'{"version":6,"adapter":"bike-trips","source":"@bike:external\\ntotal = sum(missing(), column=\\"Trips\\")","input":"external","steps":[{"id":"total","name":"total","bindings":[]}],"tsv":"Station\\tTrips\\nNorth\\t410\\nSouth\\t211"}',
 };

@@ -1,26 +1,63 @@
 import {
 	createContext,
 	type ReactNode,
+	useContext,
 	useEffect,
 	useLayoutEffect,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
-import { useProblem } from "@/features/workflow/problem";
 import type { StudioProvider } from "@/studio-providers";
 import { ChartNoAxesCombined, Monitor, Moon, Sun } from "@/ui/icons";
+import { useProblem } from "@/ui/problem";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/ui/select";
 
 /** The entry that is chosen in File. */
 export const ActiveProvider = createContext<StudioProvider | undefined>(
 	undefined,
 );
-/** Asks the user, if necessary, before another project is shown. `current` is only set while
- * there is work that is not finished. False means that the user stays, and "busy" that
- * something runs, which nobody can leave. Null for a project that is not on show. */
-export const LeaveGuard = createContext<{
+/** What keeps the user from leaving: a change that runs, an open name or expression, or any
+ * other edit that is not confirmed. */
+export type Unfinished = "running" | "field" | "edit";
+interface Leaving {
+	/** Asks the user, if necessary, before another project is shown. Only set while there is
+	 * work that is not finished. False means that the user stays, and "busy" that something
+	 * runs, which nobody can leave. */
 	current: (() => boolean | "busy") | null;
-} | null>(null);
+	/** Set this before `current`, which tells the subscribers. */
+	work?: Unfinished;
+	subscribe?(listener: () => void): () => void;
+}
+/** Null for a project that is not on show. */
+export const LeaveGuard = createContext<Leaving | null>(null);
+function createLeaving(): Leaving {
+	const listeners = new Set<() => void>();
+	let ask: Leaving["current"] = null;
+	return {
+		get current() {
+			return ask;
+		},
+		set current(next) {
+			ask = next;
+			for (const listener of listeners) listener();
+		},
+		subscribe(listener) {
+			listeners.add(listener);
+			return () => {
+				listeners.delete(listener);
+			};
+		},
+	};
+}
+const never = () => () => {};
+/** What is not finished in the project on show, without asking the user anything. */
+export function useUnfinished() {
+	const leaving = useContext(LeaveGuard);
+	return useSyncExternalStore(leaving?.subscribe ?? never, () =>
+		leaving?.current ? leaving.work : undefined,
+	);
+}
 /** Where the project puts its entries of the File menu. Null while another one covers it. */
 export const FileSlot = createContext<HTMLDivElement | null>(null);
 /** Where the project puts its entries of the Edit menu. Null while it has no place there,
@@ -152,7 +189,7 @@ export function Shell({
 	providers: readonly StudioProvider[];
 	children: ReactNode;
 }) {
-	const guard = useRef<(() => boolean | "busy") | null>(null);
+	const [guard] = useState(createLeaving);
 	const [active, activate] = useState(providers[0]);
 	const [refusal, refuse] = useProblem();
 	useEffect(() => {

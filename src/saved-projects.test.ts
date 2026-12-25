@@ -86,6 +86,9 @@ it.each([
 	["bikeExport", "bikeSaved"],
 	["bikeExportData", "bikeSaved"],
 	["bikeExternalExportData", "bikeExternalSaved"],
+	["bikePastedExportData", "bikeExternalSaved"],
+	["bikeLiteralSaved", "bikeLiteralSaved"],
+	["bikeMissingSaved", "bikeMissingSaved"],
 ] as const)(
 	"opens %s from before, and saves it as before",
 	async (from, to) => {
@@ -94,3 +97,19 @@ it.each([
 		expect(files(session).serialize()).toBe(written[to]);
 	},
 );
+it.each([
+	"bikeExportData",
+	"bikeExternalExportData",
+	"bikePastedExportData",
+	"bikeMissingExportData",
+] as const)("exports %s with its rows as before", async (name) => {
+	const { prepare } = files(await startBike());
+	const session = await prepare(written[name]).open();
+	expect(files(session).serialize({ includeData: true })).toBe(written[name]);
+});
+it("has a file of every version that an earlier Bike could write", () => {
+	const versions = Object.entries(written)
+		.filter(([name]) => name.startsWith("bike"))
+		.map(([, text]) => JSON.parse(text).version);
+	expect([...new Set(versions)].sort()).toEqual([1, 2, 3, 4, 5, 6]);
+});

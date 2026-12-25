@@ -8,6 +8,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { ProblemAlert, useProblem } from "@/ui/problem";
 import { CardForm } from "./card-form";
 import { type CardEdits, insertion } from "./graph-edit";
 import {
@@ -16,7 +17,6 @@ import {
 	reasonAgainst,
 	useChoices,
 } from "./menu-choices";
-import { ProblemAlert, useProblem } from "./problem";
 import { useStudio } from "./studio";
 
 /** Opens for an input, beside the control that asked for it. */

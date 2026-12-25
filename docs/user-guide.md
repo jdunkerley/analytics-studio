@@ -197,9 +197,13 @@ It includes code, literals, comments and bindings. It excludes external
 rows, results and undo history. Return to **Filtered bike trips** after
 reload to resume. Reconnect external data when prompted. **Download stored workflow**
 exports the local file unchanged before you reconnect or replace it. If storage fails
-or another tab changes the stored project, export a copy before leaving. If the browser
-already holds a project that Studio could not read earlier, open your copy. The dialog
-says that it overwrites the saved one.
+or another tab changes the stored project, export a copy before leaving.
+
+If storage was unavailable when you opened Studio, a warning says so. Once it returns, your
+next edit is saved, unless the browser already holds a saved project. Reload to open that
+project. To keep your changes instead, export them, choose **Open Project** and open that
+file, which replaces the saved project. **Download stored workflow** in the same dialogs
+keeps a copy of it first.
 
 **Open Project** and **New Project** replace the project on show and clear its undo
 history. Finish or discard a card edit first. The same holds for a structured graph,

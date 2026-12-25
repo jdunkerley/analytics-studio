@@ -2,7 +2,7 @@ import type { SessionCore, StructuredGraph } from "@analytics-studio/sdk";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { ActiveProvider, LeaveGuard } from "@/features/shell/shell";
-import { entries } from "@/test/studio";
+import { entries, renderStudio } from "@/test/studio";
 import { Workspace } from "./workspace";
 
 const commit = vi.hoisted(() => vi.fn<SessionCore["commit"]>());
@@ -100,4 +100,45 @@ it("stays usable when an edit fails without an answer", async () => {
 	).toBe(false);
 	await press("Delete");
 	expect(screen.queryByRole("article", { name: "filter" })).toBeNull();
+});
+it("says that a change runs while it does, and what to finish once it was refused", async () => {
+	save();
+	const { structured } = entries();
+	await renderStudio([structured]);
+	let answer = (_: Awaited<ReturnType<SessionCore["commit"]>>) => {};
+	const hold = () =>
+		commit.mockReturnValueOnce(
+			new Promise((resolve) => {
+				answer = resolve;
+			}),
+		);
+	const dialog = () => screen.getByRole("dialog").textContent;
+	const running = "A change is still running. Wait for it to finish.";
+	await press("Actions for filter");
+	hold();
+	await press("Delete");
+	for (const entry of ["Export project", "Open Project"]) {
+		await press(entry);
+		expect(dialog()).toContain(running);
+		expect(dialog()).not.toContain("Finish or discard");
+		if (entry === "Export project") await press("Cancel");
+	}
+	// The dialog goes on by itself.
+	await act(async () => answer({ status: "rejected", message: "Not now." }));
+	expect(dialog()).not.toContain(running);
+	expect(screen.getByLabelText("Workflow file")).toBeTruthy();
+	await press("Cancel");
+
+	await press("Add argument to filter");
+	await press("minimum");
+	const value = screen.getByRole("spinbutton");
+	hold();
+	await act(async () => {
+		fireEvent.change(value, { target: { value: "5" } });
+		fireEvent.blur(value);
+	});
+	await press("Open Project");
+	expect(dialog()).toContain(running);
+	await act(async () => answer({ status: "rejected", message: "Not now." }));
+	expect(dialog()).toContain("Finish or discard the unsaved card edit first.");
 });

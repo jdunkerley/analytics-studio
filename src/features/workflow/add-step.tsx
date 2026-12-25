@@ -19,12 +19,12 @@ import {
 	useState,
 } from "react";
 import { flushSync } from "react-dom";
+import { ProblemAlert, useProblem } from "@/ui/problem";
 import { Calls } from "./calls";
 import { CardForm } from "./card-form";
 import { ComponentBrowser, useAnchor } from "./component-browser";
 import type { CardEdits } from "./graph-edit";
 import { PlusButton } from "./plus-button";
-import { ProblemAlert, useProblem } from "./problem";
 import { useStudio } from "./studio";
 import { nothingFocused } from "./window-focus";
 

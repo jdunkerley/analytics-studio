@@ -12,22 +12,36 @@ import {
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { FileSlot, focusMenu, LeaveGuard } from "@/features/shell/shell";
+import {
+	FileSlot,
+	focusMenu,
+	type Unfinished,
+	useUnfinished,
+} from "@/features/shell/shell";
 import { projectLimit } from "@/import-table";
 import { ImportTable } from "./import-table";
 import type { OpenProject } from "./open-project";
 import { useStudio } from "./studio";
+import { nothingFocused } from "./window-focus";
 
 async function read(file: File, limit = projectLimit) {
 	if (file.size > limit)
 		throw new Error(
 			limit === projectLimit
-				? "Project file too large."
+				? "Project file too large. Your project is unchanged."
 				: "Choose a station input file up to 2 MB.",
 		);
-	return new TextDecoder("utf-8", { fatal: true }).decode(
-		await file.arrayBuffer(),
-	);
+	try {
+		return new TextDecoder("utf-8", { fatal: true }).decode(
+			await file.arrayBuffer(),
+		);
+	} catch (cause) {
+		// What the browser says about this is not meant for the user.
+		throw new Error(
+			"Could not read this file. Choose a JSON file in UTF-8. Your project is unchanged.",
+			{ cause },
+		);
+	}
 }
 function Picker({
 	label,
@@ -52,11 +66,13 @@ function Picker({
 	);
 }
 
-function formOpen() {
-	return !!document.querySelector(".step form");
-}
+const advice: Record<Unfinished, string> = {
+	running: "A change is still running. Wait for it to finish.",
+	field: "Press Enter or Escape in the open field first.",
+	edit: "Finish or discard the unsaved card edit first.",
+};
 const offline =
-	"Local storage is unavailable. Export your work before reloading. Once storage returns, open a project to resume saving.";
+	"Local storage is unavailable. Export your work before reloading. Once storage returns, your next edit is saved if the browser holds no other project.";
 /** Saves the project in the browser, and offers to export or replace it. It shows nothing
  * for a project without files. */
 export function ProjectBar({
@@ -99,8 +115,7 @@ function Bar({
 		unknown && !replaced ? offline : "",
 	);
 	const menu = useContext(FileSlot);
-	/** Holds a question exactly while there is work that is not finished. */
-	const guard = useContext(LeaveGuard);
+	const work = useUnfinished();
 	const [mode, setMode] = useState<"save" | "open" | "new">("open");
 	const [project, setProject] = useState<PreparedProject | undefined>(
 		recovery?.project,
@@ -137,7 +152,7 @@ function Bar({
 				if (localStorage.getItem(files.storageKey) !== expected) {
 					setStorageError(
 						current === undefined && agreed === undefined
-							? "This browser already holds a saved project. Export your copy, then open it to replace that one."
+							? "This browser already holds a saved project. Reload to open it. To keep your changes instead, export them and open that file, which replaces the saved project."
 							: "Project changed in another tab. Export your copy before reloading.",
 					);
 					return;
@@ -157,8 +172,10 @@ function Bar({
 				);
 		});
 	}, [confirmed, revision, opened, blocked, files, replaced, stored, recovery]);
-	/** What the user has to finish on the canvas first. */
-	const [unfinished, setUnfinished] = useState<string>();
+	/** What the user has to finish first. An export only needs what is confirmed, but it waits
+	 * for a change that runs, and for an open field. */
+	const unfinished =
+		work && !(mode === "save" && work === "edit") ? advice[work] : undefined;
 	/** What the browser holds, if it could not be asked before. */
 	const [found, setFound] = useState<string | null>();
 	const [pickerKey, setPickerKey] = useState(recovery?.project ? 1 : 0);
@@ -171,6 +188,14 @@ function Bar({
 			shown.current = pickerKey;
 		}
 	}, [visible, pickerKey]);
+	const cancelButton = useRef<HTMLButtonElement>(null);
+	const wasBusy = useRef(false);
+	useLayoutEffect(() => {
+		// The control that was used is disabled meanwhile, so a browser takes its focus away.
+		if (wasBusy.current && !busy && dialog.current?.open && nothingFocused())
+			cancelButton.current?.focus();
+		wasBusy.current = busy;
+	}, [busy]);
 	useEffect(
 		() => () => {
 			operation.current++;
@@ -205,13 +230,6 @@ function Bar({
 	}
 	function show(action: "save" | "open" | "new") {
 		setPickerKey((n) => n + 1);
-		setUnfinished(
-			formOpen()
-				? "Press Enter or Escape in the open field first."
-				: action !== "save" && guard?.current
-					? "Finish or discard the unsaved card edit first."
-					: undefined,
-		);
 		setFound(look());
 		setMode(action);
 		setProject(action === "open" ? recovery?.project : undefined);
@@ -251,7 +269,7 @@ function Bar({
 		try {
 			const text =
 				what === "stored"
-					? stored.current
+					? (stored.current ?? found)
 					: files.serialize({ includeData: include });
 			if (typeof text !== "string")
 				throw new Error("No local project to download.");
@@ -279,7 +297,7 @@ function Bar({
 	const primary =
 		"rounded-md bg-brand px-4 py-2 font-medium text-white cursor-pointer disabled:opacity-50";
 	return (
-		<div className="project-bar">
+		<>
 			{storageError && (
 				<p role="alert" className="px-5 py-2">
 					{storageError}
@@ -340,13 +358,13 @@ function Bar({
 							: "Open Project"}
 				</h2>
 				{unfinished ? (
-					<p>{unfinished}</p>
+					<p role="status">{unfinished}</p>
 				) : (
 					<>
-						{mode !== "save" && typeof found === "string" && (
+						{typeof found === "string" && (
 							<p className="mb-4">
-								This browser already holds a saved project. Replacing the
-								project overwrites that copy too.
+								This browser already holds a saved project. Reload to open it.
+								Replacing the project here overwrites it.
 							</p>
 						)}
 						{mode === "open" && (
@@ -384,11 +402,14 @@ function Bar({
 								)}
 							</fieldset>
 						)}
-						{recovery && (
+						{(recovery || typeof found === "string") && (
 							<div className="my-4 space-y-2">
 								<p>
 									Keep a copy of the stored workflow before replacing it.
-									Download it as stored, without reconnecting data.
+									Download it as stored
+									{recovery?.project?.missingInput &&
+										", without reconnecting data"}
+									.
 								</p>
 								<button
 									type="button"
@@ -505,10 +526,15 @@ function Bar({
 						{error}
 					</p>
 				)}
-				<button type="button" className="disclosure mt-3" onClick={cancel}>
+				<button
+					ref={cancelButton}
+					type="button"
+					className="disclosure mt-3"
+					onClick={cancel}
+				>
 					Cancel
 				</button>
 			</dialog>
-		</div>
+		</>
 	);
 }

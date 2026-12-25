@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
 import { written } from "../src/test/saved-projects";
 import {
+	chooseFile,
 	editAction,
 	exportProject,
 	openExample,
@@ -157,7 +158,9 @@ test("external data travels only by opt-in and can be reconnected explicitly", a
 	const example = p.getByLabel("File", { exact: true });
 	await openExample(p, "filter");
 	await openExample(p, "original");
-	await expect(p.locator(".project-bar")).toBeAttached();
+	await expect(
+		p.getByRole("dialog", { name: "Open Project", includeHidden: true }),
+	).toBeAttached();
 	await example.focus();
 	await expect(example).toBeFocused();
 	await openExample(p, "filter");
@@ -268,6 +271,41 @@ test("a competing tab cannot overwrite a project during replacement", async ({
 	).toBe(false);
 	await other.close();
 });
+test("puts the focus on Cancel once a file has been read, on every project", async ({
+	page: p,
+}) => {
+	await start(p);
+	await p.evaluate(() => {
+		const read = File.prototype.arrayBuffer;
+		// Long enough for the browser to take the focus from the disabled picker.
+		File.prototype.arrayBuffer = async function () {
+			await new Promise((resolve) => setTimeout(resolve, 200));
+			return read.call(this);
+		};
+	});
+	for (const [example, text] of [
+		["filter", written.bikeExport],
+		["structured", written.structuredExport],
+	] as const) {
+		await openExample(p, example);
+		await chooseFile(p, projectFile(text));
+		await expect(button(p, "Open workflow")).toBeEnabled();
+		await expect(button(p, "Cancel")).toBeFocused();
+		// A file that is refused leaves the focus there too.
+		await p
+			.getByRole("dialog", { name: "Open Project" })
+			.getByLabel("Workflow file")
+			.focus();
+		await p
+			.getByRole("dialog", { name: "Open Project" })
+			.getByLabel("Workflow file")
+			.setInputFiles(projectFile("{"));
+		await expect(p.getByRole("dialog").getByRole("alert")).toBeVisible();
+		await expect(button(p, "Cancel")).toBeFocused();
+		await p.keyboard.press("Enter");
+		await expect(p.getByRole("dialog")).toHaveCount(0);
+	}
+});
 test("shows a warning about saving in full at any width, without covering the canvas", async ({
 	page: p,
 }) => {
@@ -335,6 +373,17 @@ test("opens what an earlier Studio saved in the browser and exported", async ({
 	expect(await stored("studio.structured")).toBe(written.structuredSaved);
 	expect(await stored("studio.current")).toBe(written.bikeSaved);
 
+	for (const text of [
+		written.bikeMissingSaved,
+		written.bikeMissingExportData,
+	]) {
+		await replaceProject(p, projectFile(text));
+		await expect(p.getByText("Missing table")).toBeVisible();
+	}
+	await replaceProject(p, projectFile(written.bikeLiteralSaved));
+	await expect(total(p)).toContainText("596");
+	await replaceProject(p, projectFile(written.bikePastedExportData));
+	await expect(total(p)).toContainText("621");
 	await replaceProject(p, projectFile(written.bikeExternalExportData));
 	await expect(total(p)).toContainText("621");
 	await expect(card("stations")).toContainText("North, 1");

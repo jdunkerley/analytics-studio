@@ -39,7 +39,7 @@ export async function openProject(
 	} catch {
 		stored.current = undefined;
 	}
-	if (!stored.current) return opened;
+	if (typeof stored.current !== "string") return opened;
 	try {
 		const project = files.prepare(stored.current);
 		if (project.missingInput) return { ...opened, recovery: { project } };

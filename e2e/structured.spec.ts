@@ -377,7 +377,9 @@ test("recovered storage is checked again when confirming a replacement", async (
 		await p.evaluate(() => localStorage.getItem("studio.structured")),
 	).toBe("newer");
 	await chooseFile(p, file);
-	await expect(p.getByRole("dialog")).toContainText("overwrites that copy too");
+	await expect(p.getByRole("dialog")).toContainText(
+		"Replacing the project here overwrites it.",
+	);
 	await agree.click();
 	await expect
 		.poll(() => p.evaluate(() => localStorage.getItem("studio.structured")))
@@ -625,7 +627,9 @@ test("rejects oversized graphs before reading the file", async ({
 		Object.defineProperty(element, "files", { value: [file] });
 		element.dispatchEvent(new Event("change", { bubbles: true }));
 	});
-	await expect(dialog.getByRole("alert")).toHaveText("Project file too large.");
+	await expect(dialog.getByRole("alert")).toHaveText(
+		"Project file too large. Your project is unchanged.",
+	);
 	await expect(
 		dialog.getByRole("button", { name: "Open workflow" }),
 	).toHaveCount(0);
@@ -875,9 +879,11 @@ test("a project that opens at once shows no frame that says it is opening", asyn
 		// It runs after layout and before paint, so it sees what each frame shows.
 		new ResizeObserver(() => {
 			seen.frames++;
-			const { textContent } = document.querySelector("main") ?? {};
-			if (textContent?.includes("Opening Structured graph…"))
-				seen.opening = true;
+			// Whatever it says. The status of Code and of a dialog are something else.
+			const status = document.querySelector<HTMLElement>(
+				'main [role="status"]:not(.work-drawer *, dialog *)',
+			);
+			if (status?.offsetParent) seen.opening = true;
 		}).observe(probe);
 		const next = () => {
 			probe.style.width = probe.style.width === "1px" ? "2px" : "1px";
@@ -887,14 +893,19 @@ test("a project that opens at once shows no frame that says it is opening", asyn
 	});
 	await openExample(page, "structured");
 	await expect(page.getByText("Start a workflow")).toBeVisible();
-	const seen = await page.evaluate(
-		() =>
-			(
-				window as unknown as {
-					openingFrames: { opening: boolean; frames: number };
-				}
-			).openingFrames,
-	);
-	expect(seen.frames).toBeGreaterThan(1);
-	expect(seen.opening).toBe(false);
+	const seen = () =>
+		page.evaluate(
+			() =>
+				(
+					window as unknown as {
+						openingFrames: { opening: boolean; frames: number };
+					}
+				).openingFrames,
+		);
+	const { frames, opening } = await seen();
+	expect(frames).toBeGreaterThan(1);
+	expect(opening).toBe(false);
+	// A project that takes a while does show it, so the check above can fail.
+	await openExample(page, "filter");
+	await expect.poll(async () => (await seen()).opening).toBe(true);
 });

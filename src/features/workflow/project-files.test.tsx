@@ -233,10 +233,57 @@ describe.each(cases)("%s files", (_, project) => {
 			});
 		});
 		expect(dialog().getByRole("alert").textContent).toBe(
-			"Project file too large.",
+			"Project file too large. Your project is unchanged.",
 		);
 		expect(read).not.toHaveBeenCalled();
 	});
+	it("words the refusal of a file that is not text, or that cannot be read", async () => {
+		await open("limit");
+		await press("Open Project");
+		const refusal =
+			"Could not read this file. Choose a JSON file in UTF-8. Your project is unchanged.";
+		await pick(new Uint8Array([0x7b, 0xff, 0xfe, 0x7d]));
+		expect(dialog().getByRole("alert").textContent).toBe(refusal);
+		await pick(await text("other"));
+		expect(dialog().queryByRole("alert")).toBeNull();
+		const file = new File(["{}"], "gone.json");
+		file.arrayBuffer = () =>
+			Promise.reject(new DOMException("Not readable.", "NotReadableError"));
+		await act(async () => {
+			fireEvent.change(dialog().getByLabelText("Workflow file"), {
+				target: { files: [file] },
+			});
+		});
+		expect(dialog().getByRole("alert").textContent).toBe(refusal);
+		expect(screen.queryByRole("button", { name: "Open workflow" })).toBeNull();
+	});
+	it.each(["takes", "leaves"])(
+		"%s the focus once a file has been read, depending on who has it",
+		async (which) => {
+			await open("limit");
+			await press("Open Project");
+			// A browser takes the focus from a control that becomes disabled. jsdom does not.
+			const picker = dialog().getByLabelText<HTMLInputElement>("Workflow file");
+			picker.focus();
+			const contents = new TextEncoder().encode(await text("other"));
+			let loaded = () => {};
+			const file = new File([], "slow.json");
+			file.arrayBuffer = () =>
+				new Promise((resolve) => {
+					loaded = () => resolve(contents.buffer);
+				});
+			await act(async () => {
+				fireEvent.change(picker, { target: { files: [file] } });
+			});
+			if (which === "takes") picker.blur();
+			await act(async () => loaded());
+			await settle();
+			expect(button("Open workflow").disabled).toBe(false);
+			expect(document.activeElement).toBe(
+				which === "takes" ? button("Cancel") : picker,
+			);
+		},
+	);
 	it("does not open a file over a card edit that is not finished", async () => {
 		await open("limit");
 		const value = () =>
@@ -263,13 +310,23 @@ describe.each(cases)("%s files", (_, project) => {
 		await press("Open Project");
 		expect(dialog().getByLabelText("Workflow file")).toBeTruthy();
 	});
-	it("says so while a name is open", async () => {
+	it("says so while a refused name is open, also for an export", async () => {
 		await open("limit");
+		await rename("limit", " ");
+		for (const entry of ["Open Project", "Export project"]) {
+			await press(entry);
+			expect(screen.getByRole("dialog").textContent).toContain(
+				"Press Enter or Escape in the open field first.",
+			);
+			await press("Cancel");
+			await settle();
+		}
+		fireEvent.keyDown(screen.getByLabelText("Name"), { key: "Escape" });
+		// A field that nobody has typed in closes when the dialog takes the focus.
 		await press("Rename limit");
 		await press("Open Project");
-		expect(screen.getByRole("dialog").textContent).toContain(
-			"Press Enter or Escape in the open field first.",
-		);
+		expect(dialog().getByLabelText("Workflow file")).toBeTruthy();
+		expect(screen.queryByLabelText("Name")).toBeNull();
 	});
 	it("exports the confirmed project under its own name", async () => {
 		const { texts, names } = downloads();
@@ -298,12 +355,13 @@ describe.each(cases)("%s files", (_, project) => {
 		onTestFinished(() => get.mockRestore());
 		return () => get.mockRestore();
 	}
-	const offline = /^Local storage is unavailable\. Export your work/;
+	const offline =
+		"Local storage is unavailable. Export your work before reloading. Once storage returns, your next edit is saved if the browser holds no other project.";
 	it("says at once that storage cannot be read, and saves when that has passed", async () => {
 		const name = key === "studio.current" ? "minimum" : "number";
 		const restore = blockStorage();
 		await open();
-		expect(screen.getByRole("alert").textContent).toMatch(offline);
+		expect(screen.getByRole("alert").textContent).toBe(offline);
 		expect(warns()).toBe(false);
 		if (name === "number") {
 			await press("Add source");
@@ -335,11 +393,25 @@ describe.each(cases)("%s files", (_, project) => {
 		await rename(name, "mine");
 		expect(stored()).toBe(saved);
 		expect(screen.getByRole("alert").textContent).toBe(
-			"This browser already holds a saved project. Export your copy, then open it to replace that one.",
+			"This browser already holds a saved project. Reload to open it. To keep your changes instead, export them and open that file, which replaces the saved project.",
 		);
+		// The saved project can be kept from every dialog, also before it is replaced.
+		const { texts } = downloads();
+		for (const entry of ["Open Project", "Export project"]) {
+			await press(entry);
+			const { textContent } = screen.getByRole("dialog");
+			expect(textContent).toContain(
+				"This browser already holds a saved project. Reload to open it.",
+			);
+			expect(textContent).toContain("Download it as stored.");
+			await press("Download stored workflow");
+		}
+		expect(await Promise.all(texts)).toEqual([saved, saved]);
 		await press("Open Project");
 		await pick(await text("other"));
-		expect(dialog().getByText(/overwrites that copy too/)).toBeTruthy();
+		expect(
+			dialog().getByText(/Replacing the project here overwrites it/),
+		).toBeTruthy();
 		await press("Cancel");
 		await settle();
 		// To look at the question is not to agree.
@@ -361,20 +433,31 @@ describe.each(cases)("%s files", (_, project) => {
 		expect(stored()).toBe(await text("last"));
 		expect(screen.queryByRole("alert")).toBeNull();
 	});
-	it("keeps text that it cannot read until a file replaces it", async () => {
-		localStorage.setItem(key, "{");
-		await open();
-		expect(
-			screen.getByText(/Could not restore the local project/),
-		).toBeTruthy();
-		await replaceWith(await text("other"));
-		expect(stored()).toBe(await text("other"));
-		expect(
-			screen.queryByText(/Could not restore the local project/),
-		).toBeNull();
-		await rename("other", "renamed");
-		expect(stored()).toContain("renamed");
-	});
+	it.each(["{", ""])(
+		"keeps text that it cannot read (%j) until a file replaces it",
+		async (saved) => {
+			localStorage.setItem(key, saved);
+			await open();
+			await press("Open Project");
+			// The rows of this text cannot be known, so nothing is said about them.
+			expect(screen.getByRole("dialog").textContent).toContain(
+				"Download it as stored.",
+			);
+			await press("Cancel");
+			await settle();
+			expect(stored()).toBe(saved);
+			expect(
+				screen.getByText(/Could not restore the local project/),
+			).toBeTruthy();
+			await replaceWith(await text("other"));
+			expect(stored()).toBe(await text("other"));
+			expect(
+				screen.queryByText(/Could not restore the local project/),
+			).toBeNull();
+			await rename("other", "renamed");
+			expect(stored()).toContain("renamed");
+		},
+	);
 });
 
 const graphKey = "studio.structured";
@@ -429,4 +512,15 @@ it("offers a new project only where the files can make one", async () => {
 	expect(screen.queryByRole("button", { name: "New Project" })).toBeNull();
 	await choose(bike);
 	expect(button("New Project")).toBeTruthy();
+});
+it("speaks of reconnecting data only for a stored project that lacks its data", async () => {
+	const external = files(
+		await startBike(undefined, 'stations = input("Stations")', true),
+	);
+	localStorage.setItem("studio.current", external.serialize());
+	const { bike } = entries(() => startBike());
+	await renderStudio([bike]);
+	expect(screen.getByRole("dialog").textContent).toContain(
+		"Download it as stored, without reconnecting data.",
+	);
 });
