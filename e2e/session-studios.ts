@@ -243,6 +243,16 @@ export class Desk {
 		else await editor.press("Backspace");
 		return editor;
 	}
+	/** Compose text as an input method does. The result finishes it. */
+	async compose(text: string) {
+		const input = await this.page.context().newCDPSession(this.page);
+		await input.send("Input.imeSetComposition", {
+			text,
+			selectionStart: text.length,
+			selectionEnd: text.length,
+		});
+		return () => input.send("Input.insertText", { text });
+	}
 	async showCode(shown: boolean) {
 		const toggle = this.button("Code");
 		if ((await toggle.getAttribute("aria-expanded")) !== String(shown))

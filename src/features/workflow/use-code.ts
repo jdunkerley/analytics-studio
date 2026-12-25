@@ -98,12 +98,9 @@ export function useCode(session: StudioSession, locked: boolean) {
 			source?.change(text);
 		},
 		/** Text that is still being composed, as with an input method, never runs. */
-		composition: {
-			onCompositionStartCapture: () => compose(true),
-			onCompositionEndCapture() {
-				typedAt.current = Date.now();
-				compose(false);
-			},
+		compose(composing: boolean) {
+			typedAt.current = Date.now();
+			compose(composing);
 		},
 		/** Ask for permission to run Code, if there is any that waits for it. */
 		enable:

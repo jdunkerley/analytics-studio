@@ -124,8 +124,14 @@ describe.each(cases)(
 		it("waits for composed text to be finished before it runs anything", async () => {
 			const { session } = await open();
 			const submit = vi.spyOn(session.source ?? never(), "submit");
-			const { box, write } = await show(session);
+			const { box, view, text, write } = await show(session);
+			const { length } = view.state.doc;
+			// The editor deletes several selected lines as soon as a composition replaces them.
+			act(() => view.dispatch({ selection: { anchor: 0, head: length } }));
 			fireEvent.compositionStart(box);
+			expect(text()).toBe("");
+			await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+			expect(submit).not.toHaveBeenCalled();
 			write(broken);
 			await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
 			expect(session.read().draft?.status).toBe("editing");

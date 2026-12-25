@@ -92,14 +92,16 @@ export function Workflow({
 	const locked = calls !== "idle" || !!pending || lost || !!form;
 	const code = useCode(session, locked);
 	const guard = useContext(LeaveGuard);
-	// A project that stays loaded keeps its draft. Slice 10 of the session spec decides
-	// whether leaving it should ask as well.
-	const leftBehind = active === undefined ? draft : undefined;
+	// A project that stays loaded keeps its draft and its open field. Slice 10 of the
+	// session spec decides whether leaving it should ask about them as well.
+	const closes = active === undefined;
+	const lostDraft = closes ? draft : undefined;
+	const lostForm = closes ? form : null;
 	const blockSwitch =
 		calls === "pending" ||
-		leftBehind?.status === "pending" ||
+		lostDraft?.status === "pending" ||
 		pending?.kind === "history";
-	const unsaved = calls !== "idle" || !!leftBehind || blockSwitch || !!form;
+	const unsaved = calls !== "idle" || !!lostDraft || !!lostForm || blockSwitch;
 	useLayoutEffect(() => {
 		if (!unsaved) return;
 		function warn(event: BeforeUnloadEvent) {
@@ -109,9 +111,9 @@ export function Workflow({
 		if (guard)
 			guard.current = () =>
 				!blockSwitch &&
-				form?.getAttribute("aria-busy") !== "true" &&
+				lostForm?.getAttribute("aria-busy") !== "true" &&
 				window.confirm(
-					form || calls !== "idle"
+					lostForm || calls !== "idle"
 						? "Discard the unsaved card edit and switch projects?"
 						: "Discard unsaved changes in Code and switch projects?",
 				);
@@ -120,7 +122,7 @@ export function Workflow({
 			if (guard) guard.current = null;
 			window.removeEventListener("beforeunload", warn);
 		};
-	}, [calls, unsaved, guard, blockSwitch, form]);
+	}, [calls, unsaved, guard, blockSwitch, lostForm]);
 	const drawer = useId();
 	const [inspect, setInspect] = useState(false);
 	const [inspected, setInspected] = useState<string>();
@@ -209,12 +211,13 @@ export function Workflow({
 					className="max-h-[35dvh] overflow-auto border-t border-line px-5 py-4 text-sm leading-6"
 				>
 					{editable && (
-						<div hidden={panel !== "Code"} {...code.composition}>
+						<div hidden={panel !== "Code"}>
 							<EditorBoundary>
 								<Suspense fallback="Opening editor…">
 									<SourceEditor
 										session={session}
 										change={code.change}
+										compose={code.compose}
 										locked={locked}
 										formOpen={!!form}
 										selected={selected}

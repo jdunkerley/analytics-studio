@@ -100,6 +100,7 @@ function shown({ document = empty, draft }: ReturnType<StudioSession["read"]>) {
 export default function SourceEditor({
 	session,
 	change,
+	compose,
 	locked,
 	formOpen,
 	selected,
@@ -110,6 +111,8 @@ export default function SourceEditor({
 	session: StudioSession;
 	/** Called with the whole text after each change. */
 	change: (source: string) => void;
+	/** Called when an input method starts to compose text, and once it is done. */
+	compose: (composing: boolean) => void;
 	/** Nothing can be typed. */
 	locked: boolean;
 	/** A card has an open field, which is why. */
@@ -130,10 +133,10 @@ export default function SourceEditor({
 	const editorSource = useRef(source);
 
 	const pendingSelection = useRef(false);
-	const latest = useRef({ change, locked, formOpen });
+	const latest = useRef({ change, compose, locked, formOpen });
 	useLayoutEffect(() => {
-		latest.current = { change, locked, formOpen };
-	}, [change, locked, formOpen]);
+		latest.current = { change, compose, locked, formOpen };
+	}, [change, compose, locked, formOpen]);
 	useLayoutEffect(() => {
 		if (!parent.current) return;
 		function refuses() {
@@ -196,6 +199,15 @@ export default function SourceEditor({
 				},
 				focus: (_event, view) => {
 					view.focus();
+				},
+			}),
+			// These run before CodeMirror acts on the event, which can change the text at once.
+			// React would hear of a composition only afterwards.
+			EditorView.domEventObservers({
+				compositionstart: () => latest.current.compose(true),
+				// The last change can follow the event, and so can the next composition.
+				compositionend: (_event, view) => {
+					setTimeout(() => latest.current.compose(view.compositionStarted));
 				},
 			}),
 			history(),
