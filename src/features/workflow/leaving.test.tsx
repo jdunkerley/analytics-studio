@@ -55,13 +55,14 @@ function show(session: StudioSession) {
 	const confirm = vi.spyOn(window, "confirm");
 	confirm.mockClear();
 	onTestFinished(() => confirm.mockRestore());
-	const { rerender } = render(
+	const { rerender, unmount } = render(
 		<LeaveGuard.Provider value={guard}>
 			<Workflow session={session} />
 		</LeaveGuard.Provider>,
 	);
 	return {
 		guard,
+		unmount,
 		/** Try to leave, with this answer to any question. Gives the questions and the result. */
 		leave(answer: boolean) {
 			confirm.mockClear();
@@ -249,16 +250,14 @@ it("asks once about an open condition, and keeps or removes it", async () => {
 	expect(server.sent("commit")).toEqual([]);
 	expect(leave(true)).toEqual({ asked: [], left: true });
 });
-it("says that nothing is unsaved any more once it goes", async () => {
-	const { session } = openBike();
-	const heard: boolean[] = [];
-	const { unmount } = render(
-		<Workflow session={session} onUnsaved={(unsaved) => heard.push(unsaved)} />,
-	);
+it("asks nothing for work that has gone with its canvas", () => {
+	const { guard, unmount } = show(openBike().session);
+	expect(guard.current).toBeNull();
 	fireEvent.click(button("Rename minimum"));
-	expect(heard.at(-1)).toBe(true);
+	expect(guard.current).not.toBeNull();
 	unmount();
-	expect(heard.at(-1)).toBe(false);
+	expect(guard.current).toBeNull();
+	expect(warns()).toBe(false);
 });
 it("does not leave while an edit runs", async () => {
 	const { session, hold } = openBike();

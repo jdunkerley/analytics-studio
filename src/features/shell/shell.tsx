@@ -27,6 +27,10 @@ export const FileSlot = createContext<HTMLDivElement | null>(null);
 export const EditSlot = createContext<HTMLDivElement | null | undefined>(
 	undefined,
 );
+/** Give the focus to the menu that holds this slot. */
+export function focusMenu(slot: HTMLElement | null) {
+	slot?.closest("details")?.querySelector("summary")?.focus();
+}
 function Menu({ name, children }: { name: string; children: ReactNode }) {
 	const root = useRef<HTMLDetailsElement>(null);
 	useLayoutEffect(() => {

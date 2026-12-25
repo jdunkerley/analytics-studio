@@ -42,9 +42,6 @@ export type CanvasNode = Pick<Step, "id" | "name" | "bindings"> & {
 type Props = {
 	nodes: readonly CanvasNode[];
 	session: StudioSession;
-	/** A file loads. Structured has this until slice 11 of
-	 * docs/superpowers/specs/2026-12-23-studio-session-design.md. */
-	locked?: boolean;
 	selected?: string;
 	onInspect?: (id?: string) => void;
 	onSelect?: (id: string) => void;
@@ -59,7 +56,6 @@ const cardIn = (canvas: HTMLElement | null, id = "") =>
 export function WorkflowCanvas({
 	nodes: confirmed,
 	session,
-	locked = false,
 	selected,
 	onInspect,
 	onSelect,
@@ -85,7 +81,7 @@ export function WorkflowCanvas({
 		report();
 	}, [position, report]);
 	const acting = useRef(false);
-	const editable = capabilities.delete === true && accepts && !form && !locked;
+	const editable = capabilities.delete === true && accepts && !form;
 	function canRemove(id: string) {
 		return (
 			!calls.blocked &&
@@ -163,13 +159,7 @@ export function WorkflowCanvas({
 	};
 
 	const [added, focusAdded] = useState<string>();
-	const calls = useCalls(
-		confirmed,
-		session,
-		locked || !!form,
-		focusAdded,
-		!!form,
-	);
+	const calls = useCalls(confirmed, session, !!form, focusAdded);
 	const nodes = calls.nodes;
 	const callStatus = calls.pending
 		? "pending"
@@ -229,7 +219,7 @@ export function WorkflowCanvas({
 		// could interrupt the user's next keyboard activation.
 		cardIn(canvas.current, added)?.focus();
 	}, [added]);
-	const paused = locked || !accepts || !!form || !!calls.editingCondition;
+	const paused = !accepts || !!form || !!calls.editingCondition;
 	const add = capabilities.createSource && (
 		<AddStep trigger={addTrigger} session={session} disabled={paused} />
 	);
@@ -245,7 +235,6 @@ export function WorkflowCanvas({
 					className="disclosure disabled:opacity-50"
 					type="button"
 					disabled={
-						locked ||
 						!!form ||
 						!accepts ||
 						!!calls.editingCondition ||
@@ -264,20 +253,14 @@ export function WorkflowCanvas({
 		<Calls.Provider value={calls}>
 			<CardForm.Provider
 				value={{
-					open:
-						locked ||
-						!!form ||
-						!accepts ||
-						calls.pending ||
-						!!calls.editingCondition,
+					open: !!form || !accepts || calls.pending || !!calls.editingCondition,
 					adding: !paused && !calls.pending,
-					reason:
-						!accepts || locked
-							? undefined
-							: form
-								? "Press Enter or Escape in the open field first."
-								: calls.editingCondition &&
-									"Apply or cancel the open condition first.",
+					reason: !accepts
+						? undefined
+						: form
+							? "Press Enter or Escape in the open field first."
+							: calls.editingCondition &&
+								"Apply or cancel the open condition first.",
 					register,
 				}}
 			>
@@ -289,7 +272,6 @@ export function WorkflowCanvas({
 					<section
 						ref={canvas}
 						aria-label="Workflow"
-						inert={locked}
 						aria-busy={!!state.pending || state.draft?.status === "pending"}
 						data-stale={stale}
 						className={

@@ -66,18 +66,7 @@ class EditorBoundary extends Component<{ children: ReactNode }> {
 }
 
 /** The canvas, Code, Logs and Inspector of an open session. */
-export function Workflow({
-	session,
-	loading = false,
-	onUnsaved,
-}: {
-	session: StudioSession;
-	/** A file loads, so nothing can be used. Structured has this until slice 11 of
-	 * docs/superpowers/specs/2026-12-23-studio-session-design.md, and `onUnsaved` too. */
-	loading?: boolean;
-	/** Hears whether there is work that is not confirmed. */
-	onUnsaved?: (unsaved: boolean) => void;
-}) {
+export function Workflow({ session }: { session: StudioSession }) {
 	const state = useStudio(session);
 	const { graph, document, results, diagnostics, draft, pending } = state;
 	const cards = useMemo(
@@ -104,10 +93,6 @@ export function Workflow({
 		calls === "pending" || !!pending || lostDraft?.status === "pending";
 	const unsaved = running || !!work;
 	const [discards, restartCanvas] = useState(0);
-	useLayoutEffect(() => {
-		onUnsaved?.(unsaved);
-	}, [unsaved, onUnsaved]);
-	useLayoutEffect(() => () => onUnsaved?.(false), [onUnsaved]);
 	// One rule for leaving any project. A project that stays loaded behind another one gives
 	// up the same work as one that closes, so nothing unconfirmed is left out of sight.
 	useLayoutEffect(() => {
@@ -153,7 +138,6 @@ export function Workflow({
 		<>
 			<WorkflowCanvas
 				key={discards}
-				locked={loading}
 				onCalls={setCalls}
 				onForm={setForm}
 				nodes={cards}
