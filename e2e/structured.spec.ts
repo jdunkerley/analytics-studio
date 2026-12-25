@@ -872,8 +872,8 @@ test("a project that opens at once shows no frame that says it is opening", asyn
 		// It runs after layout and before paint, so it sees what each frame shows.
 		new ResizeObserver(() => {
 			seen.frames++;
-			const { innerText } = document.querySelector("main") ?? {};
-			if (innerText?.includes("Opening")) seen.opening = true;
+			const { textContent } = document.querySelector("main") ?? {};
+			if (textContent?.includes("Opening")) seen.opening = true;
 		}).observe(probe);
 		const next = () => {
 			probe.style.width = probe.style.width === "1px" ? "2px" : "1px";

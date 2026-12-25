@@ -21,6 +21,17 @@ input in Structured graph, or 200 for the Bike threshold). Choose **Edit**
 then **Undo** to restore the card and all its connections in one action.
 Deleting a filter differs from bypassing it, which keeps the stream connected.
 
+Choosing another project in **File** asks once if a card edit or Code is
+unfinished. That includes a value or name that was refused, text you have not
+submitted and invalid Code. **Cancel** takes you back to it. If you agree, the
+unfinished part is discarded and everything confirmed stays. **Filtered bike
+trips** and **Structured graph** stay loaded with their undo history while you
+look at another project. An Enso project closes. While an edit is still running
+you cannot switch.
+
+Open **Inspector** to see the selected card in detail. It shows the expression
+and the result, or for a structured graph the type and inputs.
+
 Choose **Structured graph** under **File** to edit a graph without
 Code or execution. Add two tables with **+ Source**, add a Filter and Join
 with the **+** on an output, then drag the second table output to the unbound right
