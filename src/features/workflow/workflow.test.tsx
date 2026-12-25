@@ -8,7 +8,7 @@ import { viewSession } from "@/test/remote-session";
 it("folds one expression independently of its result and the source drawer", async () => {
 	const user = userEvent.setup();
 	const snapshot = await exampleClient.readWorkflow();
-	render(<Workflow session={viewSession(snapshot)} snapshot={snapshot} />);
+	render(<Workflow session={viewSession(snapshot)} />);
 	const code = screen.getByRole("button", { name: "Expression for stations" });
 	await user.click(code);
 	expect(code.getAttribute("aria-expanded")).toBe("false");

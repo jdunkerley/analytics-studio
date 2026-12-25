@@ -10,6 +10,7 @@ import {
 	readingContract,
 } from "@analytics-studio/sdk/session-contract";
 import { expect, it, onTestFinished, vi } from "vitest";
+import type { Project, Provider } from "./projects";
 import { ensoDouble } from "./test/enso-double";
 
 const original = "trips = table\nrides = table\ncount = trips.row_count";
@@ -39,6 +40,20 @@ async function open(
 	const session = await openEnsoSession(provider);
 	onTestFinished(() => session.close());
 	return { session, server, confirm };
+}
+/** A session, and the client below it for writes that the session does not send. */
+async function openWithClient(provider: Provider) {
+	const { openEnsoSession } = await import("./enso-session");
+	let project: Project | undefined;
+	const session = await openEnsoSession({
+		...provider,
+		connect(onLost) {
+			project = provider.connect(onLost);
+			return project;
+		},
+	});
+	if (!project) throw Error("Expected a connection");
+	return { project, session };
 }
 async function openCode() {
 	const opened = await open();
@@ -308,18 +323,15 @@ it.each(["commit", "undo"] as const)(
 	async (write) => {
 		await open();
 		const { providers } = await import("./projects");
-		const { connectEnso } = await import("./enso-session");
 		if (!providers.enso) throw Error("Missing local provider");
 		const server = ensoDouble();
 		vi.stubGlobal("fetch", server.fetch);
-		const { project, open: start } = connectEnso(providers.enso);
-		const session = await start();
+		const { project, session } = await openWithClient(providers.enso);
 		onTestFinished(async () => {
 			session.close();
 			await server.stop();
 		});
 		await session.commit(request(session, rename("orders")));
-		// Until slice 9 the editor submits Code to the client directly.
 		const { release } = server.hold();
 		const running = project.applySource(changed, 1);
 		await vi.waitFor(() => expect(server.sent("commit")).toHaveLength(2));
@@ -343,7 +355,6 @@ it.each(["undo", "redo"] as const)(
 	async (action) => {
 		await open();
 		const { providers } = await import("./projects");
-		const { connectEnso } = await import("./enso-session");
 		if (!providers.enso) throw Error("Missing local provider");
 		const server = ensoDouble();
 		let pass = () => {};
@@ -354,8 +365,7 @@ it.each(["undo", "redo"] as const)(
 			if (url.endsWith("/" + action)) await passed;
 			return server.fetch(url, init);
 		});
-		const { project, open: start } = connectEnso(providers.enso);
-		const session = await start();
+		const { project, session } = await openWithClient(providers.enso);
 		onTestFinished(async () => {
 			session.close();
 			await server.stop();
@@ -881,6 +891,41 @@ it("releases a project that could not open", async () => {
 		openEnsoSession({ label: "Enso", connect: () => project as never }),
 	).rejects.toThrow("Could not open");
 	expect(project.close).toHaveBeenCalledOnce();
+});
+it("releases a project at once when it is abandoned while opening", async () => {
+	vi.resetModules();
+	const abandoned = new AbortController();
+	let fail = (_: Error) => {};
+	const project = {
+		readWorkflow: () =>
+			new Promise((_, reject) => {
+				fail = reject;
+			}),
+		close: vi.fn(() => fail(Error("Project closed."))),
+	};
+	const { openEnsoSession } = await import("./enso-session");
+	const opening = openEnsoSession(
+		{ label: "Enso", connect: () => project as never },
+		abandoned.signal,
+	);
+	expect(project.close).not.toHaveBeenCalled();
+	abandoned.abort();
+	expect(project.close).toHaveBeenCalled();
+	await expect(opening).rejects.toThrow("Project closed.");
+});
+it("leaves an open project to its session when the signal ends later", async () => {
+	const { session: first, server } = await open();
+	first.close();
+	const { providers } = await import("./projects");
+	const { openEnsoSession } = await import("./enso-session");
+	if (!providers.enso) throw Error("Missing local provider");
+	const opening = new AbortController();
+	const session = await openEnsoSession(providers.enso, opening.signal);
+	const { length } = server.sent("close");
+	opening.abort();
+	expect(session.read().connection).toBe("open");
+	expect(server.sent("close")).toHaveLength(length);
+	session.close();
 });
 it("answers discovery with a conflict when closed while waiting for it", async () => {
 	const { session } = await open();

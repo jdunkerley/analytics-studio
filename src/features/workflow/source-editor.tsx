@@ -1,7 +1,7 @@
 import type {
-	EvaluationState,
 	Step,
-	WorkflowSession,
+	StudioSession,
+	WorkflowSnapshot,
 } from "@analytics-studio/sdk";
 import { autocompletion } from "@codemirror/autocomplete";
 import {
@@ -27,7 +27,7 @@ import {
 	lineNumbers,
 } from "@codemirror/view";
 import { useLayoutEffect, useRef, useState } from "react";
-
+import { useStudio } from "./studio";
 import { highlights } from "./syntax";
 
 const colorize = StateEffect.define<DecorationSet>();
@@ -45,20 +45,23 @@ const colors = StateField.define<DecorationSet>({
 // it, including when undoing a deletion of the entire document.
 const restoreBreaks = StateEffect.define<readonly string[]>();
 
-// Map CodeMirror offsets back to the original text, preserving untouched
-// separators even in mixed-ending projects. New lines follow the first one.
-function updateSource(source: string, changes: ChangeSet) {
-	const newline = source.match(/\r\n?|\n/)?.[0] ?? "\n";
+// Map CodeMirror offsets back to the original text. Ask for them in ascending order.
+function rawOffsets(source: string) {
 	const pairs = source.matchAll(/\r\n/g);
 	let pair = pairs.next();
 	let extra = 0;
-	function raw(offset: number) {
+	return (offset: number) => {
 		while (!pair.done && pair.value.index < offset + extra) {
 			extra++;
 			pair = pairs.next();
 		}
 		return offset + extra;
-	}
+	};
+}
+// Preserve untouched separators even in mixed-ending projects. New lines follow the first one.
+function updateSource(source: string, changes: ChangeSet) {
+	const newline = source.match(/\r\n?|\n/)?.[0] ?? "\n";
+	const raw = rawOffsets(source);
 	let result = "",
 		last = 0;
 	changes.iterChanges((from, to, _a, _b, inserted) => {
@@ -78,61 +81,65 @@ function coordinates(source: string, range: Step["range"]) {
 	return { anchor: offset(range.from), head: offset(range.to) };
 }
 
-type DocumentState = Pick<EvaluationState, "snapshot" | "source"> & {
-	status?: string;
-};
-
-function stepAt(state: DocumentState, selection: { from: number; to: number }) {
-	return state.snapshot.steps.find(({ range }) => {
-		const pos = coordinates(state.source, range);
+function stepAt(
+	{ source, steps }: WorkflowSnapshot,
+	selection: { from: number; to: number },
+) {
+	return steps.find(({ range }) => {
+		const pos = coordinates(source, range);
 		return pos && selection.from >= pos.anchor && selection.to <= pos.head;
 	});
 }
+const empty: WorkflowSnapshot = { source: "", steps: [], logs: [] };
+/** The confirmed document, and the text that the editor has to show. */
+function shown({ document = empty, draft }: ReturnType<StudioSession["read"]>) {
+	return { document, source: draft?.source ?? document.source };
+}
 
+/** Edit the Code of a session that accepts drafts. */
 export default function SourceEditor({
 	session,
-	onDraft,
-	onRestore,
+	change,
 	locked,
 	formOpen,
-	state,
 	selected,
 	consume,
 	request,
 	onSelect,
 }: {
-	session?: WorkflowSession;
-	onRestore?: () => void;
-	onDraft?: (source: string) => void;
-	locked?: boolean;
-	formOpen?: boolean;
-	state: DocumentState;
+	session: StudioSession;
+	/** Called with the whole text after each change. */
+	change: (source: string) => void;
+	/** Nothing can be typed. */
+	locked: boolean;
+	/** A card has an open field, which is why. */
+	formOpen: boolean;
 	selected?: string;
 	consume: (request: undefined) => void;
 	request?: { id: string };
 	onSelect: (id: string) => void;
 }) {
+	const state = useStudio(session);
+	const { document, source } = shown(state);
 	const [blocked, setBlocked] = useState(false);
 	const parent = useRef<HTMLDivElement>(null);
 	const extensions = useRef<Extension>([]);
 	const editor = useRef<EditorView | null>(null);
 	const external = useRef(false);
 	// Track raw text because CodeMirror normalizes CRLF to LF.
-	const editorSource = useRef(state.source);
+	const editorSource = useRef(source);
 
 	const pendingSelection = useRef(false);
-	const documentState = useRef({ state, onDraft, onRestore, locked, formOpen });
+	const latest = useRef({ change, locked, formOpen });
 	useLayoutEffect(() => {
-		documentState.current = { state, onDraft, onRestore, locked, formOpen };
-	}, [state, onDraft, onRestore, locked, formOpen]);
+		latest.current = { change, locked, formOpen };
+	}, [change, locked, formOpen]);
 	useLayoutEffect(() => {
 		if (!parent.current) return;
-		function cardOpen() {
-			const open =
-				documentState.current.formOpen ??
-				!!document.querySelector(".step form");
-			setBlocked(open);
-			return open;
+		function refuses() {
+			const { locked, formOpen } = latest.current;
+			setBlocked(formOpen);
+			return locked || formOpen;
 		}
 		extensions.current = [
 			colors,
@@ -147,49 +154,34 @@ export default function SourceEditor({
 				interactionDelay: 0,
 				override: [
 					(context) => {
-						if (!session) return null;
 						const current = session.read();
+						const { source } = shown(current);
 						if (
 							!context.explicit ||
-							cardOpen() ||
-							current.status !== "applied" ||
-							current.source.replaceAll(/\r\n?/g, "\n") !==
-								context.state.doc.toString()
+							refuses() ||
+							source.replaceAll(/\r\n?/g, "\n") !== context.state.doc.toString()
 						)
 							return null;
-						const parent = stepAt(current, context.state.selection.main);
-						const options = (session.operations ?? [])
-							.filter(
-								(op) => op.defaults && (!parent || op.producer === parent.id),
-							)
-							.map((op) => {
-								const producer = current.snapshot.steps.find(
-									(s) => s.id === op.producer,
-								);
-								return {
-									label:
-										op.label + (producer ? " · from " + producer.name : ""),
-									apply(view: EditorView) {
-										if (
-											cardOpen() ||
-											session.read() !== current ||
-											!op.defaults
-										)
-											return;
-										const next = op.append(op.name, op.defaults);
-										if (!next.startsWith(current.source)) return;
-										const insert = next
-											.slice(current.source.length)
-											.replaceAll(/\r\n?/g, "\n");
-										const from = view.state.doc.length;
-										view.dispatch({
-											changes: { from, insert },
-											selection: { anchor: from + insert.length },
-											scrollIntoView: true,
-										});
-									},
-								};
-							});
+						const { main } = context.state.selection;
+						const raw = rawOffsets(source);
+						const selection = { from: raw(main.from), to: raw(main.to) };
+						const options = (session.source?.complete?.(selection) ?? []).map(
+							({ label, append }) => ({
+								label,
+								apply(view: EditorView) {
+									const { document, draft } = session.read();
+									if (refuses() || draft || document !== current.document)
+										return;
+									const insert = append.replaceAll(/\r\n?/g, "\n");
+									const from = view.state.doc.length;
+									view.dispatch({
+										changes: { from, insert },
+										selection: { anchor: from + insert.length },
+										scrollIntoView: true,
+									});
+								},
+							}),
+						);
 						return options.length
 							? { from: context.pos, options, filter: false }
 							: null;
@@ -211,18 +203,10 @@ export default function SourceEditor({
 				{
 					key: "Escape",
 					run: () => {
-						if (!session) {
-							const restore = documentState.current.onRestore;
-							restore?.();
-							return !!restore;
-						}
-						const current = session.read();
-						if (
-							current.status === "applied" ||
-							current.pendingStepId !== undefined
-						)
-							return false;
-						session.discard();
+						const { draft, connection } = session.read();
+						// A lost project cannot take the text any more, so leave it for copying.
+						if (!draft || connection !== "open") return false;
+						session.source?.discard();
 						return true;
 					},
 				},
@@ -249,39 +233,12 @@ export default function SourceEditor({
 						: editorSource.current.includes("\r")
 							? updateSource(editorSource.current, update.changes)
 							: update.state.doc.toString();
-					const source = editorSource.current;
-					if (!session) {
-						documentState.current.onDraft?.(source);
-						return;
-					}
-					void session.edit(source).then(() => {
-						const latest = session.read();
-						if (latest.status !== "draft" || latest.source !== source) return;
-						const mapping = session.ambiguousRenames;
-						if (
-							mapping.length &&
-							!window.confirm(
-								"Reuse step names?\n" +
-									mapping
-										.map(
-											(pair) =>
-												(pair.from ?? "(new)") +
-												" → " +
-												(pair.to ?? "(removed)"),
-										)
-										.join("\n"),
-							)
-						) {
-							session.discard();
-							return;
-						}
-						session.apply(true);
-					});
+					latest.current.change(editorSource.current);
 				} else if (update.selectionSet) {
-					const state = session?.read() ?? documentState.current.state;
-					pendingSelection.current = state.source !== state.snapshot.source;
+					const { document, source } = shown(session.read());
+					pendingSelection.current = source !== document.source;
 					if (pendingSelection.current) return;
-					const step = stepAt(state, update.state.selection.main);
+					const step = stepAt(document, update.state.selection.main);
 					if (step) onSelect(step.id);
 				}
 			}),
@@ -290,11 +247,7 @@ export default function SourceEditor({
 			parent: parent.current,
 			// History transactions bypass transaction filters. Guard the whole batch.
 			dispatchTransactions(transactions, view) {
-				if (
-					transactions.some((tr) => tr.docChanged) &&
-					(cardOpen() || documentState.current.locked)
-				)
-					return;
+				if (transactions.some((tr) => tr.docChanged) && refuses()) return;
 				view.update(transactions);
 			},
 			doc: editorSource.current,
@@ -306,14 +259,17 @@ export default function SourceEditor({
 			view.destroy();
 		};
 	}, [session, onSelect]);
+	// Undo takes back one submission at a time where each follows a pause in typing. A
+	// project that runs every keystroke would undo single letters.
+	const submitted =
+		state.draft?.status === "pending" && !!session.source?.submitDelay;
 	useLayoutEffect(() => {
-		if (!session && state.status === "pending")
+		if (submitted)
 			editor.current?.dispatch({ annotations: isolateHistory.of("after") });
-	}, [session, state.status]);
+	}, [submitted]);
 	useLayoutEffect(() => {
 		const view = editor.current;
 		if (!view) return;
-		const { source, snapshot } = state;
 		const replaced = editorSource.current !== source;
 		if (replaced) {
 			editorSource.current = source;
@@ -328,54 +284,50 @@ export default function SourceEditor({
 				}),
 			);
 		}
-		if (snapshot.source !== source) return;
+		if (document.source !== source) return;
 		if (pendingSelection.current) {
 			pendingSelection.current = false;
 			external.current = false;
-			const step = stepAt(state, view.state.selection.main);
+			const step = stepAt(document, view.state.selection.main);
 			if (step) onSelect(step.id);
 		} else if (external.current) {
 			external.current = false;
 			const selection = coordinates(
 				source,
-				snapshot.steps.find((step) => step.id === selected)?.range,
+				document.steps.find((step) => step.id === selected)?.range,
 			);
 			if (selection) view.dispatch({ selection, scrollIntoView: true });
 		}
-	}, [state, selected, onSelect]);
+	}, [document, source, selected, onSelect]);
 	useLayoutEffect(() => {
 		const view = editor.current;
-		if (!view || state.snapshot.source !== state.source) return;
-		const marks = highlights(state.snapshot).flatMap(
-			({ from, to, style, tone }) => {
-				const range = coordinates(state.source, { from, to });
-				if (
-					!range ||
-					range.head <= range.anchor ||
-					range.head > view.state.doc.length
-				)
-					return [];
-				return [
-					Decoration.mark({
-						class: "syntax " + style,
-						attributes: { "data-tone": tone ?? "source" },
-					}).range(range.anchor, range.head),
-				];
-			},
-		);
+		if (!view || document.source !== source) return;
+		const marks = highlights(document).flatMap(({ from, to, style, tone }) => {
+			const range = coordinates(source, { from, to });
+			if (
+				!range ||
+				range.head <= range.anchor ||
+				range.head > view.state.doc.length
+			)
+				return [];
+			return [
+				Decoration.mark({
+					class: "syntax " + style,
+					attributes: { "data-tone": tone ?? "source" },
+				}).range(range.anchor, range.head),
+			];
+		});
 		view.dispatch({ effects: colorize.of(Decoration.set(marks, true)) });
-	}, [state.snapshot, state.source]);
+	}, [document, source]);
 	useLayoutEffect(() => {
 		const view = editor.current;
 		if (!request) return;
 		consume(undefined);
-		const current = session?.read() ?? documentState.current.state;
-		const range = current.snapshot.steps.find(
-			(step) => step.id === request.id,
-		)?.range;
-		if (view && range && current.snapshot.source === current.source) {
+		const { document, source } = shown(session.read());
+		const range = document.steps.find((step) => step.id === request.id)?.range;
+		if (view && range && document.source === source) {
 			view.dispatch({
-				selection: coordinates(current.source, range),
+				selection: coordinates(source, range),
 				scrollIntoView: true,
 			});
 			view.focus();

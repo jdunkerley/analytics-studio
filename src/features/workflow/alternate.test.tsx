@@ -1,5 +1,6 @@
 import {
 	type ComponentDescriptor,
+	type EvaluationAdapter,
 	stepGraph,
 	WorkflowSession,
 	type WorkflowSnapshot,
@@ -13,7 +14,7 @@ import { expect, it, vi } from "vitest";
 import { viewSession } from "@/test/remote-session";
 import { Expression } from "./step-edit";
 import { Workflow } from "./workflow";
-import { bikeProject, Live } from "./workspace";
+import { type BikeProject, bikeProject } from "./workspace";
 
 function snapshot(source: string): WorkflowSnapshot {
 	const expression = source.slice(6);
@@ -73,26 +74,23 @@ function arrow(
 				affected: [command.name],
 			};
 		},
-		operations: () => [
-			{
-				...copy,
-				id: "copy",
-				component: copy,
-				producer: "n",
-				validate: () => undefined,
-				append: () => "",
-			},
-		],
 		evaluate,
 		close: () => {},
 	});
 	return { session, project: bikeProject(session) };
 }
 /** For tests of Code alone, whose engine plans no graph edits. */
-const codeOnly = (engine: WorkflowSession) => ({
-	engine,
-	session: viewSession(engine.read().snapshot),
-});
+const codeOnly: Partial<EvaluationAdapter> = {
+	graph: (doc) => stepGraph("arrow", doc, { history: true }),
+	capabilities: () => ({ code: "draft", execution: true, history: true }),
+	components: () => [],
+	planGraphEdit() {
+		throw Error("Code only.");
+	},
+};
+const Live = ({ project }: { project: BikeProject }) => (
+	<Workflow session={project.session} showCode />
+);
 // jsdom has no layout. CodeMirror measures text ranges during animation frames.
 Object.assign(Range.prototype, {
 	getClientRects: () => [],
@@ -134,10 +132,11 @@ it("selects and edits through an adapter using arrow syntax", async () => {
 it("retains CRLF during edits and clears local undo on workflow Undo", async () => {
 	const initial = snapshot("n <-  160\r\n");
 	const session = new WorkflowSession(initial, {
+		...codeOnly,
 		evaluate: async (source) => snapshot(source),
 		close: () => {},
 	});
-	render(<Live project={codeOnly(session)} />);
+	render(<Live project={bikeProject(session)} />);
 	const view = EditorView.findFromDOM(await screen.findByRole("textbox"));
 	if (!view) throw new Error("Missing editor");
 	for (const insert of ["300", "161"]) {
@@ -284,13 +283,14 @@ it.each(["move only", "old first", "new first"])(
 		}
 		const replies: Array<(value: WorkflowSnapshot) => void> = [];
 		const session = new WorkflowSession(pair("160"), {
+			...codeOnly,
 			evaluate: () =>
 				new Promise((resolve) => {
 					replies.push(resolve);
 				}),
 			close: () => {},
 		});
-		render(<Live project={codeOnly(session)} />);
+		render(<Live project={bikeProject(session)} />);
 		const view = EditorView.findFromDOM(await screen.findByRole("textbox"));
 		if (!view) throw new Error("Missing editor");
 		await userEvent
@@ -398,9 +398,7 @@ it("keeps the heading anchor only for the argument missing an offset", () => {
 				},
 			],
 		};
-		const { container } = render(
-			<Workflow session={viewSession(document)} snapshot={document} />,
-		);
+		const { container } = render(<Workflow session={viewSession(document)} />);
 		const anchors = container.querySelectorAll<HTMLElement>(".heading-anchor");
 		expect(Array.from(anchors, (a) => a.style.display)).toEqual(["none", ""]);
 	} finally {

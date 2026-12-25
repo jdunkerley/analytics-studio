@@ -51,9 +51,15 @@ export type SourceResult =
 	| EditResult
 	| { readonly status: "superseded" }
 	| { readonly status: "confirm"; readonly renames: readonly Rename[] };
+/** Text to add to the end of the confirmed source. */
 export interface SourceCompletion {
 	readonly label: string;
 	readonly append: string;
+}
+/** UTF-16 offsets in the confirmed source, before any normalization. */
+export interface SourceSelection {
+	readonly from: number;
+	readonly to: number;
 }
 export interface SourceDrafts {
 	/** Milliseconds without typing before the editor submits. */
@@ -70,10 +76,9 @@ export interface SourceDrafts {
 	/** Drop the draft. A run that cannot be abandoned keeps its own text until it ends,
 	 * and a conflict that only reopening can resolve stays. */
 	discard(): void;
-	complete?(selection: {
-		readonly from: number;
-		readonly to: number;
-	}): readonly SourceCompletion[];
+	/** What can be added for a selection in the confirmed source. Nothing while `canEdit`
+	 * is false. */
+	complete?(selection: SourceSelection): readonly SourceCompletion[];
 }
 
 export interface SessionState {

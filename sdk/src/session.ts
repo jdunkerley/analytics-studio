@@ -29,7 +29,11 @@ import {
 	type OutputResult,
 	projectResults,
 } from "./results";
-import type { SessionCapabilities } from "./studio-session";
+import type {
+	SessionCapabilities,
+	SourceCompletion,
+	SourceSelection,
+} from "./studio-session";
 import { notifySubscribers } from "./subscribers";
 
 // Project only declared fields. Adapter metadata can contain mutable state
@@ -195,6 +199,11 @@ export interface EvaluationAdapter {
 		connection: Connection,
 	): { source: string; description: string };
 	/** Completions in Code. The pickers use components. */
+	complete?(
+		snapshot: WorkflowSnapshot,
+		selection: SourceSelection,
+	): readonly SourceCompletion[];
+	/** Only `append` uses these. */
 	operations?(snapshot: WorkflowSnapshot): readonly Operation[];
 	/** What the user can do with this applied document. Required by sourceSession. */
 	capabilities?(snapshot: WorkflowSnapshot): SessionCapabilities;
@@ -297,19 +306,22 @@ export class WorkflowSession implements GraphEditor, ObservableEditor {
 		if (!(await this.commitCandidate(source, connection.to.stepId)))
 			throw new Error("Connection superseded or not committed.");
 	}
-	get operations() {
-		return this.adapter.operations?.(this.applied);
+	/** Completions for a selection in the applied document. */
+	complete(selection: SourceSelection) {
+		return this.adapter.complete?.(this.applied, selection) ?? [];
 	}
 	/** Reject if a newer revision or closing the session prevents the commit. */
 	async append(operation: Operation, name: string, values: readonly string[]) {
 		if (!this.adapter.operations) throw new Error("Operations unavailable.");
 		if (this.closed || this.state.status !== "applied")
 			throw new Error("Resolve the draft first.");
-		const matches = this.operations?.filter(
-			(item) =>
-				item.id === operation.id && item.producer === operation.producer,
-		);
-		const current = matches?.length === 1 ? matches[0] : undefined;
+		const matches = this.adapter
+			.operations(this.applied)
+			.filter(
+				(item) =>
+					item.id === operation.id && item.producer === operation.producer,
+			);
+		const current = matches.length === 1 ? matches[0] : undefined;
 		if (!current) throw new Error("Operation unavailable.");
 		const committed = await this.commitCandidate(
 			current.append(name, values),

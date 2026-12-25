@@ -235,6 +235,7 @@ export function sourceSession(engine: WorkflowSession): SessionCore {
 				publish();
 			else engine.discard();
 		},
+		complete: (selection) => (canEdit(state) ? engine.complete(selection) : []),
 	};
 	return {
 		source,

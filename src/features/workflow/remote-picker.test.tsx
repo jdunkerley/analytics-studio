@@ -463,11 +463,19 @@ it("starts fresh discovery when reopened before the queued close event", async (
 });
 function canvas(initial: Remote, wire = false) {
 	const view = (remote: Remote, locked = false) => (
-		<RemoteStudio remote={remote}>
+		<RemoteStudio
+			remote={
+				locked
+					? {
+							...remote,
+							draft: { source: "", baseRevision: 0, status: "pending" },
+						}
+					: remote
+			}
+		>
 			{(session) => (
 				<WorkflowCanvas
 					session={session}
-					status={locked ? "pending" : "applied"}
 					addTrigger={createRef()}
 					nodes={remote.graph.nodes.map((n) => ({
 						...n,

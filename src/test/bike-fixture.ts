@@ -8,7 +8,7 @@ import { vi } from "vitest";
 import { bikeCapabilities } from "@/bike-capabilities";
 import { planBikeEdit } from "@/bike-edits";
 import { bikeGraph } from "@/bike-graph";
-import { bikeOperations, describeBikeComponents } from "@/bike-operations";
+import { bikeCompletions, describeBikeComponents } from "@/bike-operations";
 import { parseBikeSource } from "@/bike-source";
 import { bikeSteps } from "@/bike-steps";
 
@@ -49,7 +49,8 @@ export function bikeEngine(source = sample.source) {
 			describeBikeComponents(snapshot, context, true),
 		planGraphEdit: (snapshot, commands) =>
 			planBikeEdit(snapshot, commands, true),
-		operations: bikeOperations,
+		complete: (snapshot, selection) =>
+			bikeCompletions(snapshot, selection, true),
 		// Wires use graph commands. The canvas only asks whether these exist.
 		planConnection() {
 			throw Error("Legacy path");

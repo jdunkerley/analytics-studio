@@ -17,7 +17,7 @@ import { LeaveGuard } from "@/features/shell/shell";
 import { button, Canvas, card, settle, stubDialogs } from "@/test/canvas";
 import { openBike, openEnso, openStructured } from "@/test/real-sessions";
 
-import { Live } from "./workspace";
+import { Workflow } from "./workflow";
 
 beforeEach(stubDialogs);
 // jsdom has no layout, which CodeMirror measures.
@@ -598,7 +598,7 @@ it("keeps the project and its Code while a bypass runs on Bike", async () => {
 	const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
 	render(
 		<LeaveGuard.Provider value={guard}>
-			<Live project={{ engine, session }} active />
+			<Workflow session={session} active showCode />
 		</LeaveGuard.Provider>,
 	);
 	const view = EditorView.findFromDOM(
@@ -627,13 +627,22 @@ it("keeps the project and its Code while a bypass runs on Bike", async () => {
 	confirm.mockRestore();
 });
 it("says that nothing can be edited instead of loading for ever", async () => {
-	const { session } = openBike();
+	const { session, hold } = openBike();
 	render(<Canvas session={session} onSelect={() => {}} />);
-	act(() => session.source?.change("stations = "));
+	// The menu still leads to Code while an edit runs, so it can be opened.
+	const { release } = hold();
+	const { graph } = session.read();
+	const edit = session.commit({
+		graphId: graph.graphId,
+		baseRevision: graph.revision,
+		commands: [{ kind: "rename", nodeId: "minimum", name: "limit" }],
+	});
 	await openMenu("busy");
 	expect(screen.queryByText("Loading actions…")).toBeNull();
 	expect(menu().textContent).toContain("Nothing can be edited right now.");
-	act(() => session.source?.discard());
+	expect(entry("Show in Code").getAttribute("aria-disabled")).toBeNull();
+	await act(async () => release());
+	expect(await edit).toMatchObject({ status: "committed" });
 	await settle();
 	expect(screen.queryByText("Nothing can be edited right now.")).toBeNull();
 	expect(entry("Bypass")).toBeTruthy();

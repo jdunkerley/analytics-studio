@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { Shell } from "@/features/shell/shell";
+import { openCode } from "@/test/code-session";
 import { viewSession } from "@/test/remote-session";
 import { Workflow } from "./workflow";
 
@@ -30,11 +31,8 @@ const snapshot = {
 		},
 	] as const,
 };
-const session = viewSession(snapshot);
-const disconnected = { ...session.read(), connection: "lost" as const };
-const lost = { ...session, read: () => disconnected };
 it("does not offer range navigation without an editor", () => {
-	render(<Workflow session={session} snapshot={snapshot} />);
+	render(<Workflow session={viewSession(snapshot)} />);
 	expect(screen.queryByRole("button", { name: "Actions for n" })).toBeNull();
 	fireEvent.click(screen.getByRole("button", { name: "Code" }));
 	expect(document.querySelector("pre")?.textContent).toBe(snapshot.source);
@@ -46,20 +44,15 @@ async function startDraft(consent?: {
 }) {
 	const applySource =
 		vi.fn<import("@analytics-studio/sdk").SourceDraftEditor["applySource"]>();
-	const props = {
-		session,
-		snapshot,
-		sourceEditor: { applySource, consent },
-		sourceRevision: 7,
-	};
-	const ui = render(<Workflow {...props} />);
+	const project = await openCode(snapshot, 7, { applySource, consent });
+	const ui = render(<Workflow session={project.session} />);
 	fireEvent.click(screen.getByRole("button", { name: "Code" }));
 	const view = EditorView.findFromDOM(
 		await screen.findByRole("textbox", { name: "Workflow source" }),
 	);
 	if (!view) throw Error("Missing editor");
 	act(() => view.dispatch({ changes: { from: 4, to: 5, insert: "2" } }));
-	return { view, applySource, ui, props };
+	return { view, applySource, ui, project };
 }
 it("hides confirmed range navigation until a draft is discarded", async () => {
 	const { view } = await startDraft();
@@ -82,7 +75,7 @@ it("updates automatically, retaining rejected text until Escape", async () => {
 	expect(screen.queryByText("Invalid module")).toBeNull();
 });
 it("retains typing while a write is pending", async () => {
-	const { view, applySource, ui, props } = await startDraft();
+	const { view, applySource, project } = await startDraft();
 	let finish!: () => void;
 	applySource.mockReturnValue(
 		new Promise((resolve) => {
@@ -98,13 +91,7 @@ it("retains typing while a write is pending", async () => {
 		await act(async () => finish());
 		expect(view.state.sliceDoc()).toBe("n = 3");
 		expect(applySource).toHaveBeenCalledOnce();
-		ui.rerender(
-			<Workflow
-				{...props}
-				sourceRevision={8}
-				snapshot={{ ...snapshot, source: "n = 2" }}
-			/>,
-		);
+		act(() => project.update({ ...snapshot, source: "n = 2" }, 8));
 		await act(() => vi.advanceTimersByTimeAsync(1));
 		expect(applySource).toHaveBeenLastCalledWith("n = 3", 8);
 	} finally {
@@ -113,10 +100,10 @@ it("retains typing while a write is pending", async () => {
 });
 
 it("prevents writes to a newer revision without dropping the draft", async () => {
-	const { view, props, ui } = await startDraft();
-	ui.rerender(<Workflow {...props} sourceRevision={8} />);
+	const { view, applySource, project } = await startDraft();
+	act(() => project.update(snapshot, 8));
 	await new Promise((resolve) => setTimeout(resolve, 500));
-	expect(props.sourceEditor.applySource).not.toHaveBeenCalled();
+	expect(applySource).not.toHaveBeenCalled();
 	expect(view.state.sliceDoc()).toBe("n = 2");
 });
 
@@ -130,24 +117,18 @@ it("guards navigation only while dirty", async () => {
 });
 
 it("blocks writes after disconnect but keeps the draft available", async () => {
-	const { view, ui, props } = await startDraft();
-	ui.rerender(<Workflow {...props} session={lost} />);
+	const { view, applySource, project } = await startDraft();
+	act(() => project.lose());
 	await new Promise((resolve) => setTimeout(resolve, 500));
-	expect(props.sourceEditor.applySource).not.toHaveBeenCalled();
+	expect(applySource).not.toHaveBeenCalled();
 	expect(view.state.sliceDoc()).toBe("n = 2");
 });
 
 it("retains local undo and the cursor after automatic confirmation", async () => {
-	const { view, ui, props, applySource } = await startDraft();
+	const { view, project, applySource } = await startDraft();
 	act(() => view.dispatch({ selection: { anchor: 4 } }));
 	applySource.mockImplementation(async (source) => {
-		ui.rerender(
-			<Workflow
-				{...props}
-				snapshot={{ ...snapshot, source }}
-				sourceRevision={8}
-			/>,
-		);
+		act(() => project.update({ ...snapshot, source }, 8));
 		return { snapshot: { ...snapshot, source }, revision: 8 };
 	});
 	await waitFor(() => expect(applySource).toHaveBeenCalledOnce());
@@ -162,15 +143,11 @@ it("retains local undo and the cursor after automatic confirmation", async () =>
 
 it("keeps the current project if the user cancels leaving a draft", async () => {
 	const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+	const { session } = await openCode(snapshot, 1, { applySource: vi.fn() });
 	try {
 		render(
 			<Shell>
-				<Workflow
-					session={session}
-					snapshot={snapshot}
-					sourceEditor={{ applySource: vi.fn() }}
-					sourceRevision={1}
-				/>
+				<Workflow session={session} />
 			</Shell>,
 		);
 		fireEvent.click(screen.getByRole("button", { name: "Code" }));
@@ -211,17 +188,15 @@ it("links a mapped member expression to Code even with a hidden local form", asy
 			],
 		},
 	];
+	const { session } = await openCode({ source, steps, logs: [] }, 7, {
+		applySource: vi.fn(),
+	});
 	render(
 		<>
 			<div hidden className="step">
 				<form />
 			</div>
-			<Workflow
-				session={viewSession({ source, steps, logs: [] })}
-				snapshot={{ source, steps, logs: [] }}
-				sourceEditor={{ applySource: vi.fn() }}
-				sourceRevision={7}
-			/>
+			<Workflow session={session} />
 		</>,
 	);
 	fireEvent.click(screen.getByRole("button", { name: "Actions for count" }));
@@ -284,7 +259,7 @@ it("pauses automatic submission throughout composition", async () => {
 	await waitFor(() => expect(applySource).toHaveBeenCalledOnce());
 });
 it("isolates undo across a pending automatic write", async () => {
-	const { view, applySource } = await startDraft();
+	const { view, applySource, project } = await startDraft();
 	let finish!: () => void;
 	applySource.mockReturnValue(
 		new Promise((resolve) => {
@@ -294,7 +269,11 @@ it("isolates undo across a pending automatic write", async () => {
 	);
 	await waitFor(() => expect(applySource).toHaveBeenCalledOnce());
 	act(() => view.dispatch({ changes: { from: 5, insert: "3" } }));
-	await act(async () => finish());
+	await act(async () => {
+		// The client moves on before it answers.
+		project.update({ ...snapshot, source: "n = 2" }, 8);
+		finish();
+	});
 	act(() => {
 		undo(view);
 	});

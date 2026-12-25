@@ -246,8 +246,11 @@
 										"message": "Inject the client in main.tsx."
 									},
 									{
-										"group": ["@analytics-studio/sdk/session-contract"],
-										"message": "Only tests can import the contract suite."
+										"group": [
+											"@analytics-studio/sdk/session-contract",
+											"@analytics-studio/sdk/lenient-backend"
+										],
+										"message": "Only tests can import the contract suite and its backend."
 									},
 									{
 										"group": ["@/test/**", "**/test/**"],
@@ -274,8 +277,11 @@
 										"message": "Inject the client in main.tsx."
 									},
 									{
-										"group": ["@analytics-studio/sdk/session-contract"],
-										"message": "Only tests can import the contract suite."
+										"group": [
+											"@analytics-studio/sdk/session-contract",
+											"@analytics-studio/sdk/lenient-backend"
+										],
+										"message": "Only tests can import the contract suite and its backend."
 									},
 									{
 										"group": ["@/test/**", "**/test/**"],

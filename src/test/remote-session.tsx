@@ -8,6 +8,7 @@ import {
 	readOnlySession,
 	type SessionCore,
 	type SessionState,
+	type SourceDraft,
 	type StudioSession,
 	type WorkflowSnapshot,
 	withProducer,
@@ -19,6 +20,9 @@ export interface Remote {
 	readonly graph: GraphSnapshot;
 	readonly discovery: GraphDiscovery;
 	readonly writer?: GraphEditor;
+	readonly document?: WorkflowSnapshot;
+	/** Code that is not confirmed. */
+	readonly draft?: SourceDraft;
 	/** Called after each confirmed edit. */
 	readonly changed?: () => void;
 	readonly history?: {
@@ -38,7 +42,7 @@ function remoteSession(initial: Remote) {
 	let pending: SessionState["pending"];
 	const listeners = new Set<() => void>();
 	function project(): SessionState {
-		const { graph, history, discovery, writer } = remote;
+		const { graph, history, discovery, writer, document, draft } = remote;
 		const { capabilities: can } = graph;
 		return {
 			graph,
@@ -53,6 +57,8 @@ function remoteSession(initial: Remote) {
 				...(writer && can.setExpression && { setExpression: true }),
 				...(writer && can.connect && { connect: true }),
 			},
+			document,
+			draft,
 			logs: [],
 			pending,
 			connection,

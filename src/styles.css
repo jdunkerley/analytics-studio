@@ -590,7 +590,8 @@ dialog button.bg-brand,
 	background: var(--blue);
 }
 :where(.studio) [role="alert"],
-:where(dialog) [role="alert"] {
+:where(dialog) [role="alert"],
+.studio .diagnostic {
 	color: var(--error-text);
 	background: var(--error-bg);
 }
@@ -682,9 +683,6 @@ dialog :is(input, select),
 		position: static;
 		margin-bottom: 10px;
 		flex-wrap: wrap;
-	}
-	.studio-heading [role="status"] {
-		font-size: 12px;
 	}
 }
 .component-panel {

@@ -1,6 +1,10 @@
 import { evaluateBikeTrips } from "@analytics-studio/sdk/example";
 import { expect, it } from "vitest";
-import { bikeOperations, describeBikeComponents } from "./bike-operations";
+import {
+	bikeCompletions,
+	bikeOperations,
+	describeBikeComponents,
+} from "./bike-operations";
 import { parseBikeSource } from "./bike-source";
 import { bikeSteps } from "./bike-steps";
 
@@ -55,6 +59,50 @@ it("limits number slots and offers only compatible continuations", () => {
 		"busy",
 		"stations",
 	]);
+});
+/** A document without results, which completions do not read. */
+function parsed(source: string) {
+	const steps = bikeSteps(parseBikeSource(source)).map((s) => ({
+		...s,
+		result: { kind: "scalar" as const, value: 0 },
+	}));
+	return { source, steps, logs: [] };
+}
+it("completes Code with the steps that fit the selection", () => {
+	const table = 'stations = sample("Bike trips")';
+	const source = table + "\r\nminimum = 200";
+	const offered = (from: number, to = from, numeric = true) =>
+		bikeCompletions(parsed(source), { from, to }, numeric);
+	const filter = {
+		label: "Filter · from stations",
+		append: '\r\nbusy = stations.filter(column="Trips", at_least=minimum)',
+	};
+	const sum = {
+		label: "Sum · from stations",
+		append: '\r\ntotal = sum(stations, column="Trips")',
+	};
+	// Outside every expression all of them fit.
+	expect(offered(0)).toEqual([
+		{ label: "Number", append: "\r\nhigher = 200" },
+		filter,
+		sum,
+	]);
+	const inside = source.indexOf("sample");
+	expect(offered(inside, table.length)).toEqual([filter, sum]);
+	expect(offered(source.length)).toEqual([]);
+	expect(offered(0, 0, false).map((c) => c.label)).toEqual(["Number"]);
+});
+it("completes nothing that would not go to the end of Code", () => {
+	// The table has to come before the sum that waits for it.
+	const source = 'total = sum(missing(), column="Trips")';
+	expect(bikeOperations(parsed(source)).map((o) => o.label)).toContain(
+		"Bike trips",
+	);
+	expect(
+		bikeCompletions(parsed(source), { from: 0, to: 0 }, true).map(
+			(c) => c.label,
+		),
+	).not.toContain("Bike trips");
 });
 it("lists steps that extend a card beside sources, and names that card", () => {
 	const sample = evaluateBikeTrips(200);

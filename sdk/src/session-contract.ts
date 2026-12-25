@@ -806,6 +806,33 @@ export function editingContract(name: string, create: Open<EditingFixture>) {
 		expect(session.read().draft).toBeUndefined();
 		expect((await session.commit(change)).status).toBe("committed");
 	});
+	it(`${name}: completes Code with text that it accepts, and only while it can be edited`, async (test) => {
+		const { session, code, hold, edit } = await open();
+		const { source } = session;
+		const start = { from: 0, to: 0 };
+		if (!source || !code || !source.complete?.(start).length)
+			return test.skip("This backend completes no Code.");
+		const { document } = session.read();
+		for (const { label, append } of source.complete(start)) {
+			expect(label.trim()).not.toBe("");
+			source.change(document?.source + append);
+			expect((await source.submit()).status).toBe("committed");
+			expect((await session.undo()).status).toBe("committed");
+		}
+		source.change(code()[0]);
+		expect(source.complete(start)).toEqual([]);
+		source.discard();
+		expect(source.complete(start)).not.toEqual([]);
+		if (hold) {
+			const { release } = hold();
+			const write = session.commit(edit());
+			expect(source.complete(start)).toEqual([]);
+			release();
+			await write;
+		}
+		session.close();
+		expect(source.complete(start)).toEqual([]);
+	});
 	it(`${name}: keeps newer text without a trace of the Code that failed before it`, async (test) => {
 		const { session, hold, code, abandonsCode, failedEvaluation } =
 			await open();

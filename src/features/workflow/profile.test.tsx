@@ -1,5 +1,7 @@
 import {
+	createStudioSession,
 	type Row,
+	sourceSession,
 	tablePreview,
 	type WorkflowClient,
 	WorkflowSession,
@@ -40,7 +42,7 @@ it("shows 100 rows while the profile and sum cover 150", async () => {
 	const snapshot = await adapter(
 		Array.from({ length: 150 }, (_, i) => i + 1),
 	).readWorkflow();
-	render(<Workflow session={viewSession(snapshot)} snapshot={snapshot} />);
+	render(<Workflow session={viewSession(snapshot)} />);
 	expect(screen.getByText("100 of 150 rows · Current")).toBeDefined();
 	expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(
 		101,
@@ -54,7 +56,7 @@ it("shows 100 rows while the profile and sum cover 150", async () => {
 });
 it("keeps missing cells distinct from zero", async () => {
 	const snapshot = await adapter([0, null, 4]).readWorkflow();
-	render(<Workflow session={viewSession(snapshot)} snapshot={snapshot} />);
+	render(<Workflow session={viewSession(snapshot)} />);
 	expect(screen.getByText("Missing")).toBeDefined();
 	expect(screen.getByText("0")).toBeDefined();
 });
@@ -66,7 +68,7 @@ it.each([
 	"different",
 	"invalid",
 	"disabled",
-	"legacy",
+	"unreported",
 	"multiple",
 	"kind",
 	"badCell",
@@ -82,7 +84,7 @@ it.each([
 				capabilities: {
 					source: true,
 					history: true,
-					execution: mode !== "disabled" && mode !== "legacy",
+					execution: mode !== "disabled",
 				},
 				nodes: snapshot.steps.map((step) => ({
 					id: step.id,
@@ -95,7 +97,7 @@ it.each([
 				})),
 			}),
 			results:
-				mode === "legacy"
+				mode === "unreported"
 					? undefined
 					: () =>
 							mode === "missing"
@@ -126,6 +128,11 @@ it.each([
 															),
 										},
 									],
+			components: () => [],
+			planGraphEdit() {
+				throw Error("Read-only.");
+			},
+			capabilities: () => ({ code: "draft", execution: true, history: true }),
 			evaluate,
 			close() {},
 		});
@@ -137,23 +144,14 @@ it.each([
 				...(mode === "stale" ? { revision: 1 } : { graphId: "other" }),
 			});
 		}
-		render(
-			<Workflow
-				session={viewSession(snapshot)}
-				snapshot={snapshot}
-				editing={{ session, state: session.read() }}
-			/>,
-		);
+		render(<Workflow session={createStudioSession(sourceSession(session))} />);
 		await userEvent
 			.setup()
 			.click(screen.getByRole("button", { name: "Inspector" }));
 		const inspector = within(
 			screen.getByRole("complementary", { name: "Inspector" }),
 		);
-		if (mode === "legacy") {
-			expect(screen.getByRole("table")).toBeDefined();
-			expect(inspector.getByText("Trips")).toBeDefined();
-		} else if (mode === "current") {
+		if (mode === "current") {
 			expect(screen.getByText("9876")).toBeDefined();
 			expect(inspector.getByText("Updated")).toBeDefined();
 		} else {
@@ -161,13 +159,13 @@ it.each([
 			expect(screen.queryByRole("table")).toBeNull();
 			expect(screen.getAllByText("Result unavailable")).toHaveLength(3);
 		}
-		if (mode !== "legacy") expect(screen.queryByText("Trips")).toBeNull();
+		expect(screen.queryByText("Trips")).toBeNull();
 		expect(evaluate).not.toHaveBeenCalled();
 	},
 );
 it("inspects results without edit history", async () => {
 	const snapshot = await adapter([1, 2, 3, 4]).readWorkflow();
-	render(<Workflow session={viewSession(snapshot)} snapshot={snapshot} />);
+	render(<Workflow session={viewSession(snapshot)} />);
 	await userEvent.click(screen.getByRole("button", { name: "Inspector" }));
 	expect(
 		screen.getByRole("complementary", { name: "Inspector" }).textContent,

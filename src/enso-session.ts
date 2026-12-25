@@ -48,30 +48,27 @@ function sameDraft(a: SourceDraft | undefined, b: SourceDraft | undefined) {
 	);
 }
 
-/** Connect to an Enso project. Closing `project` abandons an `open` that is under way.
- * Code still uses the project beside its session, until slice 9 of
- * docs/superpowers/specs/2026-12-23-studio-session-design.md. */
-export function connectEnso(provider: Provider) {
+/** Open an Enso project and present it as a session. The connection keeps its own
+ * transport. Aborting releases the project at once if it is still opening. */
+export async function openEnsoSession(
+	provider: Provider,
+	signal?: AbortSignal,
+): Promise<SessionCore> {
 	let disconnect = () => {};
 	const project = provider.connect(() => disconnect());
-	return {
-		project,
-		async open(): Promise<SessionCore> {
-			try {
-				await project.readWorkflow();
-			} catch (error) {
-				project.close();
-				throw error;
-			}
-			return present(project, provider.label, (listener) => {
-				disconnect = listener;
-			});
-		},
-	};
+	signal?.addEventListener("abort", project.close);
+	try {
+		await project.readWorkflow();
+	} catch (error) {
+		project.close();
+		throw error;
+	} finally {
+		signal?.removeEventListener("abort", project.close);
+	}
+	return present(project, provider.label, (listener) => {
+		disconnect = listener;
+	});
 }
-/** Open an Enso project and present it as a session. The connection keeps its own transport. */
-export const openEnsoSession = (provider: Provider) =>
-	connectEnso(provider).open();
 
 function present(
 	project: Project,
