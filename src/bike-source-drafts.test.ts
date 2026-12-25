@@ -1,9 +1,7 @@
-import { canEdit, sourceSession, WorkflowSession } from "@analytics-studio/sdk";
+import { canEdit, sourceSession } from "@analytics-studio/sdk";
 import { evaluateBikeTrips } from "@analytics-studio/sdk/example";
 import { expect, it, vi } from "vitest";
-import { bikeCapabilities } from "./bike-capabilities";
-import { bikeGraph } from "./bike-graph";
-import { bikeEngine, bikeSnapshot } from "./test/bike-fixture";
+import { bikeEngine } from "./test/bike-fixture";
 
 const original = evaluateBikeTrips(200).source;
 const changed = original.replace("minimum = 200", "minimum = 160");
@@ -351,44 +349,6 @@ it("can submit or discard Code that the engine evaluated on its own", async () =
 	expect(session.read().draft).toBeUndefined();
 	expect(canEdit(session.read())).toBe(true);
 });
-function legacy(result = ambiguous) {
-	const { snapshot } = bikeEngine(swapped).engine.read();
-	const engine = new WorkflowSession(snapshot, {
-		graph: (s) => bikeGraph("bike", s),
-		components: () => [],
-		capabilities: (s) => bikeCapabilities(s, true),
-		planGraphEdit() {
-			throw Error("Unused.");
-		},
-		patch: () => result,
-		evaluate: async (source) => bikeSnapshot(source),
-		close() {},
-	});
-	return { engine, session: sourceSession(engine) };
-}
-it("can discard a legacy card edit that waits for renames to be confirmed", async () => {
-	const { engine, session } = legacy();
-	await engine.change({ id: "minimum", name: "higher" });
-	expect(session.read().pending).toBeUndefined();
-	expect(session.read().draft).toMatchObject({
-		source: ambiguous,
-		status: "editing",
-	});
-	session.source?.discard();
-	expect(canEdit(session.read())).toBe(true);
-	expect(session.read().document?.source).toBe(swapped);
-});
-it("stops showing a legacy card edit as pending when text was typed meanwhile", async () => {
-	const { engine, session } = legacy();
-	const edit = engine.change({ id: "minimum", name: "higher" });
-	session.source?.change("minimum = 5");
-	expect(session.read().pending?.kind).toBe("edit");
-	await edit;
-	expect(session.read().pending).toBeUndefined();
-	expect(session.read().draft?.source).toBe("minimum = 5");
-	session.source?.discard();
-	expect(canEdit(session.read())).toBe(true);
-});
 it("shows a card edit that starts on the engine after text was typed", async () => {
 	const { session, engine, code, hold } = open();
 	code.change(changed);
@@ -419,17 +379,17 @@ it("does not claim a run that the engine had already started", async () => {
 	expect((await code.submit()).status).toBe("committed");
 	expect(session.read().document?.source).toBe(later);
 });
-it("shows a legacy card edit as pending until it is applied", async () => {
-	const { engine, session } = legacy("minimum = 5");
+it("shows a card edit made on the engine as pending until it is applied", async () => {
+	const { engine, session } = open();
 	const seen: unknown[] = [];
 	session.subscribe(() => {
 		const { pending, draft, document } = session.read();
 		seen.push([pending?.kind, draft?.status, document?.source]);
 	});
-	await engine.change({ id: "minimum", name: "minimum" });
+	await engine.commitGraphEdit(rename(session));
 	expect(seen).toEqual([
-		["edit", undefined, swapped],
-		[undefined, undefined, "minimum = 5"],
+		["edit", undefined, original],
+		[undefined, undefined, original.replaceAll("minimum", "limit")],
 	]);
 });
 it("keeps typed text when the engine has been closed by its owner", async () => {

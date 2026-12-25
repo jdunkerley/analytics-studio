@@ -9,7 +9,6 @@ export function bikeSteps({
 	return steps.map(
 		({ id, name, expression, range, references, missingTable }) => {
 			const step = {
-				editableExpression: true,
 				id,
 				name,
 				expression,

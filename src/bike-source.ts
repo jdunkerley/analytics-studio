@@ -1,4 +1,24 @@
-import type { StepEdit } from "@analytics-studio/sdk";
+import type { InputSource } from "@analytics-studio/sdk";
+
+/** A change to one declaration. Only one kind at a time. */
+export interface BikeStepEdit {
+	readonly id: string;
+	readonly name: string;
+	/** Digits in place of a number. */
+	readonly value?: string;
+	/** The whole expression. */
+	readonly expression?: string;
+	/** Put a filter before an input, or take one away. */
+	readonly stream?:
+		| {
+				readonly kind: "insert";
+				readonly argument: string;
+				readonly value: string;
+		  }
+		| { readonly kind: "remove"; readonly replacement: string };
+	/** Another threshold for the filter. */
+	readonly reconnect?: { readonly argument: string } & InputSource;
+}
 export const declarations = [
 	'stations = sample("Bike trips")',
 	"minimum = 200",
@@ -155,7 +175,7 @@ export function parseBikeSource(source: string, expectedExternal?: boolean) {
 	};
 }
 
-export function patchBikeSource(source: string, edit: StepEdit) {
+export function patchBikeSource(source: string, edit: BikeStepEdit) {
 	const { steps, threshold, external } = parseBikeSource(source);
 	const step = steps.find((item) => item.id === edit.id);
 	if (!step) throw new Error("Unknown step.");

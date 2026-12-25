@@ -12,13 +12,12 @@ import { AsyncDuckDB, VoidLogger } from "@duckdb/duckdb-wasm";
 import worker from "@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url";
 import wasm from "@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url";
 import { bikeCapabilities } from "./bike-capabilities";
-import { planBikeConnection } from "./bike-connection";
 import { planBikeEdit } from "./bike-edits";
 import { bikeFiles } from "./bike-files";
 import { bikeGraph } from "./bike-graph";
 import { bikeCompletions, describeBikeComponents } from "./bike-operations";
 import type { Table } from "./bike-project";
-import { declarations, parseBikeSource, patchBikeSource } from "./bike-source";
+import { declarations, parseBikeSource } from "./bike-source";
 import { bikeSteps } from "./bike-steps";
 
 export async function openBikeSession(
@@ -180,11 +179,8 @@ export async function openBikeSession(
 			planGraphEdit: (snapshot, commands) =>
 				planBikeEdit(snapshot, commands, numeric),
 			graph: (snapshot) => bikeGraph(graphId, snapshot),
-			planConnection: planBikeConnection,
 			complete: (snapshot, selection) =>
 				bikeCompletions(snapshot, selection, numeric),
-			reconnect: true,
-			patch: patchBikeSource,
 			close,
 			evaluate(source) {
 				const next = tail.then(() => run(source));

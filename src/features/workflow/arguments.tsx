@@ -4,12 +4,12 @@ import {
 	argumentChoices,
 	booleanArgument,
 	type CallDraft,
+	type ComponentDescriptor,
 	type ControlRequest,
 	type FormSelection,
 	feedPort,
 	type GraphSnapshot,
 	missingArguments,
-	type Operation,
 	type PortRef,
 	refreshFeed,
 	type StudioSession,
@@ -50,7 +50,7 @@ function stringToken(token: string) {
 		return false;
 	}
 }
-type Parameter = Operation["arguments"][number];
+type Parameter = ComponentDescriptor["arguments"][number];
 function mergeChoices(
 	values: readonly string[],
 	labels?: ReadonlyMap<string, string>,

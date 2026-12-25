@@ -54,35 +54,7 @@ export interface SourceDraftEditor {
 	): Promise<Pick<EvaluationState, "revision" | "snapshot">>;
 }
 
-export interface ConnectionTarget {
-	readonly stepId: string;
-	readonly argument: string;
-}
-export interface Connection {
-	readonly producer: string;
-	/** For a move the adapter must keep the previous input satisfied. */
-	readonly from?: ConnectionTarget;
-	readonly to: ConnectionTarget;
-}
-
-export type StreamEdit =
-	| {
-			readonly kind: "insert";
-			readonly argument: string;
-			readonly value: string;
-	  }
-	| { readonly kind: "remove"; readonly replacement: string };
-export interface StepEdit {
-	/** A replacement for a single expression, when explicitly supported. */
-	readonly expression?: string;
-	readonly stream?: StreamEdit;
-	readonly reconnect?: { readonly argument: string } & InputSource;
-	readonly id: string;
-	readonly name: string;
-	/** Replacement literal in the adapter's syntax. */
-	readonly value?: string;
-}
-/** Optional display metadata shared by append and insertion choices. */
+/** What the component browser shows of a component. */
 export interface ComponentInfo {
 	/** Display identity for equally named components. Use key for commands. */
 	readonly qualifiedName?: string;
@@ -112,22 +84,11 @@ export interface ComponentInfo {
 export interface Step {
 	/** A required input is missing here or upstream. Do not display a result. */
 	readonly blocked?: boolean;
-	readonly insert?: {
-		readonly component?: ComponentInfo;
-		readonly argument: string;
-		readonly label: string;
-		/** Display name of the parameter configured on the inserted step. */
-		readonly parameterLabel?: string;
-		readonly defaultValue: string;
-	};
-	/** Empty when no safe replacement exists. */
-	readonly replacements?: readonly string[];
 	readonly bindings?: readonly InputBinding[];
 	/** Half-open UTF-16 offsets of expression in the submitted text, before normalization. */
 	readonly range?: { readonly from: number; readonly to: number };
 	/** The expression itself is a literal the graph can edit. */
 	readonly editableValue?: boolean;
-	readonly editableExpression?: boolean;
 	/** The incoming wire replaces the receiver prefix on a collapsed member call. */
 	readonly member?: { readonly argument: string; readonly call: string };
 	readonly id: string;
@@ -144,21 +105,6 @@ export type InputBinding = InputSource & {
 	readonly argument: string;
 	readonly kind: "table" | "scalar";
 };
-
-export interface Operation {
-	readonly component?: ComponentInfo;
-	/** Stable identifier unique across the adapter's operation and producer pairs. */
-	readonly id: string;
-	readonly label: string;
-	readonly name: string;
-	readonly producer?: string;
-	/** Adapter defaults used to append a declaration in Code. */
-	readonly defaults?: readonly string[];
-	readonly arguments: import("./discovery").ComponentDescriptor["arguments"];
-	validate(name: string, values: readonly string[]): string | undefined;
-	/** Append one declaration, validating names and arguments in the adapter. */
-	append(name: string, values: readonly string[]): string;
-}
 
 export interface WorkflowSnapshot {
 	readonly steps: readonly Step[];

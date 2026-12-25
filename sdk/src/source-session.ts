@@ -103,7 +103,6 @@ export function sourceSession(engine: WorkflowSession): SessionCore {
 		const next = engine.read();
 		// An earlier engine subscriber can act again, which announces the newest state first.
 		if (next === seen) return;
-		const card = seen.pendingStepId !== undefined;
 		seen = next;
 		const applied = next.status === "applied";
 		// Newer text has superseded this Code, so its outcome must not show.
@@ -120,10 +119,7 @@ export function sourceSession(engine: WorkflowSession): SessionCore {
 		const replaced = applied && next.snapshot !== confirmed.document;
 		if (replaced || next.logs !== hiddenLogs) logs = next.logs;
 		const evaluated = next.status === "draft";
-		// The engine applies an evaluated card edit itself unless names need confirming.
-		const applying =
-			next.revision === submitting || (card && !engine.ambiguousRenames.length);
-		waiting = evaluated && !applying;
+		waiting = evaluated && next.revision !== submitting;
 		if (applied) {
 			confirmed = confirm();
 			if (typed)

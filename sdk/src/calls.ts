@@ -1,10 +1,22 @@
 import { feedPort, missingArguments } from "./arguments";
-import type { GraphSnapshot, Operation, PortRef } from "./index";
+import type {
+	ComponentDescriptor,
+	ComponentInfo,
+	GraphSnapshot,
+	PortRef,
+} from "./index";
 import { notifySubscribers } from "./subscribers";
-export type CallChoice = Omit<Operation, "append" | "validate" | "producer"> & {
-	/** The output that the call is added to. */
-	readonly producer?: PortRef;
-};
+/** The component that a call was made from. Its `producer` is the output that the call is
+ * added to. */
+export interface CallChoice
+	extends Pick<
+		ComponentDescriptor,
+		"label" | "name" | "arguments" | "producer"
+	> {
+	readonly id: string;
+	readonly component?: ComponentInfo;
+	readonly defaults?: readonly string[];
+}
 export type CallDraft = {
 	attachment?: import("./edits").ArgumentFile;
 	id: string;
