@@ -1764,12 +1764,12 @@ since merged:
 
 Still open, and related:
 
-| Issue                                                           | Relation                                                                                                                                                                                                        |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| #81                                                             | What the Enso backend needs. This spec is its group 6, apart from packaging, and the tested refusals of group 7. The commands of its group 1 need no change to v1, which already has them.                      |
-| #108                                                            | v1 brings the newer state with a conflict. A lost reply still needs a reopen.                                                                                                                                   |
-| #77                                                             | Newer engine builds do not open. Runs on real Enso need an older one until then.                                                                                                                                |
-| [#99](https://github.com/jdunkerley/analytics-studio/issues/99) | A focus fault in the shared argument fields, being fixed separately. It does not touch the protocol, but typed values slice 2 waits for it. If the SDK is typed first, slice 7 here therefore waits for it too. |
+| Issue                                                           | Relation                                                                                                                                                                                   |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| #81                                                             | What the Enso backend needs. This spec is its group 6, apart from packaging, and the tested refusals of group 7. The commands of its group 1 need no change to v1, which already has them. |
+| #108                                                            | v1 brings the newer state with a conflict. A lost reply still needs a reopen.                                                                                                              |
+| #77                                                             | Newer engine builds do not open. Runs on real Enso need an older one until then.                                                                                                           |
+| [#99](https://github.com/jdunkerley/analytics-studio/issues/99) | A focus fault in the shared argument fields. Fixed on 25 December in #115, so where this spec says that work waits for the fix of #99, that wait is over.                                  |
 
 ### What the merged session work changes here
 
