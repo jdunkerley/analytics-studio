@@ -131,7 +131,7 @@ it.each([
 			}).textContent;
 			expect(advice).toContain(source ? "reconnect Stations" : "Could not");
 			expect(/start a new/.test(advice ?? "")).toBe(creates);
-			expect(advice).toMatch(/.$/);
+			expect(advice).toMatch(/\.$/);
 			unmount();
 		}
 	},
