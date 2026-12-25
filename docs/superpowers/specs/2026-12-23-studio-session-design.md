@@ -2,7 +2,9 @@
 
 Status: approved by the owner on 24 December 2026. See
 [Approved decisions](#approved-decisions). Tracked in epic #82, with one
-sub-issue per slice. "Today" describes `main` at 3f4ee32, where this work
+sub-issue per slice. All twelve slices are built. See the
+[evidence](#evidence-at-the-end-of-the-epic) and
+[what remains](#what-remains-after-the-epic). "Today" describes `main` at 3f4ee32, where this work
 started.
 
 ## Goal
@@ -2022,6 +2024,83 @@ the body move to `nothingFocused` here, unless an earlier slice touches them.
 - [ ] The known-difference list is empty. Only capability skips remain.
 - [ ] SDK and main READMEs describe the interface and how to add a backend.
 
+The search before the removal found no call of any of these outside tests. In the app only the two
+Bike engines, the real one and the test fixture, still supplied the four hooks.
+
+Decisions made in this slice:
+
+- **Two names stay, because they mean something current.** `StepEdit` in `step-edit.tsx` is the
+  field that edits a name or an expression in place, on every project. `Operation` in
+  `sdk/src/structured-document.ts` is the kind of a Structured node. The package does not export it.
+- **Bike keeps its planning, with types of its own.** `patchBikeSource` takes a `BikeStepEdit` and
+  `planBikeConnection` a producer and an input. `editableExpression` left `Step` as well, because
+  only the old card edit read it.
+- **A test reads the source of `src/features`** (`src/features/session-shape.test.ts`). It parses every
+  file that is not a test, and fails on a property test, on an import of an engine or of an adapter, and
+  on an identifier or a text that names a backend. Rejected: the search from the acceptance list alone,
+  because it knows seven property names and only one way of writing the test. Also rejected: a lint
+  rule, because Biome's restricted imports cannot see property tests. The test found one leftover, the name
+  of a CSS class.
+- **The list of known differences stays, empty.** A new backend may need it for a while. No interaction
+  uses it now.
+- **The dialogs name unfinished work in the words of the question about leaving.** `LeaveGuard.work`
+  carries them, so there is one wording. If a card and Code are both unfinished, both are named.
+- **The end of a change is said in the same element that said that it runs.** A screen reader hears a
+  region change only if the region was there before. The sentence is visible too, above the choices that
+  appear.
+- **The example in the SDK README is a backend that the tests run** (`src/test/number-session.ts`). It passes
+  the contract suite and is used on the real canvas, so the walk-through cannot go out of date without a
+  test failing.
+
+What the user sees, beyond the table of [visible differences](#visible-differences):
+
+- **Download stored workflow** saves as `workflow-stored.json`, or `workflow-stored.graph.json` on
+  Structured. Before, it had the name of an exported project.
+- If a saved project was found later, the **Export project** dialog says "An export does not change it. To
+  replace it, open the exported file." Before, it said that replacing the project here overwrites it.
+- With an unfinished Code draft, the dialogs say "Finish or discard unsaved changes in Code first." Before,
+  they spoke of a card edit.
+- Once a change that a dialog waited for has finished, the dialog says "The change has finished. You can go
+  on."
+
+Limits:
+
+- **The reason on a disabled + is out of reach for a sighted user of the keyboard.** It is a tooltip and a
+  text for screen readers, and a disabled button does not take the focus. This is a known limit of the
+  epic. A solution has to cover every disabled control, not only these.
+- The menu entries that open the project dialogs are disabled while a change runs or Code is a draft. A
+  dialog can therefore only speak of them if the change or the draft begins after the dialog has opened.
+  Studio's own controls lead there rarely, if ever. Unit tests and the screenshots start it by script.
+- No shared control reads `capabilities.configure`. A card has fields if its node has `parameters`.
+- `graph`, `planGraphEdit`, `components` and `capabilities` are still optional in the type of
+  `EvaluationAdapter`. `sourceSession` throws without them.
+
+Existing tests that changed:
+
+- `sdk/src/session.test.ts` makes its card edits through `commitGraphEdit`. Eleven cases that only exercised
+  `append`, `connect`, `change` with a stream edit, or the flags are gone, and one about a subscriber that
+  undoes an edit at once has moved to `commitGraphEdit`. `edits.test.ts` and the contract suite cover edits that
+  are superseded, refused, stale or repeated.
+- `bike-source-drafts.test.ts` loses two cases of an old card edit that turned into a Code draft. A graph edit that
+  reuses names is refused instead, which `edits.test.ts` checks. A third case now uses `commitGraphEdit`.
+- `bike-graph.test.ts`, `bike-edits.test.ts` and `bike-operations.test.ts` no longer supply or call the old hooks.
+  `bike-edits.test.ts` also checks a component that is not offered.
+- The tests with a leave guard use the real one, from `createLeaving`.
+- The frame test in `e2e/structured.spec.ts` looks at every status and not only at the first. With a hidden
+  status put before the others, the old check no longer saw a project open, and the new one does.
+
+Real engine, 25 December 2026, 2026.1.1-dev on Windows, on the final code of this slice. The
+session suite and `e2e/enso.spec.ts` had the editing switch that the owner authorised, except for
+the restricted preview, which needs it unset.
+
+| Command                                                   | Result               |
+| --------------------------------------------------------- | -------------------- |
+| `pnpm exec playwright test e2e/session.spec.ts -g "Enso"` | 15 passed, 3 skipped |
+| `pnpm exec playwright test e2e/enso.spec.ts`              | 6 passed, 1 skipped  |
+| The skipped test, with `STUDIO_ENSO_EDIT` unset           | 1 passed             |
+| `pnpm exec vitest run src/enso-engine.test.ts`            | 1 passed             |
+| `pnpm test:server`                                        | 319 passed, no skips |
+
 Slices 1 to 3 add SDK and adapter code only. From slice 4 the work changes
 the shared UI. It was held back for the Enso component picker and graph-only
 workflow changes tracked in #70. Those have landed on `main`, so slice 4 can
@@ -2045,6 +2124,138 @@ On merged `main`, from the normal Studio entry point:
 5. Existing Bike, Structured and Enso browser scenarios pass.
 6. PRs that change the UI include screenshots of each affected project, in
    both themes and at a narrow width.
+
+## Evidence at the end of the epic
+
+Checked on the branch of slice 12, which holds all twelve slices. The acceptance list asks for merged
+`main`, so the checks have to be repeated there once slices 8 to 12 have landed.
+
+"Contract" is `sdk/src/session-contract.ts`, run by `structured-session.test.ts`, `read-only-session.test.ts`,
+`create-studio-session.test.ts`, `src/bike-source-session.test.ts`, `src/enso-session.test.ts` and
+`src/number-session.test.tsx`. "Interaction" with a number is that one in `e2e/session.spec.ts`. Test files without a
+folder are in `src/features/workflow`.
+
+### Epic #82
+
+| Criterion                                                                                              | Where it is met                                            | Proof                                                                                                       |
+| ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| The interaction suite passes for Bike, Structured and the Enso double in CI, and for real Enso locally | `e2e/session.spec.ts`                                      | `pnpm e2e`, and the engine run in [slice 12](#12-remove-the-legacy-surface)                                 |
+| The search for property tests prints nothing                                                           | `src/features`                                             | The command itself, and `src/features/session-shape.test.ts`, which covers more                             |
+| No shared component imports `WorkflowSession`, `StructuredGraph` or an Enso module                     | `src/features`                                             | `session-shape.test.ts`                                                                                     |
+| A new in-memory backend with only `SessionCore` renders and edits with no change to shared code        | `src/test/number-session.ts`, `sdk/src/lenient-backend.ts` | `src/number-session.test.tsx`, `results.test.tsx` ("edits a backend that supplies only the session core")   |
+| Existing browser scenarios pass                                                                        | `e2e`                                                      | `pnpm e2e`, and `e2e/enso.spec.ts` on the engine                                                            |
+| Screenshots of each affected project, in both themes and narrow                                        | The pull requests                                          | Slices that change the UI have them in the description of their PR. For slice 12 they are added with its PR |
+
+### Slices #83 to #94
+
+| Issue | Criterion                                                                                                | Proof                                                                                                                                                                          |
+| ----- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| #83   | The suite passes for Structured, and its read rules for read-only                                        | Contract in `structured-session.test.ts` and `read-only-session.test.ts`                                                                                                       |
+| #83   | A Structured commit publishes once, before `commit` returns                                              | `structured-session.test.ts`, "publishes a commit before returning, so a local edit never shows as pending"                                                                    |
+| #83   | No file under `src/` changes behaviour                                                                   | The diff of #71                                                                                                                                                                |
+| #84   | The suite passes for Bike, with late replies and failed edits                                            | Contract in `src/bike-source-session.test.ts`                                                                                                                                  |
+| #84   | A failed edit reports the restored revision, and a discard or later edit gives `conflict`                | `src/bike-source-session.test.ts`, "reports the restored revision after a failed evaluation, with its log" and "conflicts instead of restoring when the engine sees a later …" |
+| #84   | Ambiguous renames return `confirm` and commit only when confirmed                                        | `src/bike-source-drafts.test.ts`, "asks before reusing names and commits only once confirmed"                                                                                  |
+| #85   | The suite passes over the stubbed transport                                                              | Contract in `src/enso-session.test.ts`                                                                                                                                         |
+| #85   | Every test in `projects.test.ts` still passes                                                            | `pnpm test`. Slice 9 removed one assertion with the code that it compared                                                                                                      |
+| #85   | Requests are the same as before                                                                          | `src/enso-session.test.ts`, "sends exactly the requests that the client sends without the adapter"                                                                             |
+| #85   | Declined consent and oversized edits send nothing and never pend                                         | `src/enso-session.test.ts`, "sends nothing and never waits when consent is declined" and "… when an edit is too large"                                                         |
+| #86   | All three projects run in CI through the File menu                                                       | `playwright.config.ts` and interactions 1 to 18                                                                                                                                |
+| #86   | Each failing interaction is a known difference                                                           | The list in `e2e/session.spec.ts`, now empty. `e2e/session-suite.spec.ts` tests how it works                                                                                   |
+| #86   | The ordinary build has no Enso entry                                                                     | `e2e/enso-client.spec.ts`, "the ordinary build has no Enso entry"                                                                                                              |
+| #86   | The added CI time is recorded                                                                            | [Slice 4](#4-interaction-suite-on-todays-ui)                                                                                                                                   |
+| #87   | Refresh, retry, resume and undo order are tested without React                                           | `sdk/src/incomplete-calls.test.ts` and `sdk/src/create-studio-session.test.ts`                                                                                                 |
+| #87   | `local` and `immediate` are gone from `calls.ts`                                                         | `git grep -nwE 'local\|immediate' -- src/features/workflow/calls.ts` prints nothing                                                                                            |
+| #87   | Card and argument tests pass with their assertions unchanged                                             | `arguments.test.tsx`, `card-controls.test.tsx` and `remote-card.test.tsx`, with the changes that slices 6 to 10 list                                                           |
+| #88   | Rename, expression, undo, redo and delete use one path                                                   | `step-edit.tsx` and `workflow-canvas.tsx` call only the session. Interactions 9 to 11                                                                                          |
+| #88   | `step-edit.tsx` has no property tests                                                                    | `session-shape.test.ts`                                                                                                                                                        |
+| #88   | Row 6: results are stale while an edit runs                                                              | Interactions 4 and 10. Structured never shows a running edit                                                                                                                   |
+| #88   | Row 11: names and expressions commit on Enter and on blur                                                | Interaction 9 and `step-edit.test.tsx`                                                                                                                                         |
+| #89   | `add-step.tsx` and `outputs.tsx` have no property tests                                                  | `session-shape.test.ts`                                                                                                                                                        |
+| #89   | One query serves a whole drag, and an early drop still completes                                         | `pickers.test.tsx`, "asks once per drag, and marks the inputs when the answer arrives" and "completes an early drop with the query that is on its way". Interaction 7          |
+| #89   | Bike's canvas picker still lists "Filter · from stations"                                                | `pickers.test.tsx`, "lists what extends a card in Bike's canvas picker, and adds it to that card"                                                                              |
+| #89   | Rows 1 and 5                                                                                             | Interactions 1, 2 and 7                                                                                                                                                        |
+| #90   | Bike and Structured offer insert and bypass from the same component                                      | `card-menu.tsx`, `menus.test.tsx` on both. Interaction 12                                                                                                                      |
+| #90   | Structured's move, swap and connect-from remain, with reasons                                            | `menus.test.tsx`, "moves a filter from the card menu, …", "connects an input from its menu, …" and "swaps two inputs from the menu of one"                                     |
+| #90   | Rows 2, 3 and 4, and no `Reconnect` form                                                                 | Interaction 12, `e2e/branch.spec.ts` and `e2e/structured.spec.ts`. `git grep Reconnect -- src/features/workflow/graph.tsx` prints nothing                                      |
+| #90   | A call goes to the output that it was discovered for                                                     | `sdk/src/incomplete-calls.test.ts`, "adds a call to the output it was discovered for, on a node with several"                                                                  |
+| #90   | Every **+** is disabled with the reason while a field is open, and the source picker starts in search    | `pickers.test.tsx`, "disables every + with the reason …" and "starts to add a source in search, …"                                                                             |
+| #91   | `SourceEditor` has one path for drafts, Escape and completions                                           | `use-code.ts` and `source-editor.tsx`, `code.test.tsx` on Bike and Enso. Interaction 13                                                                                        |
+| #91   | Cards and Inspector use the same results lookup                                                          | `cards.ts`, `results.test.tsx`. Interaction 14                                                                                                                                 |
+| #91   | Mixed line endings, local undo and cursor tests pass                                                     | `alternate.test.tsx`, "retains CRLF during edits …", and `source-editor.test.tsx`, "retains local undo and the cursor after automatic confirmation"                            |
+| #91   | Rows 7, 8 and 10                                                                                         | `code.test.tsx`. Interaction 13                                                                                                                                                |
+| #91   | The confirming call names the mapping that it approves                                                   | `src/bike-source-drafts.test.ts`, "asks again when the approved mapping is not the one that the draft has now"                                                                 |
+| #92   | Structured runs through `Workflow` with an Inspector (row 9)                                             | Interaction 14, `workspace.tsx`                                                                                                                                                |
+| #92   | Shell and workspace do not branch on an example's identity                                               | `session-shape.test.ts`, and `workspace.test.tsx`, "says what an entry is without knowing which one it is"                                                                     |
+| #92   | `ProjectBar` takes a session and reads `SessionFiles`                                                    | `project-bar.tsx`, `project-files.test.tsx`                                                                                                                                    |
+| #92   | Undo history stays on Bike and Structured, Enso closes, and read-only Edit shows no other project's Undo | Interaction 16 and `workspace.test.tsx`                                                                                                                                        |
+| #92   | Leaving asks once on every project, and agreeing discards                                                | Interaction 15 and `leaving.test.tsx`                                                                                                                                          |
+| #93   | Automatic saving, protection from other tabs, confirmed recovery and the size limit                      | `project-files.test.tsx` on both projects. Interaction 17                                                                                                                      |
+| #93   | Saved projects and exports from before open                                                              | `src/saved-projects.test.ts`, and `e2e/project.spec.ts`, "opens what an earlier Studio saved in the browser and exported"                                                      |
+| #93   | `structured-project.tsx` is deleted                                                                      | `git ls-files src/features/workflow/structured-project.tsx` prints nothing                                                                                                     |
+| #94   | The legacy types, `insert` and `replacements` are gone from the SDK and features                         | `pnpm typecheck`. Two names stay for other things, as [slice 12](#12-remove-the-legacy-surface) explains                                                                       |
+| #94   | `EvaluationAdapter` has no `patch`, `planConnection`, `operations` or `reconnect`                        | `sdk/src/session.ts`, `pnpm typecheck`                                                                                                                                         |
+| #94   | A test fails if session property tests return                                                            | `session-shape.test.ts`, seen to fail with one put back in `outputs.tsx`                                                                                                       |
+| #94   | No known difference, and only capability skips                                                           | `e2e/session.spec.ts`. The suite tries each skip and fails once it is possible                                                                                                 |
+| #94   | The READMEs describe the interface and how to add a backend                                              | `sdk/README.md`, `README.md`, and the example that `src/number-session.test.tsx` runs                                                                                          |
+
+The skips that remain:
+
+| Interaction                          | Skipped on       | Because                                                     |
+| ------------------------------------ | ---------------- | ----------------------------------------------------------- |
+| 3. Start a call with a missing input | Bike, Structured | No component starts with a required input missing           |
+| 6. Optional argument                 | Bike             | No component has one                                        |
+| 11. Delete a card                    | Enso             | No `delete` capability (#81)                                |
+| 12. Insert and bypass                | Enso             | No `insert` or `bypass` capability (#81)                    |
+| 13. Break Code                       | Structured       | `code` is `none`                                            |
+| 17. Save, export and open a file     | Enso             | No `files`                                                  |
+| 18. Leave while a change runs        | Structured       | Every edit applies at once, so `pending` is never published |
+
+## What remains after the epic
+
+Carried by #81, which lists what the Enso backend needs:
+
+- Enso cannot delete, insert, bypass or move a card, or set an input to a value without a call. It takes one
+  command in an edit.
+- An Enso project is temporary. It cannot be saved, exported or opened from a file.
+- A step that fails rejects the whole edit on Enso. Diagnostics are only proven with a backend in a test.
+- The Enso test double copies parts of the server by hand, and can drift from it.
+
+Carried by #99:
+
+- Tab from a changed argument to the next field can lose the focus while the edit runs.
+
+Without an issue. Each needs a new one, or a decision to leave it:
+
+- The reason on a disabled **+** cannot be reached by a sighted user of the keyboard.
+- If the server of Enso has moved on, or its answer was lost, only reopening the project helps. The page cannot
+  fetch the newer version.
+- If the DuckDB worker crashes during an edit on Bike, the edit never ends, and only a reload helps.
+- The question about reused names is a dialog of the browser.
+- "Live editing paused" also shows while Code is closed, with no control beside it.
+- A message about storage names another tab even if something else changed it.
+- The message about a refused switch can stay for up to 8 seconds after the change has finished.
+- Three behaviours have only been checked in Chromium on the desktop: a window switch that leaves a field
+  open, the focus after a refusal when a menu heading is clicked (Safari), and composed text (Chrome on Android).
+- The interaction suite does not check an edit whose menu was closed while it ran, or a window switch. Unit
+  tests do. The menu of an input can only be reached on Structured, so `sources` is checked by contract and unit
+  tests on the other projects.
+- On Bike, a subscriber that edits during a notification makes later subscribers hear the newest state twice. On Enso,
+  a connection that is lost while Code runs is announced twice. Nothing on screen shows either.
+- `capabilities.configure` is declared and never read, and the hooks that `sourceSession` needs are optional in the
+  type of `EvaluationAdapter`.
+
+By design, and not to be followed up: Bike cannot move its filter, and Structured has no expressions, Code or results.
+
+Questions that still wait for the owner:
+
+- Does an inserted step take the focus?
+- Should the focus go to **Add source** after a bypass on Bike?
+- Does every project start with Code closed (row 14)?
+- May agreeing to leave drop calls that Redo could still return?
+- May the empty project in place of an unreadable Structured graph be used without being saved?
+- Should Bike hold back **Open Project** and **New Project** while a value is refused?
+- Do warnings about saving stay above the canvas?
 
 ## Risks
 
