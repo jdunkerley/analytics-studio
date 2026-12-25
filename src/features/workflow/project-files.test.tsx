@@ -209,11 +209,11 @@ describe.each(cases)("%s files", (_, project) => {
 		expect(dialog().getByRole("status").textContent).toBe("Opening…");
 		expect(picker.closest("fieldset")?.disabled).toBe(true);
 		await press("Cancel");
-		await act(async () => loaded());
-		await settle();
-		expect(screen.queryByRole("button", { name: "Open workflow" })).toBeNull();
 		await press("Open Project");
 		expect(dialog().queryByRole("status")).toBeNull();
+		// The file arrives in a dialog that did not ask for it.
+		await act(async () => loaded());
+		await settle();
 		expect(screen.queryByRole("button", { name: "Open workflow" })).toBeNull();
 		expect(card("limit")).toBeTruthy();
 	});
