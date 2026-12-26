@@ -5,10 +5,11 @@ Merging this document does not approve it. It went through three rounds of desig
 December it was brought up to date with `main` at e9a9ea9, where the session interface (epic
 [#82](https://github.com/jdunkerley/analytics-studio/issues/82)) and the Enso component picker stack
 ([#70](https://github.com/jdunkerley/analytics-studio/issues/70)) are complete. Council reviewed that update on 25
-December 2026. The decisions themselves are unchanged since the design reviews of 24 December, and none is approved.
+December 2026. Decisions 1 to 24 are unchanged since the design reviews of 24 December. Decision 25 was added on 26
+December 2026 at the owner's request and has had no design review. None is approved.
 
-**What the owner is asked to decide:** the 24 points under [Decisions needed](#decisions-needed). Points 1 to
-12 need active thought, and 13 to 24 are defaults. One question is shared with the
+**What the owner is asked to decide:** the 25 points under [Decisions needed](#decisions-needed). Points 1 to
+12 and 25 need active thought, and 13 to 24 are defaults. One question is shared with the
 [typed values spec](2026-12-24-typed-values-design.md) and has to be settled before this spec is approved. See
 [Typing the SDK before the client](#typing-the-sdk-before-the-client).
 
@@ -85,7 +86,8 @@ recovery of saved source, verified rollback, and strict loopback and origin chec
 - Requests for visualisation data.
 - Listing, opening or saving projects, and browsing files.
 - New Enso commands. It still lacks delete, insert, bypass and move (#81).
-- Moving Bike or Structured out of the browser.
+- Moving Bike or Structured out of the browser. [Decision 25](#added-in-the-owners-review) asks whether they should
+  use v1 from inside the browser.
 - Remote or multi-user engines. Everything stays on loopback.
 
 [Room for later work](#room-for-later-work) shows how each fits.
@@ -1499,6 +1501,10 @@ Bike and Structured should pass the session contract and not the engine rules, b
 have no wire of their own. Serving them in tests gives two quite different engines without
 inventing a third.
 
+This means the running app has two kinds of backend: those that implement `SessionCore` themselves, and those behind
+`remoteSession`. The canvas cannot tell them apart, but v1's rules are exercised by Bike and Structured only in tests.
+[Decision 25](#added-in-the-owners-review) asks whether to keep that.
+
 ## Conformance
 
 ### Three layers
@@ -2240,3 +2246,23 @@ Three of these are the most costly to reverse and are marked **costly**.
 23. The reference engine appears in the File menu, but only in browser tests.
 24. This is a new epic with one sub-issue per slice, linked to #70, with the closed #36 and #50 as background.
     _Note, 25 December:_ #70 is closed too. #81 is the open issue that this work serves.
+
+### Added in the owner's review
+
+Added on 26 December 2026 and numbered last so that no earlier point is renumbered. It needs active thought.
+
+25. **Should Bike and Structured use v1 as well**, so that every editable backend reaches the canvas through
+    `remoteSession`? As drafted they stay in the browser and implement `SessionCore` themselves, and only tests serve
+    them over v1. See [How each backend relates](#how-each-backend-relates).
+    - **As drafted.** Nothing moves. The cost is two kinds of backend in the app, and rules of v1 that the two built-in
+      projects never exercise outside tests.
+    - **Over v1, inside the browser.** `remoteSession` already takes its `fetch` from the app, so the app can hand it one
+      that passes each request to an engine in the page or in a worker. Bike and Structured become v1 engines, and the
+      app has one session implementation for every editable backend. The costs: every state and result is copied as
+      JSON where it is shared in memory today; what Bike uses and v1 does not carry (`WorkflowSnapshot`, `Step`,
+      `editableValue`) must enter v1 or be dropped; Bike is treated as unable to abandon Code, as every engine over v1
+      is; and the host's work (sessions, one write at a time, limits) needs an equivalent in the page.
+
+    Recommended: keep them in process for this epic, and settle the question before [the freeze](#freezing-v1), because
+    whatever Bike needs from v1 is cheap to add before it and costly after. If the answer is yes, the move is one more
+    slice after the Python engine and before slice 16, and the slices before it are unchanged.
