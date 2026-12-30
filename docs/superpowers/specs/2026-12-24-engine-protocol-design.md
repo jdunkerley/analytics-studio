@@ -195,7 +195,9 @@ interface Channel {
 		/** Called once. `ended`: the other side left on purpose. `dropped`: anything else. */
 		closed(how: "ended" | "dropped"): void;
 	}): void;
-	close(): void;
+	/** `ended`: this side has finished. `abandoned`: it gives up on this line, and means to
+	 * come back on another. The other side hears `ended` for the first, and `dropped` for the second. */
+	close(how: "ended" | "abandoned"): void;
 }
 ```
 
@@ -204,8 +206,16 @@ interface Channel {
 - **Messages are text on every channel**, although a message port could carry objects. One form means one parser, one size
   limit and one set of tests. What that costs Bike is measured early, in [slice 4](#4-the-v1-host), before anything is
   built on the channel. If text costs too much, a message port carries objects after all, and this section changes then.
+- **Giving up on a channel is not leaving.** A client whose connection has gone silent, or carries something unreadable,
+  closes it with `abandoned`. The host hears `dropped` and keeps the session. If it could only close, the host would take it
+  for a page that had left, and end the session.
+- **After `close`, this side hears nothing more**: no message and no `closed`. It does not wait for the other side, which may
+  no longer answer. What it sent before can still arrive there. A browser says so of its WebSocket: `close()` does not
+  discard messages that were sent earlier. The host therefore needs a rule for a message that
+  [comes too late](#one-channel-owns-a-session).
 - A message port does not report every way in which its other end can die. `alive`, one of the
-  [notifications](#notifications), covers that.
+  [notifications](#notifications), covers that. A port also has no reason for closing. Its adapter sends one first, as a small
+  object. Messages of the protocol are text or bytes, so the two cannot be confused.
 - The host's core has no server dependency, because its session rules must also run in the page. A test imports it with
   no Node module available.
 
@@ -381,34 +391,34 @@ JSON-RPC error. See [Errors](#errors).
 
 ### Methods
 
-| Method         | Request                                            | Success reply           | Answered by | Notes                                                                              |
-| -------------- | -------------------------------------------------- | ----------------------- | ----------- | ---------------------------------------------------------------------------------- |
-| `hello`        | `{ client, session, projectKey }`                  | `Hello`                 | engine      | The first message. Starts nothing and claims nothing. Outside versioning.          |
-| `open`         | `{ accepts, project?, runSaved? }`                 | `Opened`                | engine      | Claims a session.                                                                  |
-| `state`        | `{ version? }`                                     | `{ state? }`            | engine      | Omits `state` if `version` is current. Does not extend the idle time.              |
-| `discover`     | `{ graphId, revision, context, search? }`          | `WireDiscovery`         | engine      | `search` needs the feature `search`.                                               |
-| `preview`      | `{ graphId, baseRevision, commands }`              | `EditPreview`           | engine      | Plans and never evaluates.                                                         |
-| `commit`       | `{ graphId, baseRevision, commands }`              | `EditReply`             | engine      | Waits for evaluation.                                                              |
-| `source`       | `{ graphId, baseRevision, text, confirmRenames? }` | `SourceReply`           | engine      | Replaces the whole text, and v0's `setSource` command.                             |
-| `undo`, `redo` | `{ graphId, baseRevision }`                        | `EditReply`             | engine      |                                                                                    |
-| `saved-source` | `{ project? }`                                     | `{ text? }`             | engine      | Feature `saved-source`, from `hello` alone. Needs no session. Never runs anything. |
-| `close`        | none                                               | `{}`                    | engine      | Repeatable.                                                                        |
-| `resume`       | none                                               | `{}`                    | host only   | Attaches a new connection to a session whose connection dropped. Never opens one.  |
-| `outcome`      | `{ request }`                                      | The reply the write had | host only   | For a write whose reply was lost. `request` is its `id`. Waits while it runs.      |
+| Method         | Request                                            | Success reply           | Answered by | Notes                                                                                                         |
+| -------------- | -------------------------------------------------- | ----------------------- | ----------- | ------------------------------------------------------------------------------------------------------------- |
+| `hello`        | `{ client, session, projectKey }`                  | `Hello`                 | engine      | The first message. Starts nothing and claims nothing. Outside versioning.                                     |
+| `open`         | `{ accepts, project?, runSaved? }`                 | `Opened`                | engine      | Claims a session.                                                                                             |
+| `state`        | `{ version? }`                                     | `{ state? }`            | engine      | Omits `state` if `version` is current. Does not extend the idle time.                                         |
+| `discover`     | `{ graphId, revision, context, search? }`          | `WireDiscovery`         | engine      | `search` needs the feature `search`.                                                                          |
+| `preview`      | `{ graphId, baseRevision, commands }`              | `EditPreview`           | engine      | Plans and never evaluates.                                                                                    |
+| `commit`       | `{ graphId, baseRevision, commands }`              | `EditReply`             | engine      | Waits for evaluation.                                                                                         |
+| `source`       | `{ graphId, baseRevision, text, confirmRenames? }` | `SourceReply`           | engine      | Replaces the whole text, and v0's `setSource` command.                                                        |
+| `undo`, `redo` | `{ graphId, baseRevision }`                        | `EditReply`             | engine      |                                                                                                               |
+| `saved-source` | `{ project? }`                                     | `{ text? }`             | engine      | Feature `saved-source`, from `hello` alone. Needs no session. Never runs anything.                            |
+| `close`        | none                                               | `{}`                    | engine      | Repeatable.                                                                                                   |
+| `resume`       | none                                               | `{}`                    | host only   | Makes this connection the [only one](#one-channel-owns-a-session) of a session that is open. Never opens one. |
+| `outcome`      | `{ request }`                                      | The reply the write had | host only   | For a write whose reply was lost. `request` is its `id`. Waits while it runs.                                 |
 
-`state` replaces v0's `read` and `status`, and nothing polls it. The client asks it once after a `resume`. The conformance
-suite uses it to read what an engine holds. An engine never receives `resume` or `outcome`. The other names carry over
-from v0.
+`state` replaces v0's `read` and `status`, and nothing polls it. The client asks it once after a `resume`, and after the
+`outcome` if it needs one. The conformance suite uses it to read what an engine holds. An engine never receives `resume` or
+`outcome`. The other names carry over from v0.
 
 ### Notifications
 
 The first build pushes two things. Both come from the engine, and the host relays them.
 
-| Notification | `params`                            | Sent                                                                                                                                                                                                    |
-| ------------ | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `state`      | `{ state }`, a whole `ProjectState` | Whenever anything a client can read has changed, unless the reply to a request carries that change.                                                                                                     |
-| `gone`       | `{ reason, message }`               | The session has ended and nobody asked for it. The host sends it when the engine's connection drops. An engine sends it first if it ends the session itself. It is the last message about that session. |
-| `alive`      | none                                | By the host to the page only, every five seconds. See [Keeping a connection alive](#keeping-a-connection-alive). It says nothing about the project.                                                     |
+| Notification | `params`                            | Sent                                                                                                                                                                                                                                                                                                          |
+| ------------ | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state`      | `{ state }`, a whole `ProjectState` | Whenever anything a client can read has changed, unless the reply to a request carries that change.                                                                                                                                                                                                           |
+| `gone`       | `{ reason, message }`               | The session has ended and nobody asked for it. The host sends it when the engine's connection drops. An engine sends it first if it ends the session itself. The host also sends it to a page that has [lost its session to another](#one-channel-owns-a-session). It is the last message about that session. |
+| `alive`      | none                                | By the host to the page only, every five seconds. See [Keeping a connection alive](#keeping-a-connection-alive). It says nothing about the project.                                                                                                                                                           |
 
 `reason` is `stopped`, `taken`, `idle` or `failed`, and may grow. An unknown one is treated as `failed`. The client shows
 `message` and acts on none of them differently.
@@ -459,7 +469,7 @@ hangs, and a connection that is gone without a word.
   pattern for Python.
 - **A page can neither send nor see ping frames.** The browser's WebSocket API does not expose them. The host therefore
   sends the page an `alive` notification as often. The page checks every five seconds whether anything has come. After
-  three checks in a row with nothing, 15 seconds, it treats its connection as dropped.
+  three checks in a row with nothing, 15 seconds, it abandons its connection and makes another.
 - **A laptop that slept is not mistaken for a lost connection.** Host and page count the ticks of a running timer, here and
   for the times [below](#when-a-connection-drops), and never compare two readings of a clock. The clock jumps during
   sleep, and the ticks do not. "30 seconds" therefore means 30 ticks of one second, which can take longer by the clock. That
@@ -478,27 +488,77 @@ hangs, and a connection that is gone without a word.
 1. The host keeps the session, its slot and its connection to the engine for 30 seconds. A write goes on. The host keeps
    its reply, and the newest state.
 2. The client tries to connect again at once, and then every second for 15 seconds. It says `hello` with the same
-   `session` and `projectKey`, and then `resume`.
-3. It asks for `state` once, with the version it holds. The answer is the newest state if that is newer. **It is told
-   nothing about the states in between**, because the newest one is whole.
-4. If a write was waiting for its reply, the client asks for the `outcome`:
+   `session` and `projectKey`, and then `resume`. It has one attempt at a time, and abandons it before it starts the next.
+3. If a write was waiting for its reply, the client asks for the `outcome` **first**:
 
-| What happened to the write | `outcome` answers                                     | The edit's result                   |
-| -------------------------- | ----------------------------------------------------- | ----------------------------------- |
-| It has finished            | The reply that was lost, whether a result or an error | What it would have been             |
-| It still runs              | The same, once it has finished                        | The same                            |
-| It never reached the host  | The error `not_received`, with the session `open`     | `rejected`, because nothing arrived |
+| What happened to the write             | `outcome` answers                                     | The edit's result                     |
+| -------------------------------------- | ----------------------------------------------------- | ------------------------------------- |
+| It has finished                        | The reply that was lost, whether a result or an error | What it would have been               |
+| It still runs                          | The same, once it has finished                        | The same                              |
+| The host never took it, and never will | The error `not_received`, with the session `open`     | `rejected`, because nothing was saved |
+| The host cannot say which              | The error `outcome_unknown`, and the session ends     | `unknown`                             |
 
+4. Once no write is waiting, it asks for `state` once, with the version it holds. The answer is the newest state if that is
+   newer. **It is told nothing about the states in between**, because the newest one is whole.
 5. If the session has ended, `resume` is answered with `session_closed` and the reason. If the client cannot connect
    within its 15 seconds, it stops trying. Either way the connection is `lost`, and a waiting write is `unknown`. What
    the user typed and did not submit [stays on screen](#unsaved-text-when-a-session-is-lost).
 
-A write is never sent again. A read that was waiting fails and can be asked again. A connection that drops during `open`
-cancels it, because no session exists in the page yet, and the user can press **Retry**.
+**Why the outcome comes before the state.** If the edit finished while the page was away, the newest state already holds it.
+Asked first, it would put the new graph on the canvas while the edit still shows as `pending`. If the outcome then could not
+be had, the new graph would stand beside `unknown`. The session contract allows neither: an edit is published once, with its
+result, and `unknown` keeps the last confirmed document. A state that is pushed in between is held back by [client rule
+2](#client-behaviour), as in any write. That rule could have held back the answer to `state` as well. Asking later is simpler,
+because nothing is fetched that cannot be used yet.
 
-**Leaving is not dropping.** A page that closes its project sends `close`. When a document goes away, the browser itself
-closes its WebSocket with code 1001, which a page's own code cannot send. The host then ends the session at once, as if
-it had received `close`. Without this, every reload would hold an engine's only slot for 30 seconds.
+A write is never sent again. A read that was waiting fails and can be asked again. A connection that drops during `open`
+cancels it, because no session exists in the page yet, and the user can press **Retry**. One that drops while an `outcome`
+is waiting starts again at step 1, and the client asks once more.
+
+#### One channel owns a session
+
+**What names a session** is three things together: the engine, the project key and the token. The host looks up all three, as
+v0 checks its token and its key. If one of them differs, there is no such session. The caller gets `session_closed`, and the
+session that has the other two notices nothing.
+
+**One channel owns it at any time.** The `open` that starts a session makes its channel the owner. Only a `resume` changes
+that. A `hello` does not, and an `open` that names an existing session from another connection is a `bad_request`.
+
+**The host takes a message** when its core receives it from the channel that owns the session. In the same step it notes the
+message's `id`, and for a write that this is the session's last write. It does so before it checks or forwards it.
+
+**A `resume` counts if the session is open and its `id` is higher than every one that the host has taken in that session.**
+Whether the old channel seems alive does not matter. In one step, with no other message taken in between, the host:
+
+1. detaches the old channel. Whatever it has received there and not taken is thrown away, and so is everything that arrives
+   there later. Replies that are waiting are no longer sent there.
+2. makes the new channel the owner, notes the `id` of the `resume`, stops the 30 seconds if they run, and answers.
+3. sends `gone` with the reason `taken` on the old channel, and closes it with `ended`.
+
+| Case                                                                                                             | What happens                                                                                                                                                                                                                                                                            |
+| ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The old channel still looks alive when the `resume` arrives                                                      | It is replaced, as above. This is normal after a client has abandoned a silent connection, whose end can reach the host late or never. The client hears nothing of the `gone`.                                                                                                          |
+| Two pages hold the same token, and both resume                                                                   | The later `resume` with a higher `id` wins. The other page gets `gone`, shows its project as `lost` with that message, and does not try again, so the two cannot take the session from each other in turn. Studio makes a new token for each opening, so only a copied one can do this. |
+| A `resume` comes with an `id` that is not higher, such as an earlier attempt of the same client that was held up | `session_closed`. The owner stays.                                                                                                                                                                                                                                                      |
+| The old channel ends after the new one has taken over                                                            | Nothing, whether it says `ended` or `dropped`. Only the end of the owner starts the 30 seconds or ends the session.                                                                                                                                                                     |
+
+**When the host can say that a write never arrived.** Both of these have to hold for the `request` of an `outcome`:
+
+- It is higher than the `id` of the last write that the host has taken in this session, or there was none. A write that was
+  taken would have become the last one.
+- It is lower than the `id` of the `resume` that made this channel the owner. It was then sent on a channel that is
+  detached now, so it cannot be taken later either.
+
+The host then answers `not_received`. That makes the edit `rejected`, which says for certain that nothing was saved. Without
+the detaching, a write that was still on its way could be saved after that answer. If `request` is the last write itself, the
+answer is its reply, even if the host refused it. In any other case the host has no proof. It answers `outcome_unknown` and
+ends the session, so the edit is `unknown`. A client that keeps to the rules never gets there, because it has one write at
+a time.
+
+**Leaving is not dropping.** A page that closes its project sends `close`, and closes its channel with `ended`. When a
+document goes away, the browser itself closes its WebSocket with code 1001, which a page's own code cannot send. The
+host then ends the session at once, as if it had received `close`. Without this, every reload would hold an engine's
+only slot for 30 seconds.
 
 **Between the host and an engine**, nothing survives. If that connection drops, the session is over: the host sends
 `gone`, and a write that was running is `unknown`. The engine for its part ends the session and frees its slot, whether
@@ -517,6 +577,7 @@ reading a log.
 | 1001               | Browser, host or engine | The page has gone, or the process is stopping.                                  | `ended` to a host or engine. `dropped` to a page, which may try again |
 | 1009               | Either                  | A message beyond the socket's limit.                                            | `dropped`                                                             |
 | 4000               | Host or engine          | The first message was not a valid `hello`, or did not come within five seconds. | `ended`                                                               |
+| 4001               | Page                    | It gives up on this connection and makes another.                               | `dropped`                                                             |
 | Any other, or none | –                       | Anything else. A browser reports 1006 when no code was received.                | `dropped`                                                             |
 
 A browser reports 1006 for every connection that could not be made, and deliberately hides why. An address that was
@@ -603,8 +664,8 @@ interface HelloV1 {
 **It identifies the connection.** v0 sends the session token and the project key as headers on every request. A browser
 cannot set a header on a WebSocket, so both travel in the first message, and everything after it on that connection
 belongs to them. A connection whose first message is anything else is closed, and so is one that stays silent for five
-seconds. The token opens nothing by itself. `resume` accepts only one that has a session, and a page never puts it in an
-address, where a log could keep it.
+seconds. The token opens nothing by itself. `resume` accepts it only for a session of the same engine and project key, and a
+page never puts it in an address, where a log could keep it.
 
 `hello` is how two sides that may not share a version find out. It therefore never
 changes incompatibly. Both sides ignore unknown fields in it, **including the
@@ -617,7 +678,7 @@ the project does not open and the message names both sides' versions. Nothing
 depends on the engine's identity.
 
 **The host reads it too.** It connects to the engine when the page says `hello`, and passes the message on. It keeps
-that connection for the session. A `hello` with the token of a session that the host already has, as after a drop, is
+that connection for the session. A `hello` that names a session which the host already has, as after a drop, is
 answered from its last copy and makes no new connection. If the connection has gone by the time of an `open`, or was
 never made because the engine was busy, the host connects and says `hello` again first. It uses that last answer for
 the life of the session. While an engine that allows one session is busy, the host answers the page from its last
@@ -892,20 +953,24 @@ request had no session, which is so for `hello`, `saved-source` and a failed `op
 reserves those from -32768 to -32000. v1 uses the reserved ones with their given meaning, and small positive numbers
 for its own.
 
-| `data.code`           | `code`                                                               | From   | On `hello`, `open`, `saved-source`                               | On a session                                   | Meaning, and what the client does                                                                                    |
-| --------------------- | -------------------------------------------------------------------- | ------ | ---------------------------------------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `bad_request`         | -32700 not JSON, -32600 not a request or an array, -32602 bad params | host   | `none`, no retry. `open` if the connection already has a session | `open`, no retry                               | The message does not match the schema, or uses a feature that is not active. A defect: the action fails.             |
-| `not_found`           | -32601 for a method, 1 otherwise                                     | either | `none`, no retry                                                 | `open`, no retry                               | Unknown method, engine or project.                                                                                   |
-| `not_allowed`         | 2                                                                    | host   | `none`, no retry                                                 | does not occur                                 | The engine can run user code and this host does not permit it. Names the setting.                                    |
-| `unsupported_version` | 3                                                                    | host   | `none`, no retry                                                 | `closed`, no retry                             | Says which side to update.                                                                                           |
-| `busy`                | 4                                                                    | either | `none`, retry                                                    | does not occur                                 | Every session slot is taken, one is still closing, or saved source cannot be read during a run. Offers **Retry**.    |
-| `session_closed`      | 5                                                                    | either | `none`, no retry                                                 | `closed`, no retry                             | This connection has no open session, or the session has ended. After a `resume` the message says why it ended.       |
-| `not_received`        | 6                                                                    | host   | does not occur                                                   | `open`, no retry                               | Only for `outcome`. The host never saw that write, so nothing was saved.                                             |
-| `too_large`           | 7                                                                    | host   | `none`, no retry                                                 | `open`, no retry                               | The edit is rejected and the text is kept.                                                                           |
-| `engine_failed`       | 8                                                                    | either | `none`, retry                                                    | `closed`, no retry                             | The engine stopped, its state is uncertain, or its reply was invalid. [Host rule 6](#host-rules) has two exceptions. |
-| `engine_refused`      | 9                                                                    | host   | `none`, no retry                                                 | does not occur                                 | The engine rejected the host's token. Says to check the engine's configuration.                                      |
-| `engine_unreachable`  | 10                                                                   | host   | `none`, retry                                                    | does not occur                                 | Nothing answers at the engine's address.                                                                             |
-| `engine_timeout`      | 11                                                                   | either | `none`, retry                                                    | read: `open`, retry. Write: `closed`, no retry | A read passed its deadline, or a write passed its limit and its outcome is unknown.                                  |
+| `data.code`           | `code`                                                               | From   | On `hello`, `open`, `saved-source`                               | On a session                                   | Meaning, and what the client does                                                                                       |
+| --------------------- | -------------------------------------------------------------------- | ------ | ---------------------------------------------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `bad_request`         | -32700 not JSON, -32600 not a request or an array, -32602 bad params | host   | `none`, no retry. `open` if the connection already has a session | `open`, no retry                               | The message does not match the schema, or uses a feature that is not active. A defect: the action fails.                |
+| `not_found`           | -32601 for a method, 1 otherwise                                     | either | `none`, no retry                                                 | `open`, no retry                               | Unknown method, engine or project.                                                                                      |
+| `not_allowed`         | 2                                                                    | host   | `none`, no retry                                                 | does not occur                                 | The engine can run user code and this host does not permit it. Names the setting.                                       |
+| `unsupported_version` | 3                                                                    | host   | `none`, no retry                                                 | `closed`, no retry                             | Says which side to update.                                                                                              |
+| `busy`                | 4                                                                    | either | `none`, retry                                                    | does not occur                                 | Every session slot is taken, one is still closing, or saved source cannot be read during a run. Offers **Retry**.       |
+| `session_closed`      | 5                                                                    | either | `none`, no retry                                                 | `closed`, no retry                             | This connection has no open session, or the session has ended. After a `resume` the message says why it ended.          |
+| `not_received`        | 6                                                                    | host   | does not occur                                                   | `open`, no retry                               | Only for `outcome`. The host never took that write and [never will](#one-channel-owns-a-session), so nothing was saved. |
+| `too_large`           | 7                                                                    | host   | `none`, no retry                                                 | `open`, no retry                               | The edit is rejected and the text is kept.                                                                              |
+| `engine_failed`       | 8                                                                    | either | `none`, retry                                                    | `closed`, no retry                             | The engine stopped, its state is uncertain, or its reply was invalid. [Host rule 6](#host-rules) has two exceptions.    |
+| `engine_refused`      | 9                                                                    | host   | `none`, no retry                                                 | does not occur                                 | The engine rejected the host's token. Says to check the engine's configuration.                                         |
+| `engine_unreachable`  | 10                                                                   | host   | `none`, retry                                                    | does not occur                                 | Nothing answers at the engine's address.                                                                                |
+| `engine_timeout`      | 11                                                                   | either | `none`, retry                                                    | read: `open`, retry. Write: `closed`, no retry | A read passed its deadline, or a write passed its limit and its outcome is unknown.                                     |
+| `outcome_unknown`     | 12                                                                   | host   | does not occur                                                   | `closed`, no retry                             | Only for `outcome`. The host cannot say what became of that write.                                                      |
+
+In reply to a `resume`, `session_closed` has the session `none`, because the new connection has no session. A client whose
+`resume` is refused treats the project as `lost`, whatever the error.
 
 The last two of v0's reasons for a refused request, a wrong address and a wrong origin, are not errors here. They are
 refused [before there is a connection](#security-and-trust).
@@ -916,8 +981,8 @@ read counts as one failed read. An unknown code is handled the same way and show
 or malformed `data` is treated as `engine_failed`. A write is never sent again, whatever
 `retryable` says.
 
-If a message cannot be read at all, JSON-RPC answers with a null `id`, so the reply belongs to no request. Whoever
-receives one treats the connection as dropped. The client then resumes and asks for the `outcome` of its write. The host
+If a message cannot be read at all, JSON-RPC answers with a null `id`, so the reply belongs to no request. A client that
+receives one abandons the connection, resumes on another and asks for the `outcome` of its write. The host
 does not resume with an engine, so there it ends the session.
 
 An error to a write also decides its result. `open` proves that nothing was saved, so the result is
@@ -1323,8 +1388,8 @@ otherwise.
 1. **Slots.** At most `limits.sessions` sessions are open on an engine. Another gets
    `busy` until a slot is free **and** its cleanup has finished. `hello` and
    `saved-source` need no slot. A session whose page has dropped keeps its slot until it is resumed or given up.
-2. **Close wins.** A `close` during its own `open` cancels it, and so does the end of the connection. That token never
-   opens or resumes again.
+2. **Close wins.** A `close` during its own `open` cancels it, and so does the end of the connection, `dropped` included.
+   That token never opens or resumes again.
 3. **One write at a time.** A second write during a write gets `conflict`, with the newest
    state the host has. It is not forwarded. This lasts until the first write is **answered**, and says nothing about a run
    that goes on after that. So with an agreed asynchronous commit, whose answer comes before its run ends, the next write
@@ -1360,9 +1425,10 @@ otherwise.
    session is gone. If a separate engine does not confirm within 10 seconds, the host closes the connection, which ends
    the session as well. The engine then answers the next `open` with `busy` until it has finished.
 10. **Identity.** The host sends an ID in `X-Studio-Host` when it connects to a separate engine, new each time it starts.
-11. **Reconnection.** The host keeps a dropped session for 30 seconds, counted in ticks and not by the clock, and the
-    reply to its last write until the next one.
-    See [When a connection drops](#when-a-connection-drops).
+11. **Reconnection.** The host keeps a session whose owner has dropped for 30 seconds, counted in ticks and not by the
+    clock. It keeps the reply to the last write until the next one, whether or not it was sent, because it cannot know that
+    a reply arrived. One channel owns a session, and a valid `resume` replaces it at any time.
+    See [When a connection drops](#when-a-connection-drops) and [One channel owns a session](#one-channel-owns-a-session).
 12. **Pings.** The server's part pings every WebSocket, and the core sends `alive` to the page. See
     [Keeping a connection alive](#keeping-a-connection-alive).
 
@@ -1502,17 +1568,19 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
 
 1. **Order.** A state is applied only if its graph ID matches and its version is higher
    than the one held, whether it came in a reply or was pushed.
-2. **During its own write** the client publishes no pushed state. Otherwise a push could overtake the commit reply and
-   publish the new graph while `pending` is still set, which the session contract forbids. It keeps the newest one and
-   applies it once the write has settled, because nothing asks again and a `rejected` reply carries no state.
+2. **During its own write** the client publishes no state but the one in the write's own reply, or in its `outcome`.
+   Otherwise a push could overtake the commit reply and publish the new graph while `pending` is still set, which the
+   session contract forbids. It keeps the newest one and applies it once the write has settled, because nothing asks
+   again and a `rejected` reply carries no state. This lasts through a reconnection. If the write ends as `unknown`,
+   the kept state is thrown away, because it may hold the edit.
 3. **Identity.** `state.graph` keeps its object identity when neither the revision nor its
    metadata changed.
 4. **Writes** are sent once and never retried. If a reply is lost, the client reconnects and asks for the
-   [outcome](#when-a-connection-drops), and `pending` stays set meanwhile. If it learns the outcome, the user notices
-   nothing. If it cannot, the outcome is `unknown`
-   and the connection becomes `lost`. This holds for `commit`, `undo`, `redo` and `source` alike. The state keeps the
-   last confirmed document, `pending` clears, and submitted Code stays as a draft. Reopening shows what the engine
-   saved. A write that is refused because the connection was already lost is `rejected`, since nothing was sent.
+   [outcome](#when-a-connection-drops) before anything else, and `pending` stays set meanwhile. If it learns the
+   outcome, the user notices nothing. If it cannot, the outcome is `unknown` and the connection becomes `lost`. This
+   holds for `commit`, `undo`, `redo` and `source` alike. The state keeps the last confirmed document, `pending`
+   clears, and submitted Code stays as a draft. Reopening shows what the engine saved. A write that is refused because
+   the connection was already lost is `rejected`, since nothing was sent.
 5. **One write at a time, shown at once.** `pending` is published before `commit`, `undo` or `redo` returns its
    promise, and not when the reply arrives. For Code, `draft.status` becomes `pending` in the same way. Until the
    reply is processed, every other write, `preview` and `discover` answers `conflict` and sends nothing. Two history
@@ -1521,21 +1589,22 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
 6. **Reads.** A failed `discover` gives a retryable `unavailable`, and a failed `preview`
    gives `rejected`. Neither ends the session, unless the error says it is closed. The reply to a read that nobody waits
    for any more is ignored.
-7. **Reconnecting.** A dropped channel does not end the session by itself. The client keeps `connection: "open"`, tries for
-   15 seconds, and then says `lost`. Meanwhile `discover` gives a retryable `unavailable`, and `preview` and every new
+7. **Reconnecting.** A dropped channel does not end the session by itself, and neither does one that the client
+   abandons because it is silent or answers with a null `id`. The client keeps `connection: "open"`, tries for 15
+   seconds, and then says `lost`. Meanwhile `discover` gives a retryable `unavailable`, and `preview` and every new
    write are `rejected` with "Studio is reconnecting. Try again in a moment.", because nothing is sent. `gone`, a
-   `session_closed`, any error whose session is `closed`, and a channel that reports `ended` all mean `lost` at once, with
-   the message if there is one. That includes a separate engine that has stopped. v0 needed up to five seconds to notice,
-   and one failed poll ended the session. A `lost` state keeps the draft of Code, the cards that wait and every value
-   that was not submitted.
+   `session_closed`, any error whose session is `closed`, and a channel that reports `ended` all mean `lost` at once,
+   with the message if there is one. That includes a separate engine that has stopped. v0 needed up to five seconds to
+   notice, and one failed poll ended the session. A `lost` state keeps the draft of Code, the cards that wait and
+   every value that was not submitted.
 8. **Code.** Every v1 engine is treated as unable to abandon running Code, as Enso is today
    (session rule 8). Cancel belongs to the execution model.
 9. **Consent.** When the session's `runsUserCode` is true, the client asks before the first
    write, and after a `consent` reply. The wording is Studio's and includes the engine's
    name.
-10. **Close** drops the replies to reads and sends `close`. A write that it interrupts resolves with `unknown`,
-    because the engine may still save it (session rule 10). The next `open` of **any** entry on
-    the same engine waits for it. Slots belong to the engine, so waiting for each entry alone would
+10. **Close** drops the replies to reads, sends `close`, and closes the channel with `ended`. A write that it
+    interrupts resolves with `unknown`, because the engine may still save it (session rule 10). The next `open` of
+    **any** entry on the same engine waits for it. Slots belong to the engine, so waiting for each entry alone would
     let two entries of a single-session engine race and get `busy`. When the page itself goes, nothing has to be sent,
     because the browser closes the connection with a code that says so.
 
@@ -1727,22 +1796,22 @@ it from the dropped connection and not from a message.
 
 ### The proxy
 
-| Matter                 | Rule                                                                                                                                                                                                                                                                                                     |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Connections            | One to the engine for each connection from a page, made at its `hello` and kept for the session. After a `resume` the page's new connection takes over the engine's old one.                                                                                                                             |
-| Handshake              | To the engine: `Authorization` and `X-Studio-Host`. No cookie, no `Origin` and nothing else from the page. Redirects are not followed.                                                                                                                                                                   |
-| Methods                | Only those in the [table](#methods), and those of features the host knows. The host removes from `hello` and `accepts` any version or feature it cannot carry.                                                                                                                                           |
-| IDs                    | The host gives each request an ID of its own towards the engine, and answers the page with the page's.                                                                                                                                                                                                   |
-| Requests               | Read whole and validated, then sent on. The limit is the smaller of the engine's `requestBytes` and the host's 1 MiB. A feature that needs bytes or a larger size declares both, and the host then allows them for that method only.                                                                     |
-| Replies                | Up to 64 MiB, read whole and validated. A reply whose ID the host does not know, or knew and gave up on, is ignored.                                                                                                                                                                                     |
-| Notifications          | Validated and relayed at once. The host keeps the newest state. If the page is slow, a newer state replaces one that is still waiting.                                                                                                                                                                   |
-| Other messages         | A request from an engine, an array or a message that is not JSON-RPC is `engine_failed`.                                                                                                                                                                                                                 |
-| Deadlines              | Reads and `close`: 10 seconds, then the host answers `engine_timeout`. `open` and writes: the engine's write limit, 15 minutes unless configured. Making the connection: 10 seconds.                                                                                                                     |
-| Page's connection ends | `ended`: the host closes the session. `dropped`: it keeps the session for 30 seconds, during `open` excepted. A write continues. A read is left to finish and its reply is dropped. From [slice 17](#17-an-asynchronous-commit-on-the-reference-engine) on it is cancelled, where the feature is agreed. |
-| Leaving during a write | The page sends `close`, or its connection ends. The host stops waiting for the write, sends `close`, and holds the slot until the engine confirms.                                                                                                                                                       |
-| Engine's end           | The host sends the page `gone`, with the engine's own message if it sent one. Requests that are waiting get `engine_failed` first.                                                                                                                                                                       |
-| Engine's 401           | `engine_refused`, in reply to `hello`.                                                                                                                                                                                                                                                                   |
-| Host stops             | It sends `close` for each session, waits up to 5 seconds, and exits. It does not stop an engine process that it did not start.                                                                                                                                                                           |
+| Matter                 | Rule                                                                                                                                                                                                                                                                                                                                                |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Connections            | One to the engine for each connection from a page, made at its `hello` and kept for the session. After a `resume` the page's new connection takes over the engine's old one, and the page's old one is [detached](#one-channel-owns-a-session).                                                                                                     |
+| Handshake              | To the engine: `Authorization` and `X-Studio-Host`. No cookie, no `Origin` and nothing else from the page. Redirects are not followed.                                                                                                                                                                                                              |
+| Methods                | Only those in the [table](#methods), and those of features the host knows. The host removes from `hello` and `accepts` any version or feature it cannot carry.                                                                                                                                                                                      |
+| IDs                    | The host gives each request an ID of its own towards the engine, and answers the page with the page's.                                                                                                                                                                                                                                              |
+| Requests               | Read whole and validated, then sent on. The limit is the smaller of the engine's `requestBytes` and the host's 1 MiB. A feature that needs bytes or a larger size declares both, and the host then allows them for that method only.                                                                                                                |
+| Replies                | Up to 64 MiB, read whole and validated. A reply whose ID the host does not know, or knew and gave up on, is ignored.                                                                                                                                                                                                                                |
+| Notifications          | Validated and relayed at once. The host keeps the newest state. If the page is slow, a newer state replaces one that is still waiting.                                                                                                                                                                                                              |
+| Other messages         | A request from an engine, an array or a message that is not JSON-RPC is `engine_failed`.                                                                                                                                                                                                                                                            |
+| Deadlines              | Reads and `close`: 10 seconds, then the host answers `engine_timeout`. `open` and writes: the engine's write limit, 15 minutes unless configured. Making the connection: 10 seconds.                                                                                                                                                                |
+| Page's connection ends | Only the one that owns the session counts. `ended`: the host closes the session. `dropped`: it keeps the session for 30 seconds, during `open` excepted. A write continues. A read is left to finish and its reply is dropped. From [slice 17](#17-an-asynchronous-commit-on-the-reference-engine) on it is cancelled, where the feature is agreed. |
+| Leaving during a write | The page sends `close`, or its connection ends. The host stops waiting for the write, sends `close`, and holds the slot until the engine confirms.                                                                                                                                                                                                  |
+| Engine's end           | The host sends the page `gone`, with the engine's own message if it sent one. Requests that are waiting get `engine_failed` first.                                                                                                                                                                                                                  |
+| Engine's 401           | `engine_refused`, in reply to `hello`.                                                                                                                                                                                                                                                                                                              |
+| Host stops             | It sends `close` for each session, waits up to 5 seconds, and exits. It does not stop an engine process that it did not start.                                                                                                                                                                                                                      |
 
 ## Security and trust
 
@@ -2040,29 +2109,30 @@ Less of Enso can be tested in CI than its size suggests. `projectGraph`, `editSo
 
 ## Failure handling
 
-| Failure                                       | Behaviour                                                                                                                                                               |
-| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Engine not running                            | "Could not reach _label_" with **Retry**. Other projects are unaffected.                                                                                                |
-| Studio opened at the wrong address            | Studio says which address to open, before it connects.                                                                                                                  |
-| No common version, or a different draft       | The project does not open. The message says which side is older. There is no **Retry**.                                                                                 |
-| All sessions in use                           | Message and **Retry**, as now.                                                                                                                                          |
-| Saved code would run                          | The user is asked. If they decline, nothing starts, and the last saved source is shown if the engine can supply it.                                                     |
-| Edit refused by planning                      | `rejected` from preview or commit. Nothing ran.                                                                                                                         |
-| Evaluation fails                              | `rejected` with the document restored, or `committed` with a diagnostic. The engine chooses.                                                                            |
-| Rollback uncertain                            | `engine_failed`, and the connection is `lost`.                                                                                                                          |
-| Stale edit                                    | `conflict` with the newer state, which the canvas shows. The user's text is kept.                                                                                       |
-| Page's connection drops                       | The client reconnects within 15 seconds and takes the newest state. A write that was running ends with its real outcome. New edits are refused meanwhile with a reason. |
-| It cannot reconnect, or the session has ended | The connection is `lost`. A waiting write is `unknown`. The card keeps its value, with "Your change may have been saved." Reopening shows what was saved.               |
-| Engine stops, or its connection drops         | The host says `gone` at once. The connection is `lost`, and a waiting write is `unknown`. Results become stale and drafts stay readable.                                |
-| Engine or host hangs                          | Found by pings within about 15 seconds, and then as above.                                                                                                              |
-| Another Studio takes the engine               | The connection is `lost`, with the message "Another Studio has started using this engine."                                                                              |
-| Session unused for 15 minutes                 | The connection is `lost`, with a message that says why. Reopening continues from the saved work.                                                                        |
-| A read fails once                             | The menu or form explains and can try again. The session stays open.                                                                                                    |
-| Invalid reply                                 | As in [Compatibility rules](#compatibility-rules). The console names the method and field, never the value.                                                             |
-| A badly spelled value in a state              | The connection is `lost`. The message names the node, the argument and the reason.                                                                                      |
-| A session ends with unsaved text              | The text [stays on screen](#unsaved-text-when-a-session-is-lost), also beside the reopened project.                                                                     |
-| A write never ends                            | After the write limit, `engine_timeout` and `lost`. The slot is freed when the engine confirms the close.                                                               |
-| Host restarts                                 | The page cannot resume, because the new host does not know the session, and shows `lost`. The engine has ended the session, because the old host's connection closed.   |
+| Failure                                       | Behaviour                                                                                                                                                                                |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Engine not running                            | "Could not reach _label_" with **Retry**. Other projects are unaffected.                                                                                                                 |
+| Studio opened at the wrong address            | Studio says which address to open, before it connects.                                                                                                                                   |
+| No common version, or a different draft       | The project does not open. The message says which side is older. There is no **Retry**.                                                                                                  |
+| All sessions in use                           | Message and **Retry**, as now.                                                                                                                                                           |
+| Saved code would run                          | The user is asked. If they decline, nothing starts, and the last saved source is shown if the engine can supply it.                                                                      |
+| Edit refused by planning                      | `rejected` from preview or commit. Nothing ran.                                                                                                                                          |
+| Evaluation fails                              | `rejected` with the document restored, or `committed` with a diagnostic. The engine chooses.                                                                                             |
+| Rollback uncertain                            | `engine_failed`, and the connection is `lost`.                                                                                                                                           |
+| Stale edit                                    | `conflict` with the newer state, which the canvas shows. The user's text is kept.                                                                                                        |
+| Page's connection drops                       | The client reconnects within 15 seconds. A write that was running ends with its real outcome, and then the client takes the newest state. New edits are refused meanwhile with a reason. |
+| Page's connection stays open and goes silent  | The client abandons it after about 15 seconds and resumes on a new one, as above. The host lets go of the old one, even if it still looks alive.                                         |
+| It cannot reconnect, or the session has ended | The connection is `lost`. A waiting write is `unknown`. The card keeps its value, with "Your change may have been saved." Reopening shows what was saved.                                |
+| Engine stops, or its connection drops         | The host says `gone` at once. The connection is `lost`, and a waiting write is `unknown`. Results become stale and drafts stay readable.                                                 |
+| Engine or host hangs                          | Found by pings within about 15 seconds, and then as above.                                                                                                                               |
+| Another Studio takes the engine               | The connection is `lost`, with the message "Another Studio has started using this engine."                                                                                               |
+| Session unused for 15 minutes                 | The connection is `lost`, with a message that says why. Reopening continues from the saved work.                                                                                         |
+| A read fails once                             | The menu or form explains and can try again. The session stays open.                                                                                                                     |
+| Invalid reply                                 | As in [Compatibility rules](#compatibility-rules). The console names the method and field, never the value.                                                                              |
+| A badly spelled value in a state              | The connection is `lost`. The message names the node, the argument and the reason.                                                                                                       |
+| A session ends with unsaved text              | The text [stays on screen](#unsaved-text-when-a-session-is-lost), also beside the reopened project.                                                                                      |
+| A write never ends                            | After the write limit, `engine_timeout` and `lost`. The slot is freed when the engine confirms the close.                                                                                |
+| Host restarts                                 | The page cannot resume, because the new host does not know the session, and shows `lost`. The engine has ended the session, because the old host's connection closed.                    |
 
 ## Migration
 
@@ -2314,6 +2384,11 @@ contract already allows, and the third conformance layer.
 - [ ] A write whose reply was lost ends with its real outcome once the client has reconnected. If it cannot reconnect, a
       commit, an undo, a redo and submitted Code are `unknown`, and so is every error to a write
       that does not say `open`. One that says `open` is `rejected`, and the session stays usable.
+- [ ] When an edit has finished while the page was away, the client asks for the outcome before the state. The new graph, the
+      result and the end of `pending` are published together, also if the state was pushed again in between. If the outcome
+      cannot be had, the last confirmed document stays, and the newer state is never shown.
+- [ ] A client abandons a connection that has been silent for 15 seconds, and one that answers with a null `id`. It resumes on
+      another and learns the outcome of its write. Nothing that the old channel still delivers changes anything.
 - [ ] `pending` is readable as soon as `commit`, `undo` or `redo` has been called. The contract suite checks this for
       undo and redo as well, for every backend that makes them wait.
 - [ ] A commit without a preview is refused with the words of the preview, and saves and evaluates nothing.
@@ -2546,6 +2621,16 @@ on their own. What the client does is in slice 7.
 
 - [ ] A page that drops during a write and resumes gets the outcome of that write, for a write that has finished, that
       still runs and that never arrived. After 30 seconds the session is closed.
+- [ ] A channel closed with `abandoned` keeps the session, and one closed with `ended` ends it.
+- [ ] Each row of the table under [One channel owns a session](#one-channel-owns-a-session) has a test: a `resume` while the
+      old channel is open, two pages with one token, a `resume` that is held up behind a later one, and an old channel that
+      ends as `ended` or as `dropped` after the new one has taken over.
+- [ ] A write that the old channel delivers after a `resume` never reaches the engine, and its `outcome` is `not_received`. The
+      same holds when the client had to connect twice before it could ask.
+- [ ] A write that the host took just before the `resume` is never `not_received`, whether it is still being checked, was
+      refused by the host or is running. An `outcome` for a write older than the last one is `outcome_unknown`.
+- [ ] A `resume` with the right token and another project key, or on another engine, gets `session_closed`, and the session
+      goes on.
 - [ ] A clock that jumps by an hour between two ticks, as after a laptop has slept, ends no session that has 30 seconds
       left.
 ### Order
