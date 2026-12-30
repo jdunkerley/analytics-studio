@@ -6,8 +6,8 @@ December 2026, and Council reviewed an update to `main` at e9a9ea9 on 25 Decembe
 all 25 decisions. Two answers reversed the design: v1 is JSON-RPC 2.0 over a WebSocket and no longer requests over HTTP,
 and engines push changes from the first build. The document was reworked to match, which raised 20 more questions. The
 owner answered those on the same day, and accepted every recommendation, some with an addition or a condition. Council
-has reviewed the result and asked for changes, mostly in how a page returns to its session. They are made here. **No
-review has approved the document since the rework.**
+has reviewed the result and asked for changes, mostly in how a page returns to its session and closes it. They are made here.
+**Council has not approved the document as a whole since the rework.**
 
 **What the owner is asked to decide:** point 46, under [Raised by the answers](#raised-by-the-answers), points 47 to 51,
 under [Raised by the reviews](#raised-by-the-reviews), and then the document as a whole. Points 1 to 45 are answered. Each
@@ -691,8 +691,8 @@ therefore has typed values from its first draft. The string encoding of an earli
 | Freezing v1                                 | [Two conditions](#freezing-v1): an engine that uses `opaque`, and an approved short design for `nested-connections`                                                                                                     |
 | The execution model design                  | [Three subjects](#the-execution-model-design) of its second part: real types on every card, save locations and folders, and lists that commit at once                                                                   |
 
-**The owner has accepted all 29 decisions of that spec**, on 30 December 2026. It still awaits a design review and the
-owner's approval as a whole. If that changes something, the change belongs in that spec, in the row above, and in the
+**The owner has accepted all 29 decisions of that spec**, on 30 December 2026. It still awaits the approval of
+Council and of the owner as a whole. If that changes something, the change belongs in that spec, in the row above, and in the
 passages below that are marked _(typed values)_. No other part of this document depends on it.
 
 ### Hello
@@ -2355,7 +2355,7 @@ the same, word for word, in both specs.
   [What this requires of v1](2026-12-24-typed-values-design.md#what-this-requires-of-v1). Its string encoding is
   gone, and so is its slice 9. The other slices keep their numbers.
 - **The owner has since answered the other 28 decisions of the typed values spec too**, on the same day, and accepted
-  every recommendation. The spec as a whole still awaits a design review and the owner's approval. If that changes
+  every recommendation. The spec as a whole still awaits the approval of Council and of the owner. If that changes
   something, the protocol spec follows in
   [one place](2026-12-24-engine-protocol-design.md#what-comes-from-the-typed-values-spec).
 - **There are three pieces of work, and not one epic.** The typed values epic comes first. The design of the

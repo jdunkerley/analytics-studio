@@ -7,7 +7,8 @@ December it was brought up to date with `main` at e9a9ea9, where the session int
 ([#70](https://github.com/jdunkerley/analytics-studio/issues/70)) are complete. Council reviewed that update on 25
 December. On 30 December 2026 the owner answered all 29 decisions. Every recommendation was accepted, some with an
 addition or a condition, and the document was made to agree with the answers. Council has reviewed what they changed, and
-the points that it raised are corrected here. **No review has approved the document since then.**
+the points that it raised are corrected here. **Council has not approved the document as a whole since
+then.**
 
 **What the owner is asked to decide:** points 30 and 31, under [Raised by the answers](#raised-by-the-answers), and
 then the document as a whole. Points 1 to 29 are answered. Each answer stands under its decision in
@@ -1689,7 +1690,7 @@ the same, word for word, in both specs.
   [What this requires of v1](2026-12-24-typed-values-design.md#what-this-requires-of-v1). Its string encoding is
   gone, and so is its slice 9. The other slices keep their numbers.
 - **The owner has since answered the other 28 decisions of the typed values spec too**, on the same day, and accepted
-  every recommendation. The spec as a whole still awaits a design review and the owner's approval. If that changes
+  every recommendation. The spec as a whole still awaits the approval of Council and of the owner. If that changes
   something, the protocol spec follows in
   [one place](2026-12-24-engine-protocol-design.md#what-comes-from-the-typed-values-spec).
 - **There are three pieces of work, and not one epic.** The typed values epic comes first. The design of the
