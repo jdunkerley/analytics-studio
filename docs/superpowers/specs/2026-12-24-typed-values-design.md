@@ -1,19 +1,25 @@
 # Typed argument values and a widget registry
 
-Status: **draft, awaiting the owner's approval.** Nothing here is approved as a whole, and no plan or code exists yet.
-Merging this document does not approve it. It went through two rounds of design review on 24 December 2026. On 25
-December it was brought up to date with `main` at e9a9ea9, where the session interface (epic
+Status: **approved by the owner on 30 December 2026**, after Council's approval in its fourteenth round. Nothing is built
+yet.
+
+**Plans and code may now follow, in the order that the specs give.** This feature is built first, as an epic of its own.
+The [execution model design](2026-12-24-engine-protocol-design.md#the-execution-model-design) does not exist yet. It is
+written in parallel with this epic, and its first part must be approved before any protocol code. Then comes the epic for
+the [engine protocol](2026-12-24-engine-protocol-design.md). See
+[Typing the SDK before the client](#typing-the-sdk-before-the-client).
+
+**How it came about.** The document went through two rounds of design review on 24 December 2026. On 25 December it was
+brought up to date with `main` at e9a9ea9, where the session interface (epic
 [#82](https://github.com/jdunkerley/analytics-studio/issues/82)) and the Enso component picker stack
 ([#70](https://github.com/jdunkerley/analytics-studio/issues/70)) are complete. Council reviewed that update on 25
 December. On 30 December 2026 the owner answered all 29 decisions. Every recommendation was accepted, some with an
 addition or a condition, and the document was made to agree with the answers. Council has reviewed what they changed, and
 the points that it raised are corrected here. The owner has answered the two questions that the answers raised, 30 and 31,
-on the same day. **Council has not approved the document as a whole since then.**
+on the same day.
 
-**What the owner is asked to decide:** the document as a whole, once Council has approved it. All 31 points are answered.
-Each answer stands under its decision in [Decisions needed](#decisions-needed). Point 11 also concerns the
-[engine protocol spec](2026-12-24-engine-protocol-design.md). See
-[Typing the SDK before the client](#typing-the-sdk-before-the-client).
+All 31 points are answered. Each answer stands under its decision in [Decisions needed](#decisions-needed). Point 11 also
+concerns the engine protocol spec.
 
 ## Goal
 
@@ -44,7 +50,7 @@ When this is done:
 - **Engine**: whatever plans edits for a project. Bike and Structured are engines in the
   page. Enso is one in the server, which the page reaches over HTTP on v0 and over a WebSocket on v1.
 - **v0**: today's `/api/studio` protocol, in [protocol.md](../../protocol.md).
-- **v1**: the versioned engine protocol, in its own [draft spec](2026-12-24-engine-protocol-design.md). "v1 slice 7"
+- **v1**: the versioned engine protocol, in its own [spec](2026-12-24-engine-protocol-design.md). "v1 slice 7"
   means a slice of that design.
 - **Session contract**: `SessionCore` and its rules, in the merged
   [session spec](2026-12-23-studio-session-design.md). "Session slice 5" means a slice of that design. All of them are
@@ -1696,8 +1702,8 @@ the same, word for word, in both specs.
   [What this requires of v1](2026-12-24-typed-values-design.md#what-this-requires-of-v1). Its string encoding is
   gone, and so is its slice 9. The other slices keep their numbers.
 - **The owner has since answered the other 28 decisions of the typed values spec too**, and the two questions that the
-  answers raised, on the same day, and accepted every recommendation. The spec as a whole still awaits the approval of
-  Council and of the owner. If that changes something, the protocol spec follows in
+  answers raised, on the same day, and accepted every recommendation. The owner approved both specs as a whole on that day
+  too, after Council's approval. If the typed values spec changes later, the protocol spec follows in
   [one place](2026-12-24-engine-protocol-design.md#what-comes-from-the-typed-values-spec).
 - **There are three pieces of work, and not one epic.** The typed values epic comes first. The design of the
   [execution model](2026-12-24-engine-protocol-design.md#the-execution-model-design), a document that does not exist
@@ -2143,9 +2149,11 @@ sends `setValue` with text for a number that is a step of its own.
 All 29 decisions, and the two questions that they raised, are answered. Each stands as it was put to the owner, with its
 recommendation and the notes of 25 December, and with the answer below it. Where an answer adds something, the rest of this
 document follows the answer.
-**No question is open.** What is left is the approval of the document as a whole.
+**No question is open**, and the owner approved the document as a whole on 30 December 2026.
 
 > **Before you approve**
+>
+> _Note, 30 December 2026:_ the document is approved. This list stays as the record of what the owner was told.
 >
 > - **Wires into part of an argument do not come with this feature** (decision 7). In the Enso IDE you can drop an output into
 >   a list, as for a union of three tables, or into a filter's threshold. Here you can only type it, and see a wire that you

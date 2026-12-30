@@ -1,28 +1,34 @@
 # Engine protocol version 1
 
-Status: **draft, awaiting the owner's approval.** Nothing here is approved as a whole, and no plan or code follows until
-it is. Merging this document does not approve it. The first version went through three rounds of design review on 24
-December 2026, and Council reviewed an update to `main` at e9a9ea9 on 25 December. On 30 December 2026 the owner answered
-all 25 decisions. Two answers reversed the design: v1 is JSON-RPC 2.0 over a WebSocket and no longer requests over HTTP,
-and engines push changes from the first build. The document was reworked to match, which raised 20 more questions. The
-owner answered those on the same day, and accepted every recommendation, some with an addition or a condition. Council
-has reviewed the result and asked for changes, mostly in how a page returns to its session and closes it. They are made
-here. That left seven questions, 46 to 52, which the owner has answered on the same day as well. Two of those answers
-differ from the recommendation (47 and 52), and the document follows them. **Council has not approved the document as a
-whole since the rework.** Its reviews kept finding open points in one area, the rules for opening a project, leaving it and
-reconnecting to it. On 30 December 2026 the owner decided that this area is **provisional**: what it guarantees is fixed, and
-the slices that build it settle how. Every slice that changes or settles a provisional rule brings that to the owner as an
-amendment. Slices 21 and 22 begin with a spike in a real browser. See [What is provisional](#what-is-provisional). A later
-review raised question 53, about a write limit that is set above an hour. The owner answered it on the same day too, and
-took the recommendation.
+Status: **approved by the owner on 30 December 2026**, after Council's approval in its fourteenth round. Nothing is built
+yet. The approval covers the guarantees and everything outside the provisional area. The rules for opening a project,
+leaving it and reconnecting to it remain **provisional**, and are settled by amendments, as
+[What is provisional](#what-is-provisional) says.
 
-**What the owner is asked to decide:** the document as a whole, once Council has approved it, with the provisional area
-marked as such. All 53 points are answered. Each answer stands under its decision in
-[Decisions needed](#decisions-needed).
+**Plans and code may now follow, in the order that the specs give.** The
+[typed values spec](2026-12-24-typed-values-design.md) is built first, as an epic of its own. The
+[execution model design](#the-execution-model-design) does not exist yet. It is written in parallel with that epic, and
+its first part must be approved before any protocol code. Then comes the epic for this protocol. See
+[Typing the SDK before the client](#typing-the-sdk-before-the-client).
+
+**How it came about.** The first version went through three rounds of design review on 24 December 2026, and Council
+reviewed an update to `main` at e9a9ea9 on 25 December. On 30 December 2026 the owner answered all 25 decisions. Two
+answers reversed the design: v1 is JSON-RPC 2.0 over a WebSocket and no longer requests over HTTP, and engines push
+changes from the first build. The document was reworked to match, which raised 20 more questions. The owner answered those
+on the same day, and accepted every recommendation, some with an addition or a condition. Council's reviews of the result
+asked for changes, mostly in how a page returns to its session and closes it. That left seven questions, 46 to 52, and the
+owner answered them on the same day as well. Two of those answers differ from the recommendation (47 and 52), and the
+document follows them. The reviews kept finding open points in one area, the rules for opening a project, leaving it and
+reconnecting to it. The owner therefore decided that this area is provisional: what it guarantees is fixed, and the slices
+that build it settle how. Every slice that changes or settles a provisional rule brings that to the owner as an amendment.
+Slices 21 and 22 begin with a spike in a real browser. A later review raised question 53, about a write limit that is set
+above an hour. The owner answered it on the same day too, and took the recommendation.
+
+All 53 points are answered. Each answer stands under its decision in [Decisions needed](#decisions-needed).
 
 The answer to decision 6 types v1's values from the start, as the [typed values spec](2026-12-24-typed-values-design.md)
-proposes. The owner has accepted the other 28 decisions of that spec as well, but has not approved it as a whole. What
-depends on it is in [one place](#what-comes-from-the-typed-values-spec), so that it can be revised.
+sets out. The owner has accepted the other 28 decisions of that spec as well, and has approved it as a whole. What depends
+on it is in [one place](#what-comes-from-the-typed-values-spec), so that it can be revised.
 
 ## Goal
 
@@ -908,9 +914,9 @@ therefore has typed values from its first draft. The string encoding of an earli
 | Freezing v1                                 | [Two conditions](#freezing-v1): an engine that uses `opaque`, and an approved short design for `nested-connections`                                                                                                     |
 | The execution model design                  | [Three subjects](#the-execution-model-design) of its second part: real types on every card, save locations and folders, and lists that commit at once                                                                   |
 
-**The owner has accepted all 29 decisions of that spec**, and the two questions that followed, on 30 December 2026. It still
-awaits the approval of Council and of the owner as a whole. If that changes something, the change belongs in that spec, in
-the row above, and in the passages below that are marked _(typed values)_. No other part of this document depends on it.
+**The owner has accepted all 29 decisions of that spec**, and the two questions that followed, on 30 December 2026, and
+has approved it as a whole on the same day. If it changes later, the change belongs in that spec, in the row above, and in
+the passages below that are marked _(typed values)_. No other part of this document depends on it.
 
 ### Hello
 
@@ -2711,8 +2717,8 @@ the same, word for word, in both specs.
   [What this requires of v1](2026-12-24-typed-values-design.md#what-this-requires-of-v1). Its string encoding is
   gone, and so is its slice 9. The other slices keep their numbers.
 - **The owner has since answered the other 28 decisions of the typed values spec too**, and the two questions that the
-  answers raised, on the same day, and accepted every recommendation. The spec as a whole still awaits the approval of
-  Council and of the owner. If that changes something, the protocol spec follows in
+  answers raised, on the same day, and accepted every recommendation. The owner approved both specs as a whole on that day
+  too, after Council's approval. If the typed values spec changes later, the protocol spec follows in
   [one place](2026-12-24-engine-protocol-design.md#what-comes-from-the-typed-values-spec).
 - **There are three pieces of work, and not one epic.** The typed values epic comes first. The design of the
   [execution model](2026-12-24-engine-protocol-design.md#the-execution-model-design), a document that does not exist
@@ -2752,8 +2758,8 @@ that they had before the rework, because the typed values spec refers to them. T
 are new. **The numbers are not the order.** The order is in the
 [table above](#typing-the-sdk-before-the-client) and in the [picture below](#order).
 
-None starts before this document and the first part of the [execution model design](#the-execution-model-design) are
-approved. No slice before 14 changes what a user sees.
+This document is approved. None of them starts before the first part of the
+[execution model design](#the-execution-model-design) is approved as well. No slice before 14 changes what a user sees.
 
 **Every slice that changes or settles a [provisional](#what-is-provisional) rule brings that to the owner as an amendment to
 this spec**, whether or not its criteria say so again. A slice that builds on such a rule does not merge until the owner has
@@ -3559,10 +3565,9 @@ Each is a feature under rule 3, agreed by both sides, unless stated.
 
 ## Risks
 
-- **Waiting on other work.** The typed values epic comes first, with fourteen slices. Its decisions are answered, and its
-  approval as a whole is still open. The
-  first part of the execution model design comes before slice 1, and does not exist. Nothing of the protocol is built
-  before both. The owner chose this order knowingly.
+- **Waiting on other work.** The typed values epic comes first, with fourteen slices. Its spec is approved, and none of it
+  is built. The first part of the execution model design comes before slice 1, and does not exist. Nothing of the protocol
+  is built before both. The owner chose this order knowingly.
 - **The smallest push is designed before the execution model.** If that design wants something else, this document changes.
   It comes before slice 1 for that reason, and slice 17 tests it before Enso depends on it.
 - **Length.** There are 21 slices. Most are small, and the owner can stop after slice 10 with a tested protocol, a
@@ -3595,11 +3600,14 @@ Each is a feature under rule 3, agreed by both sides, unless stated.
 
 All 53 points are answered. Each stands as it was put to the owner, with its recommendation, and with the answer
 below it. Where an answer differs from the recommendation or adds to it, the rest of this document follows the answer.
-**No question is open.** What is left is the approval of the document as a whole. One area of it is
+**No question is open**, and the owner approved the document as a whole on 30 December 2026. One area of it is
 [provisional](#what-is-provisional), with three open points that are left to slices. The owner is asked again by every slice
 that changes or settles a provisional rule.
 
 > **Before you approve**
+>
+> _Note, 30 December 2026:_ the document is approved. This list stays as the record of what the owner was told, brought up
+> to date with the owner's last two answers, on question 53 and on the merging of slices.
 >
 > - **The hour by the clock does not cut short a write limit that was set above it** (53), as you answered on 30 December.
 >   The limit by the clock for an `open` or a write is the larger of one hour and the engine's write limit. After a sleep
