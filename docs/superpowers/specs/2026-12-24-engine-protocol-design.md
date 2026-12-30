@@ -557,6 +557,17 @@ the design of the slice is final only once the owner has approved that. Slices 4
 too. They follow what is written here by then, and a rule that they have to change comes back to the owner in the same way.
 The [freeze of v1](#freezing-v1) waits for slices 21 and 22.
 
+**Three points are open.** The reviews found them. They are not designed here, and each is a criterion of the slices that
+settle it:
+
+- **A `close` that arrives during an `open`** ([host rule 2](#host-rules), [engine rule 8](#engine-rules)): when the cleanup
+  counts as confirmed, what an engine does with the `open` it was still working on, what the page is told about the cancelled
+  `open` while its channel is still up, and what becomes of an `opened` that comes late. Slices 4, 5, 8 and 21.
+- **Two `open`s of one project at once** ([engine rule 11](#engine-rules)): when the one session at a time begins, and what
+  releases it. Slice 5.
+- **A duplicated tab** ([the project key across a reload](#the-project-key-across-a-reload)): how a page can tell that it is
+  the duplicate and not the first tab after a reload. Slice 22.
+
 **What is not provisional** is everything else in this document, and all of the
 [typed values spec](2026-12-24-typed-values-design.md). That includes [unsaved text](#unsaved-text-when-a-session-is-lost)
 and the messages of v1. Only these belong to the provisional area:
@@ -1619,6 +1630,8 @@ otherwise.
 2. **Close wins.** A `close` during its own `open` cancels it, and so does the end of the connection, `dropped` included.
    That token never opens or resumes again. An `open` can be cancelled only until the host has answered it.
    An `opened` makes a session, which rule 11 keeps after a drop. After `consent` or an error there is no session to keep.
+   **Open:** when the cleanup after such a `close` counts as confirmed, and what the page is told about the `open`. Slices 4,
+   8 and 21 settle it. See [What is provisional](#what-is-provisional).
 3. **One write at a time.** A second write during a write gets `conflict`, with the newest
    state the host has. It is not forwarded. An upload with `files/add` is a write here, whether it comes first or second.
    This lasts until the first write is **answered**, and says nothing about a run
@@ -1700,8 +1713,9 @@ Checked by the conformance suite, with the limits stated under
    and `saved-source`. A later feature that must, such as `resolve`, which replaces the live argument choices of v0,
    adds its own method and needs consent.
 7. **Commands and discovery** behave as in [Meaning](#meaning).
-8. **Close** may arrive during a write. It ends the session once the write can stop, and
-   is safe to repeat.
+8. **Close** may arrive during a write or an `open`. It ends the session once that work can stop, and
+   is safe to repeat. **Open:** what the engine does with an `open` that it was still working on, and how rule 13 applies
+   while no session is open yet. Slices 4, 5 and 8 settle it. See [What is provisional](#what-is-provisional).
 9. **Own limits.** An engine should bound its own work and restore the document. The host's
    write limit is the backstop.
 10. **Several sessions.** An engine that allows more than one must answer reads for one session
@@ -2384,6 +2398,8 @@ hides an unproven rule in a total. From outside an engine:
   asked. For an engine that allows several, it is tested while a session has the project open. That it also holds until the
   cleanup has finished is listed separately, and is unproven without `slow`. That saved work is kept apart by key is tested on
   every engine.
+- What an engine does with a `close` during an `open` ([rule 8](#engine-rules)) shows only if its `open` is slow. Where the
+  suite has no slow `open`, that part of the rule is unproven.
 - Without `failing`, the outcome of a failed evaluation is unproven.
 - **That an engine pushes a change** is unproven for most, because nothing outside can make its metadata change. If it does
   push, the suite checks each state. A change that it can read with `state` and was not pushed is a failure.
@@ -2392,7 +2408,7 @@ hides an unproven rule in a total. From outside an engine:
 - `engine_failed` when the state is uncertain, and an engine's own time limits, are always
   unproven. The guide tells authors to test them.
 
-Slots, `close` during `open`, one write at a time, the write limit, idle expiry, reconnection and relaying are not on this
+Slots, the host's part in a `close` during an `open`, one write at a time, the write limit, idle expiry, reconnection and relaying are not on this
 list. They belong to the host, which is tested here.
 
 ### Skips in the session contract
@@ -2717,6 +2733,10 @@ channel is `dropped`, as it does for `ended`.
       first: the page's `close` gets `engine_timeout` after 10 seconds, and the host keeps the slot. Every `open` gets `busy`
       until the cleanup has succeeded, and the next one opens. A failed `close` is tried again as [host rule 9](#host-rules)
       says.
+- [ ] A `close` during an `open` that a mounted engine is still working on, sent because the page leaves and because the `open`
+      has passed its limit. This slice settles the [open point](#what-is-provisional) for a mounted engine, and tests what it
+      settles: when the cleanup counts as confirmed and the slot is free, what the page is told about the `open` while its
+      channel is still up, and what becomes of an `opened` that comes late.
 - [ ] An engine that answers a `close` with `session_closed` has confirmed it: the page gets `{}`, and the next `open` does not
       get `busy`.
 - [ ] A mounted engine ends its connection before it has confirmed a `close`. If that is within the 10 seconds, the page gets
@@ -2766,6 +2786,8 @@ Needs 4. Delivers `engine-conformance.ts` with its first two layers, and `serve-
       the argument.
 - [ ] With `slow`, a second `close` is sent while the engine still cleans up after the first. Once either has been answered, with
       `{}` or `session_closed`, an `open` on another connection does not get `busy`. An engine that answers early fails.
+- [ ] The suite sends a `close` during a slow `open`. It fails an engine that answers the `close` before its work has stopped,
+      and one that finishes the `open` afterwards.
 - [ ] The bundled engine loads in plain Node and serves a channel. It runs as its own process from slice 8.
 - [ ] An engine that declares nothing is reported as Core. A declared capability with no proven row fails.
 - [ ] An engine that accepts an undeclared command, or `source` when Code is not editable, fails.
@@ -2887,6 +2909,9 @@ Needs 7 and 20. This slice reads `STUDIO_ENGINES`. The File menu does not use it
       which answers `busy` while its cleanup runs. An `open` after the cleanup succeeds. This part of
       [host rule 9](#host-rules) is tested here and not in slice 4 or 21, because only a separate engine has a connection that
       the host closes then.
+- [ ] A `close` during an `open` that a separate engine is still working on, sent because the page leaves and because the `open`
+      has passed its limit. This slice settles the [open point](#what-is-provisional) for a separate engine, and tests the
+      same as slice 4 does for a mounted one, also when the host has closed the connection after 10 seconds.
 - [ ] A write on a separate engine with one slot passes its limit, and the engine is still cleaning up when the host closes the
       connection. For the next project the host makes a new connection. During the cleanup the engine answers its `hello`,
       and its `open` with `busy`. An `open` after the cleanup succeeds. An engine that leaves that `hello` waiting until its
@@ -3178,6 +3203,9 @@ on their own. What the client does is in slice 7.
       token then gets `busy` until the 30 seconds are over and the cleanup has finished, and the next one succeeds. If the
       host has sent `consent`, or an error that leaves nothing to clean up, it keeps nothing, and an `open` with a new token
       does not get `busy`.
+- [ ] A reply to an `open` that was lost and an `open` that was cancelled are told apart, as the
+      [open point](#what-is-provisional) requires. This is tested with an `opened` that is lost with its channel, with an `open`
+      that is cancelled because its channel dropped, and with one that is cancelled while its channel is still up.
 - [ ] Each row of the table under [One channel owns a session](#one-channel-owns-a-session) has a test: a `resume` while the
       old channel is open, two pages with one token, a `resume` that is held up behind a later one, a new channel that ends
       as `ended` or as `dropped` before its `resume`, and an old channel that ends in either way after the new one has taken
