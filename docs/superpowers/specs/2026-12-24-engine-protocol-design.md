@@ -237,10 +237,12 @@ interface Channel {
 What the operating system holds for a socket has left, as far as this goes. Its buffers are limited, and nothing in them can
 be taken back.
 
-**On a WebSocket, "left" does not mean that the page's code has seen it.** A browser goes on reading a socket while the
-page's JavaScript is stalled, and [queues each message](https://websockets.spec.whatwg.org/) until the code runs again. It
-tells neither side how many wait. Over a socket `busy` therefore limits what the host holds, and not what the browser queues.
-Over a message port or a pair in memory the other end confirms each message, so there it limits both.
+**On a WebSocket, "left" does not mean that the page's code has seen it.** A browser may go on reading a socket while the
+page's JavaScript is stalled. It [queues each message](https://websockets.spec.whatwg.org/) that it has received until the
+code runs again. The standard neither limits that queue nor asks a browser to go on reading. One that stops lets the socket
+fill, and the host then sees `busy` and replaces states. One that goes on tells neither side how many wait. Over a socket
+`busy` therefore limits what the host holds, and v1 promises no limit for what the browser queues. Over a message port or a
+pair in memory the other end confirms each message, so there it limits both.
 
 ### Data flow
 
@@ -2753,9 +2755,9 @@ and the preview server. Enso's registration does not use it until slice 12.
 - [ ] A message over `requestBytes` gets `too_large` and the connection stays. One over the socket's limit closes it.
 - [ ] A client that stops reading its socket, while an engine pushes more than the operating system's buffers hold, gets the
       last state after it reads again, and fewer states than were pushed. What the server holds for that page does not grow with
-      the number of pushes. This limits the server. It says nothing about a browser, which goes on reading.
-- [ ] In a real browser, a page whose code is stalled while an engine pushes twenty states receives them in order when the
-      code runs again, and the newest last.
+      the number of pushes. This limits the server. It says nothing about a browser, which may go on reading.
+- [ ] In a real browser, an engine pushes twenty states to a page whose code is stalled. When the code runs again, the states
+      that arrive are in order and end with the newest. Fewer than twenty is allowed, because the host may have replaced some.
 - [ ] Vite's own reload connection still works beside it, and stopping Vite leaves no session open.
 - [ ] After a reload whose Close frame the host has received, and once the engine's cleanup has finished, the page opens the
       project again without waiting for anything else. An `open` before the cleanup has finished gets `busy`.
@@ -2945,7 +2947,7 @@ below it. Where an answer differs from the recommendation or adds to it, the res
 >   longer second part of the execution model design (48). See [Freezing v1](#freezing-v1).
 > - **The limit on waiting states holds in Studio's server, and not in the browser** (36, 50). This is weaker than what
 >   question 36 said when you approved it. The server never holds more than the newest state and one on its way. A browser
->   queues every state that reaches it while the page's code is stalled, and the page works through them afterwards.
+>   may queue any number of states while the page's code is stalled, and the page works through them afterwards.
 > - **The 15 and 30 seconds that you approved are counted in ticks of a timer** (47), so they last longer by the clock while
 >   a machine sleeps or a browser slows a tab in the background.
 
@@ -3394,8 +3396,8 @@ recommended answer of each. None of those answers changes a message of v1.
     Recommended: yes. No other slice changes its number or its place. See [slice 21](#21-reconnection).
 
 50. **Does a page confirm each state that it has taken?** Question 36 said that memory is bounded when states come faster
-    than a page takes them. Over a WebSocket that is true of the host only. A browser queues messages for a page whose code
-    is stalled, and tells nobody.
+    than a page takes them. Over a WebSocket that is true of the host only. A browser may go on reading and queue messages
+    for a page whose code is stalled, and it tells nobody.
     - **Not in the first build.** The host's memory is bounded, and the browser's queue is not. Few states can gather,
       because one is pushed only when something changes without an edit, and the page still ends with the newest. A
       confirmation can come later as a feature. The first part of the execution model design has to say whether results that
