@@ -569,10 +569,19 @@ the same way. If it cannot learn it, for whatever reason, the upload is [`reject
 that was waiting fails and can be asked again. A connection that drops while an `outcome` is waiting starts again at step 1,
 and the client asks once more.
 
-**A connection that drops during `open`** leaves the page without a session, and the user can press **Retry**. If the host
-still waits for the engine, it [cancels](#host-rules) that `open`. If it has already answered and only the reply was lost, it
-has a session that the page never heard of, and keeps it for 30 seconds like any other. An `open` that needs that slot, or
-that is for the [same project](#engine-rules), then gets `busy` until those are over and the cleanup has finished.
+**A connection that drops or ends before the project has opened** leaves the page without a session, and the user can press
+**Retry**. That is so while the channel connects, while `hello` or an `open` is unanswered, and while the user is asked about
+saved code. What the host keeps after a drop depends on the `open`:
+
+- **It still waits for the engine.** The host [cancels](#host-rules) it, and no 30 seconds run. The slot is held until the
+  cleanup has finished.
+- **It was answered with `opened`, and only that reply was lost.** The host has a session that the page never heard of, and
+  keeps it for 30 seconds like any other. The slot is held until those are over and the cleanup has finished.
+- **It was answered with `consent` or an error, or none was sent.** There is no session to keep, and no 30 seconds run. A slot
+  can be held only after an error, while something is still [cleaned up](#client-behaviour).
+
+For as long as the slot is held, an `open` that needs it gets `busy`, and so does one for the [same
+project](#engine-rules).
 
 #### One channel owns a session
 
@@ -1491,7 +1500,8 @@ otherwise.
    `busy` until a slot is free **and** its cleanup has finished. `hello` and
    `saved-source` need no slot. A session whose page has dropped keeps its slot until it is resumed or given up.
 2. **Close wins.** A `close` during its own `open` cancels it, and so does the end of the connection, `dropped` included.
-   That token never opens or resumes again.
+   That token never opens or resumes again. An `open` can be cancelled only until the host has answered it.
+   An `opened` makes a session, which rule 11 keeps after a drop. After `consent` or an error there is no session to keep.
 3. **One write at a time.** A second write during a write gets `conflict`, with the newest
    state the host has. It is not forwarded. An upload with `files/add` is a write here, whether it comes first or second.
    This lasts until the first write is **answered**, and says nothing about a run
@@ -1713,7 +1723,8 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
    for any more is ignored.
 7. **Reconnecting.** A dropped channel does not end the session by itself, and neither does one that the client
    abandons because it is silent or answers with a null `id`. The client keeps `connection: "open"`, tries for 15
-   seconds, and then says `lost`. If the project is closed before that, the limit in rule 10 applies instead. Meanwhile
+   seconds, and then says `lost`. If the project is closed before that, the limit in rule 10 applies instead. A project that
+   has not opened yet has no session to come back to, and [offers **Retry**](#when-a-connection-drops). Meanwhile
    `discover` gives a retryable `unavailable`, and `preview` and every new write are `rejected` with "Studio is
    reconnecting. Try again in a moment.", because nothing is sent. `gone`, a
    `session_closed`, any error whose session is `closed`, any error to the `hello` or `resume` of a reconnection, and a
@@ -1739,8 +1750,9 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
       has been answered. A channel that ends in any way while its `open` still waits counts too, because no reply ever gave
       this client the session. The client stops trying, and closes any channel that it has with `ended`. It cannot tell which
       of these is so, and does nothing more about it:
-      - The session has ended, or its `open` was [cancelled](#host-rules). Its cleanup may still run.
-      - The host had already answered the `open`, and the reply was lost with a channel that `dropped`. The host
+      - The session has ended, or there never was one, because its `open` was [cancelled](#host-rules) or was answered with
+        `consent` or an error that did not arrive. A cleanup may still run.
+      - The host had already answered the `open` with `opened`, and that reply was lost with a channel that `dropped`. The host
         [keeps that session](#when-a-connection-drops) for 30 seconds and then cleans it up.
       - Another page has [taken the session over](#one-channel-owns-a-session), and it lives on with that owner.
 
@@ -1959,22 +1971,22 @@ it from the dropped connection and not from a message.
 
 ### The proxy
 
-| Matter                 | Rule                                                                                                                                                                                                                                                                                                                                                |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Connections            | One to the engine for each connection from a page, made at its `hello` and kept for the session. After a `resume` the page's new connection takes over the engine's old one, and the page's old one is [detached](#one-channel-owns-a-session).                                                                                                     |
-| Handshake              | To the engine: `Authorization` and `X-Studio-Host`. No cookie, no `Origin` and nothing else from the page. Redirects are not followed.                                                                                                                                                                                                              |
-| Methods                | Only those in the [table](#methods), and those of features the host knows. The host removes from `hello` and `accepts` any version or feature it cannot carry.                                                                                                                                                                                      |
-| IDs                    | The host gives each request an ID of its own towards the engine, and answers the page with the page's.                                                                                                                                                                                                                                              |
-| Requests               | Read whole and validated, then sent on. The limit is the smaller of the engine's `requestBytes` and the host's 1 MiB. A feature that needs bytes or a larger size declares both, and the host then allows them for that method only.                                                                                                                |
-| Replies                | Up to 64 MiB, read whole and validated. A reply whose ID the host does not know, or knew and gave up on, is ignored.                                                                                                                                                                                                                                |
-| Notifications          | Validated and relayed at once. The host keeps the newest state. While the page's channel is `busy`, one state waits, and a newer one replaces it.                                                                                                                                                                                                   |
-| Other messages         | A request from an engine, an array or a message that is not JSON-RPC is `engine_failed`.                                                                                                                                                                                                                                                            |
-| Deadlines              | Reads and `close`: 10 seconds, then the host answers `engine_timeout`. `open` and writes: the engine's write limit, 15 minutes unless configured. `files/add`: 2 minutes, and the session stays open. `outcome`: as long as the write it asks about. Making the connection: 10 seconds.                                                             |
-| Page's connection ends | Only the one that owns the session counts. `ended`: the host closes the session. `dropped`: it keeps the session for 30 seconds, during `open` excepted. A write continues. A read is left to finish and its reply is dropped. From [slice 17](#17-an-asynchronous-commit-on-the-reference-engine) on it is cancelled, where the feature is agreed. |
-| Leaving during a write | The page sends `close`, or its channel reports `ended`. The host stops waiting for the write and sends `close`. [Host rule 9](#host-rules) says when the slot is free. A `dropped` is not leaving, and the row above applies.                                                                                                                       |
-| Engine's end           | The host sends the page `gone`, with the engine's own message if it sent one. Requests that are waiting get `engine_failed` first.                                                                                                                                                                                                                  |
-| Engine's 401           | `engine_refused`, in reply to `hello`.                                                                                                                                                                                                                                                                                                              |
-| Host stops             | It sends `close` for each session, waits up to 5 seconds, and exits. It does not stop an engine process that it did not start.                                                                                                                                                                                                                      |
+| Matter                 | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Connections            | One to the engine for each connection from a page, made at its `hello` and kept for the session. After a `resume` the page's new connection takes over the engine's old one, and the page's old one is [detached](#one-channel-owns-a-session).                                                                                                                                                                                                                            |
+| Handshake              | To the engine: `Authorization` and `X-Studio-Host`. No cookie, no `Origin` and nothing else from the page. Redirects are not followed.                                                                                                                                                                                                                                                                                                                                     |
+| Methods                | Only those in the [table](#methods), and those of features the host knows. The host removes from `hello` and `accepts` any version or feature it cannot carry.                                                                                                                                                                                                                                                                                                             |
+| IDs                    | The host gives each request an ID of its own towards the engine, and answers the page with the page's.                                                                                                                                                                                                                                                                                                                                                                     |
+| Requests               | Read whole and validated, then sent on. The limit is the smaller of the engine's `requestBytes` and the host's 1 MiB. A feature that needs bytes or a larger size declares both, and the host then allows them for that method only.                                                                                                                                                                                                                                       |
+| Replies                | Up to 64 MiB, read whole and validated. A reply whose ID the host does not know, or knew and gave up on, is ignored.                                                                                                                                                                                                                                                                                                                                                       |
+| Notifications          | Validated and relayed at once. The host keeps the newest state. While the page's channel is `busy`, one state waits, and a newer one replaces it.                                                                                                                                                                                                                                                                                                                          |
+| Other messages         | A request from an engine, an array or a message that is not JSON-RPC is `engine_failed`.                                                                                                                                                                                                                                                                                                                                                                                   |
+| Deadlines              | Reads and `close`: 10 seconds, then the host answers `engine_timeout`. `open` and writes: the engine's write limit, 15 minutes unless configured. `files/add`: 2 minutes, and the session stays open. `outcome`: as long as the write it asks about. Making the connection: 10 seconds.                                                                                                                                                                                    |
+| Page's connection ends | Once there is a session, only the one that owns it counts. `ended`: the host closes the session. `dropped`: it keeps the session for 30 seconds. Either one [cancels](#host-rules) an `open` that is not answered yet. After `consent` or an error there is no session to keep. A write continues. A read is left to finish and its reply is dropped. From [slice 17](#17-an-asynchronous-commit-on-the-reference-engine) on it is cancelled, where the feature is agreed. |
+| Leaving during a write | The page sends `close`, or its channel reports `ended`. The host stops waiting for the write and sends `close`. [Host rule 9](#host-rules) says when the slot is free. A `dropped` is not leaving, and the row above applies.                                                                                                                                                                                                                                              |
+| Engine's end           | The host sends the page `gone`, with the engine's own message if it sent one. Requests that are waiting get `engine_failed` first.                                                                                                                                                                                                                                                                                                                                         |
+| Engine's 401           | `engine_refused`, in reply to `hello`.                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Host stops             | It sends `close` for each session, waits up to 5 seconds, and exits. It does not stop an engine process that it did not start.                                                                                                                                                                                                                                                                                                                                             |
 
 ## Security and trust
 
@@ -2288,7 +2300,7 @@ Less of Enso can be tested in CI than its size suggests. `projectGraph`, `editSo
 | Evaluation fails                                  | `rejected` with the document restored, or `committed` with a diagnostic. The engine chooses.                                                                                                                                                                                                    |
 | Rollback uncertain                                | `engine_failed`, and the connection is `lost`.                                                                                                                                                                                                                                                  |
 | Stale edit                                        | `conflict` with the newer state, which the canvas shows. The user's text is kept.                                                                                                                                                                                                               |
-| Page's connection drops                           | The client reconnects within 15 seconds. A write that was running ends with its real outcome, and then the client takes the newest state. New edits are refused meanwhile with a reason.                                                                                                        |
+| Page's connection drops                           | The client reconnects within 15 seconds. A write that was running ends with its real outcome, and then the client takes the newest state. New edits are refused meanwhile with a reason. A project that has not opened yet offers **Retry** instead.                                            |
 | Page is reloaded or closed                        | If the browser's Close frame arrives, the session ends at once, and its slot is free as soon as the engine has cleaned up. If none arrives, the slot is held for 30 seconds more. Until it is free, a reloaded page gets `busy`, with **Retry**, but only if the engine has no other free slot. |
 | Page's connection stays open and goes silent      | The client abandons it after about 15 seconds and resumes on a new one, as above. The host lets go of the old one, even if it still looks alive.                                                                                                                                                |
 | A project is left while Studio reconnects         | Studio resumes in order to close it, for up to 15 seconds after it was left, and the next project on that engine waits. If the close is not confirmed, an engine with one slot can answer `busy`, with **Retry**, until that session has given up the slot.                                     |
@@ -2621,9 +2633,12 @@ contract already allows, and the third conformance layer.
       that has restarted and cannot reach its engine, with an engine whose cleanup outlasts the 10 seconds of the `close`,
       with a channel that ends while the `open` still waits, and with a session that another page has taken over, which stays
       open.
-- [ ] The host has answered an `open`, and the channel drops before the reply reaches the client. On an engine with one slot,
-      the next `open` gets `busy` for up to 30 seconds and until the cleanup has finished, and then succeeds. This is tested
-      with **Retry** and with a project that is left instead.
+- [ ] The host has answered an `open` with `opened`, and the channel drops before the reply reaches the client. On an engine
+      with one slot, the next `open` gets `busy` for up to 30 seconds and until the cleanup has finished, and then succeeds.
+      This is tested with **Retry** and with a project that is left instead. If the reply that was lost is `consent`, the next
+      `open` does not get `busy`, and **Retry** gets `consent` again.
+- [ ] The channel drops or ends before the project has opened: while it connects, while `hello` or the `open` is unanswered,
+      and while the user is asked about saved code. The client does not try to resume, and the user can press **Retry**.
 - [ ] Closing a project that is already `lost` sends nothing, and the next `open` does not wait.
 - [ ] A project is left before its `open` was sent: while the channel connects, while `hello` is unanswered, and while the user
       is asked for consent. The client closes the channel, sends nothing more and does not reconnect, and the next `open`
@@ -2899,10 +2914,12 @@ on their own. What the client does is in slice 7.
 - [ ] A channel closed with `abandoned` keeps the session, and one closed with `ended` ends it.
 - [ ] When a page has gone and its channel says `dropped`, an `open` with a new token on an engine with one slot gets `busy`
       until the 30 seconds are over and the cleanup has finished. The next one succeeds.
-- [ ] A channel drops during `open`. If the engine has not answered yet, the `open` is cancelled and no 30 seconds run. If the
-      host has already sent the reply, although the page never got it, the host keeps the session. On an engine with one slot
-      an `open` with a new token then gets `busy` until the 30 seconds are over and the cleanup has finished, and the next one
-      succeeds.
+- [ ] A channel drops during `open`, on an engine with one slot. If the engine has not answered yet, the `open` is cancelled
+      and no 30 seconds run. An `open` with a new token gets `busy` until the cleanup has finished, and the next one succeeds.
+      If the host has already sent `opened`, although the page never got it, the host keeps the session. An `open` with a new
+      token then gets `busy` until the 30 seconds are over and the cleanup has finished, and the next one succeeds. If the
+      host has sent `consent`, or an error that leaves nothing to clean up, it keeps nothing, and an `open` with a new token
+      does not get `busy`.
 - [ ] Each row of the table under [One channel owns a session](#one-channel-owns-a-session) has a test: a `resume` while the
       old channel is open, two pages with one token, a `resume` that is held up behind a later one, a new channel that ends
       as `ended` or as `dropped` before its `resume`, and an old channel that ends in either way after the new one has taken
