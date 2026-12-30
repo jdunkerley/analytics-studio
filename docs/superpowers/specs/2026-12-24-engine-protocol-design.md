@@ -2162,24 +2162,30 @@ Each is a feature under rule 3, agreed by both sides, unless stated.
 
 ## Decisions needed
 
+Decisions 1 to 25 are answered. Each stands as it was put to the owner, with its recommendation, and with the answer
+below it. Where an answer differs from the recommendation, the rest of this document follows the answer. **What is open is
+[Raised by the rework](#raised-by-the-rework), from 26 on.**
+
 > **Before you decide**
 >
+> - **Approving this document approves no code yet.** Slice 1 also waits for the typed values epic and for the first part of
+>   the execution model design, which nobody has written.
 > - **Restricted mode rests on the engine.** With editing off, the engine's own refusals are what stop arbitrary Enso code.
->   Hiding controls in the page does not. The suite now tests those refusals.
-> - **Committing a failed evaluation changes Code too**, and not only cards. The submitted text becomes the document, with
->   the problem marked on it. Today failed Code stays as a draft.
-> - **The value model gates what follows.** Enso on v1, and everything after it, waits for that design to be approved. It
->   is now a draft of its own, the [typed values spec](2026-12-24-typed-values-design.md). The first independent engine is
->   meant to wait too, but can go ahead without it.
-> - **One decision there comes before this approval.** If the SDK is typed before v1's client, this spec is amended first.
->   See [Typing the SDK before the client](#typing-the-sdk-before-the-client).
-> - **Two Studios should not share an engine.** The second can end the first one's session.
+>   Hiding controls in the page does not. The suite tests those refusals.
+> - **Every website you visit can try to reach Studio's port over a WebSocket.** The check of `Origin` in the handshake is what
+>   stops it. See [Security and trust](#security-and-trust).
+> - **Committing a failed evaluation changes Code too**, and not only cards. From slice 18 on, Enso Code that fails becomes the
+>   document, with the problem marked on it. Today it stays as a draft.
+> - **An engine must answer pings while it computes** (31). A simple single-threaded engine would look dead during a long run.
+> - **A lost connection to an engine still loses the session** (30), and an edit that was running is then unknown. Only the
+>   page's own connection can recover.
+> - **Two Studios should not share an engine.** The second can end the first one's session. The first now says so.
 > - **A refused edit is noticed later than today.** The page now plans Enso's edits itself, and refuses what its planner can
 >   refuse before it sends anything. Over v1 only the engine plans. The card of a refused edit shows as running for a round
 >   trip, and you may be asked for permission to run code for an edit that the engine then refuses. As an option, the client
 >   could ask for a preview before each commit, at the cost of one more round trip. See [Preview](#preview).
-> - **Approving this also changes the session contract that you approved.** Decision 1 lists what is asked of it.
-> - **`sources` and `actions` are now in v1's base**, so even a small engine must answer both. See [Discovery](#discovery).
+> - **Bike and Structured change a little in slice 19**, although nothing in them is broken: an edit shows as running for a
+>   moment, and new Code waits for the run before it. See [slice 19](#19-bike-and-structured-over-v1).
 
 ### For active thought
 
@@ -2195,10 +2201,19 @@ Three of these are the most costly to reverse and are marked **costly**.
      returns its promise
    - a changed comment on `SessionCore.commit`: a refused commit "saves and evaluates nothing", in place of "sends nothing"
    - a new test in the contract suite for undo and redo, on every backend that makes them wait
+
+   _Owner, 30 December 2026:_ accepted: contract changes 1 to 5 and the three wording changes. See [Changes to the
+session contract](#changes-to-the-session-contract).
 2. **Approve approach A**, versioned requests over HTTP beneath `SessionCore`?
    Recommended: yes.
+   _Owner, 30 December 2026:_ **no, approach B.** v1 is JSON-RPC 2.0 over a WebSocket from the first slice, because it
+   is the long-term solution and push is needed. Approach A is the alternative not taken. See
+   [Approaches](#approaches) and [Transport](#transport).
 3. **Costly. Who owns sessions, the host or each engine**?
    Recommended: the host. It reuses proven code and keeps engines simple. Changing later alters what every engine must do.
+   _Owner, 30 December 2026:_ **the host.** With approach B it also handles reconnection, relays notifications, and
+   holds one connection to the page and one to the engine for each session. See [Who owns
+sessions](#who-owns-sessions) and host rules 3, 4 and 11 in [Host rules](#host-rules).
 4. **Costly. May an engine commit an edit whose evaluation fails**, for Code as well as cards? For Code, the text the user
    submitted becomes the document even though it failed, and undo brings the old text back.
    Recommended: yes, as a choice for each engine. Enso and Bike keep rejecting for now. Changing later alters what
@@ -2206,46 +2221,95 @@ Three of these are the most costly to reverse and are marked **costly**.
    _Note, 25 December: partly settled, and cheaper._ The owner approved this for the session contract on 24 December. The
    contract and its tests support it. So do the card and the Inspector in a project with a `document`, and
    [slice 1](#a-gap-in-the-shared-card) adds the rest. This point now asks only whether v1 carries it too.
+   _Owner, 30 December 2026:_ approved, as a choice for each engine, **with a note**: moving Enso to commit failures
+   is a named later slice and is not left open-ended. See [slice 18](#18-enso-commits-failed-evaluations).
 5. **Costly. What must be settled before v1 is frozen**?
    Recommended: approved designs, but not builds, for the value model and the execution model.
+   _Owner, 30 December 2026:_ approved, **with the execution model split.** Before slice 1: an approved design for
+   push, per-node state, cancel, and what a reconnecting client is told it missed. Before the freeze: the rest, which
+   is asynchronous commits in full and control of which outputs run. The other two conditions stand. See [The
+execution model design](#the-execution-model-design) and [Freezing v1](#freezing-v1).
 6. **Start the value model design now**, and require its approval before slice 9?
    Recommended: yes. It then changes only code in this repository.
    _Note, 25 December: the first half is moot._ The design is drafted in the
    [typed values spec](2026-12-24-typed-values-design.md). Its decision 11 asks to go further, so that slice 9 disappears.
+   _Owner, 30 December 2026:_ approved, and the shared question is answered **yes**: the SDK is typed before the
+   protocol's client is built. Slice 9 goes. This approves no other decision of the typed values spec. See [What comes
+from the typed values spec](#what-comes-from-the-typed-values-spec) and [Typing the SDK before the
+client](#typing-the-sdk-before-the-client).
 7. **Refer to connections by port or by name**?
    Recommended: by port on the wire. The SDK keeps names until the value model is built.
    _Note, 25 December:_ if the SDK is typed first, it refers by port as well before the client is built, and the
    conversion between names and ports is not needed.
+   _Owner, 30 December 2026:_ **by port, in the SDK as well as on the wire.** The conversion between names and ports
+   is not needed. See [Arguments](#arguments).
 8. **Zod or TypeBox as the schema source**, either being the SDK's first runtime dependency?
    Recommended: Zod, for its smaller cost in the browser. TypeBox if having no conversion step matters more.
+   _Owner, 30 December 2026:_ Zod, with its `mini` build, and JSON Schema generated and committed. **In addition**,
+   the Python engine validates against the published schema. There are three sets of schemas: requests, replies and
+   notifications. See [Schema](#schema).
 9. **Defer push**, keeping five-second checks and numbered states?
    Recommended: yes, as the first part of the execution model.
+   _Owner, 30 December 2026:_ **no, push from the first build, minimal first.** It pushes whole-state changes and that
+   an engine has gone. A commit still waits for its evaluation and is answered once. There is no polling fallback: a
+   client that reconnects asks for the current state once. **On one condition**: an asynchronous commit with pushed
+   node results is built and proven on the reference engine before Enso moves to v1. See
+   [Notifications](#notifications) and [slice 17](#17-an-asynchronous-commit-on-the-reference-engine).
 10. **Run other engines as separate processes behind Studio's own address**, with Enso staying inside Vite for now?
     Recommended: yes.
+    _Owner, 30 December 2026:_ yes. The page opens one WebSocket to Studio's own address. `Origin` and `Host` are
+    checked on the upgrade, the session token travels in the first message, the proxy works on messages, and the
+    host's reconnection and security rules are tested in this repository. See [Where the engine
+runs](#where-the-engine-runs) and [Security and trust](#security-and-trust).
 11. **Require an explicit setting before a separate engine may run user code**, and refuse it on the preview server?
     Recommended: yes, matching the policy for Enso.
+    _Owner, 30 December 2026:_ approved. See [Security and trust](#security-and-trust).
 12. **Accept generic colouring for a new engine's Code**, as the one exception to "no browser change"?
     Recommended: yes. The Code is still readable and editable.
+    _Owner, 30 December 2026:_ approved, **plus an optional language name**, so that Studio can pick a bundled grammar
+    later without a protocol change. It is `language` on the source and not in `hello`. The reasons are under [Source
+as an optional part](#source-as-an-optional-part).
 
 ### Defaults, unless the owner objects
 
 13. A draft protocol carries a number that must match exactly.
+    _Owner, 30 December 2026:_ accepted. See [Drafts](#drafts).
 14. #70 finishes on v0, and slice 13 carries its features over.
     _Note, 25 December: the first half is done._ #70 is closed and on `main`.
+    _Owner, 30 December 2026:_ accepted. See [slice 13](#13-features-from-70).
 15. The user starts a separate engine. The host could later start one from a configured command.
+    _Owner, 30 December 2026:_ accepted. See [Registering engines](#registering-engines).
 16. A token is required between Studio and a separate engine.
+    _Owner, 30 December 2026:_ accepted. The host sends the token when it connects to the engine. See [Security and
+trust](#security-and-trust).
 17. An engine is meant for one Studio at a time.
+    _Owner, 30 December 2026:_ accepted. The first Studio gets a clear message when a second one takes its engine. See
+    [engine rule 15](#engine-rules).
 18. Engines are registered through start-up configuration.
+    _Owner, 30 December 2026:_ accepted. An engine's address is a `ws://127.0.0.1` one. See [Registering
+engines](#registering-engines).
 19. An open or a write may take 15 minutes, unless configured otherwise.
+    _Owner, 30 December 2026:_ accepted, **plus a regular ping** on each connection, so that a dead engine or a
+    dropped connection is noticed in seconds. See [Keeping a connection alive](#keeping-a-connection-alive).
 20. Engines may send their own error text to the page, never to logs. Enso keeps its fixed messages for now.
+    _Owner, 30 December 2026:_ accepted. See [Errors](#errors).
 21. A small Python engine is built in slice 10, before Enso moves to v1 if possible, and is proven in the menu before the
     freeze. It waits for the value model only if that design is approved by the time slice 8 merges.
     _Note, 25 December:_ if the SDK is typed first, the engine is typed from the start and waits, through slice 7, for
     five typed values slices and the fix of #99.
+    _Owner, 30 December 2026:_ accepted, **adjusted.** The engine is typed from the start, stays small and is still
+    built before Enso moves to v1. It is no longer standard library only, because it needs a WebSocket library and a
+    schema validator. See [slice 10](#10-a-minimal-python-engine).
 22. A command with no sample is reported as unproven, and does not fail by itself.
+    _Owner, 30 December 2026:_ accepted. See [Running it against any engine](#running-it-against-any-engine).
 23. The reference engine appears in the File menu, but only in browser tests.
+    _Owner, 30 December 2026:_ accepted, **but replaced by decision 25.** The reference engine is in the menu of the
+    browser tests until Bike and Structured run over v1 there. See [Reference engine](#reference-engine).
 24. This is a new epic with one sub-issue per slice, linked to #70, with the closed #36 and #50 as background.
     _Note, 25 December:_ #70 is closed too. #81 is the open issue that this work serves.
+    _Owner, 30 December 2026:_ accepted, **adjusted**: three pieces of work and not one epic. The typed values epic
+    comes first, the execution model design is written in parallel with it, and then comes the protocol epic. Slice 9
+    goes, and at least slices 17, 18 and 19 are added. See [the combined order](#typing-the-sdk-before-the-client).
 
 ### Added in the owner's review
 
@@ -2266,3 +2330,168 @@ Added on 26 December 2026 and numbered last so that no earlier point is renumber
     Recommended: keep them in process for this epic, and settle the question before [the freeze](#freezing-v1), because
     whatever Bike needs from v1 is cheap to add before it and costly after. If the answer is yes, the move is one more
     slice after the Python engine and before slice 16, and the slices before it are unchanged.
+
+    _Owner, 30 December 2026:_ **yes, decided now.** From the first slice, `remoteSession` and the host's core are
+    written against a small channel interface that assumes neither a WebSocket nor a server, and the core has no
+    server dependencies. The move is a late slice, after the Python engine and before the freeze, so that whatever
+    Bike needs is in v1 or deliberately dropped before then. The read-only sample stays in process. Bike's latency is
+    measured. See [The channel](#the-channel) and [slice 19](#19-bike-and-structured-over-v1).
+
+### Raised by the rework
+
+The answers above leave choices that the owner has not seen. This document is written to the recommended answer of each.
+Those marked **costly** are hard to change once another engine exists or v1 is frozen. Questions 41, 43 and 44 are
+defaults, and the others need active thought.
+
+26. **Costly. One WebSocket for each session, or one for each page?**
+    - **For each session.** A message belongs to a session because of its connection. No message carries an identifier that
+      could be wrong, a large state of one project does not hold up another, and one that drops affects one project. The
+      cost is another connection for each remote project that is open.
+    - **For each page.** One connection to keep alive. Every message then names its session, for engines too, and the host
+      has to share one line fairly.
+
+    Recommended: for each session. See [Addresses](#addresses).
+
+27. **Costly. Where do the session token and the project key travel?** The owner asked for the first message.
+    - **In `hello`**, which is always that message. The whole connection is identified at once. The cost: both become part
+      of the one message that is frozen for good.
+    - **In `open`, `resume` and `saved-source`.** `hello` stays smaller. Three messages then carry them, and the host has a
+      connection that it cannot name.
+
+    Recommended: in `hello`. See [Hello](#hello).
+
+28. **What happens to an edit that is running when the page's connection drops and returns?**
+    - **The edit goes on, and the page asks for its outcome.** The user sees how it ended. The cost is a method `outcome`, a
+      reply that the host keeps, and a rule that tells leaving from dropping.
+    - **The outcome is unknown and the session is lost**, as on v0. Simpler, but the page would be told less than the host knows.
+
+    Recommended: the first. A page that is closed or reloaded ends its session at once, because the browser says so with
+    close code 1001. This concerns only the page and the host, so it can change later. See
+    [When a connection drops](#when-a-connection-drops).
+
+29. **How long may a page be away, and what does the user see meanwhile?**
+    - **The host waits 30 seconds, the page tries for 15, and nothing new is shown.** A running card goes on showing as
+      running, and a new edit is refused with a reason. The session contract does not change.
+    - **A new state, "reconnecting", in the session contract.** Clearer for a long gap. Every backend and the canvas would
+      have to know it, for something that should be rare on one machine.
+    - **Longer times.** They survive a page that the browser has suspended, and hold an engine's only slot for as long.
+
+    Recommended: the first. The times are settings of the host and the client.
+
+30. **Costly. Does a session survive a dropped connection between the host and the engine?**
+    - **No.** The engine ends the session and frees its slot. Every author has one simple rule, and a crashed host leaves
+      nothing behind.
+    - **Yes, with `resume` for engines too.** Each author then has to keep sessions without a connection, time them out and
+      store replies. That is the work which decision 3 gave to the host.
+
+    Recommended: no. See [engine rule 16](#engine-rules).
+
+31. **Costly. Who sends pings, and in what form?**
+    - **The host, as WebSocket ping frames, every five seconds**, to engines and pages, and an `alive` notification to the page,
+      because a page cannot see ping frames. Libraries answer them without any work by the author. The cost: an engine
+      must not block the thread that serves its connection, even during a run.
+    - **A JSON-RPC method `ping`.** The same on every channel. Each engine has to implement it, and it blocks in the same way.
+    - **The engine pings too.** It notices a dead host sooner. On one machine a dead host closes its connections anyway.
+
+    Recommended: the first. Two missed in a row count as dropped. See
+    [Keeping a connection alive](#keeping-a-connection-alive).
+
+32. **Costly. How does the host give an engine its token?**
+    - **In the `Authorization` header of the handshake.** The engine refuses a stranger before it has a connection and before
+      it reads a message. The host may set headers. Only a page may not.
+    - **In the first message**, as the page does with its session token. One way for both, but every engine then accepts a
+      connection from any website and must reject it itself.
+
+    Recommended: the header. See [Security and trust](#security-and-trust).
+
+33. **What is the form of the channel interface?**
+    - **Whole messages as text, or as bytes where a feature says so, and an end that is `ended` or `dropped`.** One parser and
+      one size limit for sockets and message ports.
+    - **Objects on a message port, and text on a socket.** Saves writing and reading JSON in the page. There would be two forms to
+      validate and test, and an object can hold what JSON cannot.
+
+    Recommended: the first. If Bike proves slow, the second can be added inside the page without changing v1. See
+    [The channel](#the-channel).
+
+34. **Costly. How much of JSON-RPC 2.0 does v1 use?** As written: parameters by name only, integer IDs that rise through a
+    session, no batches, no requests from an engine, a `v1/` prefix on methods, and Studio's own error code in `data` beside
+    the integer that JSON-RPC wants.
+    - **This part.** An author can still use a general library, and has less to get wrong. Refusing batches is narrower than
+      the specification.
+    - **All of it.** Batches have no use here, because the replies to a batch come together.
+
+    Recommended: this part. See [Messages in JSON-RPC](#messages-in-json-rpc).
+
+35. **Costly. How are large messages and files carried?** `files/add` was designed as an HTTP body.
+    - **One binary message**: a line of JSON, then the bytes. The same framing as designed, and nothing is a third larger. One
+      file of 5 MiB holds up the page's other requests for a moment.
+    - **Base64 in JSON.** Text only, simpler to describe, a third larger, and held twice in memory.
+    - **A separate HTTP upload.** The engine and the host would need a second protocol, with its own checks.
+
+    Recommended: a binary message, only under the feature that needs it, and the two limits under [Sizes](#sizes).
+
+36. **What does the first build do when states come faster than a page takes them, and what is a returning page told?**
+    - **Only the newest whole state waits, and a returning page asks for the newest once.** Memory is bounded. A page is never
+      told that it missed something in between.
+    - **Keep and replay every state.** Needed only if each message carries a part. The execution model design may need it for
+      node results, and then brings it as a feature.
+
+    Recommended: the first. See [Notifications](#notifications).
+
+37. **What must the first part of the execution model design cover besides the owner's four subjects?** Two gaps:
+    - Slice 17 builds an asynchronous commit before Enso moves, but "asynchronous commits in full" are only due before the
+      freeze. Recommended: the first part describes the **smallest** asynchronous commit, and slice 17 builds that one. The
+      alternative is a separate approval before slice 17.
+    - On v0, closing a list of live choices also stops the engine's query. The first build of v1 cannot cancel a read. It
+      ignores the late reply. Recommended: `cancel` covers reads as well as runs, and is there before slice 13 brings live
+      choices to v1. The alternative is a method that cancels only reads, from slice 4 on.
+
+38. **When does Enso start to commit failed evaluations?**
+    - **After v0 is removed, and before the freeze**, as slice 18. One path changes, and a real engine with Code proves the
+      outcome while v1 can still change. The freeze waits for it.
+    - **With the move to v1**, in slice 12. Sooner, but that slice promises the same behaviour as before, which is how it is checked.
+    - **After the freeze.** The freeze comes sooner, and only small engines have proven it.
+
+    Recommended: the first.
+
+39. **Costly. What enters v1 for Bike?**
+    - **One field**: `value` on a node that is itself a literal, in place of `editableValue`. Any engine with named numbers can
+      use it. `WorkflowSnapshot` and `Step` are built in the client. Completions in Code and project files stay in the page,
+      beside the session.
+    - **Completions as well**, as a method. Another engine with Code could then offer them. No such engine exists, and a
+      feature can bring the method later without a new major version.
+    - **Nothing.** Number cards would then lose their colour and their simple value field.
+
+    Recommended: the one field. See [slice 19](#19-bike-and-structured-over-v1).
+
+40. **Where do Bike's and Structured's engines run?**
+    - **In the page, joined to the host's core by message ports.** Structured's file is written from its graph, which the page
+      can then still read. DuckDB already has a worker of its own. Planning runs where it runs today.
+    - **In a worker.** The page stays free while an engine plans. Saving Structured then needs a method, and Bike's worker
+      would start another.
+
+    Recommended: in the page. Moving to a worker later changes only which end of the port is where. In both cases the host has
+    no idle limit there, so that a project that waits behind another one keeps its undo history.
+
+41. **How does a user learn that Studio is open at the wrong address?** A refused handshake looks like any failure to the page.
+    Recommended: refuse it with 403, and let Studio check its own address first. The alternative is to accept the connection,
+    explain, and close it, which also answers any website that asks.
+
+42. **How much slower may Bike become?** The owner asked for its latency to be measured, and not what follows from it.
+    Recommended: the finished card appears at most 50 ms later than before in 95 of 100 edits, on the sample and on the
+    largest table that Bike accepts. If slice 19 cannot meet that, Bike stays in process and the owner decides again before
+    the freeze. The figure is a proposal and rests on no measurement.
+
+43. **Are the slices cut and numbered well?** Old numbers stay, because the typed values spec refers to them, and the new
+    slices are 17 to 20. Slice 20, the WebSocket endpoint, is an addition that the owner did not ask for. It keeps the
+    handshake and its security out of the largest slice, so that they are reviewed on their own.
+    Recommended: yes. Nothing travels over HTTP in between. Until slice 20 lands, v1 runs only over channels in memory.
+
+44. **May the server's part depend on the package `ws`?** Node has a WebSocket client and no server.
+    Recommended: yes. It is pinned like every other dependency and never reaches the browser.
+
+45. **Should a card show an `expression` when the project has no Code?** This is older than the rework, and was left to the owner
+    without a number. Today such an engine would pass conformance and show nothing. See
+    [A gap in the shared card](#a-gap-in-the-shared-card).
+    Recommended: not now. The author guide says that expressions show only with Code, and a slice is added when an engine
+    needs more. The alternative is to include it in slice 1.
