@@ -1735,7 +1735,8 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
     - The next `open` of **any** entry on the same engine waits until one of the three has happened. Slots belong to the
       engine, so waiting for each entry alone would let two entries of a single-session engine race and get `busy`. A project
       that is itself left while it waits never sends its `open`.
-    - Resuming in order to close can make the next project wait for up to 15 seconds. Without it the host would hold an
+    - On a healthy connection, the next project waits for the engine's cleanup, for up to about 10 seconds. Resuming in order
+      to close can make it wait for up to 15. Without it the host would hold an
       engine's only slot for its 30 seconds after every such switch, although most connections should be back within one.
       Whether projects that need no wait can be spared it is [question 51](#raised-by-the-reviews).
     - A project that is already `lost` has given up its session. The client closes any channel that it still has with
@@ -3014,10 +3015,11 @@ below it. Where an answer differs from the recommendation or adds to it, the res
 >   may queue any number of states while the page's code is stalled, and the page works through them afterwards.
 > - **The 15 and 30 seconds that you approved are counted in ticks of a timer** (47), and so are the 15 seconds that closing a
 >   project may take. They last longer by the clock while a machine sleeps or a browser slows a tab in the background.
-> - **Leaving a project while Studio reconnects can hold up the next one on the same engine for up to 15 seconds** (51). Studio
->   first tries to reach the old session, in order to close it. Meanwhile it shows that the next project is opening. This holds
->   on every engine, including one with free slots, where another project need not wait. Projects on other engines are not held
->   up.
+> - **Leaving a project can hold up the next one on the same engine** (51). With a healthy connection, Studio waits until the
+>   engine has cleaned up, for up to about 10 seconds if the engine is slow. While Studio reconnects, it can be up to 15,
+>   because Studio first tries to reach the old session, in order to close it. Meanwhile it shows that the next project is
+>   opening. If the engine has not finished by then, the next project can get "busy", with **Retry**. The wait holds on every
+>   engine, including one with free slots, where another project need not wait. Projects on other engines are not held up.
 
 ### For active thought
 
@@ -3430,7 +3432,8 @@ first build" in question 50 adds a message from the page.
       background may get one tick a minute, and then needs three minutes to notice a silent connection and up to 15 to give
       up on a host that has gone. A session whose page dropped just before the lid was closed holds the engine's slot until
       up to 30 seconds after it is opened again. A project that waits for a close is held up in the same way: until up to 15
-      seconds after the lid is opened, or for up to 15 minutes in a tab that stays in the background.
+      seconds after the lid is opened, or for up to 15 minutes in a tab that stays in the background. The figures for such a
+      tab assume that the browser still delivers one tick a minute. If it delivers fewer, or none, the waits are longer.
     - **By the clock.** 30 seconds are always 30 seconds. A page that dropped just before the machine slept for longer than
       that finds its session ended afterwards, and an edit that was running is unknown. If a sleep takes the silence past 15
       seconds, the page can also take a healthy connection for a silent one, and has to resume. A shorter sleep need not
