@@ -1611,39 +1611,40 @@ saves numbers and node IDs, and incomplete cards are never saved.
 
 The [typed values spec](2026-12-24-typed-values-design.md) and the [engine protocol spec](2026-12-24-engine-protocol-design.md)
 meet in one decision. It is number 11 in the typed values spec: **type the SDK before the
-protocol's client is built?** It is for the owner, and nothing here takes it. This section says
+protocol's client is built?** The owner answered it on 30 December 2026: **yes**. This section says
 the same in both specs.
 
-- **Until it is taken**, the protocol spec keeps its draft strings and its slice 9. The typed values
-  spec is written as if the answer were yes.
-- **Yes** means amending the protocol spec first, before the owner approves that one. The
-  amendment is the table and features under
-  [What this requires of v1](2026-12-24-typed-values-design.md#what-this-requires-of-v1). Protocol slice 9
-  then goes, because its work is done from the first draft.
-- **No** means that the protocol's slices 2 to 8 are built on strings, and its slice 9 does the
-  schema, guide, conversion, conformance suite and reference engine a second time. The client
-  starts sooner.
+- **The protocol has typed values from its first draft.** Its spec is amended with the table and features under
+  [What this requires of v1](2026-12-24-typed-values-design.md#what-this-requires-of-v1). Its string encoding is
+  gone, and so is its slice 9. The other slices keep their numbers.
+- **The answer approves nothing else in the typed values spec.** Its other 28 decisions are still with the owner. If one
+  changes, the protocol spec follows in
+  [one place](2026-12-24-engine-protocol-design.md#what-comes-from-the-typed-values-spec).
+- **There are three pieces of work, and not one epic.** The typed values epic comes first. The design of the
+  [execution model](2026-12-24-engine-protocol-design.md#the-execution-model-design), a document that does not exist
+  yet, is written in parallel with it. The protocol epic follows.
 
-The cost of a yes has fallen since both specs were written. #70 and every session slice are on
-`main`, so protocol slices 7, 8 and 10 would wait for typed values slices 1, 2, 3, 5 and 6 and,
-through slice 2, for the fix of [#99](https://github.com/jdunkerley/analytics-studio/issues/99). They
-would wait for nothing else outside the protocol.
+**The combined order.** "V" is a slice of the typed values spec and "P" a slice of
+the protocol spec. "E1" is the approval of the first part of the execution model design, and "E2" of the rest. Work in the
+same stage can run in parallel unless a note says otherwise. The session slices, #70 and the fix of
+[#99](https://github.com/jdunkerley/analytics-studio/issues/99) are done and no longer appear.
 
-**The combined order, if the answer is yes.** "V" is a slice of the typed values spec and "P" a slice of
-the protocol spec. Work in the same stage can run in parallel unless a note says otherwise. The session slices
-and #70 are done and no longer appear.
+| Stage | Work                              | Notes                                                                                                                                                                |
+| ----- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | V1. E1                            | V1 needs the approval of the typed values spec. E1 needs no slice. It can take until the end of stage 4.                                                             |
+| 2     | V2, then V3, V4. V5, then V6      | V2 needs V1, V3 needs V2, and V4 needs V3. V5 needs V1. V6 needs V3 and V5.                                                                                          |
+| 3     | V7, then V8, V9, V10, V12. V11    | V7 needs V6. V8 needs V4 and V7. V9, V10 and V12 need V7. V11 needs V4 and V9. V7, V9, V10 and V12 change `server/enso`, so they take turns.                         |
+| 4     | V13, then V14                     | V13 needs only V1, and can go earlier. It takes turns with the others that change `server/enso`. V14 needs all of V.                                                 |
+| 5     | P1, P3, P6, P11                   | All need E1 and the approval of the protocol spec. P1 needs V1. P6 follows V5, because both change Enso's client. P11 follows P3, because both change `server/enso`. |
+| 6     | P2, then P4, then P5, P20         | P2 needs P1 and V1. P4 needs P2 and P3. P5 and P20 need P4.                                                                                                          |
+| 7     | P7, then P8, then P10, P17        | P7 needs P5, P6, V5 and V6. P8 needs P7 and P20. P10 and P17 need P8, and P17 needs E1.                                                                              |
+| 8     | P12, then P13, then P14, then P15 | P12 needs P8, P10, P11, P17 and V7. P13 needs P12, V9, V11 and V12. P14 needs P13. P15 needs P14 and the owner's own use of it.                                      |
+| 9     | P18, P19. E2                      | P18 needs P15. P19 needs P10, P14 and V6. E2 needs E1, and can be given at any time after it.                                                                        |
+| 10    | P16                               | P16 needs P10, P15, P17, P18, P19 and E2.                                                                                                                            |
 
-| Stage | Work                                  | Notes                                                                                                                                                                               |
-| ----- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1     | V1. P1, P3, P6                        | None needs unfinished work. V1 and P1 take turns, because both change `sdk/src/results.ts` and how a card shows a result.                                                           |
-| 2     | P2, then P4, P5. P11. V2, then V3, V4 | P2 needs P1 and V1. P4 needs P2 and P3, and P5 needs P4. P11 follows P3, because both change `server/enso`. V2 needs V1 and waits for the fix of #99. V3 needs V2, and V4 needs V3. |
-| 3     | V5, then V6                           | V5 needs V1 and follows P6, because both change Enso's client. V6 needs V3 and V5. It moves the reference engine off the bridge if P5 has landed.                                   |
-| 4     | P7, then P8, P10. V7                  | P7 needs P5, P6, V5 and V6. P8 needs P7, and P10 needs P8. V7 needs V6 and follows P11.                                                                                             |
-| 5     | V8, V9, V10, V11, V12, V13            | V8 needs V4 and V7. V9, V10 and V12 need V7. V11 needs V4 and V9. V13 needs only V1. V9, V10, V12 and V13 change `server/enso`, so they take turns.                                 |
-| 6     | P12, then P13. V14                    | P12 needs P8, P11 and V7, and waits for the server slices in stage 5. P13 needs P12, V9, V11 and V12. V14 needs all of V.                                                           |
-| 7     | P14, then P15, P16                    | P14 needs P13. P15 needs P14 and the owner's own use of it. P16 needs P10, P15 and the approved designs that the protocol's freeze asks for.                                        |
-
-P9 does not exist in this order. Nothing in it waits for something in a later stage.
+By need alone, P3 and P11 wait for no slice of the typed values spec, and the client waits only for V1, V2, V3, V5 and V6.
+The owner put the whole typed values epic first. That also keeps the two epics from changing the same files at once.
+P9 does not exist. Nothing in this order waits for something in a later stage.
 
 ## Slices
 
@@ -2088,6 +2089,12 @@ Those marked **costly** become hard to change once v1 is frozen or another engin
     _Note, 25 December: cheaper than before._ #70 and session slices 1 to 5 are done. The engine would now wait only
     for slices 1, 2, 3, 5 and 6 here and, through slice 2, for the fix of #99. Both specs describe this decision [in
 the same words](#typing-the-sdk-before-the-client).
+    _Owner, 30 December 2026:_ **yes.** The protocol spec is amended with the changes under
+    [What this requires of v1](#what-this-requires-of-v1), and its slice 9 is gone. The answer covers this decision only, and
+    approves none of the other 28 here. The whole of this feature now comes before the protocol's first slice, and not only
+    the slices named above. In the same answers the owner chose JSON-RPC over a WebSocket for v1. What this spec says about
+    requests over HTTP, such as the body of `files/add`, is read as the protocol spec
+    [explains](2026-12-24-engine-protocol-design.md#what-comes-from-the-typed-values-spec).
 12. **Costly. Is the scale of a decimal part of its value**, so that `1.5` and `1.50` differ?
     Recommended: yes. It lets a user change the scale. An engine that does not keep scale may return the shorter form.
 13. **Costly. Tables share names and spellings, but cells are not tagged**, so a float is a JSON number in a cell and text in
