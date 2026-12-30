@@ -4,16 +4,17 @@ Status: **draft, awaiting the owner's approval.** Nothing here is approved as a 
 it is. Merging this document does not approve it. The first version went through three rounds of design review on 24
 December 2026, and Council reviewed an update to `main` at e9a9ea9 on 25 December. On 30 December 2026 the owner answered
 all 25 decisions. Two answers reversed the design: v1 is JSON-RPC 2.0 over a WebSocket and no longer requests over HTTP,
-and engines push changes from the first build. The document was then reworked to match. **The rework has had no design
-review yet.**
+and engines push changes from the first build. The document was reworked to match, which raised 20 more questions. The
+owner answered those on the same day, and accepted every recommendation, some with an addition or a condition. **Neither
+the rework nor what the answers added has had a design review yet.**
 
-**What the owner is asked to decide:** points 26 to 45, under [Raised by the rework](#raised-by-the-rework), and
-then the document as a whole. Points 1 to 25 are answered. Each answer stands under its decision in
+**What the owner is asked to decide:** point 46, under [Raised by the answers](#raised-by-the-answers), and then the
+document as a whole. Points 1 to 45 are answered. Each answer stands under its decision in
 [Decisions needed](#decisions-needed).
 
 The answer to decision 6 types v1's values from the start, as the [typed values spec](2026-12-24-typed-values-design.md)
-proposes. The other 28 decisions of that spec are not approved. What depends on them is in
-[one place](#what-comes-from-the-typed-values-spec), so that it can be revised.
+proposes. The owner has accepted the other 28 decisions of that spec as well, but has not approved it as a whole. What
+depends on it is in [one place](#what-comes-from-the-typed-values-spec), so that it can be revised.
 
 ## Goal
 
@@ -93,9 +94,11 @@ recovery of saved source, verified rollback, and strict loopback and origin chec
 
 - Building typed values or a widget registry. The [typed values spec](2026-12-24-typed-values-design.md) does that first.
 - Writing the [execution model design](#the-execution-model-design), or building it beyond slice 17. Enso gains no
-  asynchronous commit, progress or cancel here.
+  asynchronous commit and no progress here, and can cancel only a read.
+- Wires into part of an argument, and browsing the engine's files. Both are
+  [follow-up epics](2026-12-24-typed-values-design.md#follow-up-work) of their own.
 - Requests for visualisation data.
-- Listing, opening or saving projects, and browsing files.
+- Listing, opening or saving projects.
 - New Enso commands. It still lacks delete, insert, bypass and move (#81).
 - Moving the read-only sample to v1. It stays in process.
 - Remote or multi-user engines. Everything stays on loopback.
@@ -198,7 +201,8 @@ interface Channel {
 - A WebSocket, a message port to a worker and a pair in memory can all provide it. It has no address, header, close
   code or ping, so no rule in the core can depend on one.
 - **Messages are text on every channel**, although a message port could carry objects. One form means one parser, one size
-  limit and one set of tests. The cost in the page is [measured](#19-bike-and-structured-over-v1).
+  limit and one set of tests. What that costs Bike is measured early, in [slice 4](#4-the-v1-host), before anything is
+  built on the channel. If text costs too much, a message port carries objects after all, and this section changes then.
 - A message port does not report every way in which its other end can die. `alive`, one of the
   [notifications](#notifications), covers that.
 - The host's core has no server dependency, because its session rules must also run in the page. A test imports it with
@@ -437,6 +441,8 @@ asynchronous commit pushes is therefore for the [execution model design](#the-ex
   size, and the socket's limit is raised for it. `files/add` in the
   [typed values spec](2026-12-24-typed-values-design.md#what-this-requires-of-v1) is the first. A binary message without
   such a feature is a `bad_request`.
+- **A binary message stays whole and small.** If much larger files are wanted one day, they need a new feature that sends
+  a file in parts, and not a larger single message.
 
 ### Keeping a connection alive
 
@@ -448,10 +454,18 @@ hangs, and a connection that is gone without a word.
   machine that slept is not mistaken for a dead one.
 - RFC 6455 requires an endpoint to answer a ping, and WebSocket libraries and browsers do it by themselves. **An engine
   must keep doing so while it evaluates.** One that computes on the thread that serves its connection would look dead
-  during every long run. See [engine rule 17](#engine-rules).
+  during every long run. See [engine rule 17](#engine-rules). The author guide says this in a prominent place, with the
+  pattern for Python.
 - **A page can neither send nor see ping frames.** The browser's WebSocket API does not expose them. The host therefore
-  sends the page an `alive` notification as often. A page that has received nothing at all for 15 seconds treats its
-  connection as dropped.
+  sends the page an `alive` notification as often. The page checks every five seconds whether anything has come. After
+  three checks in a row with nothing, 15 seconds, it treats its connection as dropped.
+- **A laptop that slept is not mistaken for a lost connection.** Host and page count the ticks of a running timer, here and
+  for the times [below](#when-a-connection-drops), and never compare two readings of a clock. The clock jumps during
+  sleep, and the ticks do not.
+- **A tab in the background** has slower timers, in some browsers one tick a minute. That cannot make a live connection look
+  dead, because messages keep arriving between two ticks. It can delay every attempt to reconnect after the first, so that
+  the session has ended by the time one succeeds. The page then says so, and
+  [keeps the unsaved text](#unsaved-text-when-a-session-is-lost).
 - Neither replaces the limits on a request. A ping says that the engine's process answers, and not that a run makes
   progress. [Host rule 8](#host-rules) still ends a write after 15 minutes.
 
@@ -474,7 +488,8 @@ hangs, and a connection that is gone without a word.
 | It never reached the host  | The error `not_received`, with the session `open`     | `rejected`, because nothing arrived |
 
 5. If the session has ended, `resume` is answered with `session_closed` and the reason. If the client cannot connect
-   within its 15 seconds, it stops trying. Either way the connection is `lost`, and a waiting write is `unknown`.
+   within its 15 seconds, it stops trying. Either way the connection is `lost`, and a waiting write is `unknown`. What
+   the user typed and did not submit [stays on screen](#unsaved-text-when-a-session-is-lost).
 
 A write is never sent again. A read that was waiting fails and can be asked again. A connection that drops during `open`
 cancels it, because no session exists in the page yet, and the user can press **Retry**.
@@ -486,7 +501,8 @@ it had received `close`. Without this, every reload would hold an engine's only 
 **Between the host and an engine**, nothing survives. If that connection drops, the session is over: the host sends
 `gone`, and a write that was running is `unknown`. The engine for its part ends the session and frees its slot, whether
 the host left on purpose or crashed. An engine that restarted has nothing to resume, and on one machine a connection
-does not drop for other reasons that are worth a second recovery scheme.
+does not drop for other reasons that are worth a second recovery scheme. Here too the page keeps the
+[unsaved text](#unsaved-text-when-a-session-is-lost) on screen.
 
 ### Close codes
 
@@ -519,27 +535,26 @@ therefore has typed values from its first draft. The string encoding of an earli
 **This document does not define values.** It refers to the [typed values spec](2026-12-24-typed-values-design.md), whose
 [requirements on v1](2026-12-24-typed-values-design.md#what-this-requires-of-v1) are taken over here as they stand:
 
-| Place in v1                                 | What it uses from there                                                                                                                                               |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Values in commands, bindings and components | `Value` and `ArgumentValue`, from [the value model](2026-12-24-typed-values-design.md#the-value-model)                                                                |
-| `configure`                                 | `changes` by argument name, from [Sending only what changed](2026-12-24-typed-values-design.md#sending-only-what-changed)                                             |
-| A component's arguments                     | `ArgumentDescriptor`, from [the argument descriptor](2026-12-24-typed-values-design.md#the-argument-descriptor), and `values` in place of `defaults`                  |
-| Inputs of a node                            | `ArgumentValue` or `missing` as the binding, and `within` for a step [named inside an expression](2026-12-24-typed-values-design.md#steps-named-inside-an-expression) |
-| What a command may carry                    | Its [capability rules](2026-12-24-typed-values-design.md#commands-and-capabilities)                                                                                   |
-| Equal values                                | Its [three rules](2026-12-24-typed-values-design.md#three-separate-rules)                                                                                             |
-| Tables and scalar results                   | `boolean` cells, an optional `valueKind` on a column, and its text spellings, from [table cells](2026-12-24-typed-values-design.md#table-cells)                       |
-| Text for value bindings in `sourceSteps`    | `describeValue`                                                                                                                                                       |
-| The host's checks                           | `parseValue` and `parseComponent` after the schema, on requests, replies and notifications                                                                            |
-| Author guide, samples, reference engine     | The spelling table with an example of each kind, typed `values` and `changes`, and components that accept every kind, resolve types and take a file                   |
-| Features                                    | `resolve-arguments` and `argument-files`. `nested-connections` and `browse-files` are reserved.                                                                       |
+| Place in v1                                 | What it uses from there                                                                                                                                                              |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Values in commands, bindings and components | `Value` and `ArgumentValue`, from [the value model](2026-12-24-typed-values-design.md#the-value-model)                                                                               |
+| `configure`                                 | `changes` by argument name, from [Sending only what changed](2026-12-24-typed-values-design.md#sending-only-what-changed)                                                            |
+| A component's arguments                     | `ArgumentDescriptor`, from [the argument descriptor](2026-12-24-typed-values-design.md#the-argument-descriptor), and `values` in place of `defaults`                                 |
+| Inputs of a node                            | `ArgumentValue` or `missing` as the binding, and `within` for a step [named inside an expression](2026-12-24-typed-values-design.md#steps-named-inside-an-expression)                |
+| What a command may carry                    | Its [capability rules](2026-12-24-typed-values-design.md#commands-and-capabilities)                                                                                                  |
+| Equal values                                | Its [three rules](2026-12-24-typed-values-design.md#three-separate-rules)                                                                                                            |
+| Tables and scalar results                   | `boolean` cells, an optional `valueKind` on a column, and its text spellings, from [table cells](2026-12-24-typed-values-design.md#table-cells)                                      |
+| Text for value bindings in `sourceSteps`    | `describeValue`                                                                                                                                                                      |
+| The host's checks                           | `parseValue` and `parseComponent` after the schema, on requests, replies and notifications. An error names the node, the argument and the reason, and never the value                |
+| Conformance                                 | A test for every spelling rule, named in the report                                                                                                                                  |
+| Author guide, samples, reference engine     | The spelling table with an example of each kind, typed `values` and `changes`, and components that accept every kind, resolve types and take a file                                  |
+| Features                                    | `resolve-arguments` and `argument-files`. `nested-connections` and `browse-files` are reserved for two committed [follow-up epics](2026-12-24-typed-values-design.md#follow-up-work) |
+| Freezing v1                                 | [Two conditions](#freezing-v1): an engine that uses `opaque`, and an approved short design for `nested-connections`                                                                  |
+| The execution model design                  | [Three subjects](#the-execution-model-design) of its second part: real types on every card, save locations and folders, and lists that commit at once                                |
 
-**Only decision 11 of that spec is approved.** Its other 28 decisions are still with the owner. If one changes, the
-change belongs in that spec, in the row above, and in the passages below that are marked _(typed values)_. No other
-part of this document depends on them.
-
-Two things there were written for requests over HTTP and read differently now. `files/add` was a body of type
-`application/octet-stream`. The same bytes, a JSON line and then the file, are now one [binary message](#sizes).
-Its time limits are host deadlines, as they were.
+**The owner has accepted all 29 decisions of that spec**, on 30 December 2026. It still awaits a design review and the
+owner's approval as a whole. If that changes something, the change belongs in that spec, in the row above, and in the
+passages below that are marked _(typed values)_. No other part of this document depends on it.
 
 ### Hello
 
@@ -1106,6 +1121,9 @@ interface WireComponent extends ComponentInfo {
   `resolve-arguments`, and a `file` type or value only under `argument-files`.
 - A password or other secret is a type that accepts no value, because Studio has no secure way to supply one. If a node
   already has one bound, its `parameters` are `unavailable` and `configure` on it is rejected, as Enso does today.
+- **An argument's `expression` value is shown by its widget in every project**, with or without Code. It is not the
+  `expression` of the [node](#project-state), which a card shows only in a project with Code. The author guide says both,
+  side by side, so that an engine without Code does not avoid the value or expect the other to be shown.
 
 **Connections use references, not names.** v0 sends the producing step's name, which
 can be confused with a listed choice or an expression, and `outputChoicePrefix`
@@ -1177,15 +1195,21 @@ v1 is frozen in the last slice, and only when all of these hold:
 1. The owner has approved a **value model design**, and v1 has whatever it needs. That is the
    [typed values spec](2026-12-24-typed-values-design.md).
 2. The owner has approved **the rest of the [execution model design](#the-execution-model-design)**: asynchronous commits
-   in full, and control of which outputs run. It must show that it fits v1 as a
-   feature, or v1 changes first. Its first part was approved before slice 1.
+   in full, control of which outputs run, and the three subjects that the typed values spec adds. It must show that it
+   fits v1 as a feature, or v1 changes first. Its first part was approved before slice 1.
 3. The Python engine and real Enso both pass conformance.
 4. The slices that could still change v1 are done: the asynchronous commit (17), Enso's failed evaluations (18), and Bike
    and Structured over v1 (19).
+5. The owner has approved a **short design for `nested-connections`**, checked against the
+   [form that is reserved for it](2026-12-24-typed-values-design.md#connections). If that form does not hold, v1 changes
+   first. See [Follow-up work](2026-12-24-typed-values-design.md#follow-up-work).
+6. The Python engine has used an **`opaque` value** in at least one argument, through conformance and in Studio. No present
+   backend needs that kind, so nothing else would have tried it.
 
-Building the execution model for Enso or any other engine is not a condition. Approving its design is, because it changes
-what the central messages carry, and that is cheap only before the freeze. From then on
-a test compares the schemas with frozen copies and allows only what these rules allow.
+Building the execution model for Enso or any other engine is not a condition, and neither is building
+`nested-connections`. Approving their designs is, because they change what the central messages carry, and that is cheap
+only before the freeze. From then on a test compares the schemas with frozen copies and allows only what these rules
+allow.
 
 ### The execution model design
 
@@ -1193,18 +1217,30 @@ This is a separate document. **It does not exist yet, and this one does not writ
 each with its own approval: the typed values epic comes first, the execution model design is written in parallel with
 it, and then comes the protocol epic. It has two parts, because they are needed at different times.
 
-**The first part has to be approved before slice 1.** This document needs it to settle:
+**The first part has to be approved before slice 1.** It has six subjects. Four are the owner's from decision 5, and the
+smallest commit and the cancel of a read came with question 37. This document needs it to settle:
 
 | Subject            | What it has to say                                                                                                                                                                                                                               |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Push               | What is pushed beyond the two notifications here, and how node results travel without repeating every table. Whether each message has the state's number or one of its own.                                                                      |
 | State of each node | Its names, such as waiting, running, done and failed, what each means for the card, and where it sits in `ProjectState`.                                                                                                                         |
-| Cancel             | Of a run and of a read, what the document and results are afterwards, and what the user sees. How [host rule 3](#host-rules) treats a second write then. Whether Code that runs can be abandoned.                                                |
+| Cancel of a run    | What the document and results are afterwards, and what the user sees. How [host rule 3](#host-rules) treats a second write then. Whether Code that runs can be abandoned.                                                                        |
+| Cancel of a read   | How a page says that it no longer wants an answer, such as a list of live choices, and what the host and the engine do with the query. It has to exist before [slice 13](#13-features-from-70) brings live choices to v1.                        |
 | Reconnection       | Whether the newest whole state and the [outcome](#when-a-connection-drops) are still enough once results arrive one by one, or what a client is told in addition.                                                                                |
 | A smallest commit  | The asynchronous commit that [slice 17](#17-an-asynchronous-commit-on-the-reference-engine) builds: what `commit` answers at once, what is pushed, how the end is told, and what `pending` and `canEdit` mean meanwhile in the session contract. |
 
-**The second part has to be approved before the freeze**: asynchronous commits in full, such as several at once, one that
-replaces another, undo during a run and reuse of earlier results; and control of which outputs run.
+**The second part has to be approved before the freeze.** The first two subjects are the owner's from decision 5. The
+others come from the answers to the [typed values spec](2026-12-24-typed-values-design.md#decisions-needed):
+
+| Subject                                       | What it has to say                                                                                                                                                                                                                                                |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Asynchronous commits in full                  | Several at once, one that replaces another, undo during a run, and reuse of earlier results.                                                                                                                                                                      |
+| Control of outputs                            | Which outputs run, and when.                                                                                                                                                                                                                                      |
+| Real types on every card (14)                 | **A requirement.** Once push and cancel exist, every card shows its real types after an evaluation without being asked, as the Enso IDE does. How the types arrive without a queued query for each card after every edit. Consent still comes first.              |
+| Save locations and folders (16)               | The types `save-target` and `folder`, whose names are reserved. They belong with control of outputs, because saving is an output that must not run by itself.                                                                                                     |
+| Lists and conditions that commit at once (18) | **A decision to look at again.** Apply and the lock of the canvas are provisional. The target is the Enso IDE, which commits each change at once. What an asynchronous commit and a cancel have to do before Studio can do that too, with undo that stays usable. |
+
+The form of the pushes in the first part must leave room for the third subject here.
 
 Whatever it decides has to hold to the following, or this document changes with it:
 
@@ -1250,6 +1286,7 @@ two ways: **directly**, with its token, or **through the host**, as the page doe
 | Reconnection, `resume`, `outcome`, `alive`, and only the newest state waiting | host and client   | in this repository                                 |
 | Agreement on version and features                                             | host and client   | in this repository                                 |
 | Shape of replies and notifications                                            | engine            | directly, and the host checks every message in use |
+| Spelling of values, one test for each rule                                    | engine            | directly, and the host checks every message in use |
 | Refusing what it cannot do or does not know (engine rule 12)                  | engine            | through the host                                   |
 | Token required (14)                                                           | engine            | directly. Separate engines only                    |
 | Ending an old host's sessions (15)                                            | engine            | directly. Separate engines only                    |
@@ -1300,7 +1337,8 @@ otherwise.
    that is running gives the text in the newest state, and for any other gives `busy`.
 6. **Validation.** Requests are checked against the schema, the session's active features and the
    size limit before forwarding, and replies and notifications before they are passed on. Values are then checked with
-   `parseValue` and `parseComponent` _(typed values)_. An invalid reply becomes
+   `parseValue` and `parseComponent` _(typed values)_. If a value is at fault, the message for the user names the node, the
+   argument and the reason, and never the value. An invalid reply becomes
    `engine_failed`, which ends the session. There are two exceptions, as the
    [compatibility rules](#compatibility-rules) say: an invalid reply to `discover` becomes `unavailable`, and one to
    `preview` becomes `rejected`. Neither puts the project in doubt, so the session stays open. An invalid pushed state
@@ -1319,7 +1357,8 @@ otherwise.
    session is gone. If a separate engine does not confirm within 10 seconds, the host closes the connection, which ends
    the session as well. The engine then answers the next `open` with `busy` until it has finished.
 10. **Identity.** The host sends an ID in `X-Studio-Host` when it connects to a separate engine, new each time it starts.
-11. **Reconnection.** The host keeps a dropped session for 30 seconds, and the reply to its last write until the next one.
+11. **Reconnection.** The host keeps a dropped session for 30 seconds, counted in ticks and not by the clock, and the
+    reply to its last write until the next one.
     See [When a connection drops](#when-a-connection-drops).
 12. **Pings.** The server's part pings every WebSocket, and the core sends `alive` to the page. See
     [Keeping a connection alive](#keeping-a-connection-alive).
@@ -1375,9 +1414,17 @@ A separate engine has more duties. The third applies to a mounted engine too, wi
 16. **A lost connection ends its session**, as `close` does, with or without a close code. The slot is free once the work
     has stopped, and an `open` before that gets `busy`. This recovers the slots of a host that crashed at once. An engine
     does not wait for a host to return.
-17. **Pings during a run.** An engine answers ping frames within five seconds at all times, evaluation included. Libraries
-    answer by themselves as long as the engine does not block the thread or event loop that serves the connection. An
-    engine that computes in Python therefore runs its work in another thread or process. A cancel will need the same.
+17. **Pings during a run.** An engine answers every ping frame at once, evaluation included, and never leaves one waiting
+    for a run to end. Libraries answer by themselves as long as the engine does not block the thread or event loop that
+    serves the connection. An engine that computes in Python therefore runs its work in another thread, or in another
+    process if the work holds Python's interpreter lock for long. A cancel will need the same. This is the rule that a
+    simple engine breaks most easily, so the author guide has it at the start and shows the pattern:
+
+    ```python
+    async def commit(edit):
+        # The event loop stays free, so the library goes on answering pings.
+        return await asyncio.to_thread(evaluate, edit)
+    ```
 
 ### Profiles
 
@@ -1476,7 +1523,8 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
    write are `rejected` with "Studio is reconnecting. Try again in a moment.", because nothing is sent. `gone`, a
    `session_closed`, any error whose session is `closed`, and a channel that reports `ended` all mean `lost` at once, with
    the message if there is one. That includes a separate engine that has stopped. v0 needed up to five seconds to notice,
-   and one failed poll ended the session.
+   and one failed poll ended the session. A `lost` state keeps the draft of Code, the cards that wait and every value
+   that was not submitted.
 8. **Code.** Every v1 engine is treated as unable to abandon running Code, as Enso is today
    (session rule 8). Cancel belongs to the execution model.
 9. **Consent.** When the session's `runsUserCode` is true, the client asks before the first
@@ -1492,24 +1540,43 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
 fetch the newer version (#108). With v1 the reply carries it. The client publishes it, answers `conflict` and stays
 open. A write whose reply was lost also no longer needs a reopen, unless the host or the engine has gone.
 
+### Unsaved text when a session is lost
+
+A session can end with text that was never submitted: it expired while the page was away or idle, or the engine has gone.
+The owner decided that such text stays on screen, so that it can be submitted again after reopening. `main` keeps it in
+sight only until then. Its banner asks the user to switch projects in **File** and come back, and that asks whether to
+discard the text and does so. From [slice 14](#14-switch-studio-to-v1) on, for every backend:
+
+- **Reopen** is in the banner of a lost project, and opens the same project in the same place. It asks nothing, because it
+  throws nothing away.
+- **The unsaved text is shown with the reopened project**, with **Copy** and **Dismiss**. It holds the whole draft of
+  Code. For each card that waits, and each name, expression, value, list or condition that was changed and not submitted,
+  it holds the step, the component, the argument and the value as text.
+- **Nothing is put back or submitted by itself.** The reopened project can differ from the one that the text was written
+  for, because an edit whose outcome was unknown may have been saved. A waiting card refers to its producer by an ID that
+  no rule keeps from one opening to the next. The user decides. This is [question 46](#raised-by-the-answers).
+- It extends the section **Last saved Code**, which already offers text to copy when a project cannot open. It lives in
+  the memory of the page, and leaving the page asks first, as today.
+
 ### Changes to the session contract
 
 **Accepted by the owner on 30 December 2026** (decision 1): changes 1 to 5 and the three under [Wording to
-follow](#wording-to-follow). Changes 6 to 8 were approved with the session spec. Slices 1 and 7 deliver them.
+follow](#wording-to-follow). Changes 6 to 8 were approved with the session spec. Slices 1 and 7 deliver them, apart from
+change 4, which comes earlier, with typed values slice 5.
 
 Each is made once for all backends, in the slice shown. The session interface was built while this spec was in review,
 and the last column says what `main` has now.
 
-| #   | Change                                                                                                                                                                                                            | Reason                                                                | Slice | On `main`                                                                                                                                                                                                                                                       |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | `rejected`, `SessionState` and `WorkflowSnapshot` gain optional `diagnostics`. `expectFailure` in the contract suite has to [change with it](#changes-this-spec-asks-of-the-session-spec).                        | Structured problems reach the canvas.                                 | 1     | **In part.** `SessionState.diagnostics` exists as a node ID and a message, for failed steps only.                                                                                                                                                               |
-| 2   | `GraphPort` gains optional `shape`.                                                                                                                                                                               | Cards need it without steps or results.                               | 1     | Not yet. `typeName` was added, which only words the type on screen.                                                                                                                                                                                             |
-| 3   | `Step` gains `kind`, and `result` becomes optional. `tone()` in `syntax.ts`, `stepGraph` in `sdk/src/step-graph.ts` and `sessionCards` in `cards.ts` use `kind`, and `stepResults` skips a step without a result. | A missing result is not invented. `InputBinding.kind` stays required. | 1     | Not yet. In a project with a `document`, cards already take the result from `results`, but its kind and colour still come from `Step.result`. A backend with a failed step has to invent one and mark the step `blocked`, as `sdk/src/lenient-backend.ts` does. |
-| 4   | `SessionCapabilities` gains `setValue`.                                                                                                                                                                           | `setValue`, and `setInput` with a value, have no capability.          | 1     | Not yet.                                                                                                                                                                                                                                                        |
-| 5   | `hold` in the contract suite allows `fail` to be missing.                                                                                                                                                         | Only an engine in this repository can fail on cue.                    | 1     | Not yet. A fixture can leave out `hold`, but not `fail` alone.                                                                                                                                                                                                  |
-| 6   | A failed `discover` does not have to publish `lost`.                                                                                                                                                              | A brief fault should not end a session.                               | 7     | **Holds**, in session rule 3. Enso's adapter still ends the session on an HTTP error, and not on a failed fetch.                                                                                                                                                |
-| 7   | A server-reported Code conflict clears on discard.                                                                                                                                                                | v1 supplies the newer state.                                          | 7     | **Holds.** The contract allows it. Enso's adapter keeps the conflict, only because v0 cannot supply the newer document.                                                                                                                                         |
-| 8   | A fixture declares whether a failed evaluation `rejects` or `commits`. Three tests have a second form for `commits`.                                                                                              | An engine that commits a failure could not pass otherwise.            | 1     | **Done.** `failedEvaluation` in the fixture, and session rules 4 and 8.                                                                                                                                                                                         |
+| #   | Change                                                                                                                                                                                                            | Reason                                                                | Slice          | On `main`                                                                                                                                                                                                                                                       |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `rejected`, `SessionState` and `WorkflowSnapshot` gain optional `diagnostics`. `expectFailure` in the contract suite has to [change with it](#changes-this-spec-asks-of-the-session-spec).                        | Structured problems reach the canvas.                                 | 1              | **In part.** `SessionState.diagnostics` exists as a node ID and a message, for failed steps only.                                                                                                                                                               |
+| 2   | `GraphPort` gains optional `shape`.                                                                                                                                                                               | Cards need it without steps or results.                               | 1              | Not yet. `typeName` was added, which only words the type on screen.                                                                                                                                                                                             |
+| 3   | `Step` gains `kind`, and `result` becomes optional. `tone()` in `syntax.ts`, `stepGraph` in `sdk/src/step-graph.ts` and `sessionCards` in `cards.ts` use `kind`, and `stepResults` skips a step without a result. | A missing result is not invented. `InputBinding.kind` stays required. | 1              | Not yet. In a project with a `document`, cards already take the result from `results`, but its kind and colour still come from `Step.result`. A backend with a failed step has to invent one and mark the step `blocked`, as `sdk/src/lenient-backend.ts` does. |
+| 4   | `SessionCapabilities` gains `setValue`.                                                                                                                                                                           | `setValue`, and `setInput` with a value, have no capability.          | Typed values 5 | Not yet.                                                                                                                                                                                                                                                        |
+| 5   | `hold` in the contract suite allows `fail` to be missing.                                                                                                                                                         | Only an engine in this repository can fail on cue.                    | 1              | Not yet. A fixture can leave out `hold`, but not `fail` alone.                                                                                                                                                                                                  |
+| 6   | A failed `discover` does not have to publish `lost`.                                                                                                                                                              | A brief fault should not end a session.                               | 7              | **Holds**, in session rule 3. Enso's adapter still ends the session on an HTTP error, and not on a failed fetch.                                                                                                                                                |
+| 7   | A server-reported Code conflict clears on discard.                                                                                                                                                                | v1 supplies the newer state.                                          | 7              | **Holds.** The contract allows it. Enso's adapter keeps the conflict, only because v0 cannot supply the newer document.                                                                                                                                         |
+| 8   | A fixture declares whether a failed evaluation `rejects` or `commits`. Three tests have a second form for `commits`.                                                                                              | An engine that commits a failure could not pass otherwise.            | 1              | **Done.** `failedEvaluation` in the fixture, and session rules 4 and 8.                                                                                                                                                                                         |
 
 #### A gap in the shared card
 
@@ -1523,8 +1590,9 @@ so it is not one of the eight changes.
   holds. For such a card without a `label` it also shows the raw `type` of the first output and ignores `typeName`.
 - The same cards drop the `expression` of a node. The card offers the expression field, and the Inspector shows an
   expression, only for a step of the `document`. An engine without Code that sends `expression`, or offers
-  `setExpression`, would pass conformance and show nothing. No required profile of the Python engine needs it.
-  [Question 45](#raised-by-the-rework) asks whether a slice should close this part.
+  `setExpression`, would pass conformance and show nothing. No required profile of the Python engine needs it. The owner
+  decided to leave this part open for now ([question 45](#raised-by-the-rework)). It concerns only the expression of the
+  node itself. The `expression` value of an [argument](#arguments) is shown by its widget on every card.
 - `immutableGraph` in `sdk/src/session.ts` copies named fields only. It keeps `typeName` on outputs and drops it on
   inputs, which nothing reads today. Change 2's `shape` has to be added to that copy in slice 1.
 
@@ -1565,7 +1633,7 @@ Code that failed after a discard, with its reason until it is undone".
 These are changes 1 to 5, which the owner has accepted. None alters a contract rule or what a backend does today. Each
 adds to or loosens a type, so
 the [interface](2026-12-23-studio-session-design.md#the-interface) in the session spec is amended when slice 1 lands.
-Typed values slice 5 may add change 4 before that. Change 1 also loosens the contract suite, as explained below the table.
+Typed values slice 5 adds change 4 before that. Change 1 also loosens the contract suite, as explained below the table.
 
 | #   | Current text                                                                                                                                   | Proposed text                                                                                                                                                                                                                                                                                                                                                                               |
 | --- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1656,22 +1724,22 @@ it from the dropped connection and not from a message.
 
 ### The proxy
 
-| Matter                 | Rule                                                                                                                                                                                                                                                                |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Connections            | One to the engine for each connection from a page, made at its `hello` and kept for the session. After a `resume` the page's new connection takes over the engine's old one.                                                                                        |
-| Handshake              | To the engine: `Authorization` and `X-Studio-Host`. No cookie, no `Origin` and nothing else from the page. Redirects are not followed.                                                                                                                              |
-| Methods                | Only those in the [table](#methods), and those of features the host knows. The host removes from `hello` and `accepts` any version or feature it cannot carry.                                                                                                      |
-| IDs                    | The host gives each request an ID of its own towards the engine, and answers the page with the page's.                                                                                                                                                              |
-| Requests               | Read whole and validated, then sent on. The limit is the smaller of the engine's `requestBytes` and the host's 1 MiB. A feature that needs bytes or a larger size declares both, and the host then allows them for that method only.                                |
-| Replies                | Up to 64 MiB, read whole and validated. A reply whose ID the host does not know, or knew and gave up on, is ignored.                                                                                                                                                |
-| Notifications          | Validated and relayed at once. The host keeps the newest state. If the page is slow, a newer state replaces one that is still waiting.                                                                                                                              |
-| Other messages         | A request from an engine, an array or a message that is not JSON-RPC is `engine_failed`.                                                                                                                                                                            |
-| Deadlines              | Reads and `close`: 10 seconds, then the host answers `engine_timeout`. `open` and writes: the engine's write limit, 15 minutes unless configured. Making the connection: 10 seconds.                                                                                |
-| Page's connection ends | `ended`: the host closes the session. `dropped`: it keeps the session for 30 seconds, during `open` excepted. A write continues. A read is left to finish and its reply is dropped. The first build cannot cancel a read. See [question 37](#raised-by-the-rework). |
-| Leaving during a write | The page sends `close`, or its connection ends. The host stops waiting for the write, sends `close`, and holds the slot until the engine confirms.                                                                                                                  |
-| Engine's end           | The host sends the page `gone`, with the engine's own message if it sent one. Requests that are waiting get `engine_failed` first.                                                                                                                                  |
-| Engine's 401           | `engine_refused`, in reply to `hello`.                                                                                                                                                                                                                              |
-| Host stops             | It sends `close` for each session, waits up to 5 seconds, and exits. It does not stop an engine process that it did not start.                                                                                                                                      |
+| Matter                 | Rule                                                                                                                                                                                                                                                                                                     |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Connections            | One to the engine for each connection from a page, made at its `hello` and kept for the session. After a `resume` the page's new connection takes over the engine's old one.                                                                                                                             |
+| Handshake              | To the engine: `Authorization` and `X-Studio-Host`. No cookie, no `Origin` and nothing else from the page. Redirects are not followed.                                                                                                                                                                   |
+| Methods                | Only those in the [table](#methods), and those of features the host knows. The host removes from `hello` and `accepts` any version or feature it cannot carry.                                                                                                                                           |
+| IDs                    | The host gives each request an ID of its own towards the engine, and answers the page with the page's.                                                                                                                                                                                                   |
+| Requests               | Read whole and validated, then sent on. The limit is the smaller of the engine's `requestBytes` and the host's 1 MiB. A feature that needs bytes or a larger size declares both, and the host then allows them for that method only.                                                                     |
+| Replies                | Up to 64 MiB, read whole and validated. A reply whose ID the host does not know, or knew and gave up on, is ignored.                                                                                                                                                                                     |
+| Notifications          | Validated and relayed at once. The host keeps the newest state. If the page is slow, a newer state replaces one that is still waiting.                                                                                                                                                                   |
+| Other messages         | A request from an engine, an array or a message that is not JSON-RPC is `engine_failed`.                                                                                                                                                                                                                 |
+| Deadlines              | Reads and `close`: 10 seconds, then the host answers `engine_timeout`. `open` and writes: the engine's write limit, 15 minutes unless configured. Making the connection: 10 seconds.                                                                                                                     |
+| Page's connection ends | `ended`: the host closes the session. `dropped`: it keeps the session for 30 seconds, during `open` excepted. A write continues. A read is left to finish and its reply is dropped. From [slice 17](#17-an-asynchronous-commit-on-the-reference-engine) on it is cancelled, where the feature is agreed. |
+| Leaving during a write | The page sends `close`, or its connection ends. The host stops waiting for the write, sends `close`, and holds the slot until the engine confirms.                                                                                                                                                       |
+| Engine's end           | The host sends the page `gone`, with the engine's own message if it sent one. Requests that are waiting get `engine_failed` first.                                                                                                                                                                       |
+| Engine's 401           | `engine_refused`, in reply to `hello`.                                                                                                                                                                                                                                                                   |
+| Host stops             | It sends `close` for each session, waits up to 5 seconds, and exits. It does not stop an engine process that it did not start.                                                                                                                                                                           |
 
 ## Security and trust
 
@@ -1749,7 +1817,10 @@ inventing a third.
 ### Three layers
 
 1. **Messages.** Every reply and notification in the run is checked against the published schemas, and so is
-   every request the suite sends.
+   every request the suite sends. Values are then checked by the [spelling rules](2026-12-24-typed-values-design.md#spelling), and
+   **each rule is a test of its own**, the four that need code included. A failure names the rule, the node and the
+   argument. An author then meets a badly spelled value in a test run, and not as a lost connection in Studio. A rule for a
+   kind of value that the engine never sent is unproven.
 2. **Protocol.** Raw requests check the rows marked engine in
    [Who enforces what](#who-enforces-what). For each command with a sample, the suite performs it
    and checks the "After it commits" column against the new graph. For each discovery context
@@ -1848,8 +1919,12 @@ The suite forms `rename`, `delete`, undo and redo by itself. `bypass` needs a sa
 engine may allow it only on some nodes, as Bike and Structured allow it only on a filter. `batch`
 is needed only if `limits.commands` is above 1, and the texts only if Code can be edited.
 
-`slow`, lasting at least three seconds, and `failing` are optional. They allow the tests of
+`slow`, lasting at least five seconds, and `failing` are optional. They allow the tests of
 `close`, a lost connection and a ping during a write, of reads during another session's write, and of a failed evaluation.
+
+**A slow run must not lose the session.** For a separate engine the suite's host pings every second during `slow`, and not
+every five, so that five seconds are enough to show it. An engine that cannot answer until its run ends misses two pings
+and loses its session, and the suite says which rule that breaks and where the guide explains it.
 
 ### What cannot be proven
 
@@ -1981,6 +2056,8 @@ Less of Enso can be tested in CI than its size suggests. `projectGraph`, `editSo
 | Session unused for 15 minutes                 | The connection is `lost`, with a message that says why. Reopening continues from the saved work.                                                                        |
 | A read fails once                             | The menu or form explains and can try again. The session stays open.                                                                                                    |
 | Invalid reply                                 | As in [Compatibility rules](#compatibility-rules). The console names the method and field, never the value.                                                             |
+| A badly spelled value in a state              | The connection is `lost`. The message names the node, the argument and the reason.                                                                                      |
+| A session ends with unsaved text              | The text [stays on screen](#unsaved-text-when-a-session-is-lost), also beside the reopened project.                                                                     |
 | A write never ends                            | After the write limit, `engine_timeout` and `lost`. The slot is freed when the engine confirms the close.                                                               |
 | Host restarts                                 | The page cannot resume, because the new host does not know the session, and shows `lost`. The engine has ended the session, because the old host's connection closed.   |
 
@@ -2030,9 +2107,8 @@ Still open, and related:
 - **Discovery** has two more contexts, `sources` and `actions`, an optional `producer` on a component, and `insertable`
   and `typeName` on ports. They are in the draft [messages](#messages) now.
 - **`SessionCore` has live choices.** It has `controls`, `argumentForm` and `state.controlVersion`. An earlier draft
-  left open whether it would. v1's base has no method for them. The typed values design proposes to replace them with
-  `resolve`. If it is approved so, that happens before this epic starts, and [slice 13](#13-features-from-70) carries it
-  to v1.
+  left open whether it would. v1's base has no method for them. The typed values epic replaces them with
+  `resolve` before this one starts, and [slice 13](#13-features-from-70) carries that to v1.
 - **Cards without a `document` show no results or diagnostics.** This spec assumed that they do. See
   [A gap in the shared card](#a-gap-in-the-shared-card).
 - **`SessionFiles` is about saving a project** in the browser. A remote engine supplies none. It has nothing to do with
@@ -2047,10 +2123,11 @@ All of #70 landed on v0, as this spec assumed. Live argument controls travel in 
 file is sent with an edit as `application/octet-stream`, `/open` takes `blank`, and `/status` answers with a control
 version. [protocol.md](../../protocol.md) describes each.
 
-- Slices 3, 11 and 12 no longer wait for a gap. They all change `server/enso`, so they take turns with each other. The
-  typed values slices that change it come before them.
+- Slices 3, 11 and 12 no longer wait for a gap. They all change `server/enso`, so they take turns with each other, and
+  with the two [follow-up epics](2026-12-24-typed-values-design.md#follow-up-work). The typed values slices that change it
+  come before them.
 - `src/enso-conditions.ts` builds Enso syntax in the browser. That is the same leak
-  this feature removes, and the value model must give it a neutral form.
+  this feature removes. Typed values slice 9 gives it a neutral form and deletes it.
 - `server/enso/project-data.mjs` reads CSV with `src/import-table.ts`, which the page also uses. Slice 15 has to give it
   a home that both may import.
 
@@ -2105,13 +2182,13 @@ approved. No slice before 14 changes what a user sees.
 
 ### 1. Session contract additions
 
-Needs typed values slice 1. Contract changes 1 to 5, for the backends that exist, with the change to
+Needs typed values slices 1 and 5. Contract changes 1, 2, 3 and 5, for the backends that exist, with the change to
 `expectFailure` that [change 1 needs](#changes-this-spec-asks-of-the-session-spec), and [the gap in the shared
-card](#a-gap-in-the-shared-card). Change 4 is there already if typed values slice 5 brought it. Change 8 is already on
+card](#a-gap-in-the-shared-card). Typed values slice 5 has already brought change 4. Change 8 is already on
 `main`, with its tests and a small in-memory backend with
 Code that commits failures (`sdk/src/lenient-backend.ts`).
 
-- [ ] Bike and Structured declare `setValue`, and pass the suite.
+- [ ] Bike and Structured pass the suite.
 - [ ] A step without a result shows "Result unavailable" on the card and in the Inspector, keeps its colour, and
       does not make other results absent.
 - [ ] A session with `execution`, `results` and `diagnostics` but no `document` shows the result of each step, on the card
@@ -2131,6 +2208,10 @@ Needs 1 and typed values slice 1. Schemas for requests, replies and notification
 - [ ] Every message here has a named definition and an example, in the right file.
 - [ ] The author guide covers every method, notification, command, capability, discovery context and descriptor field, with
       no reference to SDK source. It has the spelling of every kind of value, with an example.
+- [ ] It says at the start, and prominently, that an engine must stay responsive while it evaluates, and shows the pattern
+      for Python. It warns as prominently that one badly spelled value in a state loses the connection.
+- [ ] It says that an argument's `expression` value is shown by its widget in every project, and that this is separate
+      from a node's own `expression`, which shows only with Code.
 - [ ] Zod and Ajv agree on every example and on the mutation test. Python's `jsonschema` agrees on
       every example, including the growing unions.
 - [ ] A C# type generator has been run, with its result recorded, including how it treats growing unions.
@@ -2155,7 +2236,8 @@ Needs no other slice. A move only: `sdk/src/engine-host/` takes ownership, limit
 ### 4. The v1 host
 
 Needs 2 and 3. The channel and its in-memory pair, and the host's core on it: JSON-RPC, `hello`, features, validation,
-errors, the write limit, relaying, `resume` and `outcome`.
+errors, the write limit, relaying, `resume` and `outcome`. It also measures what the channel will cost Bike, because
+the form of the channel can still change here.
 
 - [ ] Every host rule except the ping frames has a test over in-memory channels, using a small stub engine. Limits and
       timers are passed in.
@@ -2169,6 +2251,16 @@ errors, the write limit, relaying, `resume` and `outcome`.
       each one.
 - [ ] A page that drops during a write and resumes gets the outcome of that write, for a write that has finished, that
       still runs and that never arrived. After 30 seconds the session is closed.
+- [ ] A clock that jumps by an hour between two ticks, as after a laptop has slept, ends no session that has 30 seconds
+      left.
+- [ ] A badly spelled value in a state gives an error that names the node, the argument and the reason, and not the value.
+- [ ] **Bike's speed over the text channel is measured.** Real states of Bike, from its sample and from the largest table
+      that it accepts, are turned into messages, sent as text through the in-memory pair and through a message port,
+      validated by the host and read back. The time from an edit to the finished card today is recorded beside it. No
+      engine over v1 is needed for this.
+- [ ] The PR gives the owner these figures, and the owner sets the [limit for Bike](#raised-by-the-rework) (question 42). If
+      text alone would break it, a message port carries objects instead, and this slice changes the channel before
+      anything is built on it.
 - [ ] A page that ends its connection frees the slot at once.
 - [ ] v0 and v1 share session slots.
 - [ ] Plain Node can load the host and the schemas, and the core loads with no Node module available.
@@ -2179,6 +2271,8 @@ Needs 4. Delivers `engine-conformance.ts` with its first two layers, and `serve-
 
 - [ ] All four reference projects pass every engine rule that applies to them.
 - [ ] Each rule has been shown to fail against a deliberately broken engine.
+- [ ] Every spelling rule has a test of its own, and a broken engine that fails it. The report names the rule, the node and
+      the argument.
 - [ ] The bundled engine loads in plain Node and serves a channel. It runs as its own process from slice 8.
 - [ ] An engine that declares nothing is reported as Core. A declared capability with no proven row fails.
 - [ ] An engine that accepts an undeclared command, or `source` when Code is not editable, fails.
@@ -2206,6 +2300,8 @@ contract already allows, and the third conformance layer.
 
 - [ ] The session contract passes on all four reference projects, with skips only for the
       [permitted reasons](#skips-in-the-session-contract).
+- [ ] The reference engine has a component that accepts every kind of value, `decimal` and `opaque` included. Each value
+      reaches the session and goes back unchanged.
 - [ ] A late, repeated or overtaking state never replaces a newer one or appears during a write.
 - [ ] A state that was pushed during a write is applied after it, also when the write was `rejected`.
 - [ ] A conflict brings the newer state without reopening.
@@ -2217,6 +2313,10 @@ contract already allows, and the third conformance layer.
 - [ ] A commit without a preview is refused with the words of the preview, and saves and evaluates nothing.
 - [ ] A dropped channel does not end the session. Fifteen seconds without a connection do, and so do `gone` and an error
       that says it is closed. A new write in between is `rejected` and sends nothing.
+- [ ] With injected timers: after a clock that jumped, as when a laptop sleeps, the client keeps a connection that still
+      lives. With one tick a minute, as in a tab in the background, it keeps one too. If it cannot resume, it says why.
+- [ ] In a `lost` state the draft of Code, waiting cards and values that were not submitted can all still be read,
+      whether the session expired or the engine went.
 - [ ] Switching between two entries of a single-session engine never gives `busy`.
 - [ ] The session has no timer that asks for the state.
 
@@ -2234,6 +2334,11 @@ Needs 7 and 20. This slice reads `STUDIO_ENGINES`. The File menu does not use it
 - [ ] No token appears in the build output, a reply or a log.
 - [ ] Stopping the engine during an edit gives `lost`, and the host keeps serving the page and other engines.
 - [ ] An engine that stops answering pings is dropped within about 15 seconds, and one that answers during a long run is not.
+- [ ] The suite's test that a slow run does not lose the session passes for the reference engine as its own process, and
+      fails for one that blocks its connection while it runs.
+- [ ] In a real browser, over the endpoint of slice 20: a tab that was in the background for ten minutes, and a laptop that
+      slept for longer than 30 seconds, idle and during an edit. Each ends with a session that works or with a reason. The
+      laptop is tested by hand, and the PR records both.
 - [ ] After a host crash, a new `open` succeeds without waiting for a time limit. When a second host takes the
       engine, the first page shows the message that says so.
 - [ ] `pnpm conformance` runs from a JSON file alone, names each unproven rule, and fails when a rule fails.
@@ -2247,6 +2352,12 @@ entry yet. It comes before Enso because it is the best test of the design, while
 - [ ] It [passes conformance](#profiles) in CI, with results it computes from real CSV data.
 - [ ] It validates each request against the published schema, and its tests validate what it sends.
 - [ ] It answers pings during a run, and ends a session whose connection drops.
+- [ ] It is built with the pattern of the guide, and this is verified over a real socket with a real WebSocket library at
+      each end: a run that lasts longer than 15 seconds keeps its session. In its expected report, "pings during a run" is
+      passed and not unproven.
+- [ ] **It uses `opaque`** for at least one argument, such as a sort key that is a Python function. The value goes out with
+      a label, is still held after another argument of that step has changed, and is `unchanged` when it is sent back. A
+      token that the engine did not issue is refused.
 - [ ] It was written from the guide, schema and examples. Every question that needed Studio's source is recorded,
       and answered in the guide.
 - [ ] Problems it finds in the protocol are fixed in the draft, or listed for the owner.
@@ -2294,10 +2405,13 @@ amended, and the amendment needs owner approval before planning. It will be spli
 | A CSV file sent with an edit, as `application/octet-stream`                                         | The method `files/add`, behind `argument-files`, as a [binary message](#sizes) |
 | The blank project: `blank` in `/open`                                                               | A second entry with its own `project`                                          |
 
-The control version is already covered by the state version, and its refresh by the pushed state.
+The control version is already covered by the state version, and its refresh by the pushed state. The typed values epic
+has given the first three their new form on v0 by the time this slice starts. If one of the two
+[follow-up epics](2026-12-24-typed-values-design.md#follow-up-work) is on `main` by then, its feature is carried over too.
 
 - [ ] Every request that v0 accepts on `main` has a v1 equivalent, listed in the PR.
 - [ ] The conformance suite covers each feature, and the reference engine implements it.
+- [ ] Leaving a list of live choices cancels its query in Enso, with the `cancel` that slice 17 built.
 - [ ] No Enso syntax remains in the browser path that v1 uses.
 
 ### 14. Switch Studio to v1
@@ -2314,6 +2428,10 @@ Needs 13. Every File entry has opened a session since session slice 10, so the s
 - [ ] `e2e/enso.spec.ts` passes on a real engine with editing off and on, with assertions changed only where this
       spec says so.
 - [ ] A second configured engine appears in the File menu with no source change.
+- [ ] [Unsaved text](#unsaved-text-when-a-session-is-lost) stays on screen when a session has expired and when its engine
+      has gone, and is still there beside the project once **Reopen** has opened it. This covers Code, a waiting card, and a
+      changed value, on Enso and the reference engine. The text can be copied and submitted again. Nothing is submitted by
+      itself.
 - [ ] The ordinary build has no remote entry and no reference engine.
 - [ ] Screenshots show Enso and the reference engine on the shared canvas, in both themes and at a narrow width.
 
@@ -2342,7 +2460,9 @@ Needs 10, 15, 17, 18 and 19, and the conditions in [Freezing v1](#freezing-v1). 
 
 - [ ] The Python engine opens from Studio's File menu and is edited on the shared canvas, with no change under `src/`
       or `sdk/src/` in the PR.
-- [ ] The three design approvals are linked: typed values, and both parts of the execution model.
+- [ ] A step with an `opaque` argument shows its label on the card, and the value can be kept, replaced and removed there.
+- [ ] The four design approvals are linked: typed values, both parts of the execution model, and the short design for
+      `nested-connections`.
 - [ ] The draft number is gone, and a test rejects any schema change that the rules do not allow.
 
 ### 17. An asynchronous commit on the reference engine
@@ -2354,6 +2474,8 @@ builds the smallest one that the design describes, as a feature, on the referenc
 
 - [ ] A commit is answered before its run ends, and the results of nodes arrive one after another, over a real socket.
 - [ ] A second write and a cancel during the run behave as the design says.
+- [ ] `cancel` stops a read as well as a run. A page that no longer wants an answer cancels its query, the reference engine
+      stops working on it, and the session goes on.
 - [ ] A page that drops and resumes during the run ends with the same state as one that did not.
 - [ ] The host, the client and an engine without the feature behave as before. The reference engine passes the whole suite
       with and without it.
@@ -2373,18 +2495,18 @@ the document when an evaluation fails, which may run the old one again.
 
 ### 19. Bike and Structured over v1
 
-Needs 10, 14 and typed values slice 6. It comes before the freeze, so that whatever Bike needs is in v1 or is dropped on
-purpose before then. The host's core and both engines run in the page, joined by message ports. The app opens a
-channel to them as it would open a WebSocket.
+Needs 10, 14 and typed values slice 6, and the limit that the owner sets after slice 4. It comes before the freeze, so
+that whatever Bike needs is in v1 or is dropped on purpose before then. The host's core and both engines run in the
+page, joined by message ports. The app opens a channel to them as it would open a WebSocket.
 
-| What Bike and Structured use today                          | After this slice                                                                                                                 |
-| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `WorkflowSnapshot` and `Step`                               | Built in the client by `sourceSteps`, as for any engine with Code. Not on the wire.                                              |
-| `editableValue`, for number cards                           | The node's `value`, which v1 has from slice 2.                                                                                   |
-| Completions in Code (`SourceDrafts.complete`)               | Supplied in the page beside the session, as `files` is. They need only the confirmed text.                                       |
-| Saving and opening files (`SessionFiles`)                   | Stays in the page. Bike's file is written from the confirmed Code. Structured's comes from its graph, which the app still holds. |
-| Abandoning Code that runs                                   | Given up, until the execution model brings cancel. Newer text waits for the run.                                                 |
-| An edit that is applied before `commit` returns its promise | `pending` for a round trip in the page.                                                                                          |
+| What Bike and Structured use today                          | After this slice                                                                                                                                                    |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WorkflowSnapshot` and `Step`                               | Built in the client by `sourceSteps`, as for any engine with Code. Not on the wire.                                                                                 |
+| `editableValue`, for number cards                           | The node's `value`, which v1 has from slice 2.                                                                                                                      |
+| Completions in Code (`SourceDrafts.complete`)               | Supplied in the page beside the session, as `files` is. They need only the confirmed text. This is not the final design. See the [known gap](#room-for-later-work). |
+| Saving and opening files (`SessionFiles`)                   | Stays in the page. Bike's file is written from the confirmed Code. Structured's comes from its graph, which the app still holds.                                    |
+| Abandoning Code that runs                                   | Given up, until the execution model brings cancel. Newer text waits for the run.                                                                                    |
+| An edit that is applied before `commit` returns its promise | `pending` for a round trip in the page.                                                                                                                             |
 
 - [ ] Both pass conformance and the shared interactions, from the ordinary File menu.
 - [ ] No file in the app implements `SessionCore` for an editable backend. The read-only sample still does.
@@ -2392,7 +2514,10 @@ channel to them as it would open a WebSocket.
 - [ ] Neither is closed for being idle, and each keeps its undo history when the user switches away and back.
 - [ ] Saved projects of both open and save unchanged.
 - [ ] The time from an edit to the finished card is recorded before and after, for Bike's sample and for its largest accepted
-      table, and is within the [limit](#raised-by-the-rework) that the owner sets in question 42.
+      table, and is within the [limit](#raised-by-the-rework) that the owner has set after slice 4 (question 42). Until one
+      is set, the placeholder is: under 100 ms in all on the sample in 95 of 100 edits, and the added delay on the largest
+      table reported and not capped.
+- [ ] If the limit cannot be met, Bike stays in process and the owner decides again before the freeze.
 
 ### 20. The WebSocket endpoint
 
@@ -2420,7 +2545,8 @@ and the preview server. Enso's registration does not use it until slice 12.
     │                               └─ 17 ─┤
     └─ 11 ─────────────────────────────────┴─ 12 ─ 13 ─ 14 ─┬─ 15 ─ 18 ─┐
                                                             └─ 19 ──────┤
- execution model design, part 2 ────────────────────────────────────────┴─ 16
+ execution model design, part 2 ────────────────────────────────────────┤
+ short design for nested-connections ───────────────────────────────────┴─ 16
 ```
 
 Slices 1, 3 and 6 can start at once, and 11 after 3. Slice 10 can run alongside 17. Slices 18 and 19 are independent of
@@ -2440,13 +2566,15 @@ On merged `main`, through the normal Studio entry point:
 4. No browser code names Enso or plans for a remote engine. Bike's and Structured's planners are reached only through v1.
 5. Bike and Structured behave as before, apart from what [slice 19](#19-bike-and-structured-over-v1) lists.
 6. A page whose connection drops during an edit shows how that edit ended, without being reopened. An engine that dies is
-   noticed at once.
+   noticed at once. If the session is lost, text that was not submitted is still there after reopening.
 7. The reference engine commits asynchronously, with the results of nodes pushed as they finish.
 
 ## Reused components and shared gaps
 
 **Reused in the UI:** the shell, File and Edit menus, the shared host, `Workflow`, `WorkflowCanvas`, cards, ports, wires,
-`ComponentBrowser`, `CardArguments`, `SourceEditor`, the Inspector and `DataTable`. This feature adds no controls. A test
+`ComponentBrowser`, `CardArguments`, `SourceEditor`, the Inspector and `DataTable`. This feature adds no controls to the
+canvas. What it adds to the shared UI is **Reopen** and the section with
+[unsaved text](#unsaved-text-when-a-session-is-lost), once for every backend. A test
 (`src/features/session-shape.test.ts`) fails if shared features name a backend, import an adapter or ask what kind of
 session they have. This feature needs no exception to it.
 
@@ -2459,31 +2587,34 @@ Enso's wire and append planners. The checks of address and origin move from each
 **Shared gaps closed once:** the [contract changes](#changes-to-the-session-contract), of which five of eight remain,
 the receiver port, and [results and diagnostics on cards without a `document`](#a-gap-in-the-shared-card).
 
-**Gaps left open:** connections from nodes with several outputs, Code colouring for each language, and, on every engine
-but the reference one, no per-node progress and no cancel.
+**Gaps left open:** connections from nodes with several outputs, Code colouring for each language, completions that an
+engine supplies, the expression of a node in a project without Code, and, on every engine but the reference one, no
+per-node progress and no cancel of a run.
 
 ## Room for later work
 
 Each is a feature under rule 3, agreed by both sides, unless stated.
 
-| Later work                 | How it fits                                                                                                                                                                                                            |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Execution model on engines | `commit` may answer before its run ends, with progress in notifications. Per-node status is a state field. `cancel` and `run` are methods. The channel already goes both ways. A failed node can already be committed. |
-| Large states               | Each state repeats every table. That is acceptable for one state per change, and wasteful for progress. `results` is optional, so a feature can leave it out and push or fetch results by output.                      |
-| Output control             | Optional fields on `run` and `open`, and an execution mode in the state.                                                                                                                                               |
-| Grammars for Code          | Chosen in the page by `source.language`. No change to v1.                                                                                                                                                              |
-| Widget registry            | `widget` may already grow. Extra settings are ignorable optional fields.                                                                                                                                               |
-| Visualisations             | A `view` method with graph ID, revision, output, view name and parameters. It may answer with a binary message. `preview` stays as the summary.                                                                        |
-| Projects                   | Methods to list, create and save. `open` already takes an ID.                                                                                                                                                          |
-| Browsing files             | A method that lists files the engine chooses to expose, for file arguments and for opening projects. The form of a file **value** is part of the typed values. Paths are never sent by default.                        |
-| Completions in Code        | A method that takes a position in the source. Bike's are supplied in the page until an engine needs it.                                                                                                                |
-| Nested graphs, functions   | Node IDs are unique in the project and not just in one graph, so a node can later own a graph without making a `PortRef` ambiguous.                                                                                    |
-| Chat and data explorer     | Both build `GraphEdit`s in the page through the same session and need no change. An agent outside the page would need two clients to share one session, which v1 does not offer.                                       |
-| A formal service listing   | An OpenRPC description, generated from the same definitions as the schemas.                                                                                                                                            |
+| Later work                                         | How it fits                                                                                                                                                                                                                                                                  |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Execution model on engines                         | `commit` may answer before its run ends, with progress in notifications. Per-node status is a state field. `cancel` and `run` are methods. The channel already goes both ways. A failed node can already be committed.                                                       |
+| Large states                                       | Each state repeats every table. That is acceptable for one state per change, and wasteful for progress. `results` is optional, so a feature can leave it out and push or fetch results by output.                                                                            |
+| Output control                                     | Optional fields on `run` and `open`, and an execution mode in the state.                                                                                                                                                                                                     |
+| Grammars for Code                                  | Chosen in the page by `source.language`. No change to v1.                                                                                                                                                                                                                    |
+| Widget registry                                    | `widget` may already grow. Extra settings are ignorable optional fields.                                                                                                                                                                                                     |
+| Visualisations                                     | A `view` method with graph ID, revision, output, view name and parameters. It may answer with a binary message. `preview` stays as the summary.                                                                                                                              |
+| Projects                                           | Methods to list, create and save. `open` already takes an ID.                                                                                                                                                                                                                |
+| Browsing files, and wires into part of an argument | The features `browse-files` and `nested-connections`. Both are committed as [follow-up epics](2026-12-24-typed-values-design.md#follow-up-work), which describes them.                                                                                                       |
+| Much larger files                                  | A new feature that sends a file in parts. A binary message stays one whole file under its [limit](#sizes).                                                                                                                                                                   |
+| Completions in Code                                | **A known gap.** v1 has no way for an engine to supply completions, so another engine with Code offers none. Bike's come from the page, beside its session. That is a stopgap and not the design. A method that takes a position in the source can bring them, as a feature. |
+| Nested graphs, functions                           | Node IDs are unique in the project and not just in one graph, so a node can later own a graph without making a `PortRef` ambiguous.                                                                                                                                          |
+| Chat and data explorer                             | Both build `GraphEdit`s in the page through the same session and need no change. An agent outside the page would need two clients to share one session, which v1 does not offer.                                                                                             |
+| A formal service listing                           | An OpenRPC description, generated from the same definitions as the schemas.                                                                                                                                                                                                  |
 
 ## Risks
 
-- **Waiting on other work.** The typed values epic comes first, with fourteen slices, and its approval is still open. The
+- **Waiting on other work.** The typed values epic comes first, with fourteen slices. Its decisions are answered, and its
+  approval as a whole is still open. The
   first part of the execution model design comes before slice 1, and does not exist. Nothing of the protocol is built
   before both. The owner chose this order knowingly.
 - **The smallest push is designed before the execution model.** If that design wants something else, this document changes.
@@ -2501,8 +2632,11 @@ Each is a feature under rule 3, agreed by both sides, unless stated.
   The Python engine shows what that costs. If it costs too much, slice 10 is early enough to say so.
 - **A protocol shaped by Enso.** Expression text, calls written on a receiver and one output per node all come from it.
   The project without text and the early Python engine exist to expose this before the freeze.
-- **Bike may feel slower.** Every edit is copied as text twice and no longer applies at once. Slice 19 measures it against a
-  limit. If it is not met, Bike stays as it is and the owner decides again before the freeze.
+- **Bike may feel slower.** Every edit is copied as text twice and no longer applies at once. Slice 4 measures the cost of
+  the text while the channel can still change, and the owner sets a limit from it. Slice 19 is held to that limit. If it
+  is not met, Bike stays as it is and the owner decides again before the freeze.
+- **The second part of the execution model design has grown.** It now also covers types on every card, save locations and
+  lists that commit at once, and the freeze waits for all of it. Only designs are needed, and slices 17 to 19 give it time.
 - **Preview delay.** Planning now needs a round trip and a parse. If a real run shows visible delay, a form can submit
   without a separate preview, because commit plans again anyway.
 - **CI time.** The job limit is 15 minutes, and the session work has already added a second browser build. The reference
@@ -2510,11 +2644,11 @@ Each is a feature under rule 3, agreed by both sides, unless stated.
 
 ## Decisions needed
 
-Decisions 1 to 25 are answered. Each stands as it was put to the owner, with its recommendation, and with the answer
-below it. Where an answer differs from the recommendation, the rest of this document follows the answer. **What is open is
-[Raised by the rework](#raised-by-the-rework), from 26 on.**
+Points 1 to 45 are answered. Each stands as it was put to the owner, with its recommendation, and with the answer
+below it. Where an answer differs from the recommendation or adds to it, the rest of this document follows the answer.
+**What is open is [Raised by the answers](#raised-by-the-answers), from 46 on.**
 
-> **Before you decide**
+> **Before you approve**
 >
 > - **Approving this document approves no code yet.** Slice 1 also waits for the typed values epic and for the first part of
 >   the execution model design, which nobody has written.
@@ -2525,8 +2659,9 @@ below it. Where an answer differs from the recommendation, the rest of this docu
 > - **Committing a failed evaluation changes Code too**, and not only cards. From slice 18 on, Enso Code that fails becomes the
 >   document, with the problem marked on it. Today it stays as a draft.
 > - **An engine must answer pings while it computes** (31). A simple single-threaded engine would look dead during a long run.
+>   The guide says so at the start, and the suite tests it.
 > - **A lost connection to an engine still loses the session** (30), and an edit that was running is then unknown. Only the
->   page's own connection can recover.
+>   page's own connection can recover. Text that was not submitted stays on screen in both cases.
 > - **Two Studios should not share an engine.** The second can end the first one's session. The first now says so.
 > - **A refused edit is noticed later than today.** The page now plans Enso's edits itself, and refuses what its planner can
 >   refuse before it sends anything. Over v1 only the engine plans. The card of a refused edit shows as running for a round
@@ -2534,6 +2669,9 @@ below it. Where an answer differs from the recommendation, the rest of this docu
 >   could ask for a preview before each commit, at the cost of one more round trip. See [Preview](#preview).
 > - **Bike and Structured change a little in slice 19**, although nothing in them is broken: an edit shows as running for a
 >   moment, and new Code waits for the run before it. See [slice 19](#19-bike-and-structured-over-v1).
+> - **How much slower Bike may become is not settled** (42). You set the limit after the measurement in slice 4.
+> - **The freeze waits for more than before**: a short design for `nested-connections`, an engine that uses `opaque`, and a
+>   longer second part of the execution model design. See [Freezing v1](#freezing-v1).
 
 ### For active thought
 
@@ -2687,7 +2825,8 @@ Added on 26 December 2026 and numbered last so that no earlier point is renumber
 
 ### Raised by the rework
 
-The answers above leave choices that the owner has not seen. This document is written to the recommended answer of each.
+The answers above left choices that the owner had not seen. The owner answered all twenty on 30 December 2026 as well, and
+accepted every recommendation.
 Those marked **costly** are hard to change once another engine exists or v1 is frozen. Questions 41, 43 and 44 are
 defaults, and the others need active thought.
 
@@ -2700,6 +2839,8 @@ defaults, and the others need active thought.
 
     Recommended: for each session. See [Addresses](#addresses).
 
+    _Owner, 30 December 2026:_ approved: one WebSocket for each session.
+
 27. **Costly. Where do the session token and the project key travel?** The owner asked for the first message.
     - **In `hello`**, which is always that message. The whole connection is identified at once. The cost: both become part
       of the one message that is frozen for good.
@@ -2707,6 +2848,8 @@ defaults, and the others need active thought.
       connection that it cannot name.
 
     Recommended: in `hello`. See [Hello](#hello).
+
+    _Owner, 30 December 2026:_ approved: in `hello`.
 
 28. **What happens to an edit that is running when the page's connection drops and returns?**
     - **The edit goes on, and the page asks for its outcome.** The user sees how it ended. The cost is a method `outcome`, a
@@ -2717,6 +2860,8 @@ defaults, and the others need active thought.
     close code 1001. This concerns only the page and the host, so it can change later. See
     [When a connection drops](#when-a-connection-drops).
 
+    _Owner, 30 December 2026:_ approved: the edit goes on, and the page asks for its `outcome`.
+
 29. **How long may a page be away, and what does the user see meanwhile?**
     - **The host waits 30 seconds, the page tries for 15, and nothing new is shown.** A running card goes on showing as
       running, and a new edit is refused with a reason. The session contract does not change.
@@ -2726,6 +2871,14 @@ defaults, and the others need active thought.
 
     Recommended: the first. The times are settings of the host and the client.
 
+    _Owner, 30 December 2026:_ approved: the host waits 30 seconds, the page tries for 15, and there is no new state. **With
+    two additions**: the slice that builds it tests a laptop that sleeps and a tab in the background, and when a session has
+    expired, the page keeps the user's unsaved text on screen, in Code and in cards that were not submitted, so that it can
+    be submitted again after reopening. See [Keeping a connection alive](#keeping-a-connection-alive), slices
+    [4](#4-the-v1-host), [7](#7-the-v1-client-and-session-conformance) and
+    [8](#8-separate-process-registration-proxy-and-conformance-command), and
+    [Unsaved text when a session is lost](#unsaved-text-when-a-session-is-lost).
+
 30. **Costly. Does a session survive a dropped connection between the host and the engine?**
     - **No.** The engine ends the session and frees its slot. Every author has one simple rule, and a crashed host leaves
       nothing behind.
@@ -2733,6 +2886,9 @@ defaults, and the others need active thought.
       store replies. That is the work which decision 3 gave to the host.
 
     Recommended: no. See [engine rule 16](#engine-rules).
+
+    _Owner, 30 December 2026:_ approved: it does not. **With the same addition**: when the engine goes, the page keeps
+    unsaved text on screen. See [Unsaved text when a session is lost](#unsaved-text-when-a-session-is-lost).
 
 31. **Costly. Who sends pings, and in what form?**
     - **The host, as WebSocket ping frames, every five seconds**, to engines and pages, and an `alive` notification to the page,
@@ -2744,6 +2900,12 @@ defaults, and the others need active thought.
     Recommended: the first. Two missed in a row count as dropped. See
     [Keeping a connection alive](#keeping-a-connection-alive).
 
+    _Owner, 30 December 2026:_ approved: ping frames from the host every five seconds, and `alive` to the page. **With three
+    additions**: the author guide says prominently that an engine must stay responsive while it evaluates, and shows the
+    pattern for Python; the conformance suite tests that a slow run does not lose the session; and the small Python engine
+    is built that way and verified against a real WebSocket library. See [engine rule 17](#engine-rules),
+    [Running it against any engine](#running-it-against-any-engine) and [slice 10](#10-a-minimal-python-engine).
+
 32. **Costly. How does the host give an engine its token?**
     - **In the `Authorization` header of the handshake.** The engine refuses a stranger before it has a connection and before
       it reads a message. The host may set headers. Only a page may not.
@@ -2751,6 +2913,8 @@ defaults, and the others need active thought.
       connection from any website and must reject it itself.
 
     Recommended: the header. See [Security and trust](#security-and-trust).
+
+    _Owner, 30 December 2026:_ approved: the `Authorization` header of the handshake.
 
 33. **What is the form of the channel interface?**
     - **Whole messages as text, or as bytes where a feature says so, and an end that is `ended` or `dropped`.** One parser and
@@ -2761,6 +2925,10 @@ defaults, and the others need active thought.
     Recommended: the first. If Bike proves slow, the second can be added inside the page without changing v1. See
     [The channel](#the-channel).
 
+    _Owner, 30 December 2026:_ approved, **on a condition**: Bike's speed over the text channel is measured early, in the
+    slice that builds the channel and the in-memory pair, and not left to slice 19. If text costs too much, objects on a
+    message port are taken then. See [slice 4](#4-the-v1-host).
+
 34. **Costly. How much of JSON-RPC 2.0 does v1 use?** As written: parameters by name only, integer IDs that rise through a
     session, no batches, no requests from an engine, a `v1/` prefix on methods, and Studio's own error code in `data` beside
     the integer that JSON-RPC wants.
@@ -2770,6 +2938,8 @@ defaults, and the others need active thought.
 
     Recommended: this part. See [Messages in JSON-RPC](#messages-in-json-rpc).
 
+    _Owner, 30 December 2026:_ approved: the stated part.
+
 35. **Costly. How are large messages and files carried?** `files/add` was designed as an HTTP body.
     - **One binary message**: a line of JSON, then the bytes. The same framing as designed, and nothing is a third larger. One
       file of 5 MiB holds up the page's other requests for a moment.
@@ -2777,6 +2947,9 @@ defaults, and the others need active thought.
     - **A separate HTTP upload.** The engine and the host would need a second protocol, with its own checks.
 
     Recommended: a binary message, only under the feature that needs it, and the two limits under [Sizes](#sizes).
+
+    _Owner, 30 December 2026:_ approved, **with a note**: a much larger upload limit later means an upload in parts, as a
+    new feature, and not a larger single message.
 
 36. **What does the first build do when states come faster than a page takes them, and what is a returning page told?**
     - **Only the newest whole state waits, and a returning page asks for the newest once.** Memory is bounded. A page is never
@@ -2786,6 +2959,8 @@ defaults, and the others need active thought.
 
     Recommended: the first. See [Notifications](#notifications).
 
+    _Owner, 30 December 2026:_ approved: only the newest whole state waits, and a returning page asks once.
+
 37. **What must the first part of the execution model design cover besides the owner's four subjects?** Two gaps:
     - Slice 17 builds an asynchronous commit before Enso moves, but "asynchronous commits in full" are only due before the
       freeze. Recommended: the first part describes the **smallest** asynchronous commit, and slice 17 builds that one. The
@@ -2794,6 +2969,10 @@ defaults, and the others need active thought.
       ignores the late reply. Recommended: `cancel` covers reads as well as runs, and is there before slice 13 brings live
       choices to v1. The alternative is a method that cancels only reads, from slice 4 on.
 
+    _Owner, 30 December 2026:_ **both recommendations approved.** The first part also describes the smallest asynchronous
+    commit, which slice 17 builds. `cancel` covers reads as well as runs, and exists before slice 13. The first part
+    therefore has six subjects. See [The execution model design](#the-execution-model-design).
+
 38. **When does Enso start to commit failed evaluations?**
     - **After v0 is removed, and before the freeze**, as slice 18. One path changes, and a real engine with Code proves the
       outcome while v1 can still change. The freeze waits for it.
@@ -2801,6 +2980,8 @@ defaults, and the others need active thought.
     - **After the freeze.** The freeze comes sooner, and only small engines have proven it.
 
     Recommended: the first.
+
+    _Owner, 30 December 2026:_ approved: slice 18, after v0 is removed and before the freeze.
 
 39. **Costly. What enters v1 for Bike?**
     - **One field**: `value` on a node that is itself a literal, in place of `editableValue`. Any engine with named numbers can
@@ -2812,6 +2993,10 @@ defaults, and the others need active thought.
 
     Recommended: the one field. See [slice 19](#19-bike-and-structured-over-v1).
 
+    _Owner, 30 December 2026:_ approved: `value` on a literal node. **With an addition**: completions supplied by an engine
+    are recorded as a known gap, so that Bike's completions in the page are not taken for the final design. See
+    [Room for later work](#room-for-later-work).
+
 40. **Where do Bike's and Structured's engines run?**
     - **In the page, joined to the host's core by message ports.** Structured's file is written from its graph, which the page
       can then still read. DuckDB already has a worker of its own. Planning runs where it runs today.
@@ -2821,25 +3006,62 @@ defaults, and the others need active thought.
     Recommended: in the page. Moving to a worker later changes only which end of the port is where. In both cases the host has
     no idle limit there, so that a project that waits behind another one keeps its undo history.
 
+    _Owner, 30 December 2026:_ approved: in the page, over message ports, with no idle limit.
+
 41. **How does a user learn that Studio is open at the wrong address?** A refused handshake looks like any failure to the page.
     Recommended: refuse it with 403, and let Studio check its own address first. The alternative is to accept the connection,
     explain, and close it, which also answers any website that asks.
+
+    _Owner, 30 December 2026:_ approved: 403, and Studio checks its own address first.
 
 42. **How much slower may Bike become?** The owner asked for its latency to be measured, and not what follows from it.
     Recommended: the finished card appears at most 50 ms later than before in 95 of 100 edits, on the sample and on the
     largest table that Bike accepts. If slice 19 cannot meet that, Bike stays in process and the owner decides again before
     the freeze. The figure is a proposal and rests on no measurement.
 
+    _Owner, 30 December 2026:_ **the shape approved, and not the figure of 50 ms.** The limit is set after the early
+    measurement of question 33. Until then the placeholder is: the whole time from an edit to the finished card stays under
+    100 ms on Bike's sample, and the added delay on the largest accepted table is reported and not capped. If slice 19 cannot
+    meet the limit, Bike stays in process and the owner decides again before the freeze. See
+    [slice 19](#19-bike-and-structured-over-v1).
+
 43. **Are the slices cut and numbered well?** Old numbers stay, because the typed values spec refers to them, and the new
     slices are 17 to 20. Slice 20, the WebSocket endpoint, is an addition that the owner did not ask for. It keeps the
     handshake and its security out of the largest slice, so that they are reviewed on their own.
     Recommended: yes. Nothing travels over HTTP in between. Until slice 20 lands, v1 runs only over channels in memory.
 
+    _Owner, 30 December 2026:_ approved, with slice 20.
+
 44. **May the server's part depend on the package `ws`?** Node has a WebSocket client and no server.
     Recommended: yes. It is pinned like every other dependency and never reaches the browser.
+
+    _Owner, 30 December 2026:_ approved.
 
 45. **Should a card show an `expression` when the project has no Code?** This is older than the rework, and was left to the owner
     without a number. Today such an engine would pass conformance and show nothing. See
     [A gap in the shared card](#a-gap-in-the-shared-card).
     Recommended: not now. The author guide says that expressions show only with Code, and a slice is added when an engine
     needs more. The alternative is to include it in slice 1.
+
+    _Owner, 30 December 2026:_ **not now, with an addition**: the spec and the author guide state clearly that an argument's
+    `expression` value is shown by its widget in any project, and that it is separate from a node's own expression, which
+    shows only with Code. See [Arguments](#arguments) and [slice 2](#2-schema-meaning-and-conversion).
+
+### Raised by the answers
+
+The answers to questions 29 and 30 leave one choice that the owner has not seen. This document is written to the
+recommended answer. It changes the shared UI and not v1, so it can change later.
+
+46. **How does unsaved text get from a lost session to the reopened project?** On `main`, reopening goes through **File** and
+    discards it.
+    - **It is shown with the reopened project, to copy.** The banner has **Reopen**, and the text stays in a section of its
+      own until the user dismisses it. Nothing is overwritten, and the user sees what the project holds now. The cost is that
+      a card has to be filled in again by hand.
+    - **It is put back by itself**, as a draft of Code and as waiting cards. The least work for the user. But the draft of
+      Code is the whole text of an older document, and submitting it could undo an edit that was saved after all. A waiting
+      card may no longer find its producer.
+    - **It stays only in the lost project**, as today, and has to be copied before reopening. Nothing to build, but whoever
+      reopens first loses the text, which is what the owner wants to avoid.
+
+    Recommended: the first. Putting Code back with one press can be added later, once it can show what differs. See
+    [Unsaved text when a session is lost](#unsaved-text-when-a-session-is-lost).
