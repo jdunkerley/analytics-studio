@@ -6,8 +6,8 @@ December 2026, and Council reviewed an update to `main` at e9a9ea9 on 25 Decembe
 all 25 decisions. Two answers reversed the design: v1 is JSON-RPC 2.0 over a WebSocket and no longer requests over HTTP,
 and engines push changes from the first build. The document was reworked to match, which raised 20 more questions. The
 owner answered those on the same day, and accepted every recommendation, some with an addition or a condition. Council
-has reviewed the result and asked for changes, mostly in how a page returns to its session and closes it. They are made here.
-**Council has not approved the document as a whole since the rework.**
+has reviewed the result and asked for changes, mostly in how a page returns to its session and closes it. They are made
+here. **Council has not approved the document as a whole since the rework.**
 
 **What the owner is asked to decide:** point 46, under [Raised by the answers](#raised-by-the-answers), points 47 to 51,
 under [Raised by the reviews](#raised-by-the-reviews), and then the document as a whole. Points 1 to 45 are answered. Each
@@ -552,8 +552,9 @@ hangs, and a connection that is gone without a word.
 4. Once no write is waiting, it asks for `state` once, with the version it holds. The answer is the newest state if that is
    newer. **It is told nothing about the states in between**, because the newest one is whole.
 5. If the session has ended, `resume` is answered with `session_closed` and the reason, unless `hello` has already been
-   answered with an error. If the client has not resumed within its 15 seconds, it stops trying. Either way the connection is `lost`, and a waiting edit is `unknown`. What
-   the user typed and did not submit [stays on screen](#unsaved-text-when-a-session-is-lost).
+   answered with an error. If the client has not resumed within its 15 seconds, it stops trying. Either way the connection
+   is `lost`, and a waiting edit is `unknown`. What the user typed and did not submit
+   [stays on screen](#unsaved-text-when-a-session-is-lost).
 
 **Why the outcome comes before the state.** If the edit finished while the page was away, the newest state already holds it.
 Asked first, it would put the new graph on the canvas while the edit still shows as `pending`. If the outcome then could not
@@ -603,7 +604,7 @@ is answered. Otherwise, in one step, with no other message taken in between, the
 | The old channel still looks alive when the `resume` arrives                                                      | It is replaced, as above. This is normal after a client has abandoned a silent connection, whose end can reach the host late or never. The client hears nothing of the `gone`.                                                                                                                                                                                                                                                                                    |
 | Two pages hold the same token, and both resume                                                                   | The later `resume` with a higher `id` wins. The other page gets `gone`, shows its project as `lost` with that message, and does not try again. If its connection had already dropped, the `gone` does not reach it. It then resumes like any client, and takes the session back if its `id` is higher. If both keep to the rules, neither is given the outcome of the other's write. Studio makes a new token for each opening, so only a copied one can do this. |
 | A `resume` comes with an `id` that is not higher, such as an earlier attempt of the same client that was held up | `session_closed`. The owner stays.                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| A new channel ends before the host has taken a `resume` on it                                                    | Nothing, whether it says `ended` or `dropped`. It never owned the session. The 30 seconds run on, and the client's next attempt can still resume.                                                                                                                                                                                                                                                                                                                 |
+| A new channel ends before the host has taken a `resume` on it                                                    | Nothing, whether it says `ended` or `dropped`. It never owned the session, which stays as it was. The client's next attempt can still resume.                                                                                                                                                                                                                                                                                                                     |
 | The old channel ends after the new one has taken over                                                            | Nothing, whether it says `ended` or `dropped`. Only the end of the owner starts the 30 seconds or ends the session.                                                                                                                                                                                                                                                                                                                                               |
 
 **When the host can say that a write never arrived.** Both of these have to hold for the `request` of an `outcome`:
@@ -625,14 +626,15 @@ with `ended`. If it is reconnecting, it [resumes first](#client-behaviour). A `c
 session, even if the channel drops before the reply. Only the owner can end it so. A page that has lost the session to
 another, and does not get it back with a `resume`, leaves it as it is. One that never heard the `gone`, and resumes with a
 higher `id` in order to close, owns it again. Its `close` ends the session, and the other page has lost it. When a document
-goes away, the browser itself closes its WebSocket with code 1001, which a page's
-own code cannot send. The host then ends the session at once, as if it had received `close`. Without this, every reload would
-hold an engine's only slot for 30 seconds.
+goes away, the browser itself closes its WebSocket with code 1001, which a page's own code cannot send. The host then ends
+the session at once, as if it had received `close`. Without this, every reload would hold an engine's only slot for 30
+seconds.
 
 **The host cannot rely on that code.** It may get no Close frame at all, as when the browser crashes, or when the connection
 had already gone silent or been abandoned. It then sees `dropped` and keeps the session for 30 seconds. The reloaded page
 chooses a new token, so it can neither resume that session nor end it. On an engine with one slot its `open` gets `busy`,
-with **Retry**, until the 30 seconds are over. In both cases the slot is free only once the engine's
+with **Retry**, until the 30 seconds are over, and so does an `open` of the [same project](#engine-rules) on any engine. In
+both cases the slot is free only once the engine's
 [cleanup](#host-rules) has finished, which can take longer than the reload. An `open` before that gets `busy` as well.
 
 **Between the host and an engine**, nothing survives. If that connection drops, the session is over: the host sends
@@ -1701,11 +1703,10 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
    seconds, and then says `lost`. Meanwhile `discover` gives a retryable `unavailable`, and `preview` and every new
    write are `rejected` with "Studio is reconnecting. Try again in a moment.", because nothing is sent. `gone`, a
    `session_closed`, any error whose session is `closed`, any error to the `hello` or `resume` of a reconnection, and a
-   channel that reports `ended` all mean `lost` at once, with the message if there is one. A channel that ends before its
-   `resume` is answered does not. It is only [one attempt that failed](#when-a-connection-drops). `lost` at once includes a
-   separate engine that has stopped. v0 needed up to five seconds to
-   notice, and one failed poll ended the session. A `lost` state keeps the draft of Code, the cards that wait and
-   every value that was not submitted.
+   channel that reports `ended` all mean `lost` at once, with the message if there is one. That includes a separate engine
+   that has stopped. v0 needed up to five seconds to notice, and one failed poll ended the session. A channel that ends before its
+   `resume` is answered is not such a case. It is only [one attempt that failed](#when-a-connection-drops). A `lost` state
+   keeps the draft of Code, the cards that wait and every value that was not submitted.
 8. **Code.** Every v1 engine is treated as unable to abandon running Code, as Enso is today
    (session rule 8). Cancel belongs to the execution model.
 9. **Consent.** When the session's `runsUserCode` is true, the client asks before the first
@@ -1721,10 +1722,10 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
       `busy` because of this session.
     - **The client no longer has the session.** The `hello` or `resume` of a reconnection is answered with an error, a `gone`
       comes, the `close` is answered with an error, or the channel reports `ended` after its `open` or `resume` has been
-      answered. The client then stops trying, and closes any channel that it has with `ended`. Either the session has ended and its cleanup may
-      still run, or another page has [taken it over](#one-channel-owns-a-session) and it lives on with that owner. The
-      client cannot tell which, and ends nothing that is not its own. The next `open` goes ahead at once. It can get `busy`,
-      with **Retry**, for as long as that session holds the slot.
+      answered. The client then stops trying, and closes any channel that it has with `ended`. Either the session has ended
+      and its cleanup may still run, or another page has [taken it over](#one-channel-owns-a-session) and it lives on with
+      that owner. The client cannot tell which, and ends nothing that is not its own. The next `open` goes ahead at once. It
+      can get `busy`, with **Retry**, for as long as that session holds the slot.
     - **The time runs out**, 15 seconds after the call. The client gives up, and closes any channel that it has with `ended`.
       The next `open` goes ahead. It can get `busy`, with **Retry**, because the host may still keep the session for the rest
       of its 30 seconds, or be cleaning it up.
@@ -1736,9 +1737,9 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
       engine, so waiting for each entry alone would let two entries of a single-session engine race and get `busy`. A project
       that is itself left while it waits never sends its `open`.
     - On a healthy connection, the next project waits for the engine's cleanup, for up to about 10 seconds. Resuming in order
-      to close can make it wait for up to 15. Without it the host would hold an
-      engine's only slot for its 30 seconds after every such switch, although most connections should be back within one.
-      Whether projects that need no wait can be spared it is [question 51](#raised-by-the-reviews).
+      to close can make it wait for up to 15. Without it the host would hold an engine's only slot for its 30 seconds after
+      every such switch, although most connections should be back within one. Whether projects that need no wait can be
+      spared it is [question 51](#raised-by-the-reviews).
     - A project that is already `lost` has given up its session. The client closes any channel that it still has with
       `ended`, sends nothing, and no `open` waits. That `open` can get `busy` as after the third ending.
     - When the page itself goes, it sends nothing and waits for nothing. The browser normally closes the connection with a
@@ -2139,8 +2140,8 @@ and loses its session, and the suite says which rule that breaks and where the g
 The report lists each rule as passed, failed, not applicable or **unproven**, by name. It never
 hides an unproven rule in a total. From outside an engine:
 
-- Without `slow`, "close during a write", "a repeated `close` during the cleanup", "several sessions", "a lost connection ends its session" during a write, and
-  "pings during a run" are unproven. Holding back a
+- Without `slow`, "close during a write", "a repeated `close` during the cleanup", "several sessions",
+  "a lost connection ends its session" during a write, and "pings during a run" are unproven. Holding back a
   reply does not help, because by then the engine has finished.
 - Without `failing`, the outcome of a failed evaluation is unproven.
 - **That an engine pushes a change** is unproven for most, because nothing outside can make its metadata change. If it does
@@ -2465,8 +2466,9 @@ channel is `dropped`, as it does for `ended`.
       reconnection (11, in slice 21), and what only a separate engine has, which is in slice 8: the connection that the host
       closes after 10 seconds (in 9) and the `X-Studio-Host` header (10). Limits and timers are passed in.
 - [ ] A mounted engine with one slot that takes longer than 10 seconds to confirm a `close`, and one whose `close` fails at
-      first: the page's `close` gets `engine_timeout` after 10 seconds, and the host keeps the slot. Every `open` gets `busy` until the
-      cleanup has succeeded, and the next one opens. A failed `close` is tried again as [host rule 9](#host-rules) says.
+      first: the page's `close` gets `engine_timeout` after 10 seconds, and the host keeps the slot. Every `open` gets `busy`
+      until the cleanup has succeeded, and the next one opens. A failed `close` is tried again as [host rule 9](#host-rules)
+      says.
 - [ ] An engine that answers a `close` with `session_closed` has confirmed it: the page gets `{}`, and the next `open` does not
       get `busy`. One that ends its connection instead gives the page `engine_failed`.
 - [ ] Every cell of the error table that the host can produce for a mounted engine has a test. `engine_refused`,
@@ -2573,7 +2575,8 @@ contract already allows, and the third conformance layer.
 - [ ] If the `hello` or `resume` for such a close is refused, a `gone` comes, the `close` gets an error, or a channel that has
       the session reports `ended`, the client sends nothing more for that session. The next `open` goes ahead at once, and
       not after 15 seconds, and a `busy` is shown with **Retry**. This is tested with a session that has ended, with a host
-      that has restarted and cannot reach its engine, and with a session that another page has taken over, which stays open.
+      that has restarted and cannot reach its engine, with an engine whose cleanup outlasts the 10 seconds of the `close`, and
+      with a session that another page has taken over, which stays open.
 - [ ] Closing a project that is already `lost` sends nothing, and the next `open` does not wait.
 - [ ] If the client cannot connect, or gets no reply, the next `open` goes ahead 15 seconds after the close, and a `busy` is
       shown with **Retry**. An `open` on another engine does not wait at all.
@@ -2843,11 +2846,12 @@ on their own. What the client does is in slice 7.
 - [ ] A page that resumes and then sends `close` gets `{}` when the cleanup has finished, and `engine_timeout` if that takes
       more than 10 seconds, also while a write runs. After `{}` the slot is free, with no 30 seconds to wait for. After
       `engine_timeout` the host keeps the slot of this mounted engine, and an `open` gets `busy` until the cleanup has
-      finished. If the channel drops after the host has taken the `close`, the session ends all the same, and a later `resume` gets
-      `session_closed`. That answer does not say that the slot is free: an `open` before the cleanup has finished gets `busy`.
-- [ ] A page that has lost its session to another page, and does not get it back, does not end it. A `close` on its detached channel is thrown away, a
-      `resume` whose `id` is not higher gets `session_closed`, and the session goes on with its owner. An `open` with a new
-      token on an engine with one slot gets `busy` until the owner has closed it.
+      finished. If the channel drops after the host has taken the `close`, the session ends all the same, and a later
+      `resume` gets `session_closed`. That answer does not say that the slot is free: an `open` before the cleanup has finished
+      gets `busy`.
+- [ ] A page that has lost its session to another page, and does not get it back, does not end it. A `close` on its
+      detached channel is thrown away, a `resume` whose `id` is not higher gets `session_closed`, and the session goes on with
+      its owner. An `open` with a new token on an engine with one slot gets `busy` until the owner has closed it.
 - [ ] A page that lost its session while its connection was down, and so heard no `gone`, resumes with the higher `id` in order
       to close. It gets the session back, and the other page gets `gone` with `taken`. Its `close` then ends the session.
 - [ ] A write that the old channel delivers after a `resume` never reaches the engine, and its `outcome` is `not_received`. The
@@ -3496,7 +3500,7 @@ first build" in question 50 adds a message from the page.
       There is no second attempt. If other tabs hold the remaining slots, the user sees `busy`, with **Retry**, although a slot
       is about to be free.
 
-    **The same project needs a rule besides**, whichever is chosen. The wait can end without a confirmation, when Studio loses
+    **The same project is a choice of its own**, whichever is taken. The wait can end without a confirmation, when Studio loses
     the old session or the time runs out. On an engine with a free slot, the same project could then open while the old
     session is still saving. It would show an older state, and the late save could overwrite what the user does next. The page
     cannot prevent that, because it does not know when the old session has finished.
