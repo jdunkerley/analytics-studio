@@ -2821,15 +2821,16 @@ channel is `dropped`, as it does for `ended`.
 - [ ] The limits of [host rules 7 and 8](#host-rules) are tested with a clock that jumps. As long as less than the
       [limit by the clock](#a-limit-by-the-clock) has passed since a wait began, the jump included, an unused session, an
       `open` and a write all go on until their ticks are used up. Once more has passed, the next tick closes the unused
-      session with the reason `idle`, and an `open` or a write that still runs gets `engine_timeout`. A session that was used after the jump and before that tick goes on. No slot is
-      freed while its engine still cleans up. What the limit ends for a page that has dropped comes with slice 21.
+      session with the reason `idle`, and an `open` or a write that still runs gets `engine_timeout`. A session that was
+      used after the jump and before that tick goes on. No slot is freed while its engine still cleans up. What the limit
+      ends for a page that has dropped comes with slice 21.
 - [ ] An engine has a configured write limit above an hour ([question 53](#raised-by-the-reviews)). On a machine that stays
       awake, so that ticks and clock advance together, an `open` and a write that take longer than an hour go on until that
       limit has been used in full, and only then get `engine_timeout`. A clock that jumps by more than an hour does not end
       them either, as long as less than that limit has passed since they started.
-- [ ] The 10 seconds for a read and for a `close` are measured [across a sleep](#a-limit-by-the-clock) as written there. As long
-      as less than an hour has passed by the clock since it began to wait, the jump included, each still has the ticks that
-      it had left. Once more has passed, the next tick answers with `engine_timeout`.
+- [ ] The 10 seconds for a read and for a `close` are measured [across a sleep](#a-limit-by-the-clock) as written there.
+      As long as less than an hour has passed by the clock since it began to wait, the jump included, each still has the
+      ticks that it had left. Once more has passed, the next tick answers with `engine_timeout`.
 - [ ] The clock is changed without a sleep, while a session is unused, an `open` or a write runs, and a read or a `close` waits.
       Set backwards, it ends nothing early, and each wait still ends by its ticks. Set forwards past a limit, it ends the wait
       with the next tick, and the PR records what the user would see.
@@ -3631,11 +3632,11 @@ that changes or settles a provisional rule.
 >   later, and the slot is free only after the engine has cleaned up. A page that lost its connection just before a
 >   night's sleep therefore normally finds its session ended, and an edit that was running is unknown. With a healthy
 >   connection, the session goes on after a sleep unless a limit has passed by the clock. A session in which nothing runs
->   ends once more than an hour has passed since you last used it, and that time does not count while an edit runs. An edit that still runs is given
->   up once its limit by the clock has passed since it started. That limit is an hour. This document proposes that it be
->   the engine's own write limit where that was set above an hour, which is question 53 and not answered yet. After
->   either, reopening continues from the saved work. The hour is a starting value and a setting. See
->   [A limit by the clock](#a-limit-by-the-clock).
+>   ends once more than an hour has passed since you last used it, and that time does not count while an edit runs. An
+>   edit that still runs is given up once its limit by the clock has passed since it started. That limit is an hour. This
+>   document proposes that it be the engine's own write limit where that was set above an hour, which is question 53 and
+>   not answered yet. After either, reopening continues from the saved work. The hour is a starting value and a setting.
+>   See [A limit by the clock](#a-limit-by-the-clock).
 > - **Leaving a project can hold up the next one on the same engine** (51). With a healthy connection, Studio waits until the
 >   engine has cleaned up, for up to about 10 seconds if the engine is slow. While Studio reconnects, it can be up to 15
 >   after you leave, however long Studio had been reconnecting before, because it first tries to reach the old session, in
