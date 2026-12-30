@@ -593,6 +593,12 @@ the full list:
 - Slices [4](#4-the-v1-host), [7](#7-the-v1-client-and-session-conformance) and
   [8](#8-separate-process-registration-proxy-and-conformance-command) build other parts of the area.
 
+**No slice merges on top of a settlement that is not approved yet.** The owner decided this on 30 December 2026. A slice
+that builds on a rule which another slice changed or settled does not merge until the owner has approved that slice's
+amendment. Slice 7, for example, builds on slice 21, so it does not merge before the amendment of slice 21 is approved.
+Where the [order](#order) lets two such slices run side by side, one may be **built** beside the other, but it merges only
+after that approval.
+
 A slice follows what is written here when it starts. The [freeze of v1](#freezing-v1) waits until nothing is provisional any
 more.
 
@@ -2750,7 +2756,8 @@ None starts before this document and the first part of the [execution model desi
 approved. No slice before 14 changes what a user sees.
 
 **Every slice that changes or settles a [provisional](#what-is-provisional) rule brings that to the owner as an amendment to
-this spec**, whether or not its criteria say so again.
+this spec**, whether or not its criteria say so again. A slice that builds on such a rule does not merge until the owner has
+approved that amendment.
 
 ### 1. Session contract additions
 
@@ -3483,6 +3490,11 @@ until the owner has approved the amendment that this slice brings.
 Slices 1, 3 and 6 can start at once, and 11 after 3. Slices 5, 20 and 21 can run side by side, and so can 10 and 17.
 Slices 18, 19 and 22 are independent of each other.
 
+This says what can be **built** side by side. If one of these slices builds on a provisional rule that another of them has
+changed or settled, it merges only after the owner has approved that slice's amendment, as
+[What is provisional](#what-is-provisional) says. That can happen among 5, 20 and 21, between 7 and 20, and between 19 and
+22.
+
 ## Acceptance for the whole feature
 
 On merged `main`, through the normal Studio entry point:
@@ -3603,7 +3615,8 @@ that changes or settles a provisional rule.
 > - **The rules for opening, leaving and reconnecting are provisional**, as you decided on 30 December. You approve what they
 >   guarantee to a user, and not yet how they do it. Nothing in them has been tried in a real browser. Slices 21 and 22 each
 >   begin with a spike there (49). Every slice that changes or settles one of these rules brings you an amendment to approve.
->   Today those are slices 4, 5, 7, 8, 13, 14, 19, 20, 21 and 22, and there can be more. See
+>   Today those are slices 4, 5, 7, 8, 13, 14, 19, 20, 21 and 22, and there can be more. As you decided on 30 December, a
+>   slice that builds on such a rule does not merge until you have approved that amendment. See
 >   [What is provisional](#what-is-provisional).
 > - **An engine must answer pings while it computes** (31). A simple single-threaded engine would look dead during a long run.
 >   The guide says so at the start, and the suite tests it.
