@@ -1473,8 +1473,9 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
 7. **Reconnecting.** A dropped channel does not end the session by itself. The client keeps `connection: "open"`, tries for
    15 seconds, and then says `lost`. Meanwhile `discover` gives a retryable `unavailable`, and `preview` and every new
    write are `rejected` with "Studio is reconnecting. Try again in a moment.", because nothing is sent. `gone`, a
-   `session_closed`, or any error whose session is `closed` means `lost` at once, with its message. That includes a
-   separate engine that has stopped. v0 needed up to five seconds to notice, and one failed poll ended the session.
+   `session_closed`, any error whose session is `closed`, and a channel that reports `ended` all mean `lost` at once, with
+   the message if there is one. That includes a separate engine that has stopped. v0 needed up to five seconds to notice,
+   and one failed poll ended the session.
 8. **Code.** Every v1 engine is treated as unable to abandon running Code, as Enso is today
    (session rule 8). Cancel belongs to the execution model.
 9. **Consent.** When the session's `runsUserCode` is true, the client asks before the first
