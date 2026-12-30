@@ -626,9 +626,9 @@ settle it:
 - **What `resolve` and `files/add` do when the page's connection drops.** Both say what follows once the client has
   resumed. That an upload is never `unknown` is fixed. Resuming, and how the client learns what became of an upload with
   `outcome`, are provisional.
-- **How their two deadlines are counted.** The figures, 10 seconds and 2 minutes, are fixed, and so is that an upload
-  whose deadline has passed is `rejected` with the session open. What counts towards them across a sleep or a changed
-  clock follows [A limit by the clock](#a-limit-by-the-clock), and is provisional with it.
+- **How their two deadlines are counted.** The figures, 10 seconds and 2 minutes, change only with the owner. That an
+  upload whose deadline has passed is `rejected` with the session open is fixed. What counts towards them across a sleep
+  or a changed clock follows [A limit by the clock](#a-limit-by-the-clock), and is provisional with it.
 
 What is not provisional includes [unsaved text](#unsaved-text-when-a-session-is-lost) and the messages of v1. Of these,
 only the following belong to the provisional area:
@@ -3034,9 +3034,12 @@ contract already allows, and the third conformance layer.
       open side by side. The same holds for an `open` after a lost connection, which is what **Reopen** sends from slice 14 on.
 - [ ] The session has no timer that asks for the state.
 - [ ] During a reconnection, and during a close, as long as less than the limit has passed by the clock since it began,
-      the jump included, the client still has the ticks that it had left. A `resume` that it sends then is not refused for
-      the time that has passed. It is checked as at any other time, and succeeds if it is valid and the session has not
-      ended for another reason. A client that counted its 15 seconds by the clock fails this.
+      the jump included, the client still has the ticks that it had left. A `resume` that it sends then is not refused
+      for the time that has passed. It is checked as at any other time, and succeeds if it is valid and the session has
+      not ended for another reason. A client that counted its 15 seconds by the clock fails this. The client's limit for
+      a close starts at the close, and the host's at the drop. A project that is closed late in a reconnection can
+      therefore be within the client's limit when the host's has passed. This is tested as well: the `resume` then gets
+      `session_closed`, and the next `open` goes ahead at once.
 
 ### 8. Separate process, registration, proxy and conformance command
 
@@ -3182,12 +3185,13 @@ over for it.
       is `rejected` and the session stays open, unless a limit of the session itself has passed.
 - [ ] Leaving a list of live choices cancels its query in Enso, with the `cancel` that slice 17 built.
 - [ ] No Enso syntax remains in the browser path that v1 uses.
-- [ ] That limit is measured from the moment the host took the upload. An upload that had already waited for most of it
-      by the clock, as after an earlier sleep, is ended by a jump that is shorter than the limit but longer than what was
-      left of it. One that had only just begun is not.
+- [ ] The limit by the clock for an upload is measured from the moment the host took it. An upload that had already
+      waited for most of it by the clock, as after an earlier sleep, is ended by a jump that is shorter than the limit
+      but longer than what was left of it. One that had only just begun is not.
 - [ ] The real-browser run of [slice 8](#8-separate-process-registration-proxy-and-conformance-command) is repeated here
-      with an upload that the engine answers slowly, and with the limit by the clock set low, as there. An upload that
-      times out after a sleep is `rejected`, and the run shows that the session itself survived.
+      with an upload that the engine answers slowly, and with the limit by the clock set low, as there. It is the run in
+      which the connection survives the sleep and is not cut. An upload that times out after the sleep is `rejected`,
+      and a later edit then succeeds in the same session, which shows that the session itself survived.
 
 ### 14. Switch Studio to v1
 
@@ -3414,7 +3418,8 @@ brings. The rest of the area stays provisional until the slices that settle it, 
       goes on.
 - [ ] As long as less than the [limit by the clock](#a-limit-by-the-clock) has passed since the page dropped, the jump
       included, a clock that jumps between two ticks, as after a laptop has slept, ends no session that still has ticks
-      left of its 30 seconds.
+      left of its 30 seconds, unless another limit that applies to the session has passed, such as the one for a write
+      or for an unused session.
 - [ ] A clock that jumps past that limit, which is an hour unless it is set, ends the session of a page that has dropped with
       the next tick, during a write as well. The slot is free once the engine has cleaned up. A later `resume` gets
       `session_closed`, and an `open` with a new token succeeds. The hour counts from the drop: a `resume` stops it, and
@@ -3423,8 +3428,12 @@ brings. The rest of the area stays provisional until the slices that settle it, 
       [One channel owns a session](#one-channel-owns-a-session): its token, project key, engine and request ID. If it is
       valid and the session has not ended for another reason, it succeeds and the session goes on.
 - [ ] Each wait has its own limit. While a page has dropped and its 30 seconds still have time left, a write that has
-      passed its own limit still gets `engine_timeout` with the next tick, and the wait for the page does not end the
-      session for that.
+      passed its own limit still gets `engine_timeout` with the next tick. It is the write's limit that ends the
+      session, as [host rule 8](#host-rules) says, and not the wait for the page. A later `resume` gets
+      `session_closed`, and the edit is `unknown`.
+- [ ] A `resume` with a wrong project key, and one with a stale request ID, sent after the limit by the clock and before
+      the tick that acts on it, are refused as at any other time. Neither takes the session, and neither stops the wait
+      that is about to end it.
 - [ ] The clock is changed without a sleep while a page has dropped. Set backwards, it ends nothing early, and the session still
       ends after its 30 ticks. Set forwards past the limit, it ends the session with the next tick, and the PR records that.
 
