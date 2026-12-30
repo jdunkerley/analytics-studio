@@ -2007,11 +2007,13 @@ keep their keys too, once [slice 19](#19-bike-and-structured-over-v1) has moved 
   from Studio. It closes the project like any other that is left, replaces the key in the storage with a new one, and opens
   the entry with that. It is also there when the project could not open or the user declined to run its code, because a
   reload no longer helps then. Only an entry whose key is kept offers it, and shared code does not ask which engine that is.
-- **A duplicated tab gets a new key.** It begins with a copy of the storage, and so of the key. A page therefore holds a lock
-  named after its key for as long as it lives, with the browser's Web Locks, which Studio already uses when it saves
-  projects. A page that finds a key in its storage asks for that lock when it starts. If it does not have it when the user
-  opens the project, another tab is using the key. The page then makes a new one, and opens the project as it first was.
-  After a reload the old page has gone, and the browser lets go of its lock. Asking at the start leaves time for that.
+- **A duplicated tab gets a new key**, and opens the project as it first was. The first tab keeps its key and its edits, also
+  when it is reloaded while the duplicate is open. That is the guarantee. **How it is kept is open.** A duplicate begins with
+  a copy of the storage, and so of the key. The starting point is the browser's Web Locks, which Studio already uses when it
+  saves projects: a page holds a lock named after its key for as long as it lives. A lock shows that a key is in use. It does
+  not show which tab had the key first, and a tab that reloads lets go of its lock.
+  [Slice 22](#22-the-project-key-across-a-reload) settles it in a real browser. If no mechanism keeps the guarantee, that
+  comes back to the owner.
 - **This is not saving.** The key only finds what the engine still holds. Enso keeps the last confirmed code of up to eight
   recently edited projects in memory, and none of it once its server stops. After that the same key opens the project as it
   first was, and the page cannot tell. Studio therefore goes on calling it a temporary project, and never says that work is
@@ -3253,7 +3255,8 @@ Needs 14, which moves Studio to v1 and builds the message that Studio tries agai
 It is small, and changes only the page: [the project key across a reload](#the-project-key-across-a-reload). Until it lands,
 a reload behaves as on `main`.
 
-**It begins with a spike in a real browser**, like slice 21. Its rules are [provisional](#what-is-provisional) until the owner
+**It begins with a spike in a real browser**, like slice 21. The spike has to show how a duplicated tab can be told from the
+first one, which is [open](#the-project-key-across-a-reload). Its rules are [provisional](#what-is-provisional) until the owner
 has approved the amendment that this slice brings.
 
 - [ ] An edit is made, the page is reloaded and the project is chosen in **File** again. It opens with that edit, in CI on the
@@ -3268,9 +3271,17 @@ has approved the amendment that this slice brings.
 - [ ] **File → Start afresh** asks first, and then opens the project as it first was. A reload afterwards does not bring the
       old edits back. It works too when the saved code no longer runs and when the user declined to run it. If the user
       cancels, nothing changes.
+- [ ] **The spike comes first**, in a real browser. It looks for a mechanism that keeps a key with the first tab and never gives
+      it to a duplicate. The PR records what it saw. If it finds none, that comes back to the owner before the rest of the
+      slice is built.
 - [ ] In a real browser, a duplicated tab opens the project as it first was, while the first tab goes on with its edits. Each
       keeps its own work over a reload of its own. Reloading one tab twenty times in a row never gives it a new key.
-- [ ] A new tab has its own key. Without the session storage or the lock, the project opens as before this slice.
+- [ ] In a real browser, the first tab is reloaded while a duplicate is open, once before the duplicate has opened the project
+      and once after. The first tab keeps the edits both times, and the duplicate never shows them.
+- [ ] In a real browser, it is tested and recorded which key and which edits a tab has that was closed and restored, a tab that
+      comes back after the browser crashed, and one in private browsing.
+- [ ] A new tab has its own key. Where the session storage or the locks are not available, the project opens as before this
+      slice.
 - [ ] An engine that no longer holds the work, after a restart or because newer projects took its place, opens the project as
       it first was. No text in Studio says that a project was saved or restored.
 - [ ] It is decided and recorded whether the entries of Bike and Structured keep their keys as well. That can be decided only
