@@ -2740,6 +2740,7 @@ and the preview server. Enso's registration does not use it until slice 12.
       project again without waiting for anything else. An `open` before the cleanup has finished gets `busy`.
 - [ ] A connection that ends without a Close frame, with a frame without a code, or with 4001 reaches the core as `dropped`,
       and one that ends with 1000 or 1001 as `ended`.
+
 ### 21. Reconnection
 
 Needs 4. What the host does for a page that comes back: host rule 11, `resume` and `outcome`, in the host's core, over
@@ -2769,6 +2770,7 @@ on their own. What the client does is in slice 7.
       goes on.
 - [ ] A clock that jumps by an hour between two ticks, as after a laptop has slept, ends no session that has 30 seconds
       left.
+
 ### Order
 
 ```text
