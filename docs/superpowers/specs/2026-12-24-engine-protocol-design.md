@@ -5,12 +5,13 @@ it is. Merging this document does not approve it. The first version went through
 December 2026, and Council reviewed an update to `main` at e9a9ea9 on 25 December. On 30 December 2026 the owner answered
 all 25 decisions. Two answers reversed the design: v1 is JSON-RPC 2.0 over a WebSocket and no longer requests over HTTP,
 and engines push changes from the first build. The document was reworked to match, which raised 20 more questions. The
-owner answered those on the same day, and accepted every recommendation, some with an addition or a condition. **Neither
-the rework nor what the answers added has had a design review yet.**
+owner answered those on the same day, and accepted every recommendation, some with an addition or a condition. Council
+has reviewed the result and asked for changes, mostly in how a page returns to its session. They are made here. **No
+review has approved the document since the rework.**
 
-**What the owner is asked to decide:** point 46, under [Raised by the answers](#raised-by-the-answers), and then the
-document as a whole. Points 1 to 45 are answered. Each answer stands under its decision in
-[Decisions needed](#decisions-needed).
+**What the owner is asked to decide:** point 46, under [Raised by the answers](#raised-by-the-answers), points 47 to 49,
+under [Raised by the reviews](#raised-by-the-reviews), and then the document as a whole. Points 1 to 45 are answered. Each
+answer stands under its decision in [Decisions needed](#decisions-needed).
 
 The answer to decision 6 types v1's values from the start, as the [typed values spec](2026-12-24-typed-values-design.md)
 proposes. The owner has accepted the other 28 decisions of that spec as well, but has not approved it as a whole. What
@@ -461,7 +462,8 @@ hangs, and a connection that is gone without a word.
   three checks in a row with nothing, 15 seconds, it treats its connection as dropped.
 - **A laptop that slept is not mistaken for a lost connection.** Host and page count the ticks of a running timer, here and
   for the times [below](#when-a-connection-drops), and never compare two readings of a clock. The clock jumps during
-  sleep, and the ticks do not.
+  sleep, and the ticks do not. "30 seconds" therefore means 30 ticks of one second, which can take longer by the clock. That
+  is [question 47](#raised-by-the-reviews).
 - **A tab in the background** has slower timers, in some browsers one tick a minute. That cannot make a live connection look
   dead, because messages keep arriving between two ticks. It can delay every attempt to reconnect after the first, so that
   the session has ended by the time one succeeds. The page then says so, and
@@ -1240,7 +1242,8 @@ others come from the answers to the [typed values spec](2026-12-24-typed-values-
 | Save locations and folders (16)               | The types `save-target` and `folder`, whose names are reserved. They belong with control of outputs, because saving is an output that must not run by itself.                                                                                                     |
 | Lists and conditions that commit at once (18) | **A decision to look at again.** Apply and the lock of the canvas are provisional. The target is the Enso IDE, which commits each change at once. What an asynchronous commit and a cancel have to do before Studio can do that too, with undo that stays usable. |
 
-The form of the pushes in the first part must leave room for the third subject here.
+The form of the pushes in the first part must leave room for the third subject here. Whether all five have to be approved
+before the freeze is [question 48](#raised-by-the-reviews).
 
 Whatever it decides has to hold to the following, or this document changes with it:
 
@@ -2165,8 +2168,8 @@ same stage can run in parallel unless a note says otherwise. The session slices,
 | 3     | V7, then V8, V9, V10, V12. V11    | V7 needs V6. V8 needs V4 and V7. V9, V10 and V12 need V7. V11 needs V4 and V9. V7, V9, V10 and V12 change `server/enso`, so they take turns.                                                    |
 | 4     | V13, then V14                     | V13 needs only V1, and can go earlier. It takes turns with the others that change `server/enso`. V14 needs all of V.                                                                            |
 | 5     | P1, P3, P6, P11                   | All need E1 and the approval of the protocol spec. P1 needs V1 and V5. P6 follows V5, because both change Enso's client. P11 follows P3, because both change `server/enso`.                     |
-| 6     | P2, then P4, then P5, P20         | P2 needs P1 and V1. P4 needs P2 and P3. P5 and P20 need P4.                                                                                                                                     |
-| 7     | P7, then P8, then P10, P17        | P7 needs P5, P6, V5 and V6. P8 needs P7 and P20. P10 and P17 need P8, and P17 needs E1.                                                                                                         |
+| 6     | P2, then P4, then P5, P20, P21    | P2 needs P1 and V1. P4 needs P2 and P3. P5, P20 and P21 need P4.                                                                                                                                |
+| 7     | P7, then P8, then P10, P17        | P7 needs P5, P6, P21, V5 and V6. P8 needs P7 and P20. P10 and P17 need P8, and P17 needs E1.                                                                                                    |
 | 8     | P12, then P13, then P14, then P15 | P12 needs P8, P10, P11, P17 and V7. P13 needs P12, V9, V11 and V12. P14 needs P13. P15 needs P14 and the owner's own use of it.                                                                 |
 | 9     | P18, P19. E2, N                   | P18 needs P15. P19 needs P10, P14 and V6, and the limit that the owner sets after P4. E2 needs E1, and N needs the approval of the typed values spec. Both can be given at any time after that. |
 | 10    | P16                               | P16 needs P10, P15, P17, P18, P19, E2 and N.                                                                                                                                                    |
@@ -2178,9 +2181,9 @@ P9 does not exist. Nothing in this order waits for something in a later stage.
 ## Slices
 
 Each is one PR, passes `pnpm verify` and `pnpm e2e`, and is tracked as a sub-issue. Slices 1 to 8 and 10 to 16 keep the numbers
-that they had before the rework, because the typed values spec refers to them. There is no slice 9 any more. Slices 17 to 20
-are new. **The numbers are not the order.** The order is in the [table above](#typing-the-sdk-before-the-client) and in the
-[picture below](#order).
+that they had before the rework, because the typed values spec refers to them. There is no slice 9 any more. Slices 17 to 21
+are new, and 21 is a proposal ([question 49](#raised-by-the-reviews)). **The numbers are not the order.** The order is in the
+[table above](#typing-the-sdk-before-the-client) and in the [picture below](#order).
 
 None starts before this document and the first part of the [execution model design](#the-execution-model-design) are
 approved. No slice before 14 changes what a user sees.
@@ -2241,11 +2244,13 @@ Needs no other slice. A move only: `sdk/src/engine-host/` takes ownership, limit
 ### 4. The v1 host
 
 Needs 2 and 3. The channel and its in-memory pair, and the host's core on it: JSON-RPC, `hello`, features, validation,
-errors, the write limit, relaying, `resume` and `outcome`. It also measures what the channel will cost Bike, because
-the form of the channel can still change here.
+errors, the write limit and relaying. It also measures what the channel will cost Bike, because
+the form of the channel can still change here. `resume`, `outcome` and the 30 seconds for which a session outlives its page
+are [slice 21](#21-reconnection), with the tests of a laptop that sleeps. Until that lands, the host ends a session whose
+channel is `dropped`, as it does for `ended`.
 
-- [ ] Every host rule except the ping frames has a test over in-memory channels, using a small stub engine. Limits and
-      timers are passed in.
+- [ ] Every host rule except the ping frames and reconnection (11) has a test over in-memory channels, using a small stub
+      engine. Limits and timers are passed in.
 - [ ] Every cell of the error table that the host can produce for a mounted engine has a test. `engine_refused`,
       `engine_unreachable` and `not_allowed` follow in slice 8.
 - [ ] A feature the host cannot carry is missing from both `hello` and `accepts`. A request using a feature that is not
@@ -2254,10 +2259,6 @@ the form of the channel can still change here.
       and a notification never is.
 - [ ] A state pushed during a write reaches the page before the write's reply. A slow page gets the newest state and not
       each one.
-- [ ] A page that drops during a write and resumes gets the outcome of that write, for a write that has finished, that
-      still runs and that never arrived. After 30 seconds the session is closed.
-- [ ] A clock that jumps by an hour between two ticks, as after a laptop has slept, ends no session that has 30 seconds
-      left.
 - [ ] A badly spelled value in a state gives an error that names the node, the argument and the reason, and not the value.
 - [ ] **Bike's speed over the text channel is measured.** Real states of Bike, from its sample and from the largest table
       that it accepts, are turned into messages, sent as text through the in-memory pair and through a message port,
@@ -2299,7 +2300,7 @@ that remains of `src/enso-session.ts` until slice 15.
 
 ### 7. The v1 client and session conformance
 
-Needs 5 and 6, and typed values slices 5 and 6. The second `EngineConnection`, which speaks v1 over a
+Needs 5, 6 and 21, and typed values slices 5 and 6. The second `EngineConnection`, which speaks v1 over a
 [channel](#the-channel), the use of contract changes 6 and 7, which the session
 contract already allows, and the third conformance layer.
 
@@ -2537,6 +2538,16 @@ and the preview server. Enso's registration does not use it until slice 12.
 - [ ] Vite's own reload connection still works beside it, and stopping Vite leaves no session open.
 - [ ] A reload of the page during a session can open the project again at once.
 
+### 21. Reconnection
+
+Needs 4. What the host does for a page that comes back: host rule 11, `resume` and `outcome`, in the host's core, over
+channels in memory. It is apart from slice 4 because it has the most subtle rules of the host, and they are reviewed better
+on their own. What the client does is in slice 7.
+
+- [ ] A page that drops during a write and resumes gets the outcome of that write, for a write that has finished, that
+      still runs and that never arrived. After 30 seconds the session is closed.
+- [ ] A clock that jumps by an hour between two ticks, as after a laptop has slept, ends no session that has 30 seconds
+      left.
 ### Order
 
 ```text
@@ -2545,6 +2556,7 @@ and the preview server. Enso's registration does not use it until slice 12.
                                   │
  1 ─── 2 ─┐                       └─ before every slice
  3 ─┬─────┴─ 4 ─┬─ 5 ──┐
+    │           ├─ 21 ─┤
     │           └─ 20 ─┼──────┐
  6 ─┼──────────────────┴─ 7 ──┴─ 8 ─┬─ 10 ─┐
     │                               └─ 17 ─┤
@@ -2554,8 +2566,8 @@ and the preview server. Enso's registration does not use it until slice 12.
  short design for nested-connections ───────────────────────────────────┴─ 16
 ```
 
-Slices 1, 3 and 6 can start at once, and 11 after 3. Slice 10 can run alongside 17. Slices 18 and 19 are independent of
-each other.
+Slices 1, 3 and 6 can start at once, and 11 after 3. Slices 5, 20 and 21 can run side by side, and so can 10 and 17.
+Slices 18 and 19 are independent of each other.
 
 ## Acceptance for the whole feature
 
@@ -2624,11 +2636,11 @@ Each is a feature under rule 3, agreed by both sides, unless stated.
   before both. The owner chose this order knowingly.
 - **The smallest push is designed before the execution model.** If that design wants something else, this document changes.
   It comes before slice 1 for that reason, and slice 17 tests it before Enso depends on it.
-- **Length.** There are nineteen slices. Most are small, and the owner can stop after slice 10 with a tested protocol, a
-  second engine and no user-visible change. Slice 4 is the largest. If its PR is hard to review, `resume` and `outcome`
-  can become a PR of their own.
+- **Length.** There are twenty slices. Most are small, and the owner can stop after slice 10 with a tested protocol, a
+  second engine and no user-visible change. Slice 4 is the largest, even without the reconnection that slice 21 takes
+  from it.
 - **More moving parts than requests over HTTP.** Reconnection, pings and waiting messages are new, and v0 has proven none of
-  them. They are in the host and the client, once each, and slices 4, 7 and 20 test them with failures on cue.
+  them. They are in the host and the client, once each, and slices 4, 7, 20 and 21 test them with failures on cue.
 - **Two protocols for a while.** v0 and v1 coexist from slice 12 to 15. Sharing sessions and planning limits the
   duplicate to routing and projection.
 - **A host that is no longer simple.** Owning sessions puts more in the host. Part of it is existing code, and the alternative
@@ -2642,6 +2654,7 @@ Each is a feature under rule 3, agreed by both sides, unless stated.
   is not met, Bike stays as it is and the owner decides again before the freeze.
 - **The second part of the execution model design has grown.** It now also covers types on every card, save locations and
   lists that commit at once, and the freeze waits for all of it. Only designs are needed, and slices 17 to 19 give it time.
+  The owner is asked to confirm this ([question 48](#raised-by-the-reviews)).
 - **Preview delay.** Planning now needs a round trip and a parse. If a real run shows visible delay, a form can submit
   without a separate preview, because commit plans again anyway.
 - **CI time.** The job limit is 15 minutes, and the session work has already added a second browser build. The reference
@@ -2651,7 +2664,8 @@ Each is a feature under rule 3, agreed by both sides, unless stated.
 
 Points 1 to 45 are answered. Each stands as it was put to the owner, with its recommendation, and with the answer
 below it. Where an answer differs from the recommendation or adds to it, the rest of this document follows the answer.
-**What is open is [Raised by the answers](#raised-by-the-answers), from 46 on.**
+**What is open is 46, under [Raised by the answers](#raised-by-the-answers), and 47 to 49, under
+[Raised by the reviews](#raised-by-the-reviews).**
 
 > **Before you approve**
 >
@@ -2676,7 +2690,9 @@ below it. Where an answer differs from the recommendation or adds to it, the res
 >   moment, and new Code waits for the run before it. See [slice 19](#19-bike-and-structured-over-v1).
 > - **How much slower Bike may become is not settled** (42). You set the limit after the measurement in slice 4.
 > - **The freeze waits for more than before**: a short design for `nested-connections`, an engine that uses `opaque`, and a
->   longer second part of the execution model design. See [Freezing v1](#freezing-v1).
+>   longer second part of the execution model design (48). See [Freezing v1](#freezing-v1).
+> - **The 15 and 30 seconds that you approved are counted in ticks of a timer** (47), so they last longer by the clock while
+>   a machine sleeps or a browser slows a tab in the background.
 
 ### For active thought
 
@@ -3070,3 +3086,47 @@ recommended answer. It changes the shared UI and not v1, so it can change later.
 
     Recommended: the first. Putting Code back with one press can be added later, once it can show what differs. See
     [Unsaved text when a session is lost](#unsaved-text-when-a-session-is-lost).
+
+### Raised by the reviews
+
+Council's reviews of the answers found three choices that this document had made without asking. It is written to the
+recommended answer of each. None changes a message of v1.
+
+47. **Are the 15 and 30 seconds of question 29 counted by a running timer or by the clock?** While a machine is awake and the
+    tab is in front, both are the same. The same choice holds for the 15 seconds of silence after which a page gives up on a
+    connection.
+    - **By the ticks of a timer.** Time counts only while the program runs. After a laptop has slept, page and host go on
+      where they stopped, and the session is still there. The cost is that it can take longer by the clock. A tab in the
+      background may get one tick a minute, and then needs three minutes to notice a silent connection and up to 15 to give
+      up on a host that has gone. A session whose page dropped just before the lid was closed holds the engine's slot until
+      up to 30 seconds after it is opened again.
+    - **By the clock.** 30 seconds are always 30 seconds. A page that dropped just before the machine slept finds its session
+      ended afterwards, and an edit that was running is unknown. After every sleep the page also takes a healthy connection
+      for a silent one, and has to resume.
+    - **By ticks, with an upper limit by the clock**, such as an hour. Nothing is held overnight. It is one more rule and one
+      more number to choose and test.
+
+    Recommended: ticks. A laptop that sleeps is the case that the owner asked to have tested, and ticks lose nothing there.
+    See [Keeping a connection alive](#keeping-a-connection-alive).
+
+48. **Must all five subjects of the second part of the execution model design be approved before the freeze?** The owner named
+    the first two for that time, in decision 5. The other three come from the answers to decisions 14, 16 and 18 of the typed
+    values spec, which do not say when. This document put them there as well. The freeze waits for whatever takes longest.
+    - **All five.** Together they show what results, cancel and saving need from v1, while a change is still cheap. Only
+      designs are needed, and slices 17 to 19 give them time.
+    - **Only the first three**: asynchronous commits in full, control of outputs, and real types on every card. These can
+      change what the central messages carry. Save locations and folders are new types, and an older Studio leaves out a
+      type that it does not know. Lists that commit at once build on the first subject. Both could be designed after
+      the freeze, and would come as features. The risk is a need that shows up too late, and then costs a feature or a new
+      major version.
+
+    Recommended: all five. See [The execution model design](#the-execution-model-design).
+
+49. **Do `resume` and `outcome` get a slice of their own?** Slice 4 is the largest. Council asked for exact rules on who
+    owns a session, and they made it larger still.
+    - **Yes, as slice 21**, after slice 4 and before slice 7, beside slices 5 and 20. Both PRs are easier to review, and the
+      rules that decide whether an edit is reported truthfully are reviewed alone. The cost is one more PR that slice 7 waits
+      for. In between, a dropped channel ends its session. No user sees that, because nothing uses v1 yet.
+    - **No, they stay in slice 4.** One PR fewer, and the host is complete when it lands.
+
+    Recommended: yes. No other slice changes its number or its place. See [slice 21](#21-reconnection).

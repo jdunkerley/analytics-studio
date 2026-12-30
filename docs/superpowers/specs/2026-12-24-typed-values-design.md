@@ -1579,7 +1579,7 @@ file or a variant. A lossy conversion would have to be designed, tested and thro
 | 12. Enso over v1              | Slice 7             | Reuses `values.mjs`.                                                                                                                                         |
 | 13. Features from #70         | Slices 9, 11 and 12 | Carries over `resolve`, variants, lists and `files/add`.                                                                                                     |
 | 19. Bike and Structured       | Slice 6             | Their calls are typed by then.                                                                                                                               |
-| 3, 11, 14 to 18, 20           | Nothing more        | There is no slice 9. It was to convert v1 from strings.                                                                                                      |
+| 3, 11, 14 to 18, 20, 21       | Nothing more        | There is no slice 9. It was to convert v1 from strings.                                                                                                      |
 
 **The cost** is that v1 waits. By need alone its client would wait only for slices 1, 2, 3, 5 and 6 here. The
 alternative was to build v1 on strings and to convert it later. Its client could then have started sooner, and the
@@ -1706,8 +1706,8 @@ same stage can run in parallel unless a note says otherwise. The session slices,
 | 3     | V7, then V8, V9, V10, V12. V11    | V7 needs V6. V8 needs V4 and V7. V9, V10 and V12 need V7. V11 needs V4 and V9. V7, V9, V10 and V12 change `server/enso`, so they take turns.                                                    |
 | 4     | V13, then V14                     | V13 needs only V1, and can go earlier. It takes turns with the others that change `server/enso`. V14 needs all of V.                                                                            |
 | 5     | P1, P3, P6, P11                   | All need E1 and the approval of the protocol spec. P1 needs V1 and V5. P6 follows V5, because both change Enso's client. P11 follows P3, because both change `server/enso`.                     |
-| 6     | P2, then P4, then P5, P20         | P2 needs P1 and V1. P4 needs P2 and P3. P5 and P20 need P4.                                                                                                                                     |
-| 7     | P7, then P8, then P10, P17        | P7 needs P5, P6, V5 and V6. P8 needs P7 and P20. P10 and P17 need P8, and P17 needs E1.                                                                                                         |
+| 6     | P2, then P4, then P5, P20, P21    | P2 needs P1 and V1. P4 needs P2 and P3. P5, P20 and P21 need P4.                                                                                                                                |
+| 7     | P7, then P8, then P10, P17        | P7 needs P5, P6, P21, V5 and V6. P8 needs P7 and P20. P10 and P17 need P8, and P17 needs E1.                                                                                                    |
 | 8     | P12, then P13, then P14, then P15 | P12 needs P8, P10, P11, P17 and V7. P13 needs P12, V9, V11 and V12. P14 needs P13. P15 needs P14 and the owner's own use of it.                                                                 |
 | 9     | P18, P19. E2, N                   | P18 needs P15. P19 needs P10, P14 and V6, and the limit that the owner sets after P4. E2 needs E1, and N needs the approval of the typed values spec. Both can be given at any time after that. |
 | 10    | P16                               | P16 needs P10, P15, P17, P18, P19, E2 and N.                                                                                                                                                    |
