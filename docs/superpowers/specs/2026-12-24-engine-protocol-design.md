@@ -418,20 +418,20 @@ JSON-RPC error. See [Errors](#errors).
 
 ### Methods
 
-| Method         | Request                                            | Success reply           | Answered by | Notes                                                                                                         |
-| -------------- | -------------------------------------------------- | ----------------------- | ----------- | ------------------------------------------------------------------------------------------------------------- |
-| `hello`        | `{ client, session, projectKey }`                  | `Hello`                 | engine      | The first message. Starts nothing and claims nothing. Outside versioning.                                     |
-| `open`         | `{ accepts, project?, runSaved? }`                 | `Opened`                | engine      | Claims a session.                                                                                             |
-| `state`        | `{ version? }`                                     | `{ state? }`            | engine      | Omits `state` if `version` is current. Does not extend the idle time.                                         |
-| `discover`     | `{ graphId, revision, context, search? }`          | `WireDiscovery`         | engine      | `search` needs the feature `search`.                                                                          |
-| `preview`      | `{ graphId, baseRevision, commands }`              | `EditPreview`           | engine      | Plans and never evaluates.                                                                                    |
-| `commit`       | `{ graphId, baseRevision, commands }`              | `EditReply`             | engine      | Waits for evaluation.                                                                                         |
-| `source`       | `{ graphId, baseRevision, text, confirmRenames? }` | `SourceReply`           | engine      | Replaces the whole text, and v0's `setSource` command.                                                        |
-| `undo`, `redo` | `{ graphId, baseRevision }`                        | `EditReply`             | engine      |                                                                                                               |
-| `saved-source` | `{ project? }`                                     | `{ text? }`             | engine      | Feature `saved-source`, from `hello` alone. Needs no session. Never runs anything.                            |
-| `close`        | none                                               | `{}`                    | engine      | Repeatable.                                                                                                   |
-| `resume`       | none                                               | `{}`                    | host only   | Makes this connection the [only one](#one-channel-owns-a-session) of a session that is open. Never opens one. |
-| `outcome`      | `{ request }`                                      | The reply the write had | host only   | For a write whose reply was lost. `request` is its `id`. Waits while it runs.                                 |
+| Method         | Request                                            | Success reply           | Answered by | Notes                                                                                                                                                        |
+| -------------- | -------------------------------------------------- | ----------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `hello`        | `{ client, session, projectKey }`                  | `Hello`                 | engine      | The first message. Starts nothing and claims nothing. Outside versioning.                                                                                    |
+| `open`         | `{ accepts, project?, runSaved? }`                 | `Opened`                | engine      | Claims a session.                                                                                                                                            |
+| `state`        | `{ version? }`                                     | `{ state? }`            | engine      | Omits `state` if `version` is current. Does not extend the idle time.                                                                                        |
+| `discover`     | `{ graphId, revision, context, search? }`          | `WireDiscovery`         | engine      | `search` needs the feature `search`.                                                                                                                         |
+| `preview`      | `{ graphId, baseRevision, commands }`              | `EditPreview`           | engine      | Plans and never evaluates.                                                                                                                                   |
+| `commit`       | `{ graphId, baseRevision, commands }`              | `EditReply`             | engine      | Waits for evaluation.                                                                                                                                        |
+| `source`       | `{ graphId, baseRevision, text, confirmRenames? }` | `SourceReply`           | engine      | Replaces the whole text, and v0's `setSource` command.                                                                                                       |
+| `undo`, `redo` | `{ graphId, baseRevision }`                        | `EditReply`             | engine      |                                                                                                                                                              |
+| `saved-source` | `{ project? }`                                     | `{ text? }`             | engine      | Feature `saved-source`, from `hello` alone. Needs no session. Never runs anything.                                                                           |
+| `close`        | none                                               | `{}`                    | engine      | Repeatable.                                                                                                                                                  |
+| `resume`       | none                                               | `{}`                    | host only   | Makes this connection the [only one](#one-channel-owns-a-session) of a session that is open. Never opens one.                                                |
+| `outcome`      | `{ request, channel }`                             | The reply the write had | host only   | For a write whose reply was lost. `request` is its `id`, and `channel` [names the channel](#one-channel-owns-a-session) it was sent on. Waits while it runs. |
 
 `state` replaces v0's `read` and `status`, and nothing polls it. The client asks it once after a `resume`, and after the
 `outcome` if it needs one. The conformance suite uses it to read what an engine holds. An engine never receives `resume` or
@@ -550,16 +550,22 @@ is waiting starts again at step 1, and the client asks once more.
 
 #### One channel owns a session
 
-**What names a session** is three things together: the engine, the project key and the token. The host looks up all three, as
-v0 checks its token and its key. If one of them differs, there is no such session. The caller gets `session_closed`, and the
-session that has the other two notices nothing.
+**What names a session** is three things together: the engine, the project key and the token. The host looks up all three.
+This is a new rule of v1. v0 recognises an open session by its token alone, and compares the key as well only for an upload.
+If one of the three differs, there is no such session. The caller gets `session_closed`, and the session that has the other
+two notices nothing.
 
 **One channel owns it at any time.** The `open` that starts a session makes its channel the owner. Only a `resume` changes
 that. A `hello` does not, and an `open` that names an existing session from another connection is a `bad_request`.
 
+**The `id` of that `open` or `resume` names the channel.** No two channels of a session have the same one, because a
+`resume` counts only with a higher `id` than any before it. An `outcome` repeats it as `channel`, for the channel that the
+write was sent on. The `id` of the write would not be enough. Two pages with the same token count their requests separately,
+so each can send a write 41, and one could be told that the other's was its own.
+
 **The host takes a message** when its core receives it from the channel that owns the session. If the `id`
 [can be used](#messages-in-json-rpc), the host notes it in the same step, and for a write also that this is the session's
-last write. It does so before it checks anything else or forwards the message.
+last write, and the channel it came on. It does so before it checks anything else or forwards the message.
 
 **A `resume` counts if the session is open and its `id` is higher than every one that the host has taken in that session.**
 Whether the old channel seems alive does not matter. On the channel that is the owner already, a `resume` changes nothing and
@@ -570,12 +576,12 @@ is answered. Otherwise, in one step, with no other message taken in between, the
 2. makes the new channel the owner, notes the `id` of the `resume`, stops the 30 seconds if they run, and answers.
 3. sends `gone` with the reason `taken` on the old channel, and closes it with `ended`.
 
-| Case                                                                                                             | What happens                                                                                                                                                                                                                                                                            |
-| ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The old channel still looks alive when the `resume` arrives                                                      | It is replaced, as above. This is normal after a client has abandoned a silent connection, whose end can reach the host late or never. The client hears nothing of the `gone`.                                                                                                          |
-| Two pages hold the same token, and both resume                                                                   | The later `resume` with a higher `id` wins. The other page gets `gone`, shows its project as `lost` with that message, and does not try again, so the two cannot take the session from each other in turn. Studio makes a new token for each opening, so only a copied one can do this. |
-| A `resume` comes with an `id` that is not higher, such as an earlier attempt of the same client that was held up | `session_closed`. The owner stays.                                                                                                                                                                                                                                                      |
-| The old channel ends after the new one has taken over                                                            | Nothing, whether it says `ended` or `dropped`. Only the end of the owner starts the 30 seconds or ends the session.                                                                                                                                                                     |
+| Case                                                                                                             | What happens                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The old channel still looks alive when the `resume` arrives                                                      | It is replaced, as above. This is normal after a client has abandoned a silent connection, whose end can reach the host late or never. The client hears nothing of the `gone`.                                                                                                                                                                                                                                                              |
+| Two pages hold the same token, and both resume                                                                   | The later `resume` with a higher `id` wins. The other page gets `gone`, shows its project as `lost` with that message, and does not try again. If its connection had already dropped, the `gone` does not reach it. It then resumes like any client, and takes the session back if its `id` is higher. Neither is ever given the outcome of the other's write. Studio makes a new token for each opening, so only a copied one can do this. |
+| A `resume` comes with an `id` that is not higher, such as an earlier attempt of the same client that was held up | `session_closed`. The owner stays.                                                                                                                                                                                                                                                                                                                                                                                                          |
+| The old channel ends after the new one has taken over                                                            | Nothing, whether it says `ended` or `dropped`. Only the end of the owner starts the 30 seconds or ends the session.                                                                                                                                                                                                                                                                                                                         |
 
 **When the host can say that a write never arrived.** Both of these have to hold for the `request` of an `outcome`:
 
@@ -585,10 +591,11 @@ is answered. Otherwise, in one step, with no other message taken in between, the
   detached now, so it cannot be taken later either.
 
 The host then answers `not_received`. That makes the edit `rejected`, which says for certain that nothing was saved. Without
-the detaching, a write that was still on its way could be saved after that answer. If `request` is the last write itself, the
-answer is its reply, even if the host refused it. In any other case the host has no proof. It answers `outcome_unknown` and
-ends the session, so the edit is `unknown`. A client that keeps to the rules never gets there, because it has one write at
-a time.
+the detaching, a write that was still on its way could be saved after that answer. If `request` and `channel` are both those
+of the last write, the answer is its reply, even if the host refused it. In any other case the host has no proof, and that
+includes a last write with the same `id` from another channel. It answers `outcome_unknown` and ends the session, so the edit
+is `unknown`. A client that keeps to the rules has one write at a time, and gets there only if another page has used its
+token.
 
 **Leaving is not dropping.** A page that closes its project sends `close`, and closes its channel with `ended`. When a
 document goes away, the browser itself closes its WebSocket with code 1001, which a page's own code cannot send. The
@@ -2715,6 +2722,9 @@ on their own. What the client does is in slice 7.
 - [ ] A write that the host took just before the `resume` is never `not_received`, whether it is still being checked, was
       refused by the host or is running. An `outcome` for a write older than the last one is `outcome_unknown`, and ends the
       session.
+- [ ] Two pages with one token each send a write with the same `id`. The first page's is lost, and the second's is committed.
+      When the first page has resumed, its `outcome` is `outcome_unknown` and never the other's reply. A page that the `gone`
+      did not reach can take the session back.
 - [ ] A `resume` with the right token and another project key, or on another engine, gets `session_closed`, and the session
       goes on.
 - [ ] A clock that jumps by an hour between two ticks, as after a laptop has slept, ends no session that has 30 seconds
