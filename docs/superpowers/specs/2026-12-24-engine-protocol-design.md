@@ -2621,7 +2621,7 @@ contract already allows, and the third conformance layer.
 - [ ] While the host still has the session, a new channel ends before its `resume` is answered: with `ended`, because its
       `hello` came after the deadline, and with `dropped`. The next attempt resumes within the same 15 seconds. A write that
       waits gets its real outcome. If the project is being closed, the `close` is sent then, and the next `open` waits for its
-      answer.
+      answer, within the 15 seconds of the close.
 - [ ] An error to the `hello` of a reconnection, such as `engine_unreachable` from a host that has restarted, makes the
       connection `lost` at once. The client makes no further attempt.
 - [ ] With injected timers: after a clock that jumped, as when a laptop sleeps, the client keeps a connection that still
@@ -2636,8 +2636,10 @@ contract already allows, and the third conformance layer.
       channel drops before the host has taken the `close`.
 - [ ] A project is closed 14 seconds into a reconnection. The attempts go on past the 15 seconds of the reconnection. If a
       `resume` succeeds after those and within 15 seconds of the close, the client sends `close`, and the next `open` waits for
-      its answer. If none succeeds, the next `open` goes ahead 15 seconds after the close, and not when the reconnection's
-      time is over.
+      its answer, but for no longer than those 15 seconds. At that limit the next `open` goes ahead, and not when the
+      reconnection's time is over. This is tested without a `resume` that succeeds, with one that succeeds 14 seconds after
+      the close and a `close` that is not answered by the limit, and with a channel that drops again after a `resume`,
+      which does not start the time again.
 - [ ] If the `hello` or `resume` for such a close is refused, a `gone` comes, the `close` gets an error, or a channel that has
       the session reports `ended`, the client sends nothing more for that session. The next `open` goes ahead at once, and
       not after 15 seconds, and a `busy` is shown with **Retry**. This is tested with a session that has ended, with a host
@@ -2661,8 +2663,9 @@ contract already allows, and the third conformance layer.
       engine. The project is then left. The client sends no `close`, closes the channel and does not reconnect, and the next
       `open` goes at once. On an engine with one slot that still cleans up it gets `busy`, shown with **Retry**, and an `open`
       after the cleanup succeeds.
-- [ ] If the client cannot connect, or gets no reply, the next `open` goes ahead 15 seconds after the close, and a `busy` is
-      shown with **Retry**. An `open` on another engine does not wait at all.
+- [ ] If the client cannot connect while it reconnects in order to close, or gets no reply to the `close`, the next `open` goes
+      ahead 15 seconds after the project was closed, and a `busy` is shown with **Retry**. An `open` on another engine does
+      not wait at all.
 - [ ] On an engine with several slots, after an ending of a close that confirms nothing, which are the second and the third:
       another project opens in a free slot at once. The [same project](#engine-rules), opened again from the same page, gets
       `busy`, with **Retry**, until the old session has finished, and then shows what that session saved. The two are never
@@ -2685,9 +2688,9 @@ Needs 7 and 20. This slice reads `STUDIO_ENGINES`. The File menu does not use it
       [host rule 9](#host-rules) is tested here and not in slice 4 or 21, because only a separate engine has a connection that
       the host closes then.
 - [ ] A write on a separate engine with one slot passes its limit, and the engine is still cleaning up when the host closes the
-      connection. For the next project the host makes a new connection. During the cleanup the engine answers
-      its `hello`, and its `open` with `busy`. An `open` after the cleanup succeeds. An engine that leaves that `hello` waiting until its cleanup is
-      over fails the test.
+      connection. For the next project the host makes a new connection. During the cleanup the engine answers its `hello`,
+      and its `open` with `busy`. An `open` after the cleanup succeeds. An engine that leaves that `hello` waiting until its
+      cleanup is over fails the test.
 - [ ] The ID in `X-Studio-Host` ([host rule 10](#host-rules)) is the same on every connection of one host, and a new one after
       the host has restarted.
 - [ ] An engine without the right token in the handshake is refused before any message, and the suite proves it for an engine.
