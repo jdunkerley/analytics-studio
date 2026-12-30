@@ -27,8 +27,11 @@ application code contains nothing specific to either engine.
 ## Terms
 
 - **Engine**: a service that owns projects, plans edits and may run them.
-- **Host**: the process that serves the Studio page and passes its requests to
-  engines. Today that is Vite.
+- **Host**: what stands between a page and its engines. It owns sessions and checks every message. Its rules are in a
+  **core** that needs no server. The core runs in the process that serves the Studio page, which today is Vite, and
+  later in the page as well.
+- **Channel**: a two-way line that carries whole messages in order. A WebSocket is one, and so is a message port.
+- **Push**: a message that the engine sends without being asked. JSON-RPC calls it a notification.
 - **v0**: today's unversioned `/api/studio` protocol, described in
   [protocol.md](../../protocol.md).
 - **v1**: the protocol proposed here.
@@ -37,6 +40,8 @@ application code contains nothing specific to either engine.
   [list](2026-12-23-studio-session-design.md#contract-rules), and "session slice 9" one of its slices.
 - **State version**: a counter that rises whenever anything a client can read
   changes. It is separate from the graph revision.
+- **Execution model design**: a separate document, not written yet. See
+  [The execution model design](#the-execution-model-design).
 
 ## Current state
 
@@ -69,52 +74,62 @@ recovery of saved source, verified rollback, and strict loopback and origin chec
 
 1. A machine-readable schema and written semantics that an engine can be built
    from, with version, engine identity and feature negotiation.
-2. A graph-first document, with source text as an optional part.
-3. Preview answered by the engine.
-4. A structured error.
-5. One remote client in the SDK that implements `SessionCore`, and engines
+2. JSON-RPC 2.0 messages over a WebSocket, written against a small channel interface.
+3. Pushed state changes, and a client that recovers from a dropped connection.
+4. A graph-first document, with source text as an optional part.
+5. Preview answered by the engine.
+6. A structured error.
+7. One remote client in the SDK that implements `SessionCore`, and engines
    registered by configuration.
-6. A conformance suite, a reference engine in CI, and a small Python engine.
-7. Engines that run as their own process behind the host.
-8. Enso moved to v1, and v0 removed.
+8. A conformance suite, a reference engine in CI, and a small Python engine.
+9. Engines that run as their own process behind the host.
+10. An asynchronous commit with pushed node results, on the reference engine.
+11. Enso moved to v1, v0 removed, and Enso then committing edits whose evaluation fails.
+12. Bike and Structured moved to v1, inside the page.
 
 ## Non-goals
 
-- Building typed values, a widget registry, asynchronous commits, push, cancel,
-  or control of when outputs run. Two of these need an approved **design** before
-  v1 is frozen. See [Freezing v1](#freezing-v1).
+- Building typed values or a widget registry. The [typed values spec](2026-12-24-typed-values-design.md) does that first.
+- Writing the [execution model design](#the-execution-model-design), or building it beyond slice 17. Enso gains no
+  asynchronous commit, progress or cancel here.
 - Requests for visualisation data.
 - Listing, opening or saving projects, and browsing files.
 - New Enso commands. It still lacks delete, insert, bypass and move (#81).
-- Moving Bike or Structured out of the browser. [Decision 25](#added-in-the-owners-review) asks whether they should
-  use v1 from inside the browser.
+- Moving the read-only sample to v1. It stays in process.
 - Remote or multi-user engines. Everything stays on loopback.
 
 [Room for later work](#room-for-later-work) shows how each fits.
 
 ## Approaches
 
-### A. Versioned requests over HTTP, beneath the session contract (recommended)
+### A. Versioned requests over HTTP, beneath the session contract (not taken)
 
-Keep v0's shape of JSON over `POST` and whole-state replies. Define it with a
-schema, add a hello exchange, move planning to the engine and separate the graph
-from its source.
+The first version of this document recommended this. It kept v0's shape of JSON over `POST` and whole-state replies, with
+a schema, a hello exchange and planning in the engine.
 
-- Reuses the session rules that v0 has already proven.
-- Any web framework in any language can serve it. It can be tried with `curl`.
-- Both versions can run beside each other, so there is no flag day.
-- Cost: a long evaluation holds a request open until the execution model is
-  built. Metadata changes are polled.
+- It reused the session rules that v0 has already proven. Any web framework could serve it, and `curl` could try it.
+- A long evaluation held a request open, and metadata changes were polled every five seconds.
+- Push would have been added later as a second mechanism, once the execution model needed it.
 
-### B. JSON-RPC over a WebSocket
+### B. JSON-RPC over a WebSocket (chosen by the owner)
 
-One ordered, two-way channel, like a language server or a notebook kernel.
+One ordered, two-way channel, like a language server or a notebook kernel. The owner chose it on 30 December 2026,
+because it is the long-term solution and push is needed.
 
-- Push, progress and cancel come naturally.
-- Cost: the client must handle reconnection, missed messages and matching
-  replies to requests. Browsers cannot set headers on a WebSocket, so the session
-  token needs a new route and the origin check must be rebuilt for upgrades.
-- The benefit depends on an execution model that is not designed yet.
+- Push, progress and cancel come naturally, and there is one mechanism and not two.
+- The meaning of the messages does not depend on it. What v0 proved about sessions, edits and conflicts stays.
+
+Its costs, and where this document deals with them:
+
+| Cost                                                                                | Dealt with in                                                                                 |
+| ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| The client must handle a dropped connection, and learn what it missed.              | [When a connection drops](#when-a-connection-drops), once in the host and once in the client  |
+| Replies have to be matched to requests.                                             | JSON-RPC does it, with the request's `id`                                                     |
+| A browser cannot set headers on a WebSocket. The session token needs another route. | [Hello](#hello), the first message                                                            |
+| A WebSocket has no preflight. Any website can attempt a connection to a local port. | Checks on the [upgrade](#security-and-trust)                                                  |
+| A half-dead connection can go unnoticed.                                            | [Pings](#keeping-a-connection-alive)                                                          |
+| An engine needs a WebSocket library, and has to answer pings while it runs.         | [Engine rule 17](#engine-rules). The Python engine is no longer standard library only.        |
+| The first build pushes before the execution model is designed.                      | The first build pushes only [two things](#notifications), and the design comes before slice 1 |
 
 ### C. Add types and a version to v0 in place
 
@@ -129,36 +144,70 @@ still be private extensions.
 ## Architecture
 
 ```text
- Shared canvas ── StudioSession ── SessionCore
-                                     │
-        ┌─────────────┬──────────────┴───────────────┐
-   Bike (worker)  Structured              remoteSession (SDK)
-                                                    │ v1, same origin
-                                   ┌────────────────┴───────────────┐
-                                   │ Host: trust, sessions, limits, │
-                                   │ one write at a time, idle time │
-                                   └────────┬──────────────┬────────┘
-                                    mounted │              │ proxied, loopback, token
-                                      Enso engine    Python, C#, reference
+ Shared canvas ── StudioSession ── SessionCore ── read-only sample
+                                       │
+                             remoteSession (SDK)
+                                       │ v1 over a channel
+                 ┌─────────────────────┴─────────────────────┐
+                 │ WebSocket, same origin                    │ within the page
+ ┌───────────────┴───────────────┐           ┌───────────────┴───────────────┐
+ │ Host core, in the server:     │           │ The same host core, in the    │
+ │ sessions, checks, one write   │           │ page                          │
+ │ at a time, reconnection       │           │                               │
+ └──────┬─────────────────┬──────┘           └───────────────┬───────────────┘
+ mounted│                 │ WebSocket, loopback, token       │ message ports, slice 19
+   Enso engine    Python, C#, reference             Bike, Structured
 ```
 
-| Unit              | Location (names can change in review) | Responsibility                                                                                      |
-| ----------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Protocol          | `sdk/src/protocol/`, `sdk/protocol/`  | Message schemas, TypeScript types, conversion to SDK types, published JSON Schema and examples.     |
-| Remote session    | `sdk/src/remote-session.ts`           | `SessionCore` over v1. No DOM. The app injects `fetch`, timers, the consent prompt and page-unload. |
-| Engine host       | `server/engine/`                      | The box above. Mounts a Node engine or proxies to another process.                                  |
-| Enso engine       | `server/enso/`                        | All Enso planning, translation and execution. Private state never leaves it.                        |
-| Reference engine  | `src/test/reference-engine/`          | Serves existing in-process sessions over v1, for tests only.                                        |
-| Python engine     | `examples/python-engine/`             | A small second engine. Standard library only. Reads CSV tables and really computes its results.     |
-| Registration      | `vite.config.ts`                      | Reads engine configuration. Gives routes to the host and labels to the page.                        |
-| Conformance suite | `sdk/src/engine-conformance.ts`       | Protocol rules for any engine. Calls the existing session contract suite.                           |
+For each session the host holds one connection to the page and one to the engine.
+
+| Unit              | Location (names can change in review) | Responsibility                                                                                                                            |
+| ----------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Protocol          | `sdk/src/protocol/`, `sdk/protocol/`  | Message schemas, TypeScript types, conversion to SDK types, published JSON Schema and examples.                                           |
+| Channel           | `sdk/src/channel.ts`                  | The [interface](#the-channel), and an in-memory pair.                                                                                     |
+| Remote session    | `sdk/src/remote-session.ts`           | `SessionCore` over v1. No DOM. The app injects a function that opens a channel, timers and the consent prompt.                            |
+| Host core         | `sdk/src/engine-host/`                | Sessions, slots, validation, one write at a time, limits, relaying and reconnection. Uses channels and injected timers, and nothing else. |
+| Server's part     | `server/engine/`                      | The WebSocket endpoint and its checks, pings, and connections to separate engines.                                                        |
+| Serving a session | `sdk/src/serve-session.ts`            | Presents a `SessionCore` as a v1 engine on a channel. Used by the reference engine, and by Bike and Structured from slice 19.             |
+| Enso engine       | `server/enso/`                        | All Enso planning, translation and execution. Private state never leaves it.                                                              |
+| Reference engine  | `src/test/reference-engine/`          | Serves existing in-process sessions over v1, for tests only.                                                                              |
+| Python engine     | `examples/python-engine/`             | A small second engine. Reads CSV tables and really computes its results. Needs a WebSocket library and a schema validator.                |
+| Registration      | `vite.config.ts`                      | Reads engine configuration. Gives addresses to the host and labels to the page.                                                           |
+| Conformance suite | `sdk/src/engine-conformance.ts`       | Protocol rules for any engine. Calls the existing session contract suite.                                                                 |
+
+### The channel
+
+`remoteSession` and the host's core are written against this from their first slice, and against nothing else:
+
+```ts
+interface Channel {
+	/** One whole message: JSON-RPC text, or bytes where a feature declares them. */
+	send(message: string | Uint8Array): void;
+	/** There is one receiver. Messages arrive whole and in order. */
+	receive(receiver: {
+		message(message: string | Uint8Array): void;
+		/** Called once. `ended`: the other side left on purpose. `dropped`: anything else. */
+		closed(how: "ended" | "dropped"): void;
+	}): void;
+	close(): void;
+}
+```
+
+- A WebSocket, a message port to a worker and a pair in memory can all provide it. It has no address, header, close
+  code or ping, so no rule in the core can depend on one.
+- **Messages are text on every channel**, although a message port could carry objects. One form means one parser, one size
+  limit and one set of tests. The cost in the page is [measured](#19-bike-and-structured-over-v1).
+- A message port does not report every way in which its other end can die. `alive`, one of the
+  [notifications](#notifications), covers that.
+- The host's core has no server dependency, because its session rules must also run in the page. A test imports it with
+  no Node module available.
 
 ### Data flow
 
-**Open.** The File entry calls `hello`. The client picks a version both sides
-speak. It sends `open` with the features it understands. The host claims a session
-slot and forwards. The reply holds the whole state. If saved user code would run,
-the reply is `consent`, the user is asked, and the client sends `open` again.
+**Open.** The File entry opens a channel, which for a remote engine is one WebSocket to Studio's own address. Its first
+message is `hello`, with the session token. The host connects to the engine and passes it on. The client picks a version both sides speak. It sends `open` with the
+features it understands. The host claims a session slot and forwards. The reply holds the whole
+state. If saved user code would run, the reply is `consent`, the user is asked, and the client sends `open` again.
 
 **Edit.**
 
@@ -166,23 +215,24 @@ the reply is `consent`, the user is asked, and the client sends `open` again.
    `preview`. The client converts it to wire form and the host forwards it. The
    engine plans it and answers without running anything.
 2. The control calls `commit`. The client asks for consent if this session needs
-   it, publishes `pending` before `commit` returns its promise, stops its state checks and sends
+   it, publishes `pending` before `commit` returns its promise, and sends
    the edit once. Undo and redo do the same with `pending.kind` set to `history`.
 3. The host marks the session as writing. The engine plans again, evaluates and
    replies with a result and the new state. The host keeps a copy of that state.
 4. The client validates the reply, converts it to SDK types and publishes graph,
-   source, results and history together. `pending` clears and checks resume.
+   source, results and history together. `pending` clears.
 
-If the reply never comes, or an error does not say that the session is unaffected, the client cannot
-know whether the edit was saved. It then answers `unknown` and the connection is `lost`.
+If the page's connection drops meanwhile, the client reconnects and asks for the
+[outcome](#when-a-connection-drops). If it cannot, or an error does not say that the session is unaffected, the client
+cannot know whether the edit was saved. It then answers `unknown` and the connection is `lost`.
 
 **Conflict.** If the revision has moved on, the reply is `conflict` with the
 current state. The client publishes it. The control keeps the user's text and
 explains that the workflow changed. Nothing is resent automatically.
 
-**State check.** Every five seconds the client sends the version it holds. The
-reply is empty unless something changed, such as argument metadata after Enso's
-suggestions refresh. A changed state is published like any other.
+**Change without an edit.** When something else that a client can read changes, such as argument metadata after Enso's
+suggestions refresh, the engine pushes the whole state. The host relays it and the client publishes it like any other.
+Nothing polls.
 
 ## Schema
 
@@ -194,16 +244,15 @@ suggestions refresh. A changed state is published like any other.
 | TypeBox in the SDK                                      | The definition **is** JSON Schema, so there is no conversion to disagree with. Types are inferred.                           | Also a runtime dependency. About 19 KB more in the browser in the probe below.                                       |
 | JSON Schema by hand, TypeScript generated               | The neutral file is the source. Compiled validators need no library.                                                         | Two generators, generated code to review, and awkward types for unions.                                              |
 | TypeScript interfaces, JSON Schema generated            | Keeps the present interfaces. `ts-json-schema-generator` 3.0 brings its own TypeScript 7.1, so our 7.0.2 pin is no obstacle. | Needs a separate validator, and rules a type cannot express must live in comments.                                   |
-| OpenAPI 3.1 as the source                               | Describes paths as well as bodies.                                                                                           | Every operation is a `POST` with one body, so it adds little. It can wrap the same definitions later.                |
 | Protocol Buffers or similar                             | Strong code generation in Python and C#.                                                                                     | Needs tooling in the browser and is hard to inspect. Previews are small, so size is no reason.                       |
 
 A probe with one union, one array and nested objects, bundled and compressed
 with gzip, measured `zod/mini` 4.6.7 at 7 KB, full Zod at 27 KB, and TypeBox
 1.4.12 at 26 KB with narrow imports. Slice 2 records the real figure.
 
-Recommended: Zod, with its `mini` build. TypeBox is a close second, and the
-better choice if browser size matters less to the owner than having no
-conversion step.
+The owner chose Zod, with its `mini` build, and added that the Python engine validates against the published schema.
+OpenAPI describes HTTP and no longer applies. OpenRPC is its counterpart for JSON-RPC. A description in that form could be
+generated from the same definitions later, and is not part of this work.
 
 **Zod and JSON Schema disagreeing.** Examples alone cannot rule this out. Two
 measures limit it. The definitions may use only a listed set of Zod features that
@@ -215,31 +264,36 @@ agree on every one.
 ### What is published
 
 - `sdk/protocol/hello.schema.json`: the hello exchange, outside any version and
-  open in both directions. It holds `Hello` and, for the v1 entry, `HelloV1`.
-- `sdk/protocol/v1/request.schema.json` and `reply.schema.json`: JSON Schema
+  open in both directions. It holds the request, `Hello` and, for the v1 entry, `HelloV1`.
+- `sdk/protocol/v1/request.schema.json`, `reply.schema.json` and `notification.schema.json`: JSON Schema
   2020-12 with a named, described definition for each message and shared type.
-- `sdk/protocol/v1/examples/`: a valid request and reply for each operation and
-  outcome, and invalid ones with the expected error code.
+- `sdk/protocol/v1/examples/`: a valid request and reply for each method and
+  outcome, one of each notification, and invalid ones with the expected error code.
 - `docs/engine-protocol.md`: the author guide. It holds the behaviour that a
   schema cannot express, starting from [Meaning](#meaning) and
   [Rules](#rules) below. It must stand alone: no rule may depend on reading
   SDK source. It is part of slice 2 and not an afterthought.
 
+A request or a notification names its method, so its definition covers the whole JSON-RPC message, with `jsonrpc`,
+`method` and `params`. A reply does not name its method. Its `result` is checked against the definition for the method
+that was asked, and one definition covers every error.
+
 `pnpm protocol:generate` writes the schemas, and a test fails if they are stale.
-CI also checks the examples with a validator outside JavaScript (Python's
-`jsonschema`), because the Python engine uses only the standard library and so
-never reads the schema. In slice 2 the schema is run once through a C# type
+CI also checks the examples with a validator outside JavaScript, Python's
+`jsonschema`. The Python engine then uses the published files in earnest: it validates each request it receives and, in
+its tests, each message it sends. In slice 2 the schema is run once through a C# type
 generator, and the result is recorded, including anything that has to change.
 
-### Closed requests, open replies
+### Closed requests, open replies and notifications
 
 A shared type such as `PortRef` travels both ways, so one definition cannot be
 strict for requests and tolerant for replies. Each shared type is therefore
-declared once in code and generated twice, with its own copy in each file.
+declared once in code and generated for each file, with its own copy in each.
 
 - In `request.schema.json` every object is closed, at every depth.
-- In `reply.schema.json` every object is open, at every depth.
-- The client removes unknown fields while validating a reply. A command that
+- In `reply.schema.json` and `notification.schema.json` every object is open, at every depth. Both travel from the
+  engine to the client.
+- The client removes unknown fields while validating a reply or a notification. A command that
   arrived inside a `TargetChoice` can therefore be sent back safely.
 
 **Unions that may grow.** A plain string value that may grow, such as `widget`, is
@@ -267,61 +321,187 @@ without breaking engines. Type-level tests stop them drifting apart:
   Studio cannot build a request that the protocol does not allow.
 
 Conversion happens in one module, `sdk/src/protocol/convert.ts`, delivered in slice 2
-because the type tests need it. It covers graph capabilities, source steps, argument
-values and feeds, and it replaces unknown values from growing unions with their stated
-fallback, so none reaches the SDK or the UI.
+because the type tests need it. The SDK is typed before slice 2 and refers to connections by port, as the wire does.
+Argument values, commands and bindings therefore need no translation. What is left is graph capabilities, source
+steps, and replacing unknown members of growing unions with their stated fallback, so that none reaches the SDK or the UI.
 
 ## Transport
 
-- Every engine has a base path, `/api/engines/<id>/`, where `id` matches
+v1 is [JSON-RPC 2.0](https://www.jsonrpc.org/specification) in text messages. Between processes it travels over a
+WebSocket ([RFC 6455](https://www.rfc-editor.org/rfc/rfc6455)), and within the page over another
+[channel](#the-channel). One WebSocket message holds one JSON-RPC message.
+
+### Addresses
+
+- The page opens `ws://127.0.0.1:<port>/api/engines/<id>`, on the port that served it. `id` names the engine and matches
   `[a-z][a-z0-9-]{0,31}`.
-- `hello` sits directly under the base. All other operations sit under `v1/`.
-- Every request is a `POST` with a JSON object in UTF-8. The media type is
-  `application/json`, with an optional `charset=utf-8`.
-- Headers keep their v0 names. `X-Studio-Session` identifies this session.
-  `X-Studio-Project` identifies saved work across sessions from one page. Both
-  are UUIDs chosen by the client, and both are required except on `hello`.
-- Clients choose the session token so that a close sent while the page
-  unloads can cancel an open whose reply never arrived.
-- Domain outcomes, including rejected edits, use HTTP 200. Any other status
-  carries an [error](#errors).
+- The host opens the address in the engine's [registration](#registering-engines).
+- **A connection carries at most one session.** A message is matched to its session by the connection it arrives on, and
+  no message after the first repeats the token. A page with two remote projects open has two connections.
+- No subprotocol is requested and no compression is offered. Both ends are on one machine.
 
-| Operation      | Request                                            | Success reply   | Notes                                                                              |
-| -------------- | -------------------------------------------------- | --------------- | ---------------------------------------------------------------------------------- |
-| `hello`        | `{ client: { name, version } }`                    | `Hello`         | Starts nothing and claims nothing. Outside versioning.                             |
-| `open`         | `{ accepts, project?, runSaved? }`                 | `Opened`        | Claims a session.                                                                  |
-| `state`        | `{ version? }`                                     | `{ state? }`    | Omits `state` if `version` is current. Does not extend the idle time.              |
-| `discover`     | `{ graphId, revision, context, search? }`          | `WireDiscovery` | `search` needs the feature `search`.                                               |
-| `preview`      | `{ graphId, baseRevision, commands }`              | `EditPreview`   | Plans and never evaluates.                                                         |
-| `commit`       | `{ graphId, baseRevision, commands }`              | `EditReply`     | Waits for evaluation.                                                              |
-| `source`       | `{ graphId, baseRevision, text, confirmRenames? }` | `SourceReply`   | Replaces the whole text, and v0's `setSource` command.                             |
-| `undo`, `redo` | `{ graphId, baseRevision }`                        | `EditReply`     |                                                                                    |
-| `saved-source` | `{ project? }`                                     | `{ text? }`     | Feature `saved-source`, from `hello` alone. Needs no session. Never runs anything. |
-| `close`        | `{}`                                               | `{}`            | Repeatable.                                                                        |
+### Messages in JSON-RPC
 
-`state` replaces v0's `read` and `status`. The other names carry over.
+```json
+{ "jsonrpc": "2.0", "id": 7, "method": "v1/undo", "params": { "graphId": "g1", "baseRevision": 4 } }
+{ "jsonrpc": "2.0", "id": 7, "result": { "result": { "status": "unchanged" } } }
+{ "jsonrpc": "2.0", "id": 8, "error": { "code": 4, "message": "The project is open in another tab.", "data": { "code": "busy", "retryable": true, "session": "none" } } }
+{ "jsonrpc": "2.0", "method": "v1/state", "params": { "state": { "version": 12 } } }
+```
 
-### Push, now or later
+The last line is shortened. A pushed state is always whole.
 
-v0 polls every five seconds to refresh argument metadata and to notice that an
-engine has gone. v1 keeps that, but numbers every state so that push can be added
-without changing what a state means.
+v1 uses a part of JSON-RPC 2.0:
 
-Deferring push is recommended. Nothing in this scope produces events except those
-two, and neither is urgent. What push should carry depends on the execution model.
-That model **cannot** be built without it: once `commit` returns before the run
-ends, a client needs push or long polling to learn the outcome in good time. A
-five-second poll would not do. Push is therefore the first part of that work.
+- `params` is always an object. It may be left out where a method takes none.
+- An `id` is an integer that rises through the whole session, across reconnections. It is never null, a fraction or
+  reused. The host uses its own IDs towards an engine and answers the page with the page's.
+- **Replies can arrive in any order.** Only the `id` says which request a reply belongs to.
+- **Requests go one way**, from the page to the host and from the host to the engine. An engine sends replies and
+  notifications. A page and a host send no notification to an engine, so an engine may ignore any that arrives.
+- A notification has no `id` and is never answered, not even with an error.
+- **No batches.** JSON-RPC lets a client send an array of requests. No client of v1 does, and an array is answered with
+  one error, as an invalid request. This is narrower than the specification, and the guide says so, because a
+  general JSON-RPC library may accept one.
+- Methods of version 1 start with `v1/`. `hello` has no prefix, because it is how a version is found. Names that start
+  with `rpc.` are reserved by JSON-RPC and never used. **This document leaves the prefix out** outside examples.
 
-If the owner prefers to have it now, add one optional operation, `v1/events`. The
-reply is a server-sent event stream read with `fetch`, and each event is a
-`{ state }` as above. `EventSource` is not used, because it cannot send the
-session header. One stream stays open per tab, since browsers allow about six
-connections to an origin over HTTP/1.1. A client whose stream drops polls instead.
+**An outcome is not an error.** A `result` means that the request was carried out and answered, and that includes
+`rejected`, `conflict`, `unavailable`, `unchanged` and `consent`. An `error` means that the request itself could not be
+carried out: it was malformed, no session was open, or the engine failed. A user's mistake is therefore never a
+JSON-RPC error. See [Errors](#errors).
 
-Server-sent events are preferred to a WebSocket when push does arrive. Commands
-already travel as requests, so only one direction is missing, and the stream uses
-the same headers and origin checks as every other request.
+### Methods
+
+| Method         | Request                                            | Success reply           | Answered by | Notes                                                                              |
+| -------------- | -------------------------------------------------- | ----------------------- | ----------- | ---------------------------------------------------------------------------------- |
+| `hello`        | `{ client, session, projectKey }`                  | `Hello`                 | engine      | The first message. Starts nothing and claims nothing. Outside versioning.          |
+| `open`         | `{ accepts, project?, runSaved? }`                 | `Opened`                | engine      | Claims a session.                                                                  |
+| `state`        | `{ version? }`                                     | `{ state? }`            | engine      | Omits `state` if `version` is current. Does not extend the idle time.              |
+| `discover`     | `{ graphId, revision, context, search? }`          | `WireDiscovery`         | engine      | `search` needs the feature `search`.                                               |
+| `preview`      | `{ graphId, baseRevision, commands }`              | `EditPreview`           | engine      | Plans and never evaluates.                                                         |
+| `commit`       | `{ graphId, baseRevision, commands }`              | `EditReply`             | engine      | Waits for evaluation.                                                              |
+| `source`       | `{ graphId, baseRevision, text, confirmRenames? }` | `SourceReply`           | engine      | Replaces the whole text, and v0's `setSource` command.                             |
+| `undo`, `redo` | `{ graphId, baseRevision }`                        | `EditReply`             | engine      |                                                                                    |
+| `saved-source` | `{ project? }`                                     | `{ text? }`             | engine      | Feature `saved-source`, from `hello` alone. Needs no session. Never runs anything. |
+| `close`        | none                                               | `{}`                    | engine      | Repeatable.                                                                        |
+| `resume`       | none                                               | `{}`                    | host only   | Attaches a new connection to a session whose connection dropped. Never opens one.  |
+| `outcome`      | `{ request }`                                      | The reply the write had | host only   | For a write whose reply was lost. `request` is its `id`. Waits while it runs.      |
+
+`state` replaces v0's `read` and `status`, and nothing polls it. The client asks it once after a `resume`. The conformance
+suite uses it to read what an engine holds. An engine never receives `resume` or `outcome`. The other names carry over
+from v0.
+
+### Notifications
+
+The first build pushes two things. Both come from the engine, and the host relays them.
+
+| Notification | `params`                            | Sent                                                                                                                                                                                                    |
+| ------------ | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state`      | `{ state }`, a whole `ProjectState` | Whenever anything a client can read has changed, unless the reply to a request carries that change.                                                                                                     |
+| `gone`       | `{ reason, message }`               | The session has ended and nobody asked for it. The host sends it when the engine's connection drops. An engine sends it first if it ends the session itself. It is the last message about that session. |
+| `alive`      | none                                | By the host to the page only, every five seconds. See [Keeping a connection alive](#keeping-a-connection-alive). It says nothing about the project.                                                     |
+
+`reason` is `stopped`, `taken`, `idle` or `failed`, and may grow. An unknown one is treated as `failed`. The client shows
+`message` and acts on none of them differently.
+
+- **A commit still waits for its evaluation and is answered once.** Its reply carries the new state, and no `state`
+  notification repeats it. Until the execution model is built, a pushed state never shows an edit that has not been
+  answered.
+- **States are numbered**, and each is whole. A client applies one only if its `version` is higher than the one it
+  holds. A gap in the numbers therefore means nothing, and a late or repeated state does no harm.
+- **Only the newest state waits.** If a page is slow, the host replaces a state that it has not sent yet with a newer one.
+  Memory stays bounded, and nothing is lost, because each state is whole.
+- An invalid `state` puts the project in doubt, exactly as in a reply. The host ends the session and sends `gone`.
+- A client ignores a notification that it does not know. An engine still sends a new one only under an
+  [agreed feature](#compatibility-rules).
+
+Each state repeats every table. That is acceptable for one state per change and would not be for progress. What an
+asynchronous commit pushes is therefore for the [execution model design](#the-execution-model-design).
+
+### Sizes
+
+- `limits.requestBytes` in `hello` counts the whole message in UTF-8. The host applies the smaller of that and its own
+  1 MiB. Enso keeps 64 KiB. A larger request is answered with `too_large`, and the session stays open. The client
+  checks first, so a user normally meets the limit before anything is sent.
+- **A socket has a second, higher limit**: 8 MiB from the page, and 64 MiB from an engine or to the page. RFC 6455 has
+  no error reply for a message beyond a receiver's limit. The receiver closes the connection, normally with code 1009.
+  This is a guard and not a rule that anyone should meet.
+- An engine's author must allow messages of `requestBytes` in the WebSocket library, which can have a smaller limit of
+  its own. The guide says so.
+- **Bytes.** The base protocol has text messages only. A feature may add a binary message: one line of JSON that holds the
+  request, a line feed, and the bytes. It has an `id` and is answered like any other request. The feature states its
+  size, and the socket's limit is raised for it. `files/add` in the
+  [typed values spec](2026-12-24-typed-values-design.md#what-this-requires-of-v1) is the first. A binary message without
+  such a feature is a `bad_request`.
+
+### Keeping a connection alive
+
+A process that dies closes its connections, and the other side learns at once. Pings find what is left: a process that
+hangs, and a connection that is gone without a word.
+
+- **The host pings**, on every WebSocket it holds, to pages and to engines. It sends an RFC 6455 ping frame every five
+  seconds. Two in a row without an answer mean that the connection has dropped. The host counts pings and not time, so a
+  machine that slept is not mistaken for a dead one.
+- RFC 6455 requires an endpoint to answer a ping, and WebSocket libraries and browsers do it by themselves. **An engine
+  must keep doing so while it evaluates.** One that computes on the thread that serves its connection would look dead
+  during every long run. See [engine rule 17](#engine-rules).
+- **A page can neither send nor see ping frames.** The browser's WebSocket API does not expose them. The host therefore
+  sends the page an `alive` notification as often. A page that has received nothing at all for 15 seconds treats its
+  connection as dropped.
+- Neither replaces the limits on a request. A ping says that the engine's process answers, and not that a run makes
+  progress. [Host rule 8](#host-rules) still ends a write after 15 minutes.
+
+### When a connection drops
+
+**Between the page and the host**, the session survives for a while:
+
+1. The host keeps the session, its slot and its connection to the engine for 30 seconds. A write goes on. The host keeps
+   its reply, and the newest state.
+2. The client tries to connect again at once, and then every second for 15 seconds. It says `hello` with the same
+   `session` and `projectKey`, and then `resume`.
+3. It asks for `state` once, with the version it holds. The answer is the newest state if that is newer. **It is told
+   nothing about the states in between**, because the newest one is whole.
+4. If a write was waiting for its reply, the client asks for the `outcome`:
+
+| What happened to the write | `outcome` answers                                     | The edit's result                   |
+| -------------------------- | ----------------------------------------------------- | ----------------------------------- |
+| It has finished            | The reply that was lost, whether a result or an error | What it would have been             |
+| It still runs              | The same, once it has finished                        | The same                            |
+| It never reached the host  | The error `not_received`, with the session `open`     | `rejected`, because nothing arrived |
+
+5. If the session has ended, `resume` is answered with `session_closed` and the reason. If the client cannot connect
+   within its 15 seconds, it stops trying. Either way the connection is `lost`, and a waiting write is `unknown`.
+
+A write is never sent again. A read that was waiting fails and can be asked again. A connection that drops during `open`
+cancels it, because no session exists in the page yet, and the user can press **Retry**.
+
+**Leaving is not dropping.** A page that closes its project sends `close`. When a document goes away, the browser itself
+closes its WebSocket with code 1001, which a page's own code cannot send. The host then ends the session at once, as if
+it had received `close`. Without this, every reload would hold an engine's only slot for 30 seconds.
+
+**Between the host and an engine**, nothing survives. If that connection drops, the session is over: the host sends
+`gone`, and a write that was running is `unknown`. The engine for its part ends the session and frees its slot, whether
+the host left on purpose or crashed. An engine that restarted has nothing to resume, and on one machine a connection
+does not drop for other reasons that are worth a second recovery scheme.
+
+### Close codes
+
+No rule depends on a close code except the last column of this table, because a channel need not have one. They help when
+reading a log.
+
+| Code               | Sent by                 | When                                                                            | The channel reports                                                   |
+| ------------------ | ----------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| 1000               | Either                  | After `close` or `gone`, or when nothing more is needed.                        | `ended`                                                               |
+| 1001               | Browser, host or engine | The page has gone, or the process is stopping.                                  | `ended` to a host or engine. `dropped` to a page, which may try again |
+| 1009               | Either                  | A message beyond the socket's limit.                                            | `dropped`                                                             |
+| 4000               | Host or engine          | The first message was not a valid `hello`, or did not come within five seconds. | `ended`                                                               |
+| Any other, or none | –                       | Anything else. A browser reports 1006 when no code was received.                | `dropped`                                                             |
+
+A browser reports 1006 for every connection that could not be made, and deliberately hides why. An address that was
+refused, an engine host that has stopped and a wrong path look the same to the page. Studio therefore gives reasons in
+messages, never in codes. The one exception is a page opened at the wrong address. See
+[Security and trust](#security-and-trust).
 
 ## Messages
 
