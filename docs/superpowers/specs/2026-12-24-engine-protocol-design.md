@@ -678,6 +678,13 @@ that sleeps has none. After that the engine may still have to clean up, and the 
   hour stays the limit by the clock.
 - Both sides read the clock at each tick, and only then. A limit that passed while the machine slept therefore takes effect
   with the first tick after it. The clock is the time of day, because other timers can stand still during sleep.
+- **A user or a time service can change the time of day** while nothing sleeps. As written, a clock that is set forwards past
+  a limit ends the wait with the next tick, as a sleep of that length does. One that is set backwards ends nothing early, and
+  the ticks still end the wait. Slices [4](#4-the-v1-host) and [21](#21-reconnection) test both.
+- **The shorter deadlines of the host are measured in the same way**: the 10 seconds for a read and for a `close`, and the 2
+  minutes for an upload with `files/add`. They are ticks, so a sleep does not use them up, and they end with the next tick
+  once an hour has passed by the clock, whatever the engine's write limit is. Slices [4](#4-the-v1-host) and
+  [13](#13-features-from-70) test this.
 - **A `resume` can arrive after the hour and before the tick that acts on it.** The session is then still open, so the
   `resume` [counts](#one-channel-owns-a-session) and ends the wait.
 - **A sleep does not drop a healthy connection, but its session can still end.** The first
@@ -2255,7 +2262,7 @@ it from the dropped connection and not from a message.
 | Replies                | Up to 64 MiB, read whole and validated. A reply whose ID the host does not know, or knew and gave up on, is ignored.                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Notifications          | Validated and relayed at once. The host keeps the newest state. While the page's channel is `busy`, one state waits, and a newer one replaces it.                                                                                                                                                                                                                                                                                                                                                                              |
 | Other messages         | A request from an engine, an array or a message that is not JSON-RPC is `engine_failed`.                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Deadlines              | Reads and `close`: 10 seconds, then the host answers `engine_timeout`. `open` and writes: the engine's write limit, 15 minutes unless configured. `files/add`: 2 minutes, and the session stays open. `outcome`: as long as the write it asks about. Making the connection: 10 seconds.                                                                                                                                                                                                                                        |
+| Deadlines              | Reads and `close`: 10 seconds, then the host answers `engine_timeout`. `open` and writes: the engine's write limit, 15 minutes unless configured. `files/add`: 2 minutes, and the session stays open. `outcome`: as long as the write it asks about. Making the connection: 10 seconds. How the first three are measured across a sleep is said under [A limit by the clock](#a-limit-by-the-clock).                                                                                                                           |
 | Page's connection ends | Once there is a session, only the one that owns it counts. `ended`: the host closes the session. `dropped`: it keeps the session for 30 seconds, with a [limit by the clock](#a-limit-by-the-clock). Either one [cancels](#host-rules) an `open` that is not answered yet. After `consent` or an error there is no session to keep. A write continues. A read is left to finish and its reply is dropped. From [slice 17](#17-an-asynchronous-commit-on-the-reference-engine) on it is cancelled, where the feature is agreed. |
 | Leaving during a write | The page sends `close`, or its channel reports `ended`. The host stops waiting for the write and sends `close`. [Host rule 9](#host-rules) says when the slot is free. A `dropped` is not leaving, and the row above applies.                                                                                                                                                                                                                                                                                                  |
 | Engine's end           | The host sends the page `gone`, with the engine's own message if it sent one. Requests that are waiting get `engine_failed` first.                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -2443,6 +2450,9 @@ is needed only if `limits.commands` is above 1, and the texts only if Code can b
 `slow`, lasting at least five seconds, and `failing` are optional. They allow the tests of
 `close`, a lost connection and a ping during a write, of reads during another session's write, and of a failed evaluation.
 
+`"slowOpen": true` is optional too, beside `project`. The author declares with it that opening this project takes at least
+five seconds. It allows the tests of a `close` during an `open`, and of two `open`s that overlap.
+
 **A slow run must not lose the session.** For a separate engine the suite's host pings every second during `slow`, and not
 every five, so that five seconds are enough to show it. An engine that cannot answer until its run ends misses two pings
 and loses its session, and the suite says which rule that breaks and where the guide explains it.
@@ -2459,10 +2469,11 @@ hides an unproven rule in a total. From outside an engine:
   sessions. For an engine that allows one, the report lists it as not applicable: the host answers `busy` before the engine is
   asked. For an engine that allows several, it is tested while a session has the project open. That it also holds until the
   cleanup has finished is listed separately, and is unproven without `slow`. That only one of two overlapping `open`s
-  proceeds has a line of its own too. An engine that allows one session, such as Enso, cannot show it, and its report lists
-  that line as not applicable. That saved work is kept apart by key is tested on every engine.
-- What an engine does with a `close` during an `open` ([rule 8](#engine-rules)) shows only if its `open` is slow. Where the
-  suite has no slow `open`, that part of the rule is unproven.
+  proceeds has a line of its own too. An engine that opens quickly may never show two that overlap. The line is then
+  unproven, unless `slowOpen` makes them overlap. An engine that allows one session, such as Enso, cannot show it, and its
+  report lists that line as not applicable. That saved work is kept apart by key is tested on every engine.
+- What an engine does with a `close` during an `open` ([rule 8](#engine-rules)) shows only if its `open` is slow. Without
+  `slowOpen`, that part of the rule is unproven.
 - Without `failing`, the outcome of a failed evaluation is unproven.
 - **That an engine pushes a change** is unproven for most, because nothing outside can make its metadata change. If it does
   push, the suite checks each state. A change that it can read with `state` and was not pushed is a failure.
@@ -2799,6 +2810,12 @@ channel is `dropped`, as it does for `ended`.
       awake, so that ticks and clock advance together, an `open` and a write that take longer than an hour go on until that
       limit has been used in full, and only then get `engine_timeout`. A clock that jumps by more than an hour does not end
       them either, as long as less than that limit has passed since they started.
+- [ ] The 10 seconds for a read and for a `close` are measured [across a sleep](#a-limit-by-the-clock) as written there. After a
+      clock that jumps by less than an hour, each still has the ticks that it had left. After one that jumps past the hour, the
+      next tick answers with `engine_timeout`.
+- [ ] The clock is changed without a sleep, while a session is unused, an `open` or a write runs, and a read or a `close` waits.
+      Set backwards, it ends nothing early, and each wait still ends by its ticks. Set forwards past a limit, it ends the wait
+      with the next tick, and the PR records what the user would see.
 - [ ] A mounted engine with one slot that takes longer than 10 seconds to confirm a `close`, and one whose `close` fails at
       first: the page's `close` gets `engine_timeout` after 10 seconds, and the host keeps the slot. Every `open` gets `busy`
       until the cleanup has succeeded, and the next one opens. A failed `close` is tried again as [host rule 9](#host-rules)
@@ -2849,10 +2866,16 @@ Needs 4. Delivers `engine-conformance.ts` with its first two layers, and `serve-
 - [ ] With a slot free, an `open` of the [same project](#engine-rules) as another session's, with the same project key, gets
       `busy`, and succeeds once that session's `close` has been answered. An engine that opens it twice fails. An `open` of
       that project ID with another key succeeds at once, and shows the project as it first was.
+- [ ] The same test runs with one project named in two ways: one `open` leaves out the ID of the engine's default project, which
+      is the first that [`hello`](#hello) lists, and the other gives that ID. They are the same project, whichever comes
+      first. An engine that opens both fails.
+- [ ] The file that describes an outside engine can declare with [`slowOpen`](#running-it-against-any-engine) that an `open` is
+      slow, and the suite uses it for the tests that need one. The command that reads the file comes with slice 8.
 - [ ] Two `open`s with the same project key and project overlap, on an engine with several slots. Exactly one of them proceeds.
       An engine that opens both, or neither, fails. This slice settles the [open point](#what-is-provisional) of when the one
       session begins, and tests what releases it: `consent`, a refusal and a cancellation. The report lists this part
-      separately, as not applicable for an engine with a single slot.
+      separately, as not applicable for an engine with a single slot. If the first `open` was answered before the two could
+      overlap, the report says **unproven**, and never passed. This is tested with an engine that opens at once.
 - [ ] The report lists that rule as [stated](#what-cannot-be-proven) for three engines: one with a single slot, where it is not
       applicable, one with several slots and no `slow`, where the part about the cleanup is unproven, and one with several
       slots and `slow`, where both parts are passed.
@@ -2908,6 +2931,8 @@ contract already allows, and the third conformance layer.
 - [ ] A commit without a preview is refused with the words of the preview, and saves and evaluates nothing.
 - [ ] A dropped channel does not end the session. Fifteen seconds without a connection do, and so do `gone` and an error
       that says it is closed. A new write in between is `rejected` and sends nothing.
+- [ ] While the client reconnects, the session goes on saying `connection: "open"`, and a write that waits goes on as `pending`
+      (29). The session contract gains no new state for it.
 - [ ] While the host still has the session, a new channel ends before its `resume` is answered: with `ended`, because its
       `hello` came after the deadline, and with `dropped`. The next attempt resumes within the same 15 seconds. A write that
       waits gets its real outcome. If the project is being closed, the `close` is sent then, and the next `open` waits for its
@@ -3101,6 +3126,9 @@ over for it.
       outcome. If the engine's connection drops during one, the page cannot resume or the host cannot say what became of it,
       the connection is `lost` and the upload is `rejected`. It is `rejected` too if the project is closed meanwhile. It is
       never `unknown`.
+- [ ] The 2 minutes are measured [across a sleep](#a-limit-by-the-clock) as written there. After a clock that jumps by less than
+      an hour, the upload still has the ticks that it had left. After one that jumps past the hour, the next tick answers with
+      `engine_timeout`, the upload is `rejected` and the session stays open, unless a limit of the session itself has passed.
 - [ ] Leaving a list of live choices cancels its query in Enso, with the `cancel` that slice 17 built.
 - [ ] No Enso syntax remains in the browser path that v1 uses.
 
@@ -3124,10 +3152,12 @@ Needs 13. Every File entry has opened a session since session slice 10, so the s
       itself.
 - [ ] That text is still there after a **Reopen** that failed, after a second one that succeeded, after a second loss, which
       adds its own, and after a visit to another project. **Dismiss** removes it, and nothing else does while the page lives.
-- [ ] **Reopen** while the host still keeps the old session says why it waits and for roughly how long, and opens the project
-      once the old session has ended, with nothing pressed in between. This is tested on an engine with one slot and on one
-      with a free slot. An attempt that gets another error, such as `engine_timeout`, is not repeated and offers **Retry**.
-      Leaving the project ends the attempts.
+- [ ] While Studio reconnects, the canvas shows no new state (29): a running card goes on showing as running, and a new edit is
+      refused with a reason.
+- [ ] **Reopen** while the host still keeps the old session says why it waits and for roughly how long (51), which is that an
+      earlier session usually ends within about 30 seconds. It opens the project once the old session has ended, with nothing
+      pressed in between. This is tested on an engine with one slot and on one with a free slot. An attempt that gets another
+      error, such as `engine_timeout`, is not repeated and offers **Retry**. Leaving the project ends the attempts.
 - [ ] An attempt of **Reopen** gets `busy`, and a later one `consent`. No `open` is sent while the user is asked. If they agree,
       the attempts go on, also after another `busy`, and they are not asked again. If they decline, no further `open` is sent
       and nothing starts. An answer that comes after the user has left the project sends no `open`.
@@ -3279,8 +3309,9 @@ brings. The rest of the area stays provisional until the slices that settle it, 
 
 - [ ] **The spike comes first.** A page in a real browser is joined to a small WebSocket server that is thrown away
       afterwards, so it does not wait for slice 20. It tries a dropped socket, including what a reload and a closed tab send, a
-      throttled timer in a tab in the background, a page whose code is stalled, and a laptop that sleeps. The PR records for
-      each what the page and the server saw: close codes, ticks, the clock and messages that waited. Where that contradicts a
+      throttled timer in a tab in the background, a page whose code is stalled, and a laptop that sleeps. It also tries a tab
+      that the browser freezes, and one that it discards to save memory. The PR records for each what the page and the server,
+      in the place of the host, saw: close codes, ticks, the clock and messages that waited. Where that contradicts a
       rule here, this document is amended, with the owner's approval, before the rest of the slice is built.
 - [ ] A page that drops during a write and resumes gets the outcome of that write, for a write that has finished, that
       still runs and that never arrived. After 30 seconds the session is closed.
@@ -3329,6 +3360,8 @@ brings. The rest of the area stays provisional until the slices that settle it, 
       `session_closed`, and an `open` with a new token succeeds. The hour counts from the drop: a `resume` stops it, and
       another drop starts it again. A `resume` that arrives after the hour and before that tick succeeds, and the session
       goes on.
+- [ ] The clock is changed without a sleep while a page has dropped. Set backwards, it ends nothing early, and the session still
+      ends after its 30 ticks. Set forwards past the limit, it ends the session with the next tick, and the PR records that.
 
 ### 22. The project key across a reload
 
