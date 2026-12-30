@@ -9,7 +9,7 @@ owner answered those on the same day, and accepted every recommendation, some wi
 has reviewed the result and asked for changes, mostly in how a page returns to its session. They are made here. **No
 review has approved the document since the rework.**
 
-**What the owner is asked to decide:** point 46, under [Raised by the answers](#raised-by-the-answers), points 47 to 50,
+**What the owner is asked to decide:** point 46, under [Raised by the answers](#raised-by-the-answers), points 47 to 51,
 under [Raised by the reviews](#raised-by-the-reviews), and then the document as a whole. Points 1 to 45 are answered. Each
 answer stands under its decision in [Decisions needed](#decisions-needed).
 
@@ -515,9 +515,9 @@ hangs, and a connection that is gone without a word.
   sends the page an `alive` notification as often. The page checks every five seconds whether anything has come. After
   three checks in a row with nothing, 15 seconds, it abandons its connection and makes another.
 - **A laptop that slept is not mistaken for a lost connection.** Host and page count the ticks of a running timer, here and
-  for the times [below](#when-a-connection-drops), and never compare two readings of a clock. The clock jumps during
-  sleep, and the ticks do not. "30 seconds" therefore means 30 ticks of one second, which can take longer by the clock. That
-  is [question 47](#raised-by-the-reviews).
+  for the times [below](#when-a-connection-drops) and the time that a [close](#client-behaviour) may take, and never compare
+  two readings of a clock. The clock jumps during sleep, and the ticks do not. "30 seconds" therefore means 30 ticks of one
+  second, which can take longer by the clock. That is [question 47](#raised-by-the-reviews).
 - **A tab in the background** has slower timers, in some browsers one tick a minute. That cannot make a live connection look
   dead, because messages keep arriving between two ticks. It can delay every attempt to reconnect after the first, so that
   the session has ended by the time one succeeds. The page then says so, and
@@ -1710,7 +1710,8 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
     - The next `open` of **any** entry on the same engine waits until one of the three has happened. Slots belong to the
       engine, so waiting for each entry alone would let two entries of a single-session engine race and get `busy`.
     - Resuming in order to close can make the next project wait for up to 15 seconds. Without it the host would hold an
-      engine's only slot for its 30 seconds after every such switch, although most connections are back within one.
+      engine's only slot for its 30 seconds after every such switch, although most connections should be back within one.
+      Whether projects that need no wait can be spared it is [question 51](#raised-by-the-reviews).
     - When the page itself goes, it sends nothing and waits for nothing. The browser normally closes the connection with a
       code that says so.
 
@@ -2527,7 +2528,7 @@ contract already allows, and the third conformance layer.
       for that session. The next `open` goes ahead at once, and not after 15 seconds, and a `busy` is shown with **Retry**.
       This is tested with a session that has ended, and with one that another page has taken over, which stays open.
 - [ ] If the client cannot connect, or gets no reply, the next `open` goes ahead 15 seconds after the close, and a `busy` is
-      shown with **Retry**.
+      shown with **Retry**. An `open` on another engine does not wait at all.
 - [ ] The session has no timer that asks for the state.
 
 ### 8. Separate process, registration, proxy and conformance command
@@ -2659,6 +2660,8 @@ Needs 13. Every File entry has opened a session since session slice 10, so the s
       has gone, and is still there beside the project once **Reopen** has opened it. This covers Code, a waiting card, and a
       changed value, on Enso and the reference engine. The text can be copied and submitted again. Nothing is submitted by
       itself.
+- [ ] While a project waits for the [close](#client-behaviour) of the one before it, Studio shows that it is opening, as for
+      any project. The user can choose another one meanwhile, and one on another engine opens without waiting.
 - [ ] The ordinary build has no remote entry and no reference engine.
 - [ ] Screenshots show Enso and the reference engine on the shared canvas, in both themes and at a narrow width.
 
@@ -2918,7 +2921,7 @@ Each is a feature under rule 3, agreed by both sides, unless stated.
 
 Points 1 to 45 are answered. Each stands as it was put to the owner, with its recommendation, and with the answer
 below it. Where an answer differs from the recommendation or adds to it, the rest of this document follows the answer.
-**What is open is 46, under [Raised by the answers](#raised-by-the-answers), and 47 to 50, under
+**What is open is 46, under [Raised by the answers](#raised-by-the-answers), and 47 to 51, under
 [Raised by the reviews](#raised-by-the-reviews).**
 
 > **Before you approve**
@@ -2951,8 +2954,12 @@ below it. Where an answer differs from the recommendation or adds to it, the res
 > - **The limit on waiting states holds in Studio's server, and not in the browser** (36, 50). This is weaker than what
 >   question 36 said when you approved it. The server never holds more than the newest state and one on its way. A browser
 >   may queue any number of states while the page's code is stalled, and the page works through them afterwards.
-> - **The 15 and 30 seconds that you approved are counted in ticks of a timer** (47), so they last longer by the clock while
->   a machine sleeps or a browser slows a tab in the background.
+> - **The 15 and 30 seconds that you approved are counted in ticks of a timer** (47), and so are the 15 seconds that closing a
+>   project may take. They last longer by the clock while a machine sleeps or a browser slows a tab in the background.
+> - **Leaving a project while Studio reconnects can hold up the next one on the same engine for up to 15 seconds** (51). Studio
+>   first tries to reach the old session, in order to close it. Meanwhile it shows that the next project is opening. This holds
+>   on every engine, including one with free slots, where another project need not wait. Projects on other engines are not held
+>   up.
 
 ### For active thought
 
@@ -3352,25 +3359,30 @@ recommended answer. It changes the shared UI and not v1, so it can change later.
 
 ### Raised by the reviews
 
-Council's reviews of the answers found four choices that the owner has not made. This document is written to the
-recommended answer of each. None of those answers changes a message of v1.
+Council's reviews of the answers found five choices that the owner has not made. This document is written to the
+recommended answer of each. None of the recommended answers changes a message of v1. One of the others does: "yes, from the
+first build" in question 50 adds a message from the page.
 
 47. **Are the 15 and 30 seconds of question 29 counted by a running timer or by the clock?** While a machine is awake and the
     tab is in front, both are the same. The same choice holds for the 15 seconds of silence after which a page gives up on a
-    connection.
+    connection, and for the 15 seconds that [closing a project](#client-behaviour) may take while the next one on the same
+    engine waits.
     - **By the ticks of a timer.** Time counts only while the program runs. After a laptop has slept, page and host go on
       where they stopped, and the session is still there. The cost is that it can take longer by the clock. A tab in the
       background may get one tick a minute, and then needs three minutes to notice a silent connection and up to 15 to give
       up on a host that has gone. A session whose page dropped just before the lid was closed holds the engine's slot until
-      up to 30 seconds after it is opened again.
+      up to 30 seconds after it is opened again. A project that waits for a close is held up in the same way: until up to 15
+      seconds after the lid is opened, or for up to 15 minutes in a tab that stays in the background.
     - **By the clock.** 30 seconds are always 30 seconds. A page that dropped just before the machine slept for longer than
       that finds its session ended afterwards, and an edit that was running is unknown. If a sleep takes the silence past 15
       seconds, the page can also take a healthy connection for a silent one, and has to resume. A shorter sleep need not
-      cause that.
+      cause that. A close that takes longer than 15 seconds by the clock is given up as soon as the page runs again, and the
+      next project goes ahead. It can get `busy` if the old session still holds the slot.
     - **By ticks, with an upper limit by the clock**, such as an hour. Nothing is held overnight. It is one more rule and one
       more number to choose and test.
 
     Recommended: ticks. A laptop that sleeps is the case that the owner asked to have tested, and ticks lose nothing there.
+    The price is the longer waits, which cost time and no work.
     See [Keeping a connection alive](#keeping-a-connection-alive).
 
 48. **Must all five subjects of the second part of the execution model design be approved before the freeze?** The owner named
@@ -3410,3 +3422,18 @@ recommended answer of each. None of those answers changes a message of v1.
       that is lost with its connection.
 
     Recommended: not in the first build. See [Notifications](#notifications).
+
+51. **Which projects wait while Studio closes the one that was left?** If the connection has dropped, that can take up to 15
+    seconds, because Studio first reconnects in order to close the old session.
+    - **Every project on the same engine.** One rule for every engine. The cost is a wait that is not needed when another
+      project is opened on an engine that still has a free slot.
+    - **Only a project that finds no free slot.** The page cannot see the slots. It would send the `open` at once and, after a
+      `busy`, wait for the close and try once more. The same project still has to wait in every case, because the old session
+      may not have finished saving its work. No wait is wasted, at the cost of two rules and a second attempt.
+    - **Every project on an engine that allows one session**, which `hello` says, and on other engines only the same project.
+      There is no second attempt. If other tabs hold the remaining slots, the user sees `busy`, with **Retry**, although a slot
+      is about to be free.
+
+    Recommended: the first. Enso allows one session, so it would gain nothing from the others. None of the three changes a
+    message of v1, so the wait can be narrowed once an engine with several slots is in use. See
+    [Client behaviour](#client-behaviour).
