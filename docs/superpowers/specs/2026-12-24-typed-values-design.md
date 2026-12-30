@@ -1551,9 +1551,9 @@ therefore keeps an upload apart from the document, so that a late one leaves a s
 As with a commit, the host cannot verify that the client asked for consent. Consent prevents accidents and
 is not a security control.
 
-**Three cells of this table rest on rules that the protocol spec marks as
-[provisional](2026-12-24-engine-protocol-design.md#what-is-provisional).** Both cells of the row "The page's connection
-drops" say what follows once the client has resumed, and resuming is provisional, as is how the client learns the outcome
+**Two rows of this table rest on rules that the protocol spec marks as
+[provisional](2026-12-24-engine-protocol-design.md#what-is-provisional).** The row "The page's connection
+drops" says what follows once the client has resumed, and resuming is provisional, as is how the client learns the outcome
 of an upload. The row "Deadline, kept by the host" gives two figures, which are fixed. What counts towards them across a
 sleep or a changed clock is provisional. That an upload is never `unknown`, and that one whose deadline has passed is
 `rejected` with the session open, are fixed.

@@ -537,7 +537,9 @@ guarantee to the user is fixed. How they do it is written here as a starting poi
 | [The project key across a reload](#the-project-key-across-a-reload)                                               | All of it.                                                                                                                                                                        |
 
 Where another part repeats one of these rules, such as [The proxy](#the-proxy), [Failure handling](#failure-handling) or a
-slice, it is provisional there too.
+slice, it is provisional there too. So is how every other deadline is counted across a sleep or a changed clock: the 10
+seconds for a read, for a `close` and for connecting to an engine, the 5 seconds for `hello`, and the 2 minutes for an
+upload. Their figures are fixed.
 
 **What is fixed** is every answer of the owner, and these guarantees, which restate them. The numbers are those of the
 [questions](#decisions-needed):
@@ -555,8 +557,10 @@ slice, it is provisional there too.
 - For a page that is away, **what is bounded is how long the host waits before it may start to end the session**: 30 seconds
   in ticks, or the limit by the clock, which starts at an hour, whichever is reached first. Neither is a promise by the
   clock. The host acts on either only with the next tick of its timer, a machine that sleeps has no ticks, and a timer can
-  be late. Until that tick the session is still open, and a `resume` that arrives succeeds. **When the slot is free again
-  is not bounded.** That waits for that tick, and then for the engine's cleanup, which has no deadline (29, 47).
+  be late. Until that tick this wait has not ended the session, so a `resume` that arrives is treated as at any other time.
+  It can still be refused for another reason, as when the engine's connection has ended or another page has taken the
+  session. **When the slot is free again is not bounded.** That waits for that tick, and then for the engine's cleanup,
+  which has no deadline (29, 47).
 - Leaving a project lets the next one on the same engine open, after a wait that is bounded in the same way, in ticks and by
   the clock. If the engine has not finished by then, the next one can say `busy` (51).
 - An engine has one session at a time for each project (51).
@@ -577,8 +581,8 @@ changes without the owner.
 
 **How it is settled.** **Every slice that changes or settles a provisional rule brings that to the owner, as an amendment to
 this spec.** An open point below is such a rule. What a slice settles is final only once the owner has approved its amendment,
-and the rest stays provisional. The slices known today are 4, 5, 7, 8, 14, 20, 21 and 22. They are examples, and not the full
-list:
+and the rest stays provisional. The slices known today are 4, 5, 7, 8, 13, 14, 20, 21 and 22. They are examples, and not
+the full list:
 
 - [Slice 21](#21-reconnection) has most of the rules for a connection that drops and for leaving, and
   [slice 22](#22-the-project-key-across-a-reload) those for a reload. Each begins with a spike in a real browser, which the
@@ -604,7 +608,7 @@ settle it:
   the duplicate and not the first tab after a reload. Slice 22.
 
 **What is not provisional** is everything else in this document, and all of the
-[typed values spec](2026-12-24-typed-values-design.md) but three cells of its
+[typed values spec](2026-12-24-typed-values-design.md) but two rows of its
 [table of the new methods](2026-12-24-typed-values-design.md#what-this-requires-of-v1), which rest on rules of this area:
 
 - **What `resolve` and `files/add` do when the page's connection drops.** Both say what follows once the client has
@@ -694,8 +698,9 @@ that sleeps has none. After that the engine may still have to clean up, and the 
   minutes for an upload with `files/add`. They are ticks, so a sleep does not use them up, and they end with the next tick
   once an hour has passed by the clock, whatever the engine's write limit is. Slices [4](#4-the-v1-host) and
   [13](#13-features-from-70) test this.
-- **A `resume` can arrive after the hour and before the tick that acts on it.** The session is then still open, so the
-  `resume` [counts](#one-channel-owns-a-session) and ends the wait.
+- **A `resume` can arrive after the hour and before the tick that acts on it.** This wait has then not ended the session,
+  so the `resume` is treated as at any other time. If it [counts](#one-channel-owns-a-session), it ends the wait. It can
+  still be refused for another reason, as when the engine's connection has ended or another page has taken the session.
 - **A sleep does not drop a healthy connection, but its session can still end.** The first
   tick after the sleep ends it if more than an hour has passed since it was last used, or if an edit still runs and its own
   limit has passed since it started. That edit is then `unknown`. Otherwise the session goes on, with the ticks that it had
@@ -2813,18 +2818,18 @@ channel is `dropped`, as it does for `ended`.
 - [ ] Every host rule has a test over in-memory channels, using a small stub engine, except the ping frames (slice 20),
       reconnection (11, in slice 21), and what only a separate engine has, which is in slice 8: the connection that the host
       closes after 10 seconds (in 9) and the `X-Studio-Host` header (10). Limits, timers and the clock are passed in.
-- [ ] The limits of [host rules 7 and 8](#host-rules) are tested with a clock that jumps. If it jumps by less than the
-      [limit by the clock](#a-limit-by-the-clock), an unused session, an `open` and a write all go on until their ticks are used
-      up. If it jumps past the limit, the next tick closes the unused session with the reason `idle`, and an `open` or a write
-      that still runs gets `engine_timeout`. A session that was used after the jump and before that tick goes on. No slot is
+- [ ] The limits of [host rules 7 and 8](#host-rules) are tested with a clock that jumps. As long as less than the
+      [limit by the clock](#a-limit-by-the-clock) has passed since a wait began, the jump included, an unused session, an
+      `open` and a write all go on until their ticks are used up. Once more has passed, the next tick closes the unused
+      session with the reason `idle`, and an `open` or a write that still runs gets `engine_timeout`. A session that was used after the jump and before that tick goes on. No slot is
       freed while its engine still cleans up. What the limit ends for a page that has dropped comes with slice 21.
 - [ ] An engine has a configured write limit above an hour ([question 53](#raised-by-the-reviews)). On a machine that stays
       awake, so that ticks and clock advance together, an `open` and a write that take longer than an hour go on until that
       limit has been used in full, and only then get `engine_timeout`. A clock that jumps by more than an hour does not end
       them either, as long as less than that limit has passed since they started.
-- [ ] The 10 seconds for a read and for a `close` are measured [across a sleep](#a-limit-by-the-clock) as written there. After a
-      clock that jumps by less than an hour, each still has the ticks that it had left. After one that jumps past the hour, the
-      next tick answers with `engine_timeout`.
+- [ ] The 10 seconds for a read and for a `close` are measured [across a sleep](#a-limit-by-the-clock) as written there. As long
+      as less than an hour has passed by the clock since it began to wait, the jump included, each still has the ticks that
+      it had left. Once more has passed, the next tick answers with `engine_timeout`.
 - [ ] The clock is changed without a sleep, while a session is unused, an `open` or a write runs, and a read or a `close` waits.
       Set backwards, it ends nothing early, and each wait still ends by its ticks. Set forwards past a limit, it ends the wait
       with the next tick, and the PR records what the user would see.
@@ -2868,8 +2873,9 @@ channel is `dropped`, as it does for `ended`.
       and an `open` before that gets `busy`.
 - [ ] v0 and v1 share session slots.
 - [ ] Plain Node can load the host and the schemas, and the core loads with no Node module available.
-- [ ] A clock that jumps by less than the whole limit still ends a request that had already waited for the rest of it, for
-      the idle limit, an `open`, a write and a read alike, and ends none that had not.
+- [ ] The limit by the clock is measured from the start of a wait, and not from a jump. A jump that is shorter than the
+      limit ends a wait when the time already waited by the clock and the jump together pass the limit, as after an earlier
+      sleep, and ends none when they do not. This holds for the idle limit, an `open`, a write and a read alike.
 
 ### 5. Reference engine and protocol conformance
 
@@ -3010,8 +3016,9 @@ contract already allows, and the third conformance layer.
       `busy`, with **Retry**, until the old session has finished, and then shows what that session saved. The two are never
       open side by side. The same holds for an `open` after a lost connection, which is what **Reopen** sends from slice 14 on.
 - [ ] The session has no timer that asks for the state.
-- [ ] After a clock that jumps by less than the limit during a reconnection, and during a close, the client still has the
-      ticks that it had left, and a `resume` then succeeds. A client that counted its 15 seconds by the clock fails this.
+- [ ] During a reconnection, and during a close, as long as less than the limit has passed by the clock since it began,
+      the jump included, the client still has the ticks that it had left. A `resume` then succeeds, if nothing else has
+      ended or taken the session. A client that counted its 15 seconds by the clock fails this.
 
 ### 8. Separate process, registration, proxy and conformance command
 
@@ -3065,10 +3072,11 @@ Needs 7 and 20. This slice reads `STUDIO_ENGINES`. The File menu does not use it
       engine, the first page shows the message that says so.
 - [ ] `pnpm conformance` runs from a JSON file alone, names each unproven rule, and fails when a rule fails.
 - [ ] In the real-browser run, a page in front whose connection really dropped during a sleep shorter than the limit
-      resumes. The run tells apart a session that ended because nothing had used it, a write that passed its limit, and an
-      upload that timed out on a session that otherwise survived.
-- [ ] How the 10 seconds for making a connection to an engine behave across a sleep is stated and tested. A failed attempt
-      is followed by another, so the effect is small.
+      resumes. The run tells apart a session that ended because nothing had used it and a write that passed its limit. An
+      upload that times out is told apart in [slice 13](#13-features-from-70), which brings uploads to v1.
+- [ ] How the 10 seconds for making a connection to an engine behave across a sleep is stated and tested. That is
+      [provisional](#what-is-provisional), so it goes to the owner as an amendment. Nothing tries the connection again by
+      itself: a failed one is reported, with **Retry**.
 
 ### 10. A minimal Python engine
 
@@ -3150,13 +3158,17 @@ over for it.
       outcome. If the engine's connection drops during one, the page cannot resume or the host cannot say what became of it,
       the connection is `lost` and the upload is `rejected`. It is `rejected` too if the project is closed meanwhile. It is
       never `unknown`.
-- [ ] The 2 minutes are measured [across a sleep](#a-limit-by-the-clock) as written there. After a clock that jumps by less than
-      an hour, the upload still has the ticks that it had left. After one that jumps past the hour, the next tick answers with
-      `engine_timeout`, the upload is `rejected` and the session stays open, unless a limit of the session itself has passed.
+- [ ] The 2 minutes are measured [across a sleep](#a-limit-by-the-clock) as written there. As long as less than an hour
+      has passed by the clock since the host took the upload, the jump included, the upload still has the ticks that it had
+      left. Once more has passed, the next tick answers with `engine_timeout`, the upload is `rejected` and the session
+      stays open, unless a limit of the session itself has passed.
 - [ ] Leaving a list of live choices cancels its query in Enso, with the `cancel` that slice 17 built.
 - [ ] No Enso syntax remains in the browser path that v1 uses.
-- [ ] An upload that had waited for most of its 2 minutes is ended by a clock that jumps by less than an hour but past what
-      it had left, and one that had only begun is not.
+- [ ] The hour is measured from the moment the host took the upload. An upload that had already waited for most of that
+      hour by the clock, as after an earlier sleep, is ended by a jump that is shorter than an hour but longer than what was
+      left of the hour. One that had only just begun is not.
+- [ ] In the real-browser run, an upload that times out after a sleep is `rejected`, and the run shows that the session
+      itself survived.
 
 ### 14. Switch Studio to v1
 
@@ -3301,7 +3313,8 @@ page, joined by message ports. The app opens a channel to them as it would open 
 
 Needs 4. The server's part for pages: the handshake and its checks, pings, sizes and close codes, on the development server
 and the preview server. Enso's registration does not use it until slice 12. What a channel reports for each close code is
-[provisional](#what-is-provisional), so whatever this slice changes or settles there goes to the owner as an amendment.
+[provisional](#what-is-provisional), and so is how the 5 seconds for `hello` are counted across a sleep. Whatever this
+slice changes or settles in either goes to the owner as an amendment.
 
 - [ ] A handshake with a wrong or missing `Origin`, a wrong `Host` or a wrong peer gets 403 and never becomes a WebSocket.
       A browser test does this from a page of another origin.
@@ -3380,12 +3393,14 @@ brings. The rest of the area stays provisional until the slices that settle it, 
       did not reach can take the session back.
 - [ ] A `resume` with the right token and another project key, or on another engine, gets `session_closed`, and the session
       goes on.
-- [ ] A clock that jumps by less than the [limit by the clock](#a-limit-by-the-clock) between two ticks, as after a laptop has
-      slept, ends no session that has 30 seconds left.
+- [ ] As long as less than the [limit by the clock](#a-limit-by-the-clock) has passed since the page dropped, the jump
+      included, a clock that jumps between two ticks, as after a laptop has slept, ends no session that still has ticks
+      left of its 30 seconds.
 - [ ] A clock that jumps past that limit, which is an hour unless it is set, ends the session of a page that has dropped with
       the next tick, during a write as well. The slot is free once the engine has cleaned up. A later `resume` gets
       `session_closed`, and an `open` with a new token succeeds. The hour counts from the drop: a `resume` stops it, and
-      another drop starts it again. A `resume` that arrives after the hour and before that tick succeeds, and the session
+      another drop starts it again. A `resume` that arrives after the hour and before that tick is treated as at any other
+      time: it succeeds unless something else has ended or taken the session, and the session
       goes on.
 - [ ] The clock is changed without a sleep while a page has dropped. Set backwards, it ends nothing early, and the session still
       ends after its 30 ticks. Set forwards past the limit, it ends the session with the next tick, and the PR records that.
@@ -3579,7 +3594,7 @@ that changes or settles a provisional rule.
 > - **The rules for opening, leaving and reconnecting are provisional**, as you decided on 30 December. You approve what they
 >   guarantee to a user, and not yet how they do it. Nothing in them has been tried in a real browser. Slices 21 and 22 each
 >   begin with a spike there (49). Every slice that changes or settles one of these rules brings you an amendment to approve.
->   Today those are slices 4, 5, 7, 8, 14, 20, 21 and 22, and there can be more. See
+>   Today those are slices 4, 5, 7, 8, 13, 14, 20, 21 and 22, and there can be more. See
 >   [What is provisional](#what-is-provisional).
 > - **An engine must answer pings while it computes** (31). A simple single-threaded engine would look dead during a long run.
 >   The guide says so at the start, and the suite tests it.
@@ -3610,17 +3625,17 @@ that changes or settles a provisional rule.
 >   may queue any number of states while the page's code is stalled, and the page works through them afterwards. The first
 >   part of the execution model design has to say whether that is good enough once results arrive one by one.
 > - **The 15 and 30 seconds that you approved are counted in ticks of a timer, with a limit of an hour by the clock** (47).
->   The hour is not a hard cap: it is acted on when a timer next ticks, which can be later. So are
->   the 15 seconds that closing a project may take, and the 15 minutes after which an unused session is closed or an edit is
->   given up. They last longer by the clock while a machine sleeps or a browser slows a tab in the background. The hour takes
->   effect when the program runs again, and the slot is free only after the engine has cleaned up. A page that lost its
->   connection just before a night's sleep therefore normally finds its session ended, and an edit that was running is unknown.
->   With a healthy connection, the session goes on, unless a limit has passed: for a session in which nothing is running,
->   more than an hour since you last used it, and for an edit that still runs, more than an hour since it started. The
->   time since you last used it does not count while an edit runs. Then it ends too, and reopening continues from the
->   saved work. The hour is a starting
->   value and a setting. An edit gets longer than that where an engine's write limit was set above an hour (53, not answered
->   yet). See [A limit by the clock](#a-limit-by-the-clock).
+>   So are the 15 seconds that closing a project may take, and the 15 minutes after which an unused session is closed or
+>   an edit is given up. They last longer by the clock while a machine sleeps or a browser slows a tab in the background.
+>   The hour is not a hard cap. It takes effect when a timer next ticks, which is when the program runs again and can be
+>   later, and the slot is free only after the engine has cleaned up. A page that lost its connection just before a
+>   night's sleep therefore normally finds its session ended, and an edit that was running is unknown. With a healthy
+>   connection, the session goes on after a sleep unless a limit has passed by the clock. A session in which nothing runs
+>   ends once more than an hour has passed since you last used it, and that time does not count while an edit runs. An edit that still runs is given
+>   up once its limit by the clock has passed since it started. That limit is an hour. This document proposes that it be
+>   the engine's own write limit where that was set above an hour, which is question 53 and not answered yet. After
+>   either, reopening continues from the saved work. The hour is a starting value and a setting. See
+>   [A limit by the clock](#a-limit-by-the-clock).
 > - **Leaving a project can hold up the next one on the same engine** (51). With a healthy connection, Studio waits until the
 >   engine has cleaned up, for up to about 10 seconds if the engine is slow. While Studio reconnects, it can be up to 15
 >   after you leave, however long Studio had been reconnecting before, because it first tries to reach the old session, in
