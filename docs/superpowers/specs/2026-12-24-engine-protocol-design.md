@@ -1500,11 +1500,12 @@ otherwise.
    engine would leave the card pending for ever, and Studio does not let the user switch
    projects while a card is pending. Pings do not replace it. An upload with `files/add` has 2 minutes. After that the host
    answers `engine_timeout` too, but the session [stays open](#errors) and no `close` is sent.
-9. **Cleanup.** If a mounted engine's `close` fails, the host retries it before giving the slot
-   away, as `transport.mjs` does now. `session_closed` in reply counts as confirmed, because the
-   session is gone. If a separate engine does not confirm within 10 seconds, the host closes the connection, which ends
-   the session as well. The engine then answers the next `open` with `busy` until it has finished. The page's own `close`
-   is answered with `{}` once the slot is free, or after those 10 seconds with `engine_timeout`.
+9. **Cleanup.** The host holds the slot of a session that it closes until the engine confirms the `close`. `session_closed`
+   in reply counts as confirmed, because the session is gone. If a mounted engine's `close` fails, the host retries it
+   before giving the slot away, as `transport.mjs` does now. If a separate engine does not confirm within 10 seconds, the
+   host closes the connection, which ends the session as well. No confirmation can come any more, so the host lets go of the
+   slot, and passes the next `open` on. The engine answers that with `busy` until its cleanup has finished. The page's own
+   `close` is answered with `{}` once the engine has confirmed, or after those 10 seconds with `engine_timeout`.
 10. **Identity.** The host sends an ID in `X-Studio-Host` when it connects to a separate engine, new each time it starts.
 11. **Reconnection.** The host keeps a session whose owner has dropped for 30 seconds, counted in ticks and not by the
     clock. It keeps the reply to the last write until the next one, whether or not it was sent, because it cannot know that
@@ -1908,7 +1909,7 @@ it from the dropped connection and not from a message.
 | Other messages         | A request from an engine, an array or a message that is not JSON-RPC is `engine_failed`.                                                                                                                                                                                                                                                            |
 | Deadlines              | Reads and `close`: 10 seconds, then the host answers `engine_timeout`. `open` and writes: the engine's write limit, 15 minutes unless configured. `files/add`: 2 minutes, and the session stays open. `outcome`: as long as the write it asks about. Making the connection: 10 seconds.                                                             |
 | Page's connection ends | Only the one that owns the session counts. `ended`: the host closes the session. `dropped`: it keeps the session for 30 seconds, during `open` excepted. A write continues. A read is left to finish and its reply is dropped. From [slice 17](#17-an-asynchronous-commit-on-the-reference-engine) on it is cancelled, where the feature is agreed. |
-| Leaving during a write | The page sends `close`, or its channel reports `ended`. The host stops waiting for the write, sends `close`, and holds the slot until the engine confirms. A `dropped` is not leaving, and the row above applies.                                                                                                                                   |
+| Leaving during a write | The page sends `close`, or its channel reports `ended`. The host stops waiting for the write and sends `close`. [Host rule 9](#host-rules) says when the slot is free. A `dropped` is not leaving, and the row above applies.                                                                                                                       |
 | Engine's end           | The host sends the page `gone`, with the engine's own message if it sent one. Requests that are waiting get `engine_failed` first.                                                                                                                                                                                                                  |
 | Engine's 401           | `engine_refused`, in reply to `hello`.                                                                                                                                                                                                                                                                                                              |
 | Host stops             | It sends `close` for each session, waits up to 5 seconds, and exits. It does not stop an engine process that it did not start.                                                                                                                                                                                                                      |
@@ -2234,7 +2235,7 @@ Less of Enso can be tested in CI than its size suggests. `projectGraph`, `editSo
 | Invalid reply                                 | As in [Compatibility rules](#compatibility-rules). The console names the method and field, never the value.                                                                                                                                                        |
 | A badly spelled value in a state              | The connection is `lost`. The message names the node, the argument and the reason.                                                                                                                                                                                 |
 | A session ends with unsaved text              | The text [stays on screen](#unsaved-text-when-a-session-is-lost), also beside the reopened project.                                                                                                                                                                |
-| A write never ends                            | After the write limit, `engine_timeout` and `lost`. The slot is freed when the engine confirms the close.                                                                                                                                                          |
+| A write never ends                            | After the write limit, `engine_timeout` and `lost`. Until the engine has finished its cleanup, an `open` gets `busy`.                                                                                                                                              |
 | Host restarts                                 | The page cannot resume, because the new host does not know the session, and shows `lost`. The engine has ended the session, because the old host's connection closed.                                                                                              |
 
 ## Migration
@@ -2534,6 +2535,11 @@ Needs 7 and 20. This slice reads `STUDIO_ENGINES`. The File menu does not use it
 - [ ] `engine_refused`, `engine_unreachable` and a configured write limit are tested.
 - [ ] The reference engine passes the same suite mounted, and as its own process behind the proxy.
 - [ ] Every row of the [proxy table](#the-proxy) has a test.
+- [ ] A separate engine takes longer than 10 seconds to confirm a `close`, also one that was sent during a write. The page's
+      `close` gets `engine_timeout`, and the host closes the connection to the engine. The next `open` reaches the engine,
+      which answers `busy` while its cleanup runs. An `open` after the cleanup succeeds. This part of
+      [host rule 9](#host-rules) is tested here and not in slice 4 or 21, because only a separate engine has a connection that
+      the host closes then.
 - [ ] An engine without the right token in the handshake is refused before any message, and the suite proves it for an engine.
 - [ ] No token appears in the build output, a reply or a log.
 - [ ] Stopping the engine during an edit gives `lost`, and the host keeps serving the page and other engines.
