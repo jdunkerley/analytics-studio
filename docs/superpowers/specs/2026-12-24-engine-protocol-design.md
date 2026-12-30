@@ -206,10 +206,11 @@ interface Channel {
 
 ### Data flow
 
-**Open.** The File entry opens a channel, which for a remote engine is one WebSocket to Studio's own address. Its first
-message is `hello`, with the session token. The host connects to the engine and passes it on. The client picks a version both sides speak. It sends `open` with the
-features it understands. The host claims a session slot and forwards. The reply holds the whole
-state. If saved user code would run, the reply is `consent`, the user is asked, and the client sends `open` again.
+**Open.** The File entry opens a channel, which for a remote engine is one WebSocket to Studio's own address. Its
+first message is `hello`, with the session token. The host connects to the engine and passes it on. The client picks a
+version both sides speak. It sends `open` with the features it understands. The host claims a session slot and
+forwards. The reply holds the whole state. If saved user code would run, the reply is `consent`, the user is asked,
+and the client sends `open` again.
 
 **Edit.**
 
@@ -598,14 +599,14 @@ The client picks the highest major version that both speak. If there is none,
 the project does not open and the message names both sides' versions. Nothing
 depends on the engine's identity.
 
-**The host reads it too.** It connects to the engine when the page says `hello`, and passes the message on. It keeps that
-connection for the session. A `hello` with the token of a session that the host already has, as after a drop, is answered
-from its last copy and makes no new connection. If the connection has gone by the time of an `open`, or was never made because the engine
-was busy, the host connects and says `hello` again first. It uses that last answer for the life of the session. While an
-engine that allows one session is busy, the host answers the page from its last copy, as [host rule 5](#host-rules) says.
-An engine restarted with other limits is therefore noticed at the next open. If a
-session's state says `runsUserCode: true` when `hello` said false, the host closes the
-session and answers `engine_failed`.
+**The host reads it too.** It connects to the engine when the page says `hello`, and passes the message on. It keeps
+that connection for the session. A `hello` with the token of a session that the host already has, as after a drop, is
+answered from its last copy and makes no new connection. If the connection has gone by the time of an `open`, or was
+never made because the engine was busy, the host connects and says `hello` again first. It uses that last answer for
+the life of the session. While an engine that allows one session is busy, the host answers the page from its last
+copy, as [host rule 5](#host-rules) says. An engine restarted with other limits is therefore noticed at the next open.
+If a session's state says `runsUserCode: true` when `hello` said false, the host closes the session and answers
+`engine_failed`.
 
 ### Open
 
@@ -1817,8 +1818,8 @@ pnpm conformance path/to/engine.json
 }
 ```
 
-Values are _(typed values)_, and `{ "output": "a" }` stands for a connection to the output of the step called `a`. An engine that accepts
-several commands in one edit adds a `batch`, a list of samples like these.
+Values are _(typed values)_, and `{ "output": "a" }` stands for a connection to the output of the step called `a`. An
+engine that accepts several commands in one edit adds a `batch`, a list of samples like these.
 
 An engine with editable Code adds two different valid texts, and with `failing` a third that fails:
 
@@ -1881,13 +1882,13 @@ The contract suite may skip a test for three reasons only, and reports which:
 Over v1, `abandonsCode` is always false, even for Bike, because the client treats every engine as
 unable to abandon Code. The execution model design may change that with cancel.
 
-**Lost replies.** Any reply over v1 can be lost, and a fixture for `remoteSession` can hold back or drop one between the
-host and the client, whatever the engine. To lose one it drops the channel **and** refuses the client's attempts to
-reconnect, because otherwise the client learns the outcome. It therefore always supplies `hold` and `lose`. That turns
-on three tests, which require `unknown` and never `rejected` or `conflict`. Those for a commit and an undo are never skipped over v1. The one for
-Code is skipped only where the first reason applies, as for the two Structured
-[reference projects](#reference-engine), which have no Code. Supplying `lose` also makes the suite expect `unknown` from a
-write that `close` interrupts.
+**Lost replies.** Any reply over v1 can be lost, and a fixture for `remoteSession` can hold back or drop one between
+the host and the client, whatever the engine. To lose one it drops the channel **and** refuses the client's attempts
+to reconnect, because otherwise the client learns the outcome. It therefore always supplies `hold` and `lose`. That
+turns on three tests, which require `unknown` and never `rejected` or `conflict`. Those for a commit and an undo are
+never skipped over v1. The one for Code is skipped only where the first reason applies, as for the two Structured
+[reference projects](#reference-engine), which have no Code. Supplying `lose` also makes the suite expect `unknown`
+from a write that `close` interrupts.
 
 **`affected` is checked in both layers.** The session suite checks session rule 11 only for the edits that a fixture
 supplies and for one `create`. The protocol layer checks it for every command that has a sample.
