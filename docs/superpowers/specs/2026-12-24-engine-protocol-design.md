@@ -188,6 +188,8 @@ For each session the host holds one connection to the page and one to the engine
 
 ### The channel
 
+_Provisional in the reasons for closing. See [What is provisional](#what-is-provisional)._
+
 `remoteSession` and the host's core are written against this from their first slice, and against nothing else:
 
 ```ts
@@ -219,6 +221,10 @@ interface Channel {
 - **Giving up on a channel is not leaving.** A client whose connection has gone silent, or carries something unreadable,
   closes it with `abandoned`. The host hears `dropped` and keeps the session. If it could only close, the host would take it
   for a page that had left, and end the session.
+- **An amendment may change the reasons for closing, and nothing else here.** The reasons are `ended`, `abandoned` and
+  `dropped`. What each maps to on the other side, and in each adapter below, is [provisional](#what-is-provisional) with
+  them. The rest is fixed: `send`, `receive`, whole messages in order, `busy` and `ready`, and that a side hears nothing
+  more after its own `close`.
 - **`busy` tells the sender that the line is slow.** `send` always accepts a message, so without this the host could not know
   that a state is still waiting in a queue, and could not [replace it](#notifications). It is yes or no and not a number of
   bytes, because only a socket can count. The table below says what each adapter means by "left".
@@ -461,7 +467,8 @@ The first build pushes two things. Both come from the engine, and the host relay
 | `alive`      | none                                | By the host to the page only, every five seconds. See [Keeping a connection alive](#keeping-a-connection-alive). It says nothing about the project.                                                                                                                                                           |
 
 `reason` is `stopped`, `taken`, `idle` or `failed`, and may grow. An unknown one is treated as `failed`. The client shows
-`message` and acts on none of them differently.
+`message` and acts on none of them differently. Some uses of `gone` are fixed and others are
+[provisional](#what-is-provisional).
 
 - **A commit still waits for its evaluation and is answered once.** Its reply carries the new state, and no `state`
   notification repeats it. Until the execution model is built, a pushed state never shows an edit that has not been
@@ -513,17 +520,18 @@ guarantee to the user is fixed. How they do it is written here as a starting poi
 
 **Which parts:**
 
-| Where                                                                                                             | What is provisional                                                                                                                                               |
-| ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Keeping a connection alive](#keeping-a-connection-alive)                                                         | What concerns the page: `alive`, how silence is noticed, and counting in ticks. The pings to an engine are not (31).                                              |
-| [A limit by the clock](#a-limit-by-the-clock)                                                                     | All of it.                                                                                                                                                        |
-| [When a connection drops](#when-a-connection-drops) and [One channel owns a session](#one-channel-owns-a-session) | All of both, with what they say about leaving and closing.                                                                                                        |
-| [Close codes](#close-codes)                                                                                       | What a channel reports for each code.                                                                                                                             |
-| [Host rules](#host-rules)                                                                                         | Rules 2, 9 and 11. Of rule 1, that a session whose page has dropped keeps its slot. Of rules 7 and 8, how the time is measured. Of rule 12, `alive`.              |
-| [Engine rules](#engine-rules)                                                                                     | Rule 8. Of rule 11, one session at a time for each project. Of rule 13, what the answer to a `close` means. Of rule 16, what happens after the session has ended. |
-| [Client behaviour](#client-behaviour)                                                                             | Rules 7 and 10. Of rule 4, how the client learns the outcome of a write.                                                                                          |
-| [Waiting for an earlier session](#waiting-for-an-earlier-session)                                                 | All of it.                                                                                                                                                        |
-| [The project key across a reload](#the-project-key-across-a-reload)                                               | All of it.                                                                                                                                                        |
+| Where                                                                                                             | What is provisional                                                                                                                                                               |
+| ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [The channel](#the-channel)                                                                                       | The reasons that a channel can give for closing, `ended`, `abandoned` and `dropped`, and what each maps to on the other side and in each adapter. The rest of the channel is not. |
+| [Keeping a connection alive](#keeping-a-connection-alive)                                                         | What concerns the page: `alive`, how silence is noticed, and counting in ticks. The pings to an engine are not (31).                                                              |
+| [A limit by the clock](#a-limit-by-the-clock)                                                                     | All of it.                                                                                                                                                                        |
+| [When a connection drops](#when-a-connection-drops) and [One channel owns a session](#one-channel-owns-a-session) | All of both, with what they say about leaving and closing.                                                                                                                        |
+| [Close codes](#close-codes)                                                                                       | What a channel reports for each code, and so which code stands for which reason.                                                                                                  |
+| [Host rules](#host-rules)                                                                                         | Rules 2, 9 and 11. Of rule 1, that a session whose page has dropped keeps its slot. Of rules 7 and 8, how the time is measured. Of rule 12, `alive`.                              |
+| [Engine rules](#engine-rules)                                                                                     | Rule 8. Of rule 11, one session at a time for each project. Of rule 13, what the answer to a `close` means. Of rule 16, what happens after the session has ended.                 |
+| [Client behaviour](#client-behaviour)                                                                             | Rules 7 and 10. Of rule 4, how the client learns the outcome of a write.                                                                                                          |
+| [Waiting for an earlier session](#waiting-for-an-earlier-session)                                                 | All of it.                                                                                                                                                                        |
+| [The project key across a reload](#the-project-key-across-a-reload)                                               | All of it.                                                                                                                                                                        |
 
 Where another part repeats one of these rules, such as [The proxy](#the-proxy), [Failure handling](#failure-handling) or a
 slice, it is provisional there too.
@@ -582,11 +590,21 @@ settle it:
   the duplicate and not the first tab after a reload. Slice 22.
 
 **What is not provisional** is everything else in this document, and all of the
-[typed values spec](2026-12-24-typed-values-design.md). That includes [unsaved text](#unsaved-text-when-a-session-is-lost)
-and the messages of v1. Only these belong to the provisional area:
+[typed values spec](2026-12-24-typed-values-design.md) but one clause. Its
+[table for `files/add`](2026-12-24-typed-values-design.md#what-this-requires-of-v1) says what happens when the page's
+connection drops. That an upload is never `unknown` is fixed. How the client learns what became of it, with `resume` and
+`outcome`, is provisional. What is not provisional includes [unsaved text](#unsaved-text-when-a-session-is-lost) and the
+messages of v1. Of these, only the following belong to the provisional area:
 
 - the methods `resume` and `outcome`
-- the notifications `alive` and `gone`. That an engine's end is reported with `gone` is not open (30).
+- the notification `alive`
+- the notification `gone`, in some of its uses:
+  - **Fixed:** it reports an engine's end (30). It comes with `taken` when a second Studio takes the engine, as
+    [engine rule 15](#engine-rules) requires (17). It ends a session that was unused for too long, or that had an invalid
+    pushed state ([host rules 6 and 7](#host-rules)).
+  - **Provisional:** its use when ownership moves from one page to another, which is the `taken` that a
+    [`resume`](#one-channel-owns-a-session) causes. Also what a page is told about a session that the host gave up after the
+    wait. As written that is not a `gone`, because no page is connected then. A later `resume` gets `session_closed`.
 - the errors `not_received` and `outcome_unknown`
 
 `hello`, `open`, `close`, `busy`, `session_closed` and `engine_timeout` are used there too, but belong to the base. Their form
@@ -795,7 +813,7 @@ the copies that no edit refers to go with the session.
 
 ### Close codes
 
-_The last column of the table is provisional. See [What is provisional](#what-is-provisional)._
+_The last column of the table is provisional, and so is which code a page sends for which reason. See [What is provisional](#what-is-provisional)._
 
 No rule depends on a close code except the last column of this table, because a channel need not have one. They help when
 reading a log.
