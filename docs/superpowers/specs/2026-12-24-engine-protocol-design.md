@@ -1472,7 +1472,8 @@ otherwise.
 2. **Close wins.** A `close` during its own `open` cancels it, and so does the end of the connection, `dropped` included.
    That token never opens or resumes again.
 3. **One write at a time.** A second write during a write gets `conflict`, with the newest
-   state the host has. It is not forwarded. This lasts until the first write is **answered**, and says nothing about a run
+   state the host has. It is not forwarded. An upload with `files/add` is a write here, whether it comes first or second.
+   This lasts until the first write is **answered**, and says nothing about a run
    that goes on after that. So with an agreed asynchronous commit, whose answer comes before its run ends, the next write
    and a `cancel` are forwarded and the engine decides what becomes of the run. `cancel` is never a write. The
    [execution model design](#the-execution-model-design) confirms or changes this.
@@ -2630,6 +2631,8 @@ has given the first three their new form on v0 by the time this slice starts. If
 - [ ] The reference engine has a component that takes a file. Once `argument-files` is agreed, a `file` value reaches the
       session and goes back unchanged, which completes the test of every kind from slice 7. If it is not agreed, a `file` type
       or value from an engine is an invalid reply, and one from a client a `bad_request`.
+- [ ] An upload that reaches the host during a write, and an edit or a second upload that reaches it during an upload, each get
+      `conflict` with the newest state. None of them reaches the engine.
 - [ ] An upload that the engine does not answer within its 2 minutes is `rejected`, and the next edit on the same session
       works, also while the engine still stores the file. If the page drops during an upload and resumes, it learns the
       outcome. If the engine's connection drops during one, the page cannot resume or the host cannot say what became of it,
