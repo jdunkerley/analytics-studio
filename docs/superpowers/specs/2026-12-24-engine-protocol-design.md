@@ -681,9 +681,9 @@ hangs, and a connection that is gone without a word.
 _Provisional. See [What is provisional](#what-is-provisional)._
 
 Six waits are counted in ticks. Each also ends when its limit has passed by the clock, whichever comes first, and it ends in
-the same way as after its last tick. The limit is **one hour**. For an `open` or a write it is the larger of one hour and
-the engine's configured [write limit](#registering-engines), as the owner decided in
-[question 53](#raised-by-the-reviews).
+the same way as after its last tick. The limit is a setting, and starts at **one hour**. For an `open` or a write it is the
+larger of that setting and the engine's configured [write limit](#registering-engines), as the owner decided in
+[question 53](#raised-by-the-reviews). Where this document says "an hour" of that limit, it means the setting.
 
 **The limit bounds the wait, and not the time for which a slot is taken.** It takes effect with the next tick, and a machine
 that sleeps has none. After that the engine may still have to clean up, and the slot is free only when it has finished.
@@ -1745,8 +1745,8 @@ otherwise.
    time does not run during an `open` or a write. It is counted in ticks, with a [limit by the clock](#a-limit-by-the-clock).
    A host in the page has no idle limit, because it saves no engine for anyone else.
 8. **Write limit.** An `open` or a write may take 15 minutes, or the time set for that engine in
-   its registration, counted in ticks and with a [limit by the clock](#a-limit-by-the-clock), which is the larger of one
-   hour and that time.
+   its registration, counted in ticks and with a [limit by the clock](#a-limit-by-the-clock), which is the larger of the
+   setting for that limit, an hour unless it is changed, and that time.
    After that the host answers `engine_timeout` and sends `close`. v0's idle
    timer has the same effect today, because it runs during a write. Without a limit, a stuck
    engine would leave the card pending for ever, and Studio does not let the user switch
@@ -2243,9 +2243,9 @@ STUDIO_ENGINE_TOKEN_PYTHON=…
   `ENSO_IDE_ROOT` still switch on with no change for existing users.
 - `allowUserCode` and `writeLimitSeconds` are optional, with the defaults shown. A `writeLimitSeconds` above an hour is
   honoured in full on a machine that stays awake and whose clock runs normally, because the
-  [limit by the clock](#a-limit-by-the-clock) for an `open` or a write is the larger of one hour and that figure. After a
-  sleep or a clock set forwards, that limit can still end the edit. The owner decided this in
-  [question 53](#raised-by-the-reviews).
+  [limit by the clock](#a-limit-by-the-clock) for an `open` or a write is the larger of the setting for that limit, an
+  hour unless it is changed, and that figure. After a sleep or a clock set forwards, that limit can still end the edit.
+  The owner decided this in [question 53](#raised-by-the-reviews).
 - With nothing configured, the build has no remote entries, as now.
 - Bad configuration stops Studio at start and names the entry.
 
@@ -3038,8 +3038,10 @@ contract already allows, and the third conformance layer.
       for the time that has passed. It is checked as at any other time, and succeeds if it is valid and the session has
       not ended for another reason. A client that counted its 15 seconds by the clock fails this. The client's limit for
       a close starts at the close, and the host's at the drop. A project that is closed late in a reconnection can
-      therefore be within the client's limit when the host's has passed. This is tested as well: the `resume` then gets
-      `session_closed`, and the next `open` goes ahead at once.
+      therefore be within the client's limit when the host's has passed. This is tested as well, once the host's next tick
+      has acted on its limit and ended the session: the `resume` then gets `session_closed`, and the next `open` goes
+      ahead at once. It can still get `busy` while the engine cleans up. Before that tick a valid `resume` succeeds, as
+      [slice 21](#21-reconnection) tests.
 
 ### 8. Separate process, registration, proxy and conformance command
 
@@ -3430,7 +3432,8 @@ brings. The rest of the area stays provisional until the slices that settle it, 
 - [ ] Each wait has its own limit. While a page has dropped and its 30 seconds still have time left, a write that has
       passed its own limit still gets `engine_timeout` with the next tick. It is the write's limit that ends the
       session, as [host rule 8](#host-rules) says, and not the wait for the page. A later `resume` gets
-      `session_closed`, and the edit is `unknown`.
+      `session_closed`. That the client then reports the edit as `unknown` is tested with the client, in
+      [slice 7](#7-the-v1-client-and-session-conformance).
 - [ ] A `resume` with a wrong project key, and one with a stale request ID, sent after the limit by the clock and before
       the tick that acts on it, are refused as at any other time. Neither takes the session, and neither stops the wait
       that is about to end it.
@@ -3619,8 +3622,9 @@ that changes or settles a provisional rule.
 > to date with the owner's last two answers, on question 53 and on the merging of slices.
 >
 > - **The hour by the clock does not cut short a write limit that was set above it** (53), as you answered on 30 December.
->   The limit by the clock for an `open` or a write is the larger of one hour and the engine's write limit. After a sleep
->   it can still end an edit. See [Raised by the reviews](#raised-by-the-reviews).
+>   The limit by the clock for an `open` or a write is the larger of the setting for that limit, which starts at an hour,
+>   and the engine's write limit. After a sleep it can still end an edit. See
+>   [Raised by the reviews](#raised-by-the-reviews).
 > - **Approving this document approves no code yet.** Slice 1 also waits for the typed values epic and for the first part of
 >   the execution model design, which nobody has written.
 > - **Restricted mode rests on the engine.** With editing off, the engine's own refusals are what stop arbitrary Enso code.
@@ -4127,8 +4131,8 @@ too, and took the recommendation.
     measured in the same way. All of this is [provisional](#what-is-provisional).
 
     _Note, 30 December:_ [question 53](#raised-by-the-reviews) asked whether the hour may shorten a write limit that was set
-    above it. The owner has answered that it may not: for an `open` or a write, the limit by the clock is the larger of one
-    hour and the engine's configured write limit.
+    above it. The owner has answered that it may not: for an `open` or a write, the limit by the clock is the larger of
+    its setting, an hour unless it is changed, and the engine's configured write limit.
 
 48. **Must all five subjects of the second part of the execution model design be approved before the freeze?** The owner named
     the first two for that time, in decision 5. The other three come from the answers to decisions 14, 16 and 18 of the typed
@@ -4269,3 +4273,7 @@ too, and took the recommendation.
 
     _Owner, 30 December 2026:_ approved: the first. The limit by the clock for an `open` or a write is the larger of one
     hour and the engine's configured write limit. See [A limit by the clock](#a-limit-by-the-clock).
+
+    _Note, 30 December:_ the hour is the starting value of a setting. Where the setting is changed, the larger is taken of
+    the setting and the engine's write limit, so that a host whose limit by the clock is set above an engine's write limit
+    is not cut back to that write limit.

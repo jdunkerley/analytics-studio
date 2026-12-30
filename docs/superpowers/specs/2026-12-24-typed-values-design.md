@@ -1,7 +1,8 @@
 # Typed argument values and a widget registry
 
 Status: **approved by the owner on 30 December 2026**, after Council's approval in its fourteenth round. Nothing is built
-yet.
+yet. Two rows of the [table of the new methods](#what-this-requires-of-v1) rest on rules that the protocol spec marks as
+provisional, as the note under that table says.
 
 **Plans and code may now follow, in the order that the specs give.** This feature is built first, as an epic of its own.
 The [execution model design](2026-12-24-engine-protocol-design.md#the-execution-model-design) does not exist yet. It is
