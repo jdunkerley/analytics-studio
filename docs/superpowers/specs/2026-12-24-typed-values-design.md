@@ -1122,7 +1122,7 @@ often.
 
 **The lock stops every other edit.** That is the arguments, the name and the expression of every card, wires, adding,
 inserting, moving, bypassing and deleting steps, undo and redo, and typing in Code. **Load choices** on another card
-waits too, which is [question 30](#raised-by-the-answers). Every **+** says "Apply or cancel the open condition first."
+waits too, as the owner has [confirmed](#raised-by-the-answers). Every **+** says "Apply or cancel the open condition first."
 
 **The lock never stops looking.** While a list or condition is open, the user can:
 
@@ -2332,6 +2332,8 @@ answer of each. Neither changes a contract.
 
     Recommended: no. The question disappears when every card shows its real types without being asked. See
     [Editing composite values](#editing-composite-values).
+
+    _Owner, 30 December 2026:_ approved: no, as on `main`.
 
 31. **When do the two follow-up epics run, next to the protocol epic?** The owner put both directly after this feature. The
     protocol epic starts then as well.
