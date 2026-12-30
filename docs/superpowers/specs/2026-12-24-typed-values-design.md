@@ -605,8 +605,8 @@ if Studio does not understand it.
 
 `omitted` removes an argument. Names are unique in one command, and each must exist in the component. An empty
 `changes` is allowed, for a change of `producer` alone. With the same or no producer it is `unchanged`. An
-`operationId` that is not the node's own component is `rejected`: `configure` never turns a step into another. `create` and `insert` still send
-`values`, one for each argument in order, because there is nothing to keep.
+`operationId` that is not the node's own component is `rejected`: `configure` never turns a step into another. `create` and
+`insert` still send `values`, one for each argument in order, because there is nothing to keep.
 
 **What survives an edit.** The text **inside** every argument that was not changed stays exactly
 as it was. The text between arguments may not. Enso's `buildCall` rebuilds the call, so spacing,
@@ -1230,8 +1230,8 @@ it says that the value can only be kept, replaced or removed.
 - A list of more than 200 items is not edited on a card. Rows for thousands of items would make it
   unusable.
 - `widget: "multi-select"` asks for a Combobox with several selections. It is a list like any other, so ticking an
-  option changes the draft, and **Apply** commits. Choosing three columns runs the workflow once and not three times. It supports an item type of
-  listed options without fields. It suits a set of columns, and is the proof that the registry can hold
+  option changes the draft, and **Apply** commits. Choosing three columns runs the workflow once and not three times. It
+  supports an item type of listed options without fields. It suits a set of columns, and is the proof that the registry can hold
   two widgets for one kind.
 
 ### Files
@@ -2133,8 +2133,9 @@ sends `setValue` with text for a number that is a step of its own.
 
 ## Decisions needed
 
-All 29 decisions, and the two questions that they raised, are answered. Each stands as it was put to the owner, with its recommendation and the notes of 25
-December, and with the answer below it. Where an answer adds something, the rest of this document follows the answer.
+All 29 decisions, and the two questions that they raised, are answered. Each stands as it was put to the owner, with its
+recommendation and the notes of 25 December, and with the answer below it. Where an answer adds something, the rest of this
+document follows the answer.
 **No question is open.** What is left is the approval of the document as a whole.
 
 > **Before you approve**

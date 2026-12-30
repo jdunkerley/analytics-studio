@@ -831,9 +831,9 @@ therefore has typed values from its first draft. The string encoding of an earli
 | Freezing v1                                 | [Two conditions](#freezing-v1): an engine that uses `opaque`, and an approved short design for `nested-connections`                                                                                                     |
 | The execution model design                  | [Three subjects](#the-execution-model-design) of its second part: real types on every card, save locations and folders, and lists that commit at once                                                                   |
 
-**The owner has accepted all 29 decisions of that spec**, and the two questions that followed, on 30 December 2026. It still awaits the approval of
-Council and of the owner as a whole. If that changes something, the change belongs in that spec, in the row above, and in the
-passages below that are marked _(typed values)_. No other part of this document depends on it.
+**The owner has accepted all 29 decisions of that spec**, and the two questions that followed, on 30 December 2026. It still
+awaits the approval of Council and of the owner as a whole. If that changes something, the change belongs in that spec, in
+the row above, and in the passages below that are marked _(typed values)_. No other part of this document depends on it.
 
 ### Hello
 
@@ -1685,8 +1685,8 @@ otherwise.
 10. **Identity.** The host sends an ID in `X-Studio-Host` when it connects to a separate engine, new each time it starts.
 11. **Reconnection.** The host keeps a session whose owner has dropped for 30 seconds, counted in ticks and with a
     [limit by the clock](#a-limit-by-the-clock). It keeps the reply to the last write until the next one, whether or not it
-    was sent, because it cannot know that a reply arrived. One channel owns a session, and a valid `resume` replaces it at any time.
-    See [When a connection drops](#when-a-connection-drops) and [One channel owns a session](#one-channel-owns-a-session).
+    was sent, because it cannot know that a reply arrived. One channel owns a session, and a valid `resume` replaces it at
+    any time. See [When a connection drops](#when-a-connection-drops) and [One channel owns a session](#one-channel-owns-a-session).
 12. **Pings.** The server's part pings every WebSocket, and the core sends `alive` to the page. See
     [Keeping a connection alive](#keeping-a-connection-alive).
 
@@ -1863,7 +1863,8 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
 7. **Reconnecting.** A dropped channel does not end the session by itself, and neither does one that the client
    abandons because it is silent or answers with a null `id`. The client keeps `connection: "open"`, tries for 15
    seconds, with a [limit by the clock](#a-limit-by-the-clock), and then says `lost`. If the project is closed before
-   that, the limit in rule 10 applies instead. A project that has not opened yet has no session to come back to, and [offers **Retry**](#when-a-connection-drops). Meanwhile
+   that, the limit in rule 10 applies instead. A project that has not opened yet has no session to come back to, and
+   [offers **Retry**](#when-a-connection-drops). Meanwhile
    `discover` gives a retryable `unavailable`, and `preview` and every new write are `rejected` with "Studio is
    reconnecting. Try again in a moment.", because nothing is sent. `gone`, a
    `session_closed`, any error whose session is `closed`, any error to the `hello` or `resume` of a reconnection, and a
@@ -3198,9 +3199,9 @@ on their own. What the client does is in slice 7.
 
 - [ ] **The spike comes first.** A page in a real browser is joined to a small WebSocket server that is thrown away
       afterwards, so it does not wait for slice 20. It tries a dropped socket, including what a reload and a closed tab send, a
-      throttled timer in a tab in the background, a page whose code is stalled, and a laptop that sleeps. The PR records for each what the page and the server saw: close
-      codes, ticks, the clock and messages that waited. Where that contradicts a rule here, this document is amended, with
-      the owner's approval, before the rest of the slice is built.
+      throttled timer in a tab in the background, a page whose code is stalled, and a laptop that sleeps. The PR records for
+      each what the page and the server saw: close codes, ticks, the clock and messages that waited. Where that contradicts a
+      rule here, this document is amended, with the owner's approval, before the rest of the slice is built.
 - [ ] A page that drops during a write and resumes gets the outcome of that write, for a write that has finished, that
       still runs and that never arrived. After 30 seconds the session is closed.
 - [ ] A channel closed with `abandoned` keeps the session, and one closed with `ended` ends it.
