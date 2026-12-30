@@ -399,13 +399,14 @@ v1 uses a part of JSON-RPC 2.0:
 - `params` is always an object. It may be left out where a method takes none.
 - An `id` is an integer from 1 to 2147483647 that rises through the whole session, across reconnections. It is never null, a
   fraction or reused. The host uses its own IDs towards an engine and answers the page with the page's.
-- **Every language carries that range exactly.** JSON-RPC allows any number. Python would accept 2^53 + 1, and JavaScript
+- **Every language carries that range exactly.** JSON-RPC allows any number, and strings too. Python would accept 2^53 + 1, and JavaScript
   would read it as 2^53, which is another request. The limit is the largest signed 32-bit integer, so that the usual integer
   type of C# is enough too. No session gets near two thousand million requests.
 - **An `id` that cannot be used is not repeated in the answer.** That is one which is null, a string, a fraction or out of
   range, and one that is not higher than the last on that connection. The host does nothing with such a request. It answers
-  `bad_request` with -32600 and a **null** `id`, as JSON-RPC does for an invalid request. An error that carried a repeated `id`
-  could be taken for the reply to the first request with it. That first request still gets its own reply.
+  `bad_request` with -32600 and a **null** `id`. **This is v1's own convention.** JSON-RPC asks for a null `id` only when the
+  request's own cannot be determined. Here the host can often read it, and leaves it out on purpose: an error that carried a
+  repeated `id` could be taken for the reply to the first request with it. That first request still gets its own reply.
 - **Replies can arrive in any order.** Only the `id` says which request a reply belongs to.
 - **Requests go one way**, from the page to the host and from the host to the engine. An engine sends replies and
   notifications. A page and a host send no notification to an engine, so an engine may ignore any that arrives.
@@ -1045,8 +1046,8 @@ read counts as one failed read. An unknown code is handled the same way and show
 or malformed `data` is treated as `engine_failed`. A write is never sent again, whatever
 `retryable` says.
 
-If a message cannot be read at all, JSON-RPC answers with a null `id`, so the reply belongs to no request. A client that
-receives one abandons the connection, resumes on another and asks for the `outcome` of its write. The host
+If a message cannot be read at all, JSON-RPC answers with a null `id`, so the reply belongs to no request. v1 does the same
+for an `id` that [cannot be used](#messages-in-json-rpc). A client that receives one abandons the connection, resumes on another and asks for the `outcome` of its write. The host
 does not resume with an engine, so there it ends the session.
 
 An error to a write also decides its result. `open` proves that the document has not changed, so the result is
