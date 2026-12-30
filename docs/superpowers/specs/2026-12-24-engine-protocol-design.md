@@ -1079,7 +1079,7 @@ for its own.
 | `not_found`           | -32601 for a method, 1 otherwise                                     | either | `none`, no retry                                                 | `open`, no retry                                                                     | Unknown method, engine or project.                                                                                                                                                                                                                                               |
 | `not_allowed`         | 2                                                                    | host   | `none`, no retry                                                 | does not occur                                                                       | The engine can run user code and this host does not permit it. Names the setting.                                                                                                                                                                                                |
 | `unsupported_version` | 3                                                                    | host   | `none`, no retry                                                 | `closed`, no retry                                                                   | Says which side to update.                                                                                                                                                                                                                                                       |
-| `busy`                | 4                                                                    | either | `none`, retry                                                    | does not occur                                                                       | Every session slot is taken, one is still closing, another session [has this project open](#engine-rules), or saved source cannot be read during a run. Offers **Retry**.                                                                                                        |
+| `busy`                | 4                                                                    | either | `none`, retry                                                    | does not occur                                                                       | Every session slot is taken, one is still closing, another session [has this project open](#engine-rules), or saved source cannot be read during a run. Offers **Retry**. After **Reopen**, Studio [tries again by itself](#waiting-for-an-earlier-session).                     |
 | `session_closed`      | 5                                                                    | either | `none`, no retry                                                 | `closed`, no retry                                                                   | This connection has no open session, or the session has ended. After a `resume` the message says why.                                                                                                                                                                            |
 | `not_received`        | 6                                                                    | host   | does not occur                                                   | `open`, no retry                                                                     | Only for `outcome`. The host never took that write and [never will](#one-channel-owns-a-session), so nothing was saved.                                                                                                                                                          |
 | `too_large`           | 7                                                                    | host   | `none`, no retry                                                 | `open`, no retry                                                                     | The edit is rejected and the text is kept.                                                                                                                                                                                                                                       |
@@ -1095,7 +1095,8 @@ In reply to a `resume`, `session_closed` has the session `none`, because the new
 The last two of v0's reasons for a refused request, a wrong address and a wrong origin, are not errors here. They are
 refused [before there is a connection](#security-and-trust).
 
-The client acts on `session` and `retryable`, never on the code. `closed` always makes the
+The client acts on `session` and `retryable`, never on the code. Studio makes one exception, for
+[`busy` after **Reopen**](#waiting-for-an-earlier-session). `closed` always makes the
 connection `lost`. So does any error to a write unless it says `open`. A `none` in reply to a
 read counts as one failed read. An unknown code is handled the same way and shows its message. A missing
 or malformed `data` is treated as `engine_failed`. A write is never sent again, whatever
@@ -1610,7 +1611,7 @@ Checked by the conformance suite, with the limits stated under
     first was. **The same project** means the same key and the same project ID. In Studio that is a project opened again from
     the same page, because a reloaded page and another tab have [other keys](#open). **One session at a time** works on the
     same project. While a session has it open, or its cleanup has not finished, another `open` of it gets `busy`, also when a
-    slot is free. See [question 51](#raised-by-the-reviews).
+    slot is free.
 12. **Refusals.** The engine itself refuses what it does not support or recognise, however the
     request reached it. The suite sends each command whose capability is absent, `source` when
     `code` is not `draft`, unknown node, port and component IDs, a value that cannot be read, and
@@ -1807,10 +1808,11 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
       that is itself left while it waits never sends its `open`.
     - On a healthy connection, the next project waits for the engine's cleanup, for up to about 10 seconds. Resuming in order
       to close can make it wait for up to 15. Without it the host would hold an engine's only slot for its 30 seconds after
-      every such switch, although most connections should be back within one. Whether projects that need no wait can be
-      spared it is [question 51](#raised-by-the-reviews).
+      every such switch, although most connections should be back within one. This is one rule for every engine, also where
+      another project would find a free slot.
     - A project that is already `lost` has given up its session. The client closes any channel that it still has with
-      `ended`, sends nothing, and no `open` waits. That `open` can get `busy` as after the third ending.
+      `ended`, sends nothing, and no `open` waits. That `open` can get `busy` as after the third ending. If it came from
+      **Reopen**, Studio [tries again by itself](#waiting-for-an-earlier-session).
     - When the page itself goes, it sends nothing and waits for nothing. The browser normally closes the connection with a
       code that says so.
 
@@ -1826,7 +1828,8 @@ sight only until then. Its banner asks the user to switch projects in **File** a
 discard the text and does so. From [slice 14](#14-switch-studio-to-v1) on, for every backend:
 
 - **Reopen** is in the banner of a lost project, and opens the same project in the same place. It asks nothing, because it
-  throws nothing away.
+  throws nothing away. If the old session is still in the way, Studio
+  [says so and tries again by itself](#waiting-for-an-earlier-session).
 - **The unsaved text is shown with the reopened project**, with **Copy** and **Dismiss**. It holds the whole draft of
   Code. For each card that waits, and each name, expression, value, list or condition that was changed and not submitted,
   it holds the step, the component, the argument and the value as text.
@@ -1838,6 +1841,21 @@ discard the text and does so. From [slice 14](#14-switch-studio-to-v1) on, for e
   project is lost with other unsaved text, that is added and replaces nothing.
 - It extends the section **Last saved Code**, which already offers text to copy when a project cannot open. It lives in
   the memory of the page, and leaving the page asks first, as today.
+
+### Waiting for an earlier session
+
+After a lost connection the host can keep the old session for about 30 seconds, and then the engine cleans up. Until that is
+done, the project that **Reopen** asks for gets [`busy`](#errors), even on an engine with free slots. From
+[slice 14](#14-switch-studio-to-v1) on, the user does not have to press anything again:
+
+- Studio shows the message that came with the `busy`. It adds that an earlier session of this project usually ends within
+  about 30 seconds, and that Studio tries again by itself. The page cannot tell whether its own old session is in the way
+  or a project in another tab, so it does not promise a time.
+- It sends the `open` again every two seconds, until the project opens, an attempt gets another error, or the user leaves the
+  project. A user who has agreed to run saved code is not asked again by a later attempt.
+- **Only `busy` is repeated.** It says that nothing has started. Other errors that can be retried, such as `engine_timeout`, can
+  come after saved code has run. They offer **Retry**, as at any opening.
+- Any other `open` that gets `busy` offers **Retry**, as before.
 
 ### Changes to the session contract
 
@@ -2328,7 +2346,7 @@ Less of Enso can be tested in CI than its size suggests. `projectGraph`, `editSo
 | Engine not running                                                          | "Could not reach _label_" with **Retry**. Other projects are unaffected.                                                                                                                                                                                                                                                                                                              |
 | Studio opened at the wrong address                                          | Studio says which address to open, before it connects.                                                                                                                                                                                                                                                                                                                                |
 | No common version, or a different draft                                     | The project does not open. The message says which side is older. There is no **Retry**.                                                                                                                                                                                                                                                                                               |
-| All sessions in use, or this project in another                             | Message and **Retry**, as now.                                                                                                                                                                                                                                                                                                                                                        |
+| All sessions in use, or this project in another                             | Message and **Retry**, as now. After **Reopen**, Studio [tries again by itself](#waiting-for-an-earlier-session).                                                                                                                                                                                                                                                                     |
 | Saved code would run                                                        | The user is asked. If they decline, nothing starts, and the last saved source is shown if the engine can supply it.                                                                                                                                                                                                                                                                   |
 | Edit refused by planning                                                    | `rejected` from preview or commit. Nothing ran.                                                                                                                                                                                                                                                                                                                                       |
 | Evaluation fails                                                            | `rejected` with the document restored, or `committed` with a diagnostic. The engine chooses.                                                                                                                                                                                                                                                                                          |
@@ -2340,7 +2358,7 @@ Less of Enso can be tested in CI than its size suggests. `projectGraph`, `editSo
 | The machine sleeps, or a tab gets hardly any ticks, for longer than an hour | A connection that had not dropped is still used, or replaced by a new one that resumes the session. If it had dropped before, the [limit by the clock](#a-limit-by-the-clock) ends the wait with the next tick: the connection is `lost`, a waiting edit is `unknown`, and the host ends the session, so that no slot is held overnight. A project that waits for a close goes ahead. |
 | A project is left while Studio reconnects                                   | Studio resumes in order to close it, for up to 15 seconds after it was left, and the next project on that engine waits. If the close is not confirmed, an engine with one slot can answer `busy`, with **Retry**, until that session has given up the slot.                                                                                                                           |
 | A project is left and the engine cleans up slowly                           | The next project on that engine waits, for up to 10 seconds. After that its `open` goes ahead, and an engine with one slot answers `busy`, with **Retry**, until the cleanup has finished.                                                                                                                                                                                            |
-| It cannot reconnect, or the session has ended                               | The connection is `lost`. A waiting edit is `unknown`. The card keeps its value, with "Your change may have been saved." Reopening shows what was saved, and can get `busy`, with **Retry**, until the old session has finished. A waiting upload is `rejected`.                                                                                                                      |
+| It cannot reconnect, or the session has ended                               | The connection is `lost`. A waiting edit is `unknown`. The card keeps its value, with "Your change may have been saved." Reopening shows what was saved. While the old session has not finished, Studio says why it waits and for roughly how long, and [tries again by itself](#waiting-for-an-earlier-session). A waiting upload is `rejected`.                                     |
 | Engine stops, or its connection drops                                       | The host says `gone` at once. The connection is `lost`. A waiting edit is `unknown`, and a waiting upload is `rejected`. Results become stale and drafts stay readable.                                                                                                                                                                                                               |
 | Engine or host hangs                                                        | Found by pings within about 15 seconds, and then as above.                                                                                                                                                                                                                                                                                                                            |
 | Another Studio takes the engine                                             | The connection is `lost`, with the message "Another Studio has started using this engine."                                                                                                                                                                                                                                                                                            |
@@ -2701,7 +2719,7 @@ contract already allows, and the third conformance layer.
 - [ ] On an engine with several slots, after an ending of a close that confirms nothing, which are the second and the third:
       another project opens in a free slot at once. The [same project](#engine-rules), opened again from the same page, gets
       `busy`, with **Retry**, until the old session has finished, and then shows what that session saved. The two are never
-      open side by side. The same holds for **Reopen** after a lost connection.
+      open side by side. The same holds for an `open` after a lost connection, which is what **Reopen** sends from slice 14 on.
 - [ ] The session has no timer that asks for the state.
 
 ### 8. Separate process, registration, proxy and conformance command
@@ -2844,6 +2862,10 @@ Needs 13. Every File entry has opened a session since session slice 10, so the s
       itself.
 - [ ] That text is still there after a **Reopen** that failed, after a second one that succeeded, after a second loss, which
       adds its own, and after a visit to another project. **Dismiss** removes it, and nothing else does while the page lives.
+- [ ] **Reopen** while the host still keeps the old session says why it waits and for roughly how long, and opens the project
+      once the old session has ended, with nothing pressed in between. This is tested on an engine with one slot and on one
+      with a free slot. An attempt that gets another error, such as `engine_timeout`, is not repeated and offers **Retry**.
+      Leaving the project ends the attempts. A question about saved code is asked once.
 - [ ] While a project waits for the [close](#client-behaviour) of the one before it, Studio shows that it is opening, as for
       any project. The user can choose another one meanwhile, and one on another engine opens without waiting.
 - [ ] Project B waits for project A to close, and the user selects C. When A's close ends, B's `open` is not sent, and C stays
@@ -3059,8 +3081,8 @@ On merged `main`, through the normal Studio entry point:
 
 **Reused in the UI:** the shell, File and Edit menus, the shared host, `Workflow`, `WorkflowCanvas`, cards, ports, wires,
 `ComponentBrowser`, `CardArguments`, `SourceEditor`, the Inspector and `DataTable`. This feature adds no controls to the
-canvas. What it adds to the shared UI is **Reopen** and the section with
-[unsaved text](#unsaved-text-when-a-session-is-lost), once for every backend. A test
+canvas. What it adds to the shared UI is **Reopen**, which [tries again by itself](#waiting-for-an-earlier-session), and the
+section with [unsaved text](#unsaved-text-when-a-session-is-lost), once for every backend. A test
 (`src/features/session-shape.test.ts`) fails if shared features name a backend, import an adapter or ask what kind of
 session they have. This feature needs no exception to it.
 
@@ -3177,8 +3199,8 @@ below it. Where an answer differs from the recommendation or adds to it, the res
 >   after you leave, however long Studio had been reconnecting before, because it first tries to reach the old session, in
 >   order to close it. Meanwhile it shows that the next project is opening. If the engine has not finished by then, the next
 >   project can get "busy", with **Retry**. The wait holds on every engine, including one with free slots, where another
->   project need not wait. Projects on other engines are not held up. Pressing **Reopen** after a lost connection can also get
->   "busy" for a while, even on an engine with free slots.
+>   project need not wait. Projects on other engines are not held up. **Reopen** after a lost connection can also have to wait,
+>   even on an engine with free slots. Studio then says why and for roughly how long, and tries again by itself.
 
 ### For active thought
 
@@ -3679,6 +3701,11 @@ first build" in question 50 adds a message from the page.
     Recommended: the first of the three, with the rule for the same project. Enso allows one session, so it would gain nothing
     from the other two. None of these choices changes a message of v1, so the wait can be narrowed once an engine with several
     slots is in use. See [Client behaviour](#client-behaviour).
+
+    _Owner, 30 December 2026:_ **both parts approved**: every project on the same engine waits, and an engine allows one
+    session at a time for each project. **With an addition**: after a lost connection, **Reopen** says why it is waiting and for
+    roughly how long, and tries again by itself, so that the user does not have to go on pressing a button. See
+    [Waiting for an earlier session](#waiting-for-an-earlier-session) and [slice 14](#14-switch-studio-to-v1).
 
 52. **Does a page keep its project key across a reload?** An engine finds saved work by this key. On `main` the page keeps it
     only in memory, so after a reload an Enso project opens as it first was. The edits made before the reload cannot be
