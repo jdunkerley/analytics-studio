@@ -536,10 +536,17 @@ slice, it is provisional there too.
   [session contract](2026-12-23-studio-session-design.md#contract-rules)).
 - A dropped connection between the host and the engine ends the session (30).
 - Unsaved text stays on screen when a session is lost, and through every reopen, until the user dismisses it (29, 30, 46).
-- A laptop that sleeps and a tab in the background do not by themselves lose a session, within a limit by the clock that
-  starts at an hour. A page that is away does not hold a slot without limit (29, 47).
-- Leaving a project lets the next one on the same engine open, after a wait that is bounded. If the engine has not finished
-  by then, the next one can say `busy` (51).
+- A laptop that sleeps and a tab in the background do not by themselves lose a session (29, 47). If the connection has
+  survived, the session still works afterwards, unless a limit that applies to it has passed: the one for an unused session,
+  or the one for an `open` or a write. If the connection really dropped, the times for reconnecting apply. A sleep does not
+  use them up until the [limit by the clock](#a-limit-by-the-clock) has passed. A tab in the background can miss them,
+  because its timer is slow.
+- For a page that is away, **what is bounded is how long the host keeps the session before it starts to end it**: 30 seconds
+  in ticks, and no longer than the limit by the clock, which starts at an hour. Either takes effect with a tick, and a machine
+  that sleeps has none. **When the slot is free again is not bounded.** That waits for the next tick, and then for the
+  engine's cleanup, which has no deadline (29, 47).
+- Leaving a project lets the next one on the same engine open, after a wait that is bounded in the same way, in ticks and by
+  the clock. If the engine has not finished by then, the next one can say `busy` (51).
 - An engine has one session at a time for each project (51).
 - After a lost connection, **Reopen** says why it waits and for roughly how long, and tries again by itself (51).
 - A reload keeps this tab's edits for as long as the engine keeps them, and the user is asked before saved code runs again. A
@@ -606,7 +613,7 @@ hangs, and a connection that is gone without a word.
   timer, here and for the times [below](#when-a-connection-drops) and the time that a [close](#client-behaviour) may take.
   The host counts its limits on an unused session and on a write in the [same way](#host-rules).
   The clock jumps during sleep, and the ticks do not. "30 seconds" therefore means 30 ticks of one second, which can take
-  longer by the clock, but not without end: there is a [limit by the clock](#a-limit-by-the-clock).
+  longer by the clock. How much longer has a [limit](#a-limit-by-the-clock), which takes effect with the next tick.
 - **A tab in the background** has slower timers, in some browsers one tick a minute. That cannot make a live connection look
   dead, because messages keep arriving between two ticks. It can delay every attempt to reconnect after the first, so that
   the session has ended by the time one succeeds. The page then says so, and
@@ -1944,7 +1951,9 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
 
 **What this repairs.** Today a conflict that only Enso's server can see ends the session, because the page cannot
 fetch the newer version (#108). With v1 the reply carries it. The client publishes it, answers `conflict` and stays
-open. A write whose reply was lost also no longer needs a reopen, unless the host or the engine has gone.
+open. A write whose reply was lost also no longer needs a reopen, as long as the session itself is not lost. It is lost if
+the host or the engine has gone, and also if the time for reconnecting runs out, in ticks or [by the
+clock](#a-limit-by-the-clock).
 
 ### Unsaved text when a session is lost
 
@@ -2581,12 +2590,12 @@ since merged:
 
 Still open, and related:
 
-| Issue                                                           | Relation                                                                                                                                                                                   |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| #81                                                             | What the Enso backend needs. This spec is its group 6, apart from packaging, and the tested refusals of group 7. The commands of its group 1 need no change to v1, which already has them. |
-| #108                                                            | v1 brings the newer state with a conflict, and the outcome of an edit whose reply was lost. A reopen is needed only if the host or the engine has gone.                                    |
-| #77                                                             | Newer engine builds do not open. Runs on real Enso need an older one until then.                                                                                                           |
-| [#99](https://github.com/jdunkerley/analytics-studio/issues/99) | A focus fault in the shared argument fields. Fixed on 25 December in #115. Typed values slice 2 waited for it.                                                                             |
+| Issue                                                           | Relation                                                                                                                                                                                                                                                                                          |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #81                                                             | What the Enso backend needs. This spec is its group 6, apart from packaging, and the tested refusals of group 7. The commands of its group 1 need no change to v1, which already has them.                                                                                                        |
+| #108                                                            | v1 brings the newer state with a conflict, and the outcome of an edit whose reply was lost. A reopen is still needed if the session itself is lost: because the host or the engine has gone, or because the time for reconnecting has run out, in ticks or [by the clock](#a-limit-by-the-clock). |
+| #77                                                             | Newer engine builds do not open. Runs on real Enso need an older one until then.                                                                                                                                                                                                                  |
+| [#99](https://github.com/jdunkerley/analytics-studio/issues/99) | A focus fault in the shared argument fields. Fixed on 25 December in #115. Typed values slice 2 waited for it.                                                                                                                                                                                    |
 
 ### What the merged session work changes here
 
@@ -2944,10 +2953,16 @@ Needs 7 and 20. This slice reads `STUDIO_ENGINES`. The File menu does not use it
 - [ ] The suite's test that a slow run does not lose the session passes for the reference engine as its own process, and
       fails for one that blocks its connection while it runs.
 - [ ] In a real browser, over the endpoint of slice 20: a tab that was in the background for ten minutes, and a laptop that
-      slept for longer than 30 seconds, idle and during an edit. Each ends with a session that works or with a reason. The
-      laptop is tested by hand, and the PR records both. It is also left asleep for longer than the
-      [limit by the clock](#a-limit-by-the-clock), set to a few minutes for this, with a connection that was cut just before.
-      The page then says that the connection is lost, and the slot is free once the engine has cleaned up.
+      slept for longer than 30 seconds, idle and during an edit. The laptop is tested by hand, and the PR records both. For
+      each run, page and host record whether the connection dropped and which [limits](#a-limit-by-the-clock) had passed, so
+      that the test can tell the cases apart. **If the connection survived and no limit that applies had passed, the session
+      must still work**: an edit that was running ends with its real outcome, and a new edit is committed. A lost session then
+      fails the test, whatever reason is shown. A reason is enough only if the connection really dropped or a limit that
+      applies had passed. A connection that still lived, and that the page or the host gave up on because of the sleep or the
+      slow timer, counts as one that survived.
+- [ ] In a real browser, the laptop is left asleep for longer than the limit by the clock, set to a few minutes for this, with a
+      connection that was cut just before. The page then says that the connection is lost, and the slot is free once the
+      engine has cleaned up.
 - [ ] In a real browser, a page is reloaded after its connection was cut without a Close frame. On an engine with one slot it
       sees `busy` with **Retry**, and the project opens once the 30 seconds are over and the cleanup has finished. On an
       engine with a free slot it opens at once, because the page has a new project key. In Studio
