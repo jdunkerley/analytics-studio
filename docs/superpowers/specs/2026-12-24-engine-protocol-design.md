@@ -3632,13 +3632,15 @@ first build" in question 50 adds a message from the page.
     - **No, as today.** Nothing to build, and a reload stays the way to start afresh, as
       [Enso's guide](../../enso-local.md) says. The cost is that an accidental reload, or a browser that crashes, loses the
       edits to a project on a remote engine.
-    - **Yes, for each tab**, in the browser's storage for that tab. This protects the edits for as long as the engine keeps
-      them. The project after a reload is then the [same project](#engine-rules), so if the old session has not ended, it says
-      `busy` for up to 30 seconds and the cleanup, even on an engine with free slots. The user is asked before saved code runs
-      again, and needs another way to start afresh. A duplicated tab can begin with a copy of the storage, and so of the key.
-      Only one of the two could then have the project open, unless a rule is added for that.
-    - **Yes, for the whole browser.** This also protects the edits when a tab is closed. The costs are those of the second, and
-      every tab has the same key, so two tabs can no longer have the same project open.
+    - **Yes, for each tab**, in the browser's session storage, which belongs to one tab and outlasts a reload. This protects
+      the edits for as long as the engine keeps them. The project after a reload is then the
+      [same project](#engine-rules), so if the old session has not ended, it says `busy` for up to 30 seconds and the cleanup,
+      even on an engine with free slots. The user is asked before saved code runs again, and needs another way to start
+      afresh. A duplicated tab can begin with a copy of the storage, and so of the key. Only one of the two could then have
+      the project open, unless a rule is added for that.
+    - **Yes, for all Studio tabs on the same origin**, which means the same address and port. The key is then in the browser's
+      local storage, which these tabs share. This also protects the edits when a tab is closed. The costs are those of the
+      second, and every such tab has the same key, so two of them can no longer have the same project open.
 
     Recommended: no, for this feature. It is what users have now. The page chooses the key, so keeping it later changes no
     message of v1. How a user gets back to earlier work belongs with listing, opening and saving projects, which is a
