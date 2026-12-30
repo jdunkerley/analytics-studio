@@ -1218,14 +1218,15 @@ before slice 1. That is why it comes first: these messages are the ones that are
 v0 keeps sessions in `transport.mjs`: one owner, close overtaking open, cancelled tokens,
 idle expiry, and retry of failed cleanup. v1 has to put that somewhere.
 
-| Option                     | For                                                                                                                                                               | Against                                                                                                         |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| **The host owns sessions** | The code already exists and is well tested. Every engine gets it. An engine that does one thing at a time can still answer state checks. Written and proven once. | The host remembers sessions and reads replies. An engine used without Studio's host needs a replacement for it. |
-| Each engine owns sessions  | The host is a plain proxy. Engines stand alone.                                                                                                                   | Every author rewrites the most subtle part of v0, and an outside test cannot prove much of it.                  |
+| Option                     | For                                                                                                                                                                              | Against                                                                                                         |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| **The host owns sessions** | The code already exists and is well tested. Every engine gets it. A page's dropped connection is dealt with in one place, and the engine never notices. Written and proven once. | The host remembers sessions and reads replies. An engine used without Studio's host needs a replacement for it. |
+| Each engine owns sessions  | The host is a plain proxy. Engines stand alone.                                                                                                                                  | Every author rewrites the most subtle part of v0, and an outside test cannot prove much of it.                  |
 
-Recommended: the host. Messages are the same on both sides of it. An engine sees a
-well-behaved caller: valid requests, one `open` for each session, one write at a time in it,
-and a `close` at the end, repeated only if it fails.
+The owner chose the host. For each session it holds one connection to the page and one to the engine. Messages are the
+same on both sides of it, apart from `resume`, `outcome` and `alive`, which exist only towards the page. An engine sees a
+well-behaved caller: valid requests, one `open` on a connection, one write at a time in it,
+and a `close` at the end, or the end of the connection.
 
 v0 allows one owner because Enso runs one project at a time. That becomes
 `limits.sessions`, so an engine that can serve several sessions may.
@@ -1237,22 +1238,25 @@ v0 allows one owner because Enso runs one project at a time. That becomes
 An engine's author needs only the rows marked engine. The suite reaches an engine in one of
 two ways: **directly**, with its token, or **through the host**, as the page does.
 
-| Rule                                                           | Enforced by       | Tested                                           |
-| -------------------------------------------------------------- | ----------------- | ------------------------------------------------ |
-| Address, origin, method and media type from the page           | host              | in this repository                               |
-| Request shape, unknown fields, inactive features and size      | host              | in this repository                               |
-| Slots, one `open` a session, close overtaking open, idle limit | host              | in this repository                               |
-| One write at a time, and `state` during a write                | host              | in this repository                               |
-| Agreement on version and features                              | host and client   | in this repository                               |
-| Reply shape                                                    | engine            | directly, and the host checks every reply in use |
-| Refusing what it cannot do or does not know (engine rule 12)   | engine            | through the host                                 |
-| Token required                                                 | engine            | directly. Separate engines only                  |
-| Ending an old host's sessions                                  | engine            | directly. Separate engines only                  |
-| Refusing a session it does not hold, and a repeated `close`    | engine            | directly                                         |
-| Ignoring unknown fields in `hello` and names in `accepts`      | engine            | directly                                         |
-| Saved work kept apart by project key                           | engine            | through the host                                 |
-| Engine rules 1 to 8, and 10 (9 cannot be tested from outside)  | engine            | through the host                                 |
-| Session contract                                               | client and engine | through the host and `remoteSession`             |
+| Rule                                                                          | Enforced by       | Tested                                             |
+| ----------------------------------------------------------------------------- | ----------------- | -------------------------------------------------- |
+| Address and origin of a page's connection                                     | host              | in this repository                                 |
+| Request shape, unknown fields, inactive features, batches and size            | host              | in this repository                                 |
+| Slots, one `open` a session, `close` during `open`, idle limit                | host              | in this repository                                 |
+| One write at a time                                                           | host              | in this repository                                 |
+| Reconnection, `resume`, `outcome`, `alive`, and only the newest state waiting | host and client   | in this repository                                 |
+| Agreement on version and features                                             | host and client   | in this repository                                 |
+| Shape of replies and notifications                                            | engine            | directly, and the host checks every message in use |
+| Refusing what it cannot do or does not know (engine rule 12)                  | engine            | through the host                                   |
+| Token required (14)                                                           | engine            | directly. Separate engines only                    |
+| Ending an old host's sessions (15)                                            | engine            | directly. Separate engines only                    |
+| Ending a session whose connection drops (16)                                  | engine            | directly                                           |
+| Answering pings during a run (17)                                             | engine            | directly. Separate engines only                    |
+| Refusing a request without a session, and a repeated `close` (13)             | engine            | directly                                           |
+| Ignoring unknown fields in `hello` and names in `accepts`                     | engine            | directly                                           |
+| Saved work kept apart by project key                                          | engine            | through the host                                   |
+| Engine rules 1 to 8, and 10 (9 cannot be tested from outside)                 | engine            | through the host                                   |
+| Session contract                                                              | client and engine | through the host and `remoteSession`               |
 
 An engine still checks **meaning**: an unknown node, port or component, a value it cannot read,
 a missing capability. Those are ordinary `rejected` or `unavailable` results and not protocol
@@ -1264,45 +1268,58 @@ request has a valid shape. What stops arbitrary code from running is that the en
 That is why rule 12 is tested, and why it is tested by sending the forbidden requests.
 
 The conformance command starts its own host. A separate engine is put behind its proxy, and
-Enso is mounted in it. A mounted engine has no address or token, so "directly" means calling its
-handler without the host. The two rows marked for separate engines do not apply to it. The others
+Enso is mounted in it. A mounted engine has no address or token, so "directly" means a channel to it
+without the host. The three rows marked for separate engines do not apply to it. The others
 do.
 
 ### Host rules
 
-Tested once, in this repository.
+Tested once, in this repository. They are in the host's core, and so hold in the page as well, unless a rule says
+otherwise.
 
-1. **Slots.** At most `limits.sessions` tokens hold a session on an engine. Another gets
+1. **Slots.** At most `limits.sessions` sessions are open on an engine. Another gets
    `busy` until a slot is free **and** its cleanup has finished. `hello` and
-   `saved-source` need no slot.
-2. **Close wins.** A `close` before or during its own `open` cancels it. That token never
-   opens again.
-3. **One write at a time.** A second write during a write gets `conflict`, with the last
-   state the host saw. It is not forwarded.
-4. **State during a write** is answered by the host from that last state. A busy engine
-   is not asked.
+   `saved-source` need no slot. A session whose page has dropped keeps its slot until it is resumed or given up.
+2. **Close wins.** A `close` during its own `open` cancels it, and so does the end of the connection. That token never
+   opens or resumes again.
+3. **One write at a time.** A second write during a write gets `conflict`, with the newest
+   state the host has. It is not forwarded. This lasts until the first write is **answered**, and says nothing about a run
+   that goes on after that. So with an agreed asynchronous commit, whose answer comes before its run ends, the next write
+   and a `cancel` are forwarded and the engine decides what becomes of the run. `cancel` is never a write. The
+   [execution model design](#the-execution-model-design) confirms or changes this.
+4. **Progress is relayed.** Notifications pass to the page at once, also during a write, and the host never answers in
+   their place. A `state` during an `open` or a write is answered from the newest state that the engine has sent,
+   pushed ones included, because an engine that does one thing at a time may not answer. At any other time it is forwarded.
 5. **Other reads during an `open` or a write** do not reach an engine that allows only one session,
    because it may be unable to answer until the run ends. The host checks slots first, so another
    page gets `busy` at once and not a timeout. `hello` is answered from the last copy. `discover`
    gives a retryable `unavailable`, and `preview` gives `conflict`. `saved-source` for the project
-   that is running gives the text in the last state, and for any other gives `busy`.
+   that is running gives the text in the newest state, and for any other gives `busy`.
 6. **Validation.** Requests are checked against the schema, the session's active features and the
-   size limit before forwarding, and replies before returning. An invalid reply becomes
+   size limit before forwarding, and replies and notifications before they are passed on. Values are then checked with
+   `parseValue` and `parseComponent` _(typed values)_. An invalid reply becomes
    `engine_failed`, which ends the session. There are two exceptions, as the
    [compatibility rules](#compatibility-rules) say: an invalid reply to `discover` becomes `unavailable`, and one to
-   `preview` becomes `rejected`. Neither puts the project in doubt, so the session stays open.
-7. **Idle.** A session unused for 15 minutes is closed. State checks do not count as use. The
-   time does not run during an `open` or a write.
+   `preview` becomes `rejected`. Neither puts the project in doubt, so the session stays open. An invalid pushed state
+   ends the session with `gone`.
+7. **Idle.** A session unused for 15 minutes is closed, with `gone` and the reason `idle`. Only the page's requests count
+   as use. `state`, `resume`, pushes and pings do not. The
+   time does not run during an `open` or a write. A host in the page has no idle limit, because it saves no engine for
+   anyone else.
 8. **Write limit.** An `open` or a write may take 15 minutes, or the time set for that engine in
    its registration. After that the host answers `engine_timeout` and sends `close`. v0's idle
    timer has the same effect today, because it runs during a write. Without a limit, a stuck
    engine would leave the card pending for ever, and Studio does not let the user switch
-   projects while a card is pending.
-9. **Cleanup.** If an engine's `close` fails, the host retries it before giving the slot
+   projects while a card is pending. Pings do not replace it.
+9. **Cleanup.** If a mounted engine's `close` fails, the host retries it before giving the slot
    away, as `transport.mjs` does now. `session_closed` in reply counts as confirmed, because the
-   session is gone. An engine that never confirms keeps its slot, and `busy` then says to restart
-   it.
-10. **Identity.** The host sends an ID in `X-Studio-Host`, new each time it starts.
+   session is gone. If a separate engine does not confirm within 10 seconds, the host closes the connection, which ends
+   the session as well. The engine then answers the next `open` with `busy` until it has finished.
+10. **Identity.** The host sends an ID in `X-Studio-Host` when it connects to a separate engine, new each time it starts.
+11. **Reconnection.** The host keeps a dropped session for 30 seconds, and the reply to its last write until the next one.
+    See [When a connection drops](#when-a-connection-drops).
+12. **Pings.** The server's part pings every WebSocket, and the core sends `alive` to the page. See
+    [Keeping a connection alive](#keeping-a-connection-alive).
 
 ### Engine rules
 
@@ -1317,12 +1334,13 @@ Checked by the conformance suite, with the limits stated under
    `redo` return `unchanged`. Every `commit`, `source`, `undo` or `redo` that is `committed`
    raises the revision by exactly one.
 4. **State version** rises on every readable change, including metadata at the same
-   revision.
+   revision. The engine sends a `state` notification for each change that no reply carries. Until an asynchronous commit
+   is agreed, no such state shows an edit that is not answered yet.
 5. **Preview agrees with commit.** What preview refuses, commit refuses, for the same reason, so a
    caller may commit without a preview. Preview refuses everything that can be known without evaluating.
 6. **Reading never runs user code.** This covers `hello`, `state`, `discover`, `preview`
-   and `saved-source`. A later feature that must, such as the live argument choices that v0 has as `controls`,
-   adds its own operation and needs consent.
+   and `saved-source`. A later feature that must, such as `resolve`, which replaces the live argument choices of v0,
+   adds its own method and needs consent.
 7. **Commands and discovery** behave as in [Meaning](#meaning).
 8. **Close** may arrive during a write. It ends the session once the write can stop, and
    is safe to repeat.
@@ -1338,20 +1356,25 @@ Checked by the conformance suite, with the limits stated under
     `code` is not `draft`, unknown node, port and component IDs, a value that cannot be read, and
     one command more than `limits.commands`. Each must be `rejected` with the state unchanged.
     Discovery with an unknown ID must be `unavailable`.
-13. **Sessions it does not hold.** Any request except `hello`, `open`, `saved-source` and `close` for
-    a session that is not open gets `session_closed`. It never opens one. `close` for such a session
+13. **Without a session.** Any request except `hello`, `open`, `saved-source` and `close` on a connection
+    that has no open session gets `session_closed`. It never opens one. `close` on such a connection
     succeeds or gives `session_closed`.
 
-A separate engine has two more duties:
+A separate engine has more duties. The third applies to a mounted engine too, with a channel in place of the socket:
 
-14. **Token.** Every request without the right token gets HTTP 401, including `hello`. The token is
-    checked before the body is read, so a malformed body without a token gets 401 as well.
+14. **Token.** A handshake without the right token is refused with HTTP 401, before there is a WebSocket. No message is
+    ever read from a caller without it.
 15. **Meant for one host.** When an `open` needs a slot and none is free, the engine ends sessions
-    that belong to a different `X-Studio-Host` ID and uses theirs. An ID alone never ends a session
-    in any other case. This recovers slots after a host restarts or crashes. An engine with several
-    slots may hold a crashed host's sessions until then, and may also end any session that has had
-    no request for an hour. If two running Studios share one engine, the second can take the first
+    that belong to a different `X-Studio-Host` ID and uses theirs. It first sends each of them `gone` with the reason
+    `taken` and a clear message, such as "Another Studio has started using this engine." An ID alone never ends a session
+    in any other case. If two running Studios share one engine, the second can take the first
     one's session when slots run out, so each needs its own engine.
+16. **A lost connection ends its session**, as `close` does, with or without a close code. The slot is free once the work
+    has stopped, and an `open` before that gets `busy`. This recovers the slots of a host that crashed at once. An engine
+    does not wait for a host to return.
+17. **Pings during a run.** An engine answers ping frames within five seconds at all times, evaluation included. Libraries
+    answer by themselves as long as the engine does not block the thread or event loop that serves the connection. An
+    engine that computes in Python therefore runs its work in another thread or process. A cancel will need the same.
 
 ### Profiles
 
@@ -1380,8 +1403,10 @@ slip from passed to unproven unnoticed.
 | Real Enso, editing on  | Core, Editor, Results and Code                                                        | slice 12 |
 | Real Enso, editing off | Core and Results, with `append` and `configure` proven and every other refusal tested | slice 12 |
 | Enso in CI             | Core, with its other rows as its expected report lists them                           | slice 12 |
+| Bike                   | Core, Editor, Results and Code, from inside the page                                  | slice 19 |
+| Structured             | Core and Editor, from inside the page                                                 | slice 19 |
 
-At the freeze, the Python engine and both modes of real Enso must pass.
+At the freeze, the Python engine, both modes of real Enso, Bike and Structured must pass.
 
 ## Preview
 
@@ -1395,7 +1420,7 @@ what refuses one on `rename`, so both are needed.
 
 The client answers without a request only when no engine knowledge is needed: the edit is
 already stale, a write or a Code draft is in progress, the capability is absent, the
-request is too large, or the session is closed. `src/enso-session.ts` applies some of these on top of the
+request is too large, or the session is closed or reconnecting. `src/enso-session.ts` applies some of these on top of the
 browser planner, which this removes.
 
 **A commit is not previewed first.** Session rule 2 lets a caller commit without a preview, and incomplete calls do.
@@ -1419,17 +1444,19 @@ menu opens. `targets` already returns previews in bulk, so a drag makes one requ
 ## Client behaviour
 
 `remoteSession` returns a `SessionCore`, which `createStudioSession` wraps like any other. It generalises the state
-machine in `src/enso-session.ts` and keeps `DraftSession` for Code.
+machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given a function that opens a
+[channel](#the-channel), and knows nothing of sockets.
 
 1. **Order.** A state is applied only if its graph ID matches and its version is higher
-   than the one held.
-2. **During its own write** the client starts no state check, and drops a state that
-   arrives. Otherwise a check could overtake the commit reply and publish the new graph
-   while `pending` is still set, which the session contract forbids. Nothing is lost: the
-   write's reply or the next check carries the change.
+   than the one held, whether it came in a reply or was pushed.
+2. **During its own write** the client publishes no pushed state. Otherwise a push could overtake the commit reply and
+   publish the new graph while `pending` is still set, which the session contract forbids. It keeps the newest one and
+   applies it once the write has settled, because nothing asks again and a `rejected` reply carries no state.
 3. **Identity.** `state.graph` keeps its object identity when neither the revision nor its
    metadata changed.
-4. **Writes** are sent once and never retried. If a reply is lost, the outcome is `unknown`
+4. **Writes** are sent once and never retried. If a reply is lost, the client reconnects and asks for the
+   [outcome](#when-a-connection-drops), and `pending` stays set meanwhile. If it learns the outcome, the user notices
+   nothing. If it cannot, the outcome is `unknown`
    and the connection becomes `lost`. This holds for `commit`, `undo`, `redo` and `source` alike. The state keeps the
    last confirmed document, `pending` clears, and submitted Code stays as a draft. Reopening shows what the engine
    saved. A write that is refused because the connection was already lost is `rejected`, since nothing was sent.
@@ -1439,27 +1466,32 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code.
    steps can therefore never overlap. Session slice 5 found that an overlap can bring back a later edit before a
    waiting call. The [host](#host-rules) enforces the same limit for any other client.
 6. **Reads.** A failed `discover` gives a retryable `unavailable`, and a failed `preview`
-   gives `rejected`. Neither ends the session, unless the error says it is closed.
-7. **State checks** run every five seconds with a five-second limit. An error whose session is
-   `closed` means `lost` at once, which includes a separate engine that has stopped. A check with
-   no answer, or a retryable one, may be a brief fault, so only two in a row mean `lost`. v0
-   gives up after one.
+   gives `rejected`. Neither ends the session, unless the error says it is closed. The reply to a read that nobody waits
+   for any more is ignored.
+7. **Reconnecting.** A dropped channel does not end the session by itself. The client keeps `connection: "open"`, tries for
+   15 seconds, and then says `lost`. Meanwhile `discover` gives a retryable `unavailable`, and `preview` and every new
+   write are `rejected` with "Studio is reconnecting. Try again in a moment.", because nothing is sent. `gone`, a
+   `session_closed`, or any error whose session is `closed` means `lost` at once, with its message. That includes a
+   separate engine that has stopped. v0 needed up to five seconds to notice, and one failed poll ended the session.
 8. **Code.** Every v1 engine is treated as unable to abandon running Code, as Enso is today
    (session rule 8). Cancel belongs to the execution model.
 9. **Consent.** When the session's `runsUserCode` is true, the client asks before the first
    write, and after a `consent` reply. The wording is Studio's and includes the engine's
    name.
-10. **Close** aborts reads and sends `close` with `keepalive`. A write that it interrupts resolves with `unknown`,
+10. **Close** drops the replies to reads and sends `close`. A write that it interrupts resolves with `unknown`,
     because the engine may still save it (session rule 10). The next `open` of **any** entry on
     the same engine waits for it. Slots belong to the engine, so waiting for each entry alone would
-    let two entries of a single-session engine race and get `busy`.
+    let two entries of a single-session engine race and get `busy`. When the page itself goes, nothing has to be sent,
+    because the browser closes the connection with a code that says so.
 
 **What this repairs.** Today a conflict that only Enso's server can see ends the session, because the page cannot
 fetch the newer version (#108). With v1 the reply carries it. The client publishes it, answers `conflict` and stays
-open. A write whose reply was lost still needs a reopen. The operation `state` could later answer that too, but this
-spec does not propose it.
+open. A write whose reply was lost also no longer needs a reopen, unless the host or the engine has gone.
 
 ### Changes to the session contract
+
+**Accepted by the owner on 30 December 2026** (decision 1): changes 1 to 5 and the three under [Wording to
+follow](#wording-to-follow). Changes 6 to 8 were approved with the session spec. Slices 1 and 7 deliver them.
 
 Each is made once for all backends, in the slice shown. The session interface was built while this spec was in review,
 and the last column says what `main` has now.
@@ -1487,8 +1519,8 @@ so it is not one of the eight changes.
   holds. For such a card without a `label` it also shows the raw `type` of the first output and ignores `typeName`.
 - The same cards drop the `expression` of a node. The card offers the expression field, and the Inspector shows an
   expression, only for a step of the `document`. An engine without Code that sends `expression`, or offers
-  `setExpression`, would pass conformance and show nothing. No required profile of the Python engine needs it. No slice
-  closes this part; whether one should is for the owner.
+  `setExpression`, would pass conformance and show nothing. No required profile of the Python engine needs it.
+  [Question 45](#raised-by-the-rework) asks whether a slice should close this part.
 - `immutableGraph` in `sdk/src/session.ts` copies named fields only. It keeps `typeName` on outputs and drops it on
   inputs, which nothing reads today. Change 2's `shape` has to be added to that copy in slice 1.
 
@@ -1526,9 +1558,10 @@ Code that failed after a discard, with its reason until it is undone".
 
 #### Changes this spec asks of the session spec
 
-These are changes 1 to 5. None alters a contract rule or what a backend does today. Each adds to or loosens a type, so
+These are changes 1 to 5, which the owner has accepted. None alters a contract rule or what a backend does today. Each
+adds to or loosens a type, so
 the [interface](2026-12-23-studio-session-design.md#the-interface) in the session spec is amended when slice 1 lands.
-Change 1 also loosens the contract suite, as explained below the table.
+Typed values slice 5 may add change 4 before that. Change 1 also loosens the contract suite, as explained below the table.
 
 | #   | Current text                                                                                                                                   | Proposed text                                                                                                                                                                                                                                                                                                                                                                               |
 | --- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1548,8 +1581,8 @@ superseded run. Slice 1 changes all of these with `expectFailure`.
 
 #### Wording to follow
 
-The approved session contract needs three more small changes. None changes what a backend does today, and none is one of
-the eight changes above. [Decision 1](#for-active-thought) covers them.
+The approved session contract needs three more small changes, which the owner has accepted. None changes what a backend
+does today, and none is one of the eight changes above.
 
 - **Session rule 2** says that one write runs at a time. That a waiting backend shows it **before the call returns** is
   only implied. The SDK README says to publish `pending` first. Proposed addition: "A backend that has to wait publishes
@@ -1567,7 +1600,7 @@ Slice 7 makes the two wording changes together with its test.
 ```sh
 STUDIO_ENGINES='[{
   "id": "python",
-  "url": "http://127.0.0.1:8123",
+  "url": "ws://127.0.0.1:8123",
   "entries": [{ "label": "Python tables", "project": "tables" }],
   "allowUserCode": false,
   "writeLimitSeconds": 900
@@ -1589,7 +1622,7 @@ STUDIO_ENGINE_TOKEN_PYTHON=…
 
 `src/studio-providers.ts` lists every entry of the File menu. The entries that it takes from `providers` in
 `src/projects.ts` become a loop over the configured ones, all using `remoteSession` inside `createStudioSession`.
-`lastConfirmed`, which shows saved Code when a project cannot open, uses the operation `saved-source`.
+`lastConfirmed`, which shows saved Code when a project cannot open, uses the method `saved-source`.
 A list fetched while Studio runs was considered. It needs an asynchronous menu and a
 deployed host, and there is no such host yet.
 
@@ -1600,29 +1633,41 @@ registration later.
 
 ## Where the engine runs
 
-| Option                                | For                                                                  | Against                                                                       |
-| ------------------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Vite middleware only                  | No change.                                                           | A Python or C# engine cannot run inside Vite.                                 |
-| Separate process, called by the page  | The host does nothing.                                               | Another origin, so it needs CORS, and it gives every website a way to try it. |
-| **Separate process, behind the host** | One origin, one trust check and one owner of sessions. Any language. | The proxy has to be specified and maintained.                                 |
+| Option                                | For                                                                  | Against                                                                                                         |
+| ------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Inside Vite only                      | No change.                                                           | A Python or C# engine cannot run inside Vite.                                                                   |
+| Separate process, called by the page  | The host does nothing.                                               | Every website can try the engine's port, and the page would have to hold its token. No one place owns sessions. |
+| **Separate process, behind the host** | One origin, one trust check and one owner of sessions. Any language. | Relaying messages has to be specified and maintained.                                                           |
 
-Enso stays mounted in Vite in this feature. Its shutdown is tuned to Vite's lifecycle and
+Enso stays mounted in Vite for now, over a channel in memory. Its shutdown is tuned to Vite's lifecycle and
 well tested. Moving it out later needs only its registration to change. A production host is
-separate work.
+separate work. Bike and Structured run in the page, from [slice 19](#19-bike-and-structured-over-v1).
+
+**The endpoint.** The host listens for the HTTP server's `upgrade` event, on the development server and the preview
+server alike, and takes only addresses under `/api/engines/`. Vite uses the same event for its own reload connection.
+In the version used here, 8.4.2, its listener leaves connections with another path alone. Node has no WebSocket server of
+its own, so the host needs the package `ws`. It becomes a dependency of the server's part and never reaches the browser.
+When Vite stops, it closes every connection to a page before it calls a plugin's own shutdown. A page therefore learns of
+it from the dropped connection and not from a message.
 
 ### The proxy
 
-| Matter                 | Rule                                                                                                                                                                                                                                                    |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Paths                  | Only operations in the table above, and those of features the host knows. The host removes from `hello` and `accepts` any version or feature it cannot carry.                                                                                           |
-| Request bodies         | JSON, read in full and validated. The limit is the smaller of the engine's `requestBytes` and the host's 1 MiB. Enso keeps 64 KiB. A feature that needs another media type or size declares both, and the host then allows them on that operation only. |
-| Replies                | JSON up to 64 MiB, read in full and validated. A later streaming or binary reply is passed through unread, and its feature says so.                                                                                                                     |
-| Headers                | To the engine: media type, the two Studio headers, `X-Studio-Host` and `Authorization`. Back: status and media type. Cookies and `Origin` are dropped, and redirects are not followed.                                                                  |
-| Deadlines              | Reads and `close`: 10 seconds, then the host answers `engine_timeout`. `open` and writes: the engine's write limit, 15 minutes unless configured. The proxy must therefore use an HTTP client without a shorter default response timeout.               |
-| Page disconnects       | A read is cancelled at the engine. An `open` or a write continues, and its state is kept. The slot is then freed by `close` or by the idle limit.                                                                                                       |
-| Leaving during a write | The page sends `close`. The host stops waiting for the write, sends `close`, and holds the slot until the engine confirms.                                                                                                                              |
-| Engine's 401           | `engine_refused`. The page's address is not the problem, so it must not be `forbidden`.                                                                                                                                                                 |
-| Host stops             | It sends `close` for each session, waits up to 5 seconds, and exits. It does not stop an engine process that it did not start.                                                                                                                          |
+| Matter                 | Rule                                                                                                                                                                                                                                                                |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Connections            | One to the engine for each connection from a page, made at its `hello` and kept for the session. After a `resume` the page's new connection takes over the engine's old one.                                                                                        |
+| Handshake              | To the engine: `Authorization` and `X-Studio-Host`. No cookie, no `Origin` and nothing else from the page. Redirects are not followed.                                                                                                                              |
+| Methods                | Only those in the [table](#methods), and those of features the host knows. The host removes from `hello` and `accepts` any version or feature it cannot carry.                                                                                                      |
+| IDs                    | The host gives each request an ID of its own towards the engine, and answers the page with the page's.                                                                                                                                                              |
+| Requests               | Read whole and validated, then sent on. The limit is the smaller of the engine's `requestBytes` and the host's 1 MiB. A feature that needs bytes or a larger size declares both, and the host then allows them for that method only.                                |
+| Replies                | Up to 64 MiB, read whole and validated. A reply whose ID the host does not know, or knew and gave up on, is ignored.                                                                                                                                                |
+| Notifications          | Validated and relayed at once. The host keeps the newest state. If the page is slow, a newer state replaces one that is still waiting.                                                                                                                              |
+| Other messages         | A request from an engine, an array or a message that is not JSON-RPC is `engine_failed`.                                                                                                                                                                            |
+| Deadlines              | Reads and `close`: 10 seconds, then the host answers `engine_timeout`. `open` and writes: the engine's write limit, 15 minutes unless configured. Making the connection: 10 seconds.                                                                                |
+| Page's connection ends | `ended`: the host closes the session. `dropped`: it keeps the session for 30 seconds, during `open` excepted. A write continues. A read is left to finish and its reply is dropped. The first build cannot cancel a read. See [question 37](#raised-by-the-rework). |
+| Leaving during a write | The page sends `close`, or its connection ends. The host stops waiting for the write, sends `close`, and holds the slot until the engine confirms.                                                                                                                  |
+| Engine's end           | The host sends the page `gone`, with the engine's own message if it sent one. Requests that are waiting get `engine_failed` first.                                                                                                                                  |
+| Engine's 401           | `engine_refused`, in reply to `hello`.                                                                                                                                                                                                                              |
+| Host stops             | It sends `close` for each session, waits up to 5 seconds, and exits. It does not stop an engine process that it did not start.                                                                                                                                      |
 
 ## Security and trust
 
@@ -1632,62 +1677,74 @@ The boundary is unchanged: one trusted user on one machine.
 including one run by **another user** of that machine. A website can also reach it through
 the browser unless the server checks `Host` and `Origin`.
 
-**From the page to the host.** The checks in `transport.mjs` apply to every engine before
-anything is forwarded:
+**From the page to the host.** The checks in `transport.mjs` move to the WebSocket handshake, and are stricter in effect,
+because they are the only ones:
 
-- The peer is `127.0.0.1`, `Host` is the exact address and port, and `Origin` matches. This
-  stops other websites and DNS rebinding.
-- Only `POST` is accepted. `hello` needs the JSON media type, and every other operation needs
-  the session header. A website cannot send either without a preflight, and no CORS header is
-  ever sent. This matters for file uploads, whose media type alone may not need one.
+- **A WebSocket has no preflight.** A browser sends the handshake to any address for any website, and CORS does not apply.
+  Every website the user visits can therefore attempt a connection to Studio's port. Nothing but the server's own check
+  stops it.
+- The host checks each handshake before it accepts it. The peer is `127.0.0.1`, `Host` is the exact address and port, and
+  `Origin` is exactly Studio's own. A browser always sends `Origin` on a WebSocket, and a page's code cannot change it. The
+  first check stops other machines, the second DNS rebinding, and the third other websites. A handshake
+  without an `Origin` is refused too.
+- A refused handshake is answered with HTTP 403 and never becomes a WebSocket. No message is read from it.
+- The first message must be a valid `hello` with a session token, within five seconds.
+- After that, a message is trusted because of the connection it came on. The handshake is checked once.
+- These rules, and those of reconnection, are tested in this repository and not left to an engine.
+
+The browser does not tell a page why a handshake was refused. A page opened at `localhost` in place of `127.0.0.1` would
+see only that it cannot connect. Studio therefore checks its own address before it connects, and says which one to open.
 
 **From the host to a separate engine.**
 
-- The address comes only from configuration and must be `http` on `127.0.0.1` with an explicit
+- The address comes only from configuration and must be `ws` on `127.0.0.1` with an explicit
   port. The page can choose an engine ID and nothing else.
-- The host sends a bearer token of at least 32 characters, and refuses to start without one.
-  The engine must reject requests that lack it, and must listen only on `127.0.0.1`.
-- The token's main value is that an engine need not get `Host` and `Origin` checks right to be
-  safe from websites. It also stops other programs and users from calling the engine
+- The host sends a bearer token of at least 32 characters in the `Authorization` header of the handshake, and refuses to
+  start without one. A process may set that header, unlike a page.
+  The engine must refuse a handshake that lacks it with 401, and must listen only on `127.0.0.1`.
+- The token matters more than it did over HTTP. A website can attempt a WebSocket to the engine's port directly, and an
+  engine's author may not think of checking `Origin`. No website has the token, and a browser cannot send it. It also stops
+  other programs and users from calling the engine
   directly. It does **not** stop a program that imitates the page to the host, which is
   possible today.
 - The token never reaches the page, the build output or a log.
 
+**Within the page** there is no boundary. The host's core runs there with the engines it serves, for its session rules
+and not for protection.
+
 **Running user code.** For Enso, `STUDIO_ENSO_EDIT=1` still permits free editing, only on the
 development server at `127.0.0.1`. The preview server always restricts it.
 
-A separate engine has no such switch unless Studio provides one. Recommended:
+A separate engine has no such switch unless Studio provides one. The owner approved
 `allowUserCode` in its registration, false by default. If `hello` says `runsUserCode` and it is
 not set, or the host is the preview server, the host answers `not_allowed` and does not open.
 This relies on the engine telling the truth. It protects against surprise and not against a
 hostile engine, which the user has already chosen to run.
 
-**Untrusted content.** Every reply is validated. Labels, documentation, messages and cells are
+**Untrusted content.** Every reply and notification is validated. Labels, documentation, messages and cells are
 shown as text.
 
 ## How each backend relates
 
-| Backend          | Relation to v1                                 | Tests                                                                                                                     |
-| ---------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Enso             | Over the wire, mounted.                        | Conformance on a real engine locally. In CI, partly simulated. See [Enso in CI](#enso-in-ci).                             |
-| Python, C#       | Over the wire, behind the proxy.               | Conformance.                                                                                                              |
-| Bike             | In process. Implements `SessionCore` directly. | Session contract directly, as now. Also served by the reference engine, to show that v1 can carry an engine with Code.    |
-| Structured       | In process. Implements `SessionCore` directly. | Session contract directly, as now. Also served by the reference engine, to show that v1 can carry an engine without Code. |
-| Read-only sample | In process.                                    | The reading half of the session contract.                                                                                 |
+| Backend          | Relation to v1                                                                                     | Tests                                                                                                |
+| ---------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Enso             | Over a channel in memory, mounted in Vite. The page reaches it over a WebSocket.                   | Conformance on a real engine locally. In CI, partly simulated. See [Enso in CI](#enso-in-ci).        |
+| Python, C#       | Over a WebSocket, behind the proxy.                                                                | Conformance.                                                                                         |
+| Bike, Structured | Until slice 19 in process, implementing `SessionCore` directly. After it, over v1 within the page. | The session contract directly until then, and served by the reference engine. After it, conformance. |
+| Read-only sample | In process, for good.                                                                              | The reading half of the session contract.                                                            |
 
-Bike and Structured should pass the session contract and not the engine rules, because they
-have no wire of their own. Serving them in tests gives two quite different engines without
+After slice 19 every editable backend reaches the canvas through `remoteSession`, so one session implementation serves
+them all, and v1's rules are exercised by the two built-in projects each time someone uses them. The canvas cannot tell
+the difference, before or after.
+
+Until then the reference engine serves Bike and Structured in tests. That gives two quite different engines without
 inventing a third.
-
-This means the running app has two kinds of backend: those that implement `SessionCore` themselves, and those behind
-`remoteSession`. The canvas cannot tell them apart, but v1's rules are exercised by Bike and Structured only in tests.
-[Decision 25](#added-in-the-owners-review) asks whether to keep that.
 
 ## Conformance
 
 ### Three layers
 
-1. **Messages.** Every reply in the run is checked against the published schemas, and so is
+1. **Messages.** Every reply and notification in the run is checked against the published schemas, and so is
    every request the suite sends.
 2. **Protocol.** Raw requests check the rows marked engine in
    [Who enforces what](#who-enforces-what). For each command with a sample, the suite performs it
@@ -1708,7 +1765,7 @@ pnpm conformance path/to/engine.json
 
 ```json
 {
-	"url": "http://127.0.0.1:8123",
+	"url": "ws://127.0.0.1:8123",
 	"tokenVariable": "STUDIO_ENGINE_TOKEN_PYTHON",
 	"project": "tables",
 	"allowUserCode": false,
@@ -1719,56 +1776,46 @@ pnpm conformance path/to/engine.json
 		"createSource": {
 			"component": "Read table",
 			"name": "a",
-			"values": ["orders"]
+			"values": [{ "kind": "string", "value": "orders" }]
 		},
 		"append": {
 			"producer": "a",
 			"component": "Take",
 			"name": "b",
-			"values": ["2"]
+			"values": [{ "kind": "integer", "value": "2" }]
 		},
-		"configure": { "node": "b", "values": ["3"] },
+		"configure": {
+			"node": "b",
+			"changes": [
+				{ "argument": "count", "value": { "kind": "integer", "value": "3" } }
+			]
+		},
 		"connect": { "target": ["b", "table"], "source": "customers" },
 		"swapInputs": {
 			"first": ["joined", "left"],
 			"second": ["joined", "right"]
 		},
-		"batch": [
-			{
-				"append": {
-					"producer": "a",
-					"component": "Take",
-					"name": "e",
-					"values": ["1"]
-				}
-			},
-			{
-				"append": {
-					"producer": "a",
-					"component": "Take",
-					"name": "f",
-					"values": ["2"]
-				}
-			}
-		],
 		"slow": {
 			"producer": "a",
 			"component": "Wait",
 			"name": "c",
-			"values": ["5"]
+			"values": [{ "kind": "integer", "value": "5" }]
 		},
 		"failing": {
 			"producer": "a",
 			"component": "Take",
 			"name": "d",
-			"values": ["99"]
+			"values": [{ "kind": "integer", "value": "99" }]
 		}
 	},
 	"cannotApply": {
-		"setInput unbound": "No component has an optional input."
+		"setInput omitted": "No component has an optional input."
 	}
 }
 ```
+
+Values are _(typed values)_, and `{ "output": "a" }` stands for a connection to the output of the step called `a`. An engine that accepts
+several commands in one edit adds a `batch`, a list of samples like these.
 
 An engine with editable Code adds two different valid texts, and with `failing` a third that fails:
 
@@ -1798,22 +1845,25 @@ engine may allow it only on some nodes, as Bike and Structured allow it only on 
 is needed only if `limits.commands` is above 1, and the texts only if Code can be edited.
 
 `slow`, lasting at least three seconds, and `failing` are optional. They allow the tests of
-`close` during a write, of reads during another session's write, and of a failed evaluation.
+`close`, a lost connection and a ping during a write, of reads during another session's write, and of a failed evaluation.
 
 ### What cannot be proven
 
 The report lists each rule as passed, failed, not applicable or **unproven**, by name. It never
 hides an unproven rule in a total. From outside an engine:
 
-- Without `slow`, "close during a write" and "several sessions" are unproven. Holding back a
+- Without `slow`, "close during a write", "several sessions", "a lost connection ends its session" during a write, and
+  "pings during a run" are unproven. Holding back a
   reply does not help, because by then the engine has finished.
 - Without `failing`, the outcome of a failed evaluation is unproven.
+- **That an engine pushes a change** is unproven for most, because nothing outside can make its metadata change. If it does
+  push, the suite checks each state. A change that it can read with `state` and was not pushed is a failure.
 - "Reading never runs user code" is only partly provable: the suite can see that nothing it can
   read has changed.
 - `engine_failed` when the state is uncertain, and an engine's own time limits, are always
   unproven. The guide tells authors to test them.
 
-Slots, close overtaking open, one write at a time, the write limit and idle expiry are not on this
+Slots, `close` during `open`, one write at a time, the write limit, idle expiry, reconnection and relaying are not on this
 list. They belong to the host, which is tested here.
 
 ### Skips in the session contract
@@ -1826,11 +1876,12 @@ The contract suite may skip a test for three reasons only, and reports which:
    rejects or commits. The test for the declared behaviour then runs instead.
 
 Over v1, `abandonsCode` is always false, even for Bike, because the client treats every engine as
-unable to abandon Code.
+unable to abandon Code. The execution model design may change that with cancel.
 
-**Lost replies.** Any remote reply can be lost, and a fixture for `remoteSession` can hold back or drop one between the
-host and the client, whatever the engine. It therefore always supplies `hold` and `lose`. That turns on three tests, which
-require `unknown` and never `rejected` or `conflict`. Those for a commit and an undo are never skipped over v1. The one for
+**Lost replies.** Any reply over v1 can be lost, and a fixture for `remoteSession` can hold back or drop one between the
+host and the client, whatever the engine. To lose one it drops the channel **and** refuses the client's attempts to
+reconnect, because otherwise the client learns the outcome. It therefore always supplies `hold` and `lose`. That turns
+on three tests, which require `unknown` and never `rejected` or `conflict`. Those for a commit and an undo are never skipped over v1. The one for
 Code is skipped only where the first reason applies, as for the two Structured
 [reference projects](#reference-engine), which have no Code. Supplying `lose` also makes the suite expect `unknown` from a
 write that `close` interrupts.
@@ -1855,6 +1906,10 @@ four projects:
 and `src/test/number-session.ts`, the complete example in the SDK guide, without Code, results or wires. Slice 5 may
 serve them where they save new code. The four projects above stay the ones that have to pass.
 
+**Tests can act on it.** A hook makes it change its metadata, end a session, stop answering pings and drop its connection,
+so that pushes and drops are proven somewhere. [Slice 17](#17-an-asynchronous-commit-on-the-reference-engine) adds an
+asynchronous commit.
+
 **Loading.** Node cannot run these files directly. Its built-in type stripping refuses the
 constructor shorthand in `structured.ts`, `session.ts`, `draft.ts` and `incomplete-calls.ts`, and it does not resolve
 imports without an extension or `@/` paths. The Bike fixture also imports Vitest. So:
@@ -1862,17 +1917,20 @@ imports without an extension or `@/` paths. The Bike fixture also imports Vitest
 - The reference engine is bundled by Vite's server build, into an ignored directory, before the
   tests start it. In-process tests need no bundle, because Vitest already resolves these.
 - The Bike evaluator moves out of the fixture into a file without Vitest, which both use.
-- As its own process, it takes the suite's `hold`, `release` and `fail` as messages over the pipe
+- As its own process, it takes the suite's `hold`, `release`, `fail` and the hooks above as messages over the pipe
   between Node parent and child processes. They are never part of the protocol or reachable over
-  HTTP.
+  a socket.
 - `server/engine/` is loaded by plain Node with Vite's configuration, as `server/enso` is today.
-  It and `sdk/src/protocol/` therefore use only syntax that Node can strip, and import with full
+  It, `sdk/src/engine-host/` and `sdk/src/protocol/` therefore use only syntax that Node can strip, and import with full
   `.ts` names. A test imports them with plain Node.
 
-It is a test double, so it lives under `src/test/`, where it can use Bike's code. A lint rule already stops
-application files from importing anything there. It is a separate process that only the test configuration registers,
-so it appears in the File menu only in browser tests. That use is deliberate: it proves the real menu, host and canvas
-with no Enso installed.
+It is a test double, so it lives under `src/test/`, where it can use Bike's code. What serves a session as an engine is in
+the SDK, because the app needs it from slice 19. A lint rule already stops
+application files from importing anything under `src/test/`. The reference engine is a separate process that only the test
+configuration registers, so it appears in the File menu only in browser tests. That use is deliberate: it proves the real
+menu, host and canvas with no Enso installed. From slice 19 the ordinary menu has two engines over v1, Bike and
+Structured, and they take over that part. The reference engine stays for what those two cannot show: results without Code,
+committed failures, faults on cue, and a separate process.
 
 Serving our own sessions through our own client could hide a shared mistake. The raw requests,
 the outside schema validator and the Python engine guard against that.
@@ -1895,32 +1953,38 @@ Less of Enso can be tested in CI than its size suggests. `projectGraph`, `editSo
 - **By hand**, before v0 is removed, three fault cases from
   [session slice 3](2026-12-23-studio-session-design.md#3-enso-adapter-and-test-double) are repeated: engine lost during
   an edit, a second write during a run, and close during a run. The fourth, a state check during a
-  long run, no longer occurs, because the client pauses checks.
+  long run, no longer occurs, because nothing polls. In its place the page's connection is dropped during a run, and the
+  edit has to end with its real outcome.
 
 ## Failure handling
 
-| Failure                                 | Behaviour                                                                                                                                            |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Engine not running                      | "Could not reach _label_" with **Retry**. Other projects are unaffected.                                                                             |
-| No common version, or a different draft | The project does not open. The message says which side is older. There is no **Retry**.                                                              |
-| All sessions in use                     | Message and **Retry**, as now.                                                                                                                       |
-| Saved code would run                    | The user is asked. If they decline, nothing starts, and the last saved source is shown if the engine can supply it.                                  |
-| Edit refused by planning                | `rejected` from preview or commit. Nothing ran.                                                                                                      |
-| Evaluation fails                        | `rejected` with the document restored, or `committed` with a diagnostic. The engine chooses.                                                         |
-| Rollback uncertain                      | `engine_failed`, and the connection is `lost`.                                                                                                       |
-| Stale edit                              | `conflict` with the newer state, which the canvas shows. The user's text is kept.                                                                    |
-| Reply lost during a write               | The result is `unknown` and the connection `lost`. The card keeps its value, with "Your change may have been saved." Reopening shows what was saved. |
-| A read fails once                       | The menu or form explains and can try again. The session stays open.                                                                                 |
-| Invalid reply                           | As in [Compatibility rules](#compatibility-rules). The console names the operation and field, never the value.                                       |
-| Engine stops between requests           | Found at the next request or state check. Results become stale and drafts stay readable.                                                             |
-| A write never ends                      | After the write limit, `engine_timeout` and `lost`. The slot is freed when the engine confirms the close.                                            |
-| Host restarts                           | The page's session is gone and it shows `lost`. The engine gives up the old session when the new host next needs its slot.                           |
+| Failure                                       | Behaviour                                                                                                                                                               |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Engine not running                            | "Could not reach _label_" with **Retry**. Other projects are unaffected.                                                                                                |
+| Studio opened at the wrong address            | Studio says which address to open, before it connects.                                                                                                                  |
+| No common version, or a different draft       | The project does not open. The message says which side is older. There is no **Retry**.                                                                                 |
+| All sessions in use                           | Message and **Retry**, as now.                                                                                                                                          |
+| Saved code would run                          | The user is asked. If they decline, nothing starts, and the last saved source is shown if the engine can supply it.                                                     |
+| Edit refused by planning                      | `rejected` from preview or commit. Nothing ran.                                                                                                                         |
+| Evaluation fails                              | `rejected` with the document restored, or `committed` with a diagnostic. The engine chooses.                                                                            |
+| Rollback uncertain                            | `engine_failed`, and the connection is `lost`.                                                                                                                          |
+| Stale edit                                    | `conflict` with the newer state, which the canvas shows. The user's text is kept.                                                                                       |
+| Page's connection drops                       | The client reconnects within 15 seconds and takes the newest state. A write that was running ends with its real outcome. New edits are refused meanwhile with a reason. |
+| It cannot reconnect, or the session has ended | The connection is `lost`. A waiting write is `unknown`. The card keeps its value, with "Your change may have been saved." Reopening shows what was saved.               |
+| Engine stops, or its connection drops         | The host says `gone` at once. The connection is `lost`, and a waiting write is `unknown`. Results become stale and drafts stay readable.                                |
+| Engine or host hangs                          | Found by pings within about 15 seconds, and then as above.                                                                                                              |
+| Another Studio takes the engine               | The connection is `lost`, with the message "Another Studio has started using this engine."                                                                              |
+| Session unused for 15 minutes                 | The connection is `lost`, with a message that says why. Reopening continues from the saved work.                                                                        |
+| A read fails once                             | The menu or form explains and can try again. The session stays open.                                                                                                    |
+| Invalid reply                                 | As in [Compatibility rules](#compatibility-rules). The console names the method and field, never the value.                                                             |
+| A write never ends                            | After the write limit, `engine_timeout` and `lost`. The slot is freed when the engine confirms the close.                                                               |
+| Host restarts                                 | The page cannot resume, because the new host does not know the session, and shows `lost`. The engine has ended the session, because the old host's connection closed.   |
 
 ## Migration
 
-1. v1 is added beside v0. For Enso both share one set of session slots, so an old tab and a new
-   tab can never run two engines.
-2. The UI keeps using v0 until the remote session, Enso's v1 routes and every feature then on
+1. v1 is added beside v0. v0 stays at `/api/studio` over HTTP. For Enso both share one set of session slots, so an old tab
+   and a new tab can never run two engines.
+2. The UI keeps using v0 until the remote session, Enso's v1 methods and every feature then on
    `main` are ready.
 3. One PR switches the File entries to `remoteSession`. To go back, revert that PR. No saved data
    changes.
