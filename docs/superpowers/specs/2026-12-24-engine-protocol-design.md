@@ -7,11 +7,12 @@ all 25 decisions. Two answers reversed the design: v1 is JSON-RPC 2.0 over a Web
 and engines push changes from the first build. The document was reworked to match, which raised 20 more questions. The
 owner answered those on the same day, and accepted every recommendation, some with an addition or a condition. Council
 has reviewed the result and asked for changes, mostly in how a page returns to its session and closes it. They are made
-here. **Council has not approved the document as a whole since the rework.**
+here. That left seven questions, 46 to 52, which the owner has answered on the same day as well. Two of those answers
+differ from the recommendation (47 and 52), and the document follows them. **Council has not approved the document as a
+whole since the rework.**
 
-**What the owner is asked to decide:** point 46, under [Raised by the answers](#raised-by-the-answers), points 47 to 52,
-under [Raised by the reviews](#raised-by-the-reviews), and then the document as a whole. Points 1 to 45 are answered. Each
-answer stands under its decision in [Decisions needed](#decisions-needed).
+**What the owner is asked to decide:** the document as a whole, once Council has approved it. All 52 points are answered.
+Each answer stands under its decision in [Decisions needed](#decisions-needed).
 
 The answer to decision 6 types v1's values from the start, as the [typed values spec](2026-12-24-typed-values-design.md)
 proposes. The owner has accepted the other 28 decisions of that spec as well, but has not approved it as a whole. What
@@ -732,7 +733,7 @@ therefore has typed values from its first draft. The string encoding of an earli
 | Freezing v1                                 | [Two conditions](#freezing-v1): an engine that uses `opaque`, and an approved short design for `nested-connections`                                                                                                     |
 | The execution model design                  | [Three subjects](#the-execution-model-design) of its second part: real types on every card, save locations and folders, and lists that commit at once                                                                   |
 
-**The owner has accepted all 29 decisions of that spec**, on 30 December 2026. It still awaits the approval of
+**The owner has accepted all 29 decisions of that spec**, and the two questions that followed, on 30 December 2026. It still awaits the approval of
 Council and of the owner as a whole. If that changes something, the change belongs in that spec, in the row above, and in the
 passages below that are marked _(typed values)_. No other part of this document depends on it.
 
@@ -2488,8 +2489,8 @@ the same, word for word, in both specs.
 - **The protocol has typed values from its first draft.** Its spec is amended with the table and features under
   [What this requires of v1](2026-12-24-typed-values-design.md#what-this-requires-of-v1). Its string encoding is
   gone, and so is its slice 9. The other slices keep their numbers.
-- **The owner has since answered the other 28 decisions of the typed values spec too**, on the same day, and accepted
-  every recommendation. The spec as a whole still awaits the approval of Council and of the owner. If that changes
+- **The owner has since answered the other 28 decisions of the typed values spec too**, and the two questions that the
+  answers raised, on the same day, and accepted every recommendation. The spec as a whole still awaits the approval of Council and of the owner. If that changes
   something, the protocol spec follows in
   [one place](2026-12-24-engine-protocol-design.md#what-comes-from-the-typed-values-spec).
 - **There are three pieces of work, and not one epic.** The typed values epic comes first. The design of the
@@ -3230,10 +3231,9 @@ Each is a feature under rule 3, agreed by both sides, unless stated.
 
 ## Decisions needed
 
-Points 1 to 45 are answered. Each stands as it was put to the owner, with its recommendation, and with the answer
+All 52 points are answered. Each stands as it was put to the owner, with its recommendation, and with the answer
 below it. Where an answer differs from the recommendation or adds to it, the rest of this document follows the answer.
-**What is open is 46, under [Raised by the answers](#raised-by-the-answers), and 47 to 52, under
-[Raised by the reviews](#raised-by-the-reviews).**
+**No question is open.** What is left is the approval of the document as a whole.
 
 > **Before you approve**
 >
@@ -3667,8 +3667,8 @@ defaults, and the others need active thought.
 
 ### Raised by the answers
 
-The answers to questions 29 and 30 leave one choice that the owner has not seen. This document is written to the
-recommended answer. It changes the shared UI and not v1, so it can change later.
+The answers to questions 29 and 30 left one choice that the owner had not seen. The owner answered it on 30 December 2026
+as well. It changes the shared UI and not v1, so it can change later.
 
 46. **How does unsaved text get from a lost session to the reopened project?** On `main`, reopening goes through **File** and
     discards it.
@@ -3690,9 +3690,9 @@ recommended answer. It changes the shared UI and not v1, so it can change later.
 
 ### Raised by the reviews
 
-Council's reviews of the answers found six choices that the owner has not made. This document is written to the
-recommended answer of each. None of the recommended answers changes a message of v1. One of the others does: "yes, from the
-first build" in question 50 adds a message from the page.
+Council's reviews of the answers found six choices that the owner had not made. The owner answered them on 30 December 2026
+as well, and took the recommendation of four. In questions 47 and 52 the owner chose another option. None of the answers
+changes a message of v1.
 
 47. **Are the 15 and 30 seconds of question 29 counted by a running timer or by the clock?** While a machine is awake and the
     tab is in front, both are the same. The same choice holds for the 15 seconds of silence after which a page gives up on a

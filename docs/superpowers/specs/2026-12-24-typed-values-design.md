@@ -7,12 +7,11 @@ December it was brought up to date with `main` at e9a9ea9, where the session int
 ([#70](https://github.com/jdunkerley/analytics-studio/issues/70)) are complete. Council reviewed that update on 25
 December. On 30 December 2026 the owner answered all 29 decisions. Every recommendation was accepted, some with an
 addition or a condition, and the document was made to agree with the answers. Council has reviewed what they changed, and
-the points that it raised are corrected here. **Council has not approved the document as a whole since
-then.**
+the points that it raised are corrected here. The owner has answered the two questions that the answers raised, 30 and 31,
+on the same day. **Council has not approved the document as a whole since then.**
 
-**What the owner is asked to decide:** points 30 and 31, under [Raised by the answers](#raised-by-the-answers), and
-then the document as a whole. Points 1 to 29 are answered. Each answer stands under its decision in
-[Decisions needed](#decisions-needed). Point 11 also concerns the
+**What the owner is asked to decide:** the document as a whole, once Council has approved it. All 31 points are answered.
+Each answer stands under its decision in [Decisions needed](#decisions-needed). Point 11 also concerns the
 [engine protocol spec](2026-12-24-engine-protocol-design.md). See
 [Typing the SDK before the client](#typing-the-sdk-before-the-client).
 
@@ -1689,8 +1688,8 @@ the same, word for word, in both specs.
 - **The protocol has typed values from its first draft.** Its spec is amended with the table and features under
   [What this requires of v1](2026-12-24-typed-values-design.md#what-this-requires-of-v1). Its string encoding is
   gone, and so is its slice 9. The other slices keep their numbers.
-- **The owner has since answered the other 28 decisions of the typed values spec too**, on the same day, and accepted
-  every recommendation. The spec as a whole still awaits the approval of Council and of the owner. If that changes
+- **The owner has since answered the other 28 decisions of the typed values spec too**, and the two questions that the
+  answers raised, on the same day, and accepted every recommendation. The spec as a whole still awaits the approval of Council and of the owner. If that changes
   something, the protocol spec follows in
   [one place](2026-12-24-engine-protocol-design.md#what-comes-from-the-typed-values-spec).
 - **There are three pieces of work, and not one epic.** The typed values epic comes first. The design of the
@@ -2129,9 +2128,9 @@ sends `setValue` with text for a number that is a step of its own.
 
 ## Decisions needed
 
-All 29 decisions are answered. Each stands as it was put to the owner, with its recommendation and the notes of 25
+All 29 decisions, and the two questions that they raised, are answered. Each stands as it was put to the owner, with its recommendation and the notes of 25
 December, and with the answer below it. Where an answer adds something, the rest of this document follows the answer.
-**What is open is [Raised by the answers](#raised-by-the-answers), from 30 on.**
+**No question is open.** What is left is the approval of the document as a whole.
 
 > **Before you approve**
 >
@@ -2325,8 +2324,8 @@ The owner accepted all six on 30 December 2026.
 
 ### Raised by the answers
 
-The answers of 30 December leave two choices that the owner has not seen. This document is written to the recommended
-answer of each. Neither changes a contract.
+The answers of 30 December left two choices that the owner had not seen. The owner answered both on the same day, and
+accepted the recommendations. Neither changes a contract.
 
 30. **May another card load its choices while a list or condition is open?** The owner said that looking stays possible.
     **Load choices** is on the border: it changes no document, but it asks the engine to run a query.
