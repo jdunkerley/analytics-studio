@@ -2489,7 +2489,7 @@ P9 does not exist. Nothing in this order waits for something in a later stage.
 
 Each is one PR, passes `pnpm verify` and `pnpm e2e`, and is tracked as a sub-issue. Slices 1 to 8 and 10 to 16 keep the numbers
 that they had before the rework, because the typed values spec refers to them. There is no slice 9 any more. Slices 17 to 21
-are new, and 21 is a proposal ([question 49](#raised-by-the-reviews)). **The numbers are not the order.** The order is in the
+are new. **The numbers are not the order.** The order is in the
 [table above](#typing-the-sdk-before-the-client) and in the [picture below](#order).
 
 None starts before this document and the first part of the [execution model design](#the-execution-model-design) are
@@ -2995,6 +2995,14 @@ Needs 4. What the host does for a page that comes back: host rule 11, `resume` a
 channels in memory. It is apart from slice 4 because it has the most subtle rules of the host, and they are reviewed better
 on their own. What the client does is in slice 7.
 
+**It begins with a spike in a real browser.** Until that is done, the rules for [opening](#when-a-connection-drops),
+[leaving](#one-channel-owns-a-session) and reconnecting rest on the standards and on reasoning, and are not final.
+
+- [ ] **The spike comes first.** A page in a real browser is joined to a small WebSocket server that is thrown away
+      afterwards, so it does not wait for slice 20. It tries a dropped socket, a throttled timer in a tab in the background, a
+      page whose code is stalled, and a laptop that sleeps. The PR records for each what the page and the server saw: close
+      codes, ticks, the clock and messages that waited. Where that contradicts a rule here, this document is amended, with
+      the owner's approval, before the rest of the slice is built.
 - [ ] A page that drops during a write and resumes gets the outcome of that write, for a write that has finished, that
       still runs and that never arrived. After 30 seconds the session is closed.
 - [ ] A channel closed with `abandoned` keeps the session, and one closed with `ended` ends it.
@@ -3168,6 +3176,8 @@ below it. Where an answer differs from the recommendation or adds to it, the res
 >   stops it. See [Security and trust](#security-and-trust).
 > - **Committing a failed evaluation changes Code too**, and not only cards. From slice 18 on, Enso Code that fails becomes the
 >   document, with the problem marked on it. Today it stays as a draft.
+> - **The rules for opening, leaving and reconnecting are not proven yet** (49). They rest on the standards and on reasoning,
+>   until slice 21 begins with a spike in a real browser. If that changes a rule, you are asked to approve the change then.
 > - **An engine must answer pings while it computes** (31). A simple single-threaded engine would look dead during a long run.
 >   The guide says so at the start, and the suite tests it.
 > - **A lost connection to an engine still loses the session** (30), and an edit that was running is then unknown. Only the
@@ -3661,6 +3671,10 @@ first build" in question 50 adds a message from the page.
     - **No, they stay in slice 4.** One PR fewer, and the host is complete when it lands.
 
     Recommended: yes. No other slice changes its number or its place. See [slice 21](#21-reconnection).
+
+    _Owner, 30 December 2026:_ approved: slice 21. **With an addition**: it begins with a short spike in a real browser, with a
+    dropped socket, a throttled timer in a background tab, a stalled page and a laptop that sleeps, before its design is
+    treated as final. If the spike changes a rule, this document is amended then, with the owner's approval.
 
 50. **Does a page confirm each state that it has taken?** Question 36 said that memory is bounded when states come faster
     than a page takes them. Over a WebSocket that is true of the host only. A browser may go on reading and queue messages
