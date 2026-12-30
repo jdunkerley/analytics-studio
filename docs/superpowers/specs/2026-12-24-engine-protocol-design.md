@@ -9,7 +9,7 @@ owner answered those on the same day, and accepted every recommendation, some wi
 has reviewed the result and asked for changes, mostly in how a page returns to its session. They are made here. **No
 review has approved the document since the rework.**
 
-**What the owner is asked to decide:** point 46, under [Raised by the answers](#raised-by-the-answers), points 47 to 49,
+**What the owner is asked to decide:** point 46, under [Raised by the answers](#raised-by-the-answers), points 47 to 50,
 under [Raised by the reviews](#raised-by-the-reviews), and then the document as a whole. Points 1 to 45 are answered. Each
 answer stands under its decision in [Decisions needed](#decisions-needed).
 
@@ -237,6 +237,11 @@ interface Channel {
 What the operating system holds for a socket has left, as far as this goes. Its buffers are limited, and nothing in them can
 be taken back.
 
+**On a WebSocket, "left" does not mean that the page's code has seen it.** A browser goes on reading a socket while the
+page's JavaScript is stalled, and [queues each message](https://websockets.spec.whatwg.org/) until the code runs again. It
+tells neither side how many wait. Over a socket `busy` therefore limits what the host holds, and not what the browser queues.
+Over a message port or a pair in memory the other end confirms each message, so there it limits both.
+
 ### Data flow
 
 **Open.** The File entry opens a channel, which for a remote engine is one WebSocket to Studio's own address. Its
@@ -455,10 +460,14 @@ The first build pushes two things. Both come from the engine, and the host relay
   answered.
 - **States are numbered**, and each is whole. A client applies one only if its `version` is higher than the one it
   holds. A gap in the numbers therefore means nothing, and a late or repeated state does no harm.
-- **Only the newest state waits.** The host sends a pushed state at once if the page's [channel](#the-channel) is not `busy`.
-  Otherwise it keeps the state, a newer one replaces it, and the one that is left goes when the channel is `ready`. So at most
-  one pushed state is on its way and one waits, however slow the page is. Memory stays bounded, and nothing is lost, because
-  each state is whole.
+- **Only the newest state waits in the host.** It sends a pushed state at once if the page's [channel](#the-channel) is not
+  `busy`. Otherwise it keeps the state, a newer one replaces it, and the one that is left goes when the channel is `ready`. So
+  the host holds at most one pushed state that is on its way and one that waits, however slow the channel is. Its memory
+  stays bounded, and nothing is lost, because each state is whole.
+- **A browser can still queue states for a page whose code is stalled**, because a [WebSocket](#the-channel) does not tell the
+  host. When the code runs again, the page takes them in order and ends with the newest. In the first build few can gather,
+  because a state is pushed only when something changes without an edit. To limit them as well, the page would have to
+  confirm each one. That is [question 50](#raised-by-the-reviews).
 - **Replies and `gone` do not wait.** There is one for each request, or one at the end. When the host sends a reply that
   carries a state, it throws away a waiting one that is not newer, and `gone` throws away any. An `alive` is left out while
   the channel is `busy`, so that these do not pile up either.
@@ -1376,7 +1385,9 @@ Whatever it decides has to hold to the following, or this document changes with 
 
 - Every addition is a feature under rule 3. An engine that knows nothing of it still works, and still answers a commit once.
 - It works over any [channel](#the-channel), with no assumption of a socket.
-- It keeps to the [sizes](#sizes), and memory stays bounded when a page is slow.
+- It keeps to the [sizes](#sizes), and the host's memory stays bounded when a page is slow. It says whether a page has to
+  confirm what it has taken, because results that arrive one by one are many more messages
+  ([question 50](#raised-by-the-reviews)).
 - `rejected`, `conflict` and `committed` keep their meaning.
 
 If the first part asks for something else than the pushes and the reconnection described here, this document is amended
@@ -2411,8 +2422,8 @@ channel is `dropped`, as it does for `ended`.
       with a null `id`, and nothing is forwarded. A notification is never answered.
 - [ ] A second request with the `id` of one that still waits gets an error with a null `id`. The first is answered afterwards,
       once, with its own reply. The same goes for an `id` lower than the last.
-- [ ] A state pushed during a write reaches the page before the write's reply, unless the page is slow.
-- [ ] **A slow page gets the newest state and not each one.** The test holds the page's end of the in-memory pair, so that it
+- [ ] A state pushed during a write reaches the page before the write's reply, unless the channel is `busy`.
+- [ ] **A slow channel carries the newest state and not each one.** The test holds the page's end of the in-memory pair, so that it
       takes nothing, and has the engine push five states. The page's end is then released. It gets the first, which was already
       on its way, and the fifth, and never the three between. While it is held, the host has handed over one state and keeps
       one. A reply sent meanwhile with a newer state leaves none waiting, and no `alive` is added.
@@ -2717,7 +2728,9 @@ and the preview server. Enso's registration does not use it until slice 12.
 - [ ] A message over `requestBytes` gets `too_large` and the connection stays. One over the socket's limit closes it.
 - [ ] A client that stops reading its socket, while an engine pushes more than the operating system's buffers hold, gets the
       last state after it reads again, and fewer states than were pushed. What the server holds for that page does not grow with
-      the number of pushes.
+      the number of pushes. This limits the server. It says nothing about a browser, which goes on reading.
+- [ ] In a real browser, a page whose code is stalled while an engine pushes twenty states receives them in order when the code
+      runs again, and the newest last.
 - [ ] Vite's own reload connection still works beside it, and stopping Vite leaves no session open.
 - [ ] After a reload whose Close frame the host has received, and once the engine's cleanup has finished, the page opens the
       project again without waiting for anything else. An `open` before the cleanup has finished gets `busy`.
@@ -2868,7 +2881,7 @@ Each is a feature under rule 3, agreed by both sides, unless stated.
 
 Points 1 to 45 are answered. Each stands as it was put to the owner, with its recommendation, and with the answer
 below it. Where an answer differs from the recommendation or adds to it, the rest of this document follows the answer.
-**What is open is 46, under [Raised by the answers](#raised-by-the-answers), and 47 to 49, under
+**What is open is 46, under [Raised by the answers](#raised-by-the-answers), and 47 to 50, under
 [Raised by the reviews](#raised-by-the-reviews).**
 
 > **Before you approve**
@@ -2898,6 +2911,9 @@ below it. Where an answer differs from the recommendation or adds to it, the res
 > - **How much slower Bike may become is not settled** (42). You set the limit after the measurement in slice 4.
 > - **The freeze waits for more than before**: a short design for `nested-connections`, an engine that uses `opaque`, and a
 >   longer second part of the execution model design (48). See [Freezing v1](#freezing-v1).
+> - **The limit on waiting states holds in Studio's server, and not in the browser** (36, 50). This is weaker than what question
+>   36 said when you approved it. The server never holds more than the newest state and one on its way. A browser queues every
+>   state that reaches it while the page's code is stalled, and the page works through them afterwards.
 > - **The 15 and 30 seconds that you approved are counted in ticks of a timer** (47), so they last longer by the clock while
 >   a machine sleeps or a browser slows a tab in the background.
 
@@ -3180,8 +3196,9 @@ defaults, and the others need active thought.
     new feature, and not a larger single message.
 
 36. **What does the first build do when states come faster than a page takes them, and what is a returning page told?**
-    - **Only the newest whole state waits, and a returning page asks for the newest once.** Memory is bounded. A page is never
-      told that it missed something in between.
+    - **Only the newest whole state waits, and a returning page asks for the newest once.** The host's memory is bounded. What
+      a browser queues for a page whose code is stalled is not ([question 50](#raised-by-the-reviews)). A page is never told
+      that it missed something in between.
     - **Keep and replay every state.** Needed only if each message carries a part. The execution model design may need it for
       node results, and then brings it as a feature.
 
@@ -3296,8 +3313,8 @@ recommended answer. It changes the shared UI and not v1, so it can change later.
 
 ### Raised by the reviews
 
-Council's reviews of the answers found three choices that this document had made without asking. It is written to the
-recommended answer of each. None changes a message of v1.
+Council's reviews of the answers found four choices that the owner has not made. This document is written to the
+recommended answer of each. None of those answers changes a message of v1.
 
 47. **Are the 15 and 30 seconds of question 29 counted by a running timer or by the clock?** While a machine is awake and the
     tab is in front, both are the same. The same choice holds for the 15 seconds of silence after which a page gives up on a
@@ -3337,3 +3354,16 @@ recommended answer of each. None changes a message of v1.
     - **No, they stay in slice 4.** One PR fewer, and the host is complete when it lands.
 
     Recommended: yes. No other slice changes its number or its place. See [slice 21](#21-reconnection).
+
+50. **Does a page confirm each state that it has taken?** Question 36 said that memory is bounded when states come faster than a
+    page takes them. Over a WebSocket that is true of the host only. A browser queues messages for a page whose code is
+    stalled, and tells nobody.
+    - **Not in the first build.** The host's memory is bounded, and the browser's queue is not. Few states can gather, because
+      one is pushed only when something changes without an edit, and the page still ends with the newest. A confirmation can
+      come later as a feature. The first part of the execution model design has to say whether results that arrive one by one
+      need it.
+    - **Yes, from the first build.** The host sends the next state only when the page has confirmed the last, so at most one
+      waits in the browser, as over a message port. The cost is one more message from the page, and rules for a confirmation
+      that is lost with its connection.
+
+    Recommended: not in the first build. See [Notifications](#notifications).
