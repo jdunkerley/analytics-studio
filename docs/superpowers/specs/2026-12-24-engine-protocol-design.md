@@ -1390,8 +1390,8 @@ v1 is frozen in the last slice, and only when all of these hold:
 1. The owner has approved a **value model design**, and v1 has whatever it needs. That is the
    [typed values spec](2026-12-24-typed-values-design.md).
 2. The owner has approved **the rest of the [execution model design](#the-execution-model-design)**: asynchronous commits
-   in full, control of which outputs run, and the three subjects that the typed values spec adds. It must show that it
-   fits v1 as a feature, or v1 changes first. Its first part was approved before slice 1.
+   in full, control of which outputs run, and the three subjects that the typed values spec adds. All five are needed. The
+   design must show that it fits v1 as a feature, or v1 changes first. Its first part was approved before slice 1.
 3. The Python engine and real Enso both pass conformance.
 4. The slices that could still change v1 are done: the asynchronous commit (17), Enso's failed evaluations (18), and Bike
    and Structured over v1 (19).
@@ -1435,8 +1435,8 @@ others come from the answers to the [typed values spec](2026-12-24-typed-values-
 | Save locations and folders (16)               | The types `save-target` and `folder`, whose names are reserved. They belong with control of outputs, because saving is an output that must not run by itself.                                                                                                     |
 | Lists and conditions that commit at once (18) | **A decision to look at again.** Apply and the lock of the canvas are provisional. The target is the Enso IDE, which commits each change at once. What an asynchronous commit and a cancel have to do before Studio can do that too, with undo that stays usable. |
 
-The form of the pushes in the first part must leave room for the third subject here. Whether all five have to be approved
-before the freeze is [question 48](#raised-by-the-reviews).
+The form of the pushes in the first part must leave room for the third subject here. The owner has confirmed that all five
+have to be approved before the freeze.
 
 Whatever it decides has to hold to the following, or this document changes with it:
 
@@ -3144,8 +3144,8 @@ Each is a feature under rule 3, agreed by both sides, unless stated.
   the text while the channel can still change, and the owner sets a limit from it. Slice 19 is held to that limit. If it
   is not met, Bike stays as it is and the owner decides again before the freeze.
 - **The second part of the execution model design has grown.** It now also covers types on every card, save locations and
-  lists that commit at once, and the freeze waits for all of it. Only designs are needed, and slices 17 to 19 give it time.
-  The owner is asked to confirm this ([question 48](#raised-by-the-reviews)).
+  lists that commit at once, and the freeze waits for all of it, as the owner has confirmed. Only designs are needed, and
+  slices 17 to 19 give it time.
 - **Preview delay.** Planning now needs a round trip and a parse. If a real run shows visible delay, a form can submit
   without a separate preview, because commit plans again anyway.
 - **CI time.** The job limit is 15 minutes, and the session work has already added a second browser build. The reference
@@ -3650,6 +3650,8 @@ first build" in question 50 adds a message from the page.
       That can change the central messages, and v1 would be frozen before anyone had looked.
 
     Recommended: all five. See [The execution model design](#the-execution-model-design).
+
+    _Owner, 30 December 2026:_ approved: all five.
 
 49. **Do `resume` and `outcome` get a slice of their own?** Slice 4 is the largest. Council asked for exact rules on who
     owns a session, and they made it larger still.
