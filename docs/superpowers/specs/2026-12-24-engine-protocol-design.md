@@ -1487,8 +1487,9 @@ v1 is frozen in the last slice, and only when all of these hold:
    in full, control of which outputs run, and the three subjects that the typed values spec adds. All five are needed. The
    design must show that it fits v1 as a feature, or v1 changes first. Its first part was approved before slice 1.
 3. The Python engine and real Enso both pass conformance.
-4. The slices that could still change v1 are done: the asynchronous commit (17), Enso's failed evaluations (18), and Bike
-   and Structured over v1 (19).
+4. The slices that could still change v1 are done: reconnection (21), the asynchronous commit (17), Enso's failed
+   evaluations (18), Bike and Structured over v1 (19), and the project key across a reload (22). The owner has approved the
+   amendments of slices 21 and 22, which settle [what is provisional](#what-is-provisional).
 5. The owner has approved a **short design for `nested-connections`**, checked against the
    [form that is reserved for it](2026-12-24-typed-values-design.md#connections). If that form does not hold, v1 changes
    first. See [Follow-up work](2026-12-24-typed-values-design.md#follow-up-work).
@@ -3067,6 +3068,7 @@ message of v1. It comes first so that anything it shows to be missing can still 
 - [ ] A step with an `opaque` argument shows its label on the card, and the value can be kept, replaced and removed there.
 - [ ] The four design approvals are linked: typed values, both parts of the execution model, and the short design for
       `nested-connections`.
+- [ ] The approved amendments of slices 21 and 22 are linked as well.
 - [ ] The draft number is gone, and a test rejects any schema change that the rules do not allow.
 
 ### 17. An asynchronous commit on the reference engine
@@ -3394,8 +3396,9 @@ below it. Where an answer differs from the recommendation or adds to it, the res
 > - **Bike and Structured change a little in slice 19**, although nothing in them is broken: an edit shows as running for a
 >   moment, and new Code waits for the run before it. See [slice 19](#19-bike-and-structured-over-v1).
 > - **How much slower Bike may become is not settled** (42). You set the limit after the measurement in slice 4.
-> - **The freeze waits for more than before**: a short design for `nested-connections`, an engine that uses `opaque`, and a
->   longer second part of the execution model design (48). See [Freezing v1](#freezing-v1).
+> - **The freeze waits for more than before**: a short design for `nested-connections`, an engine that uses `opaque`, a
+>   longer second part of the execution model design (48), and slices 21 and 22, which settle the provisional rules. See
+>   [Freezing v1](#freezing-v1).
 > - **The limit on waiting states holds in Studio's server, and not in the browser** (36, 50). This is weaker than what
 >   question 36 said when you approved it. The server never holds more than the newest state and one on its way. A browser
 >   may queue any number of states while the page's code is stalled, and the page works through them afterwards. The first
