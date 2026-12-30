@@ -623,7 +623,9 @@ token.
 **Leaving is not dropping.** A page that closes its project sends `close`, waits for the reply, and then closes its channel
 with `ended`. If it is reconnecting, it [resumes first](#client-behaviour). A `close` that the host has taken ends the
 session, even if the channel drops before the reply. Only the owner can end it so. A page that has lost the session to
-another leaves it as it is. When a document goes away, the browser itself closes its WebSocket with code 1001, which a page's
+another, and does not get it back with a `resume`, leaves it as it is. One that never heard the `gone`, and resumes with a
+higher `id` in order to close, owns it again. Its `close` ends the session, and the other page has lost it. When a document
+goes away, the browser itself closes its WebSocket with code 1001, which a page's
 own code cannot send. The host then ends the session at once, as if it had received `close`. Without this, every reload would
 hold an engine's only slot for 30 seconds.
 
@@ -2833,9 +2835,11 @@ on their own. What the client does is in slice 7.
       `engine_timeout` the host keeps the slot of this mounted engine, and an `open` gets `busy` until the cleanup has
       finished. If the channel drops after the host has taken the `close`, the session ends all the same, and a later `resume` gets
       `session_closed`. That answer does not say that the slot is free: an `open` before the cleanup has finished gets `busy`.
-- [ ] A page that has lost its session to another page does not end it. A `close` on its detached channel is thrown away, a
+- [ ] A page that has lost its session to another page, and does not get it back, does not end it. A `close` on its detached channel is thrown away, a
       `resume` whose `id` is not higher gets `session_closed`, and the session goes on with its owner. An `open` with a new
       token on an engine with one slot gets `busy` until the owner has closed it.
+- [ ] A page that lost its session while its connection was down, and so heard no `gone`, resumes with the higher `id` in order
+      to close. It gets the session back, and the other page gets `gone` with `taken`. Its `close` then ends the session.
 - [ ] A write that the old channel delivers after a `resume` never reaches the engine, and its `outcome` is `not_received`. The
       same holds when the client had to connect twice before it could ask.
 - [ ] A write that the host took just before the `resume` is never `not_received`, whether it is still being checked, was
