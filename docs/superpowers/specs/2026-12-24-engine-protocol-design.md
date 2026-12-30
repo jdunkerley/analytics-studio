@@ -399,9 +399,9 @@ v1 uses a part of JSON-RPC 2.0:
 - `params` is always an object. It may be left out where a method takes none.
 - An `id` is an integer from 1 to 2147483647 that rises through the whole session, across reconnections. It is never null, a
   fraction or reused. The host uses its own IDs towards an engine and answers the page with the page's.
-- **Every language carries that range exactly.** JSON-RPC allows any number, and strings too. Python would accept 2^53 + 1, and JavaScript
-  would read it as 2^53, which is another request. The limit is the largest signed 32-bit integer, so that the usual integer
-  type of C# is enough too. No session gets near two thousand million requests.
+- **Every language carries that range exactly.** JSON-RPC allows any number, and strings too. Python would accept 2^53 + 1,
+  and JavaScript would read it as 2^53, which is another request. The limit is the largest signed 32-bit integer, so that
+  the usual integer type of C# is enough too. No session gets near two thousand million requests.
 - **An `id` that cannot be used is not repeated in the answer.** That is one which is null, a string, a fraction or out of
   range, and one that is not higher than the last on that connection. The host does nothing with such a request. It answers
   `bad_request` with -32600 and a **null** `id`. **This is v1's own convention.** JSON-RPC asks for a null `id` only when the
@@ -462,13 +462,13 @@ The first build pushes two things. Both come from the engine, and the host relay
 - **States are numbered**, and each is whole. A client applies one only if its `version` is higher than the one it
   holds. A gap in the numbers therefore means nothing, and a late or repeated state does no harm.
 - **Only the newest state waits in the host.** It sends a pushed state at once if the page's [channel](#the-channel) is not
-  `busy`. Otherwise it keeps the state, a newer one replaces it, and the one that is left goes when the channel is `ready`. So
-  the host holds at most one pushed state that is on its way and one that waits, however slow the channel is. Its memory
+  `busy`. Otherwise it keeps the state, a newer one replaces it, and the one that is left goes when the channel is `ready`.
+  So the host holds at most one pushed state that is on its way and one that waits, however slow the channel is. Its memory
   stays bounded, and nothing is lost, because each state is whole.
-- **A browser can still queue states for a page whose code is stalled**, because a [WebSocket](#the-channel) does not tell the
-  host. When the code runs again, the page takes them in order and ends with the newest. In the first build few can gather,
-  because a state is pushed only when something changes without an edit. To limit them as well, the page would have to
-  confirm each one. That is [question 50](#raised-by-the-reviews).
+- **A browser can still queue states for a page whose code is stalled**, because a [WebSocket](#the-channel) does not tell
+  the host. When the code runs again, the page takes them in order and ends with the newest. In the first build few can
+  gather, because a state is pushed only when something changes without an edit. To limit them as well, the page would have
+  to confirm each one. That is [question 50](#raised-by-the-reviews).
 - **Replies and `gone` do not wait.** There is one for each request, or one at the end. When the host sends a reply that
   carries a state, it throws away a waiting one that is not newer, and `gone` throws away any. An `alive` is left out while
   the channel is `busy`, so that these do not pile up either.
@@ -553,10 +553,11 @@ result, and `unknown` keeps the last confirmed document. A state that is pushed 
 2](#client-behaviour), as in any write. That rule could have held back the answer to `state` as well. Asking later is simpler,
 because nothing is fetched that cannot be used yet.
 
-A write is never sent again by itself. An upload with `files/add` is a write too, so the client asks for its `outcome` in the
-same way. If it cannot learn it, for whatever reason, the upload is [`rejected`](#errors) and never `unknown`. A read that was waiting fails and can be asked again. A connection that drops during `open`
-cancels it, because no session exists in the page yet, and the user can press **Retry**. One that drops while an `outcome`
-is waiting starts again at step 1, and the client asks once more.
+A write is never sent again by itself. An upload with `files/add` is a write too, so the client asks for its `outcome` in
+the same way. If it cannot learn it, for whatever reason, the upload is [`rejected`](#errors) and never `unknown`. A read
+that was waiting fails and can be asked again. A connection that drops during `open` cancels it, because no session exists
+in the page yet, and the user can press **Retry**. One that drops while an `outcome` is waiting starts again at step 1, and
+the client asks once more.
 
 #### One channel owns a session
 
@@ -1047,12 +1048,12 @@ or malformed `data` is treated as `engine_failed`. A write is never sent again, 
 `retryable` says.
 
 If a message cannot be read at all, JSON-RPC answers with a null `id`, so the reply belongs to no request. v1 does the same
-for an `id` that [cannot be used](#messages-in-json-rpc). A client that receives one abandons the connection, resumes on another and asks for the `outcome` of its write. The host
-does not resume with an engine, so there it ends the session.
+for an `id` that [cannot be used](#messages-in-json-rpc). A client that receives one abandons the connection, resumes on
+another and asks for the `outcome` of its write. The host does not resume with an engine, so there it ends the session.
 
-An error to a write also decides its result. `open` proves that the document has not changed, so the result is
-`rejected` with the message. Any other error, or no answer, gives `unknown` for an edit and `rejected` for an upload. That can
-call an edit unknown that was in fact refused, but never the reverse. Session slice 5 chose the same direction for Enso.
+An error to a write also decides its result. `open` proves that the document has not changed, so the result is `rejected`
+with the message. Any other error, or no answer, gives `unknown` for an edit and `rejected` for an upload. That can call an
+edit unknown that was in fact refused, but never the reverse. Session slice 5 chose the same direction for Enso.
 
 **An upload is never `unknown`.** `files/add` stores a copy that nothing refers to yet, so the document cannot have changed.
 Whatever keeps the client from learning the outcome, the upload is `rejected`, and the user can choose the file again. Only
@@ -1655,11 +1656,11 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
 3. **Identity.** `state.graph` keeps its object identity when neither the revision nor its
    metadata changed.
 4. **Writes** are sent once and never retried. If a reply is lost, the client reconnects and asks for the
-   [outcome](#when-a-connection-drops) before anything else, and `pending` stays set meanwhile. If it learns the
-   outcome, the user notices nothing. If it cannot, the outcome is `unknown` and the connection becomes `lost`. This
-   holds for `commit`, `undo`, `redo` and `source` alike. An upload is `rejected` instead. The state keeps the last confirmed document, `pending`
-   clears, and submitted Code stays as a draft. Reopening shows what the engine saved. A write that is refused because
-   the connection was already lost is `rejected`, since nothing was sent.
+   [outcome](#when-a-connection-drops) before anything else, and `pending` stays set meanwhile. If it learns the outcome,
+   the user notices nothing. If it cannot, the outcome is `unknown` and the connection becomes `lost`. This holds for
+   `commit`, `undo`, `redo` and `source` alike. An upload is `rejected` instead. The state keeps the last confirmed
+   document, `pending` clears, and submitted Code stays as a draft. Reopening shows what the engine saved. A write that is
+   refused because the connection was already lost is `rejected`, since nothing was sent.
 5. **One write at a time, shown at once.** `pending` is published before `commit`, `undo` or `redo` returns its
    promise, and not when the reply arrives. For Code, `draft.status` becomes `pending` in the same way. Until the
    reply is processed, every other write, `preview` and `discover` answers `conflict` and sends nothing. Two history
@@ -2425,10 +2426,10 @@ channel is `dropped`, as it does for `ended`.
 - [ ] A second request with the `id` of one that still waits gets an error with a null `id`. The first is answered afterwards,
       once, with its own reply. The same goes for an `id` lower than the last.
 - [ ] A state pushed during a write reaches the page before the write's reply, unless the channel is `busy`.
-- [ ] **A slow channel carries the newest state and not each one.** The test holds the page's end of the in-memory pair, so that it
-      takes nothing, and has the engine push five states. The page's end is then released. It gets the first, which was already
-      on its way, and the fifth, and never the three between. While it is held, the host has handed over one state and keeps
-      one. A reply sent meanwhile with a newer state leaves none waiting, and no `alive` is added.
+- [ ] **A slow channel carries the newest state and not each one.** The test holds the page's end of the in-memory pair, so
+      that it takes nothing, and has the engine push five states. The page's end is then released. It gets the first, which
+      was already on its way, and the fifth, and never the three between. While it is held, the host has handed over one
+      state and keeps one. A reply sent meanwhile with a newer state leaves none waiting, and no `alive` is added.
 - [ ] The adapter for a message port passes the same test, with the confirmations of the other end held back.
 - [ ] A badly spelled value in a state gives an error that names the node, the argument and the reason, and not the value.
 - [ ] **Bike's speed over the text channel is measured.** Real states of Bike, from its sample and from the largest table
@@ -2485,7 +2486,7 @@ contract already allows, and the third conformance layer.
 - [ ] A state that was pushed during a write is applied after it, also when the write was `rejected`.
 - [ ] A conflict brings the newer state without reopening.
 - [ ] A write whose reply was lost ends with its real outcome once the client has reconnected. If it cannot reconnect, a
-      commit, an undo, a redo and submitted Code are `unknown`, and so are they after every error
+      commit, an undo, a redo and submitted Code are `unknown`, as they are after every error
       that does not say `open`. One that says `open` is `rejected`, and the session stays usable.
 - [ ] When an edit has finished while the page was away, the client asks for the outcome before the state. The new graph, the
       result and the end of `pending` are published together, also if the state was pushed again in between. If the outcome
@@ -2505,8 +2506,8 @@ contract already allows, and the third conformance layer.
       `{}`, also when the engine takes some seconds to clean up. The channel stays open until the reply has come, and the
       next `open` waits for it.
 - [ ] A project that is closed while the client reconnects, with and without a write that waits, resumes, sends `close` and
-      asks for nothing else. The next entry then opens without `busy`. So does one whose channel dropped before the host had
-      taken the `close`.
+      asks for nothing else. Once that is answered with `{}`, the next entry opens without `busy`. The same holds if the
+      channel drops before the host has taken the `close`.
 - [ ] If the client cannot resume, or gets no reply, the next `open` goes ahead 15 seconds after the close, and a `busy` is
       shown with **Retry**.
 - [ ] The session has no timer that asks for the state.
@@ -2609,9 +2610,9 @@ has given the first three their new form on v0 by the time this slice starts. If
       or value from an engine is an invalid reply, and one from a client a `bad_request`.
 - [ ] An upload that the engine does not answer within its 2 minutes is `rejected`, and the next edit on the same session
       works, also while the engine still stores the file. If the page drops during an upload and resumes, it learns the
-      outcome. If the engine's connection drops during one, the page cannot resume or the host cannot say what became of it, the
-      connection is `lost` and the upload is `rejected`. It is `rejected` too if the project is closed meanwhile. It is never
-      `unknown`.
+      outcome. If the engine's connection drops during one, the page cannot resume or the host cannot say what became of it,
+      the connection is `lost` and the upload is `rejected`. It is `rejected` too if the project is closed meanwhile. It is
+      never `unknown`.
 - [ ] Leaving a list of live choices cancels its query in Enso, with the `cancel` that slice 17 built.
 - [ ] No Enso syntax remains in the browser path that v1 uses.
 
@@ -2733,8 +2734,8 @@ and the preview server. Enso's registration does not use it until slice 12.
 - [ ] A client that stops reading its socket, while an engine pushes more than the operating system's buffers hold, gets the
       last state after it reads again, and fewer states than were pushed. What the server holds for that page does not grow with
       the number of pushes. This limits the server. It says nothing about a browser, which goes on reading.
-- [ ] In a real browser, a page whose code is stalled while an engine pushes twenty states receives them in order when the code
-      runs again, and the newest last.
+- [ ] In a real browser, a page whose code is stalled while an engine pushes twenty states receives them in order when the
+      code runs again, and the newest last.
 - [ ] Vite's own reload connection still works beside it, and stopping Vite leaves no session open.
 - [ ] After a reload whose Close frame the host has received, and once the engine's cleanup has finished, the page opens the
       project again without waiting for anything else. An `open` before the cleanup has finished gets `busy`.
@@ -2755,9 +2756,10 @@ on their own. What the client does is in slice 7.
 - [ ] Each row of the table under [One channel owns a session](#one-channel-owns-a-session) has a test: a `resume` while the
       old channel is open, two pages with one token, a `resume` that is held up behind a later one, and an old channel that
       ends as `ended` or as `dropped` after the new one has taken over.
-- [ ] A page that resumes and then sends `close` gets `{}` when the cleanup has finished, also while a write runs. The slot is
-      free then, with no 30 seconds to wait for. If the channel drops after the host has taken the `close`, the session ends all
-      the same, and a later `resume` gets `session_closed`.
+- [ ] A page that resumes and then sends `close` gets `{}` when the cleanup has finished, and `engine_timeout` if that takes
+      more than 10 seconds, also while a write runs. After `{}` the slot is free, with no 30 seconds to wait for. If the
+      channel drops after the host has taken the `close`, the session ends all the same, and a later `resume` gets
+      `session_closed`.
 - [ ] A write that the old channel delivers after a `resume` never reaches the engine, and its `outcome` is `not_received`. The
       same holds when the client had to connect twice before it could ask.
 - [ ] A write that the host took just before the `resume` is never `not_received`, whether it is still being checked, was
@@ -2917,9 +2919,9 @@ below it. Where an answer differs from the recommendation or adds to it, the res
 > - **How much slower Bike may become is not settled** (42). You set the limit after the measurement in slice 4.
 > - **The freeze waits for more than before**: a short design for `nested-connections`, an engine that uses `opaque`, and a
 >   longer second part of the execution model design (48). See [Freezing v1](#freezing-v1).
-> - **The limit on waiting states holds in Studio's server, and not in the browser** (36, 50). This is weaker than what question
->   36 said when you approved it. The server never holds more than the newest state and one on its way. A browser queues every
->   state that reaches it while the page's code is stalled, and the page works through them afterwards.
+> - **The limit on waiting states holds in Studio's server, and not in the browser** (36, 50). This is weaker than what
+>   question 36 said when you approved it. The server never holds more than the newest state and one on its way. A browser
+>   queues every state that reaches it while the page's code is stalled, and the page works through them afterwards.
 > - **The 15 and 30 seconds that you approved are counted in ticks of a timer** (47), so they last longer by the clock while
 >   a machine sleeps or a browser slows a tab in the background.
 
@@ -3202,9 +3204,9 @@ defaults, and the others need active thought.
     new feature, and not a larger single message.
 
 36. **What does the first build do when states come faster than a page takes them, and what is a returning page told?**
-    - **Only the newest whole state waits, and a returning page asks for the newest once.** The host's memory is bounded. What
-      a browser queues for a page whose code is stalled is not ([question 50](#raised-by-the-reviews)). A page is never told
-      that it missed something in between.
+    - **Only the newest whole state waits, and a returning page asks for the newest once.** The host's memory is bounded.
+      What a browser queues for a page whose code is stalled is not ([question 50](#raised-by-the-reviews)). A page is never
+      told that it missed something in between.
     - **Keep and replay every state.** Needed only if each message carries a part. The execution model design may need it for
       node results, and then brings it as a feature.
 
@@ -3350,9 +3352,9 @@ recommended answer of each. None of those answers changes a message of v1.
       type that it does not know. Lists that commit at once build on the first subject. Both could be designed after
       the freeze, and would come as features. The risk is a need that shows up too late, and then costs a feature or a new
       major version.
-    - **Only the first two**, which are the ones that the owner named for this. The freeze waits for the least. But the owner has
-      since made real types on every card a requirement, and they have to arrive without a query for each card. That can
-      change the central messages, and v1 would be frozen before anyone had looked.
+    - **Only the first two**, which are the ones that the owner named for this. The freeze waits for the least. But the
+      owner has since made real types on every card a requirement, and they have to arrive without a query for each card.
+      That can change the central messages, and v1 would be frozen before anyone had looked.
 
     Recommended: all five. See [The execution model design](#the-execution-model-design).
 
@@ -3365,13 +3367,13 @@ recommended answer of each. None of those answers changes a message of v1.
 
     Recommended: yes. No other slice changes its number or its place. See [slice 21](#21-reconnection).
 
-50. **Does a page confirm each state that it has taken?** Question 36 said that memory is bounded when states come faster than a
-    page takes them. Over a WebSocket that is true of the host only. A browser queues messages for a page whose code is
-    stalled, and tells nobody.
-    - **Not in the first build.** The host's memory is bounded, and the browser's queue is not. Few states can gather, because
-      one is pushed only when something changes without an edit, and the page still ends with the newest. A confirmation can
-      come later as a feature. The first part of the execution model design has to say whether results that arrive one by one
-      need it.
+50. **Does a page confirm each state that it has taken?** Question 36 said that memory is bounded when states come faster
+    than a page takes them. Over a WebSocket that is true of the host only. A browser queues messages for a page whose code
+    is stalled, and tells nobody.
+    - **Not in the first build.** The host's memory is bounded, and the browser's queue is not. Few states can gather,
+      because one is pushed only when something changes without an edit, and the page still ends with the newest. A
+      confirmation can come later as a feature. The first part of the execution model design has to say whether results that
+      arrive one by one need it.
     - **Yes, from the first build.** The host sends the next state only when the page has confirmed the last, so at most one
       waits in the browser, as over a message port. The cost is one more message from the page, and rules for a confirmation
       that is lost with its connection.
