@@ -390,8 +390,15 @@ The last line is shortened. A pushed state is always whole.
 v1 uses a part of JSON-RPC 2.0:
 
 - `params` is always an object. It may be left out where a method takes none.
-- An `id` is an integer that rises through the whole session, across reconnections. It is never null, a fraction or
-  reused. The host uses its own IDs towards an engine and answers the page with the page's.
+- An `id` is an integer from 1 to 2147483647 that rises through the whole session, across reconnections. It is never null, a
+  fraction or reused. The host uses its own IDs towards an engine and answers the page with the page's.
+- **Every language carries that range exactly.** JSON-RPC allows any number. Python would accept 2^53 + 1, and JavaScript
+  would read it as 2^53, which is another request. The limit is the largest signed 32-bit integer, so that the usual integer
+  type of C# is enough too. No session gets near two thousand million requests.
+- **An `id` that cannot be used is not repeated in the answer.** That is one which is null, a string, a fraction or out of
+  range, and one that is not higher than the last on that connection. The host does nothing with such a request. It answers
+  `bad_request` with -32600 and a **null** `id`, as JSON-RPC does for an invalid request. An error that carried a repeated `id`
+  could be taken for the reply to the first request with it. That first request still gets its own reply.
 - **Replies can arrive in any order.** Only the `id` says which request a reply belongs to.
 - **Requests go one way**, from the page to the host and from the host to the engine. An engine sends replies and
   notifications. A page and a host send no notification to an engine, so an engine may ignore any that arrives.
@@ -2341,7 +2348,8 @@ Needs 1 and typed values slice 1. Schemas for requests, replies and notification
 - [ ] A changed schema without regenerated files fails CI.
 - [ ] Unknown fields fail in requests and pass in replies and notifications, at every depth. `hello` accepts them in both
       directions. A known tag with a bad payload fails in a growing union.
-- [ ] An error has an integer `code`, and a notification with an `id` fails.
+- [ ] An error has an integer `code`, and a notification with an `id` fails. So does a request whose `id` is outside its
+      [range](#messages-in-json-rpc).
 - [ ] Type tests run in both directions, through `convert.ts`.
 - [ ] Converting a component to SDK form and back changes nothing, including where a choice and a node share a name.
 - [ ] Unknown widgets, previews, severities, shapes and reasons for `gone` become their fallback.
@@ -2370,8 +2378,10 @@ channel is `dropped`, as it does for `ended`.
       `engine_unreachable` and `not_allowed` follow in slice 8.
 - [ ] A feature the host cannot carry is missing from both `hello` and `accepts`. A request using a feature that is not
       active gets `bad_request`.
-- [ ] A batch, a message that is not JSON, a null `id` and a repeated `id` are answered as [stated](#messages-in-json-rpc),
-      and a notification never is.
+- [ ] A batch, a message that is not JSON, and an `id` that is null, a string, a fraction, 0 or 2147483648 each get one error
+      with a null `id`, and nothing is forwarded. A notification is never answered.
+- [ ] A second request with the `id` of one that still waits gets an error with a null `id`. The first is answered afterwards,
+      once, with its own reply. The same goes for an `id` lower than the last.
 - [ ] A state pushed during a write reaches the page before the write's reply, unless the page is slow.
 - [ ] **A slow page gets the newest state and not each one.** The test holds the page's end of the in-memory pair, so that it
       takes nothing, and has the engine push five states. The page's end is then released. It gets the first, which was already
