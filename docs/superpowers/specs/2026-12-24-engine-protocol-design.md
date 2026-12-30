@@ -2495,8 +2495,8 @@ the same, word for word, in both specs.
 - **There are three pieces of work, and not one epic.** The typed values epic comes first. The design of the
   [execution model](2026-12-24-engine-protocol-design.md#the-execution-model-design), a document that does not exist
   yet, is written in parallel with it. The protocol epic follows.
-- **Two follow-up epics are committed as well.** They start after the typed values epic, and the protocol epic does not
-  wait for them. They have [a list of their own](2026-12-24-typed-values-design.md#follow-up-work). Only one part of them
+- **Two follow-up epics are committed as well.** They run beside the protocol epic, which does not wait for them:
+  `nested-connections` first, after the typed values epic, and then `browse-files`. They have [a list of their own](2026-12-24-typed-values-design.md#follow-up-work). Only one part of them
   is in the order below, a short design that is needed before v1 is frozen.
 
 **The combined order.** "V" is a slice of the typed values spec and "P" a slice of
@@ -2863,7 +2863,9 @@ amended, and the amendment needs owner approval before planning. It will be spli
 
 The control version is already covered by the state version, and its refresh by the pushed state. The typed values epic
 has given the first three their new form on v0 by the time this slice starts. If one of the two
-[follow-up epics](2026-12-24-typed-values-design.md#follow-up-work) is on `main` by then, its feature is carried over too.
+[follow-up epics](2026-12-24-typed-values-design.md#follow-up-work) is on `main` by then, its feature is carried over too. If
+`browse-files` has not started when slice 12 moves Enso to v1, it is built once, on v1, and this slice has nothing to carry
+over for it.
 
 - [ ] Every request that v0 accepts on `main` has a v1 equivalent, listed in the PR.
 - [ ] The conformance suite covers each feature, and the reference engine implements it.

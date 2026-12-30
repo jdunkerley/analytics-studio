@@ -1310,7 +1310,7 @@ where the argument also accepts text or an expression. The limit is a server set
 of many gigabytes to the same machine is the wrong tool.
 
 **Browsing files on the engine's side** is the real answer. It is a different request with a different
-risk, because it reveals names on a disk. The owner has committed to it as a [follow-up epic](#follow-up-work) directly
+risk, because it reveals names on a disk. The owner has committed to it as the second [follow-up epic](#follow-up-work)
 after this feature. It is reserved as the feature `browse-files`, with this form:
 
 ```ts
@@ -1696,8 +1696,8 @@ the same, word for word, in both specs.
 - **There are three pieces of work, and not one epic.** The typed values epic comes first. The design of the
   [execution model](2026-12-24-engine-protocol-design.md#the-execution-model-design), a document that does not exist
   yet, is written in parallel with it. The protocol epic follows.
-- **Two follow-up epics are committed as well.** They start after the typed values epic, and the protocol epic does not
-  wait for them. They have [a list of their own](2026-12-24-typed-values-design.md#follow-up-work). Only one part of them
+- **Two follow-up epics are committed as well.** They run beside the protocol epic, which does not wait for them:
+  `nested-connections` first, after the typed values epic, and then `browse-files`. They have [a list of their own](2026-12-24-typed-values-design.md#follow-up-work). Only one part of them
   is in the order below, a short design that is needed before v1 is frozen.
 
 **The combined order.** "V" is a slice of the typed values spec and "P" a slice of
@@ -1992,10 +1992,13 @@ This is the only list of them, and the [engine protocol spec](2026-12-24-engine-
   It checks the reserved form against real cases: the ports of list items and condition fields, what happens to them when
   an item moves or goes, which commands may target them, and what the canvas draws. If the form does not hold, v1 changes
   before it is frozen.
-- **Both start directly after this feature**, once slice 14 is done, and run beside the protocol epic, which does not wait
-  for them. They take turns with it where both change the same files, above all `server/enso` and the canvas. If one is on
-  `main` when [v1 slice 13](2026-12-24-engine-protocol-design.md#13-features-from-70) starts, that slice carries it to
-  v1. One that comes later is built on v1. This is [question 31](#raised-by-the-answers).
+- **Both run beside the protocol epic, one after the other.** `nested-connections` starts directly after this feature, once
+  slice 14 is done, and `browse-files` follows it. The protocol epic does not wait for them. They take turns with it where
+  both change the same files, above all `server/enso` and the canvas.
+- **Which protocol they are built on.** If one is on `main` when
+  [v1 slice 13](2026-12-24-engine-protocol-design.md#13-features-from-70) starts, that slice carries it to v1. One that comes
+  later is built on v1. If `browse-files` has not started when
+  [v1 slice 12](2026-12-24-engine-protocol-design.md#12-enso-over-v1) moves Enso to v1, it is built once, on v1.
 
 ## Testing
 
@@ -2259,6 +2262,8 @@ the same words](#typing-the-sdk-before-the-client).
     large local files.
     _Owner, 30 December 2026:_ approved, **with `browse-files` committed** as a follow-up directly after this feature,
     alongside `nested-connections`. See [Follow-up work](#follow-up-work).
+    _Note, 30 December:_ [question 31](#raised-by-the-answers) has since given the order: `nested-connections` first, and then
+    `browse-files`.
 
 ### What the user sees
 
@@ -2344,4 +2349,8 @@ answer of each. Neither changes a contract.
     - **After v0 is removed.** Each is built once, on v1. Users wait longest for what the Enso IDE has today.
 
     Recommended: beside it. In every case the short design for `nested-connections` comes before the freeze. See
+    [Follow-up work](#follow-up-work).
+
+    _Owner, 30 December 2026:_ approved: beside it, **with an order**. `nested-connections` comes first and `browse-files`
+    second. If `browse-files` has not started by the time Enso moves to v1, it is built once, on v1. See
     [Follow-up work](#follow-up-work).
