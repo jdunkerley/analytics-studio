@@ -1733,7 +1733,8 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
     - An edit that the close interrupts resolves with `unknown`, because the engine may still save it (session rule 10). An
       upload resolves with `rejected`.
     - The next `open` of **any** entry on the same engine waits until one of the three has happened. Slots belong to the
-      engine, so waiting for each entry alone would let two entries of a single-session engine race and get `busy`.
+      engine, so waiting for each entry alone would let two entries of a single-session engine race and get `busy`. A project
+      that is itself left while it waits never sends its `open`.
     - Resuming in order to close can make the next project wait for up to 15 seconds. Without it the host would hold an
       engine's only slot for its 30 seconds after every such switch, although most connections should be back within one.
       Whether projects that need no wait can be spared it is [question 51](#raised-by-the-reviews).
@@ -2713,6 +2714,8 @@ Needs 13. Every File entry has opened a session since session slice 10, so the s
       itself.
 - [ ] While a project waits for the [close](#client-behaviour) of the one before it, Studio shows that it is opening, as for
       any project. The user can choose another one meanwhile, and one on another engine opens without waiting.
+- [ ] Project B waits for project A to close, and the user selects C. When A's close ends, B's `open` is not sent, and C stays
+      on screen. This is tested with C on the same engine, where C waits for A as well, and with C on another.
 - [ ] The ordinary build has no remote entry and no reference engine.
 - [ ] Screenshots show Enso and the reference engine on the shared canvas, in both themes and at a narrow width.
 
