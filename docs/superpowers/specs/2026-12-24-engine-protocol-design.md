@@ -1726,7 +1726,9 @@ Checked by the conformance suite, with the limits stated under
     the same page and, once [slice 22](#22-the-project-key-across-a-reload) has landed, from the same tab after a reload.
     Another tab has [another key](#open), and until slice 22 a reloaded page has one too. **One session at a time** works on the
     same project. While a session has it open, or its cleanup has not finished, another `open` of it gets `busy`, also when a
-    slot is free.
+    slot is free. **Open:** whether this begins when the engine receives the `open`, and when `consent`, a refusal or a
+    cancellation releases it. [Slice 5](#5-reference-engine-and-protocol-conformance) settles it. See
+    [What is provisional](#what-is-provisional).
 12. **Refusals.** The engine itself refuses what it does not support or recognise, however the
     request reached it. The suite sends each command whose capability is absent, `source` when
     `code` is not `draft`, unknown node, port and component IDs, a value that cannot be read, and
@@ -2396,7 +2398,8 @@ hides an unproven rule in a total. From outside an engine:
 - **One session at a time on the same project** ([rule 11](#engine-rules)) shows only on an engine that allows several
   sessions. For an engine that allows one, the report lists it as not applicable: the host answers `busy` before the engine is
   asked. For an engine that allows several, it is tested while a session has the project open. That it also holds until the
-  cleanup has finished is listed separately, and is unproven without `slow`. That saved work is kept apart by key is tested on
+  cleanup has finished is listed separately, and is unproven without `slow`. So is that only one of two overlapping `open`s
+  proceeds. An engine that allows one session, such as Enso, cannot show it, and there it is not applicable as well. That saved work is kept apart by key is tested on
   every engine.
 - What an engine does with a `close` during an `open` ([rule 8](#engine-rules)) shows only if its `open` is slow. Where the
   suite has no slow `open`, that part of the rule is unproven.
@@ -2779,6 +2782,10 @@ Needs 4. Delivers `engine-conformance.ts` with its first two layers, and `serve-
 - [ ] With a slot free, an `open` of the [same project](#engine-rules) as another session's, with the same project key, gets
       `busy`, and succeeds once that session's `close` has been answered. An engine that opens it twice fails. An `open` of
       that project ID with another key succeeds at once, and shows the project as it first was.
+- [ ] Two `open`s with the same project key and project overlap, on an engine with several slots. Exactly one of them proceeds.
+      An engine that opens both, or neither, fails. This slice settles the [open point](#what-is-provisional) of when the one
+      session begins, and tests what releases it: `consent`, a refusal and a cancellation. The report lists this part
+      separately, as not applicable for an engine with a single slot.
 - [ ] The report lists that rule as [stated](#what-cannot-be-proven) for three engines: one with a single slot, where it is not
       applicable, one with several slots and no `slow`, where the part about the cleanup is unproven, and one with several
       slots and `slow`, where both parts are passed.
