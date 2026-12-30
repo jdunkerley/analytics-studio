@@ -1602,8 +1602,9 @@ A separate engine has more duties. The third applies to a mounted engine too, wi
     in any other case. If two running Studios share one engine, the second can take the first
     one's session when slots run out, so each needs its own engine.
 16. **A lost connection ends its session**, as `close` does, with or without a close code. The slot is free once the work
-    has stopped, and an `open` before that gets `busy`. This recovers the slots of a host that crashed at once. An engine
-    does not wait for a host to return.
+    has stopped, and an `open` before that gets `busy`. That `open` comes on a new connection, so an engine that still cleans
+    up has to accept one and answer its `hello` and its `open` meanwhile, also if it allows only one session. This recovers the
+    slots of a host that crashed at once. An engine does not wait for a host to return.
 17. **Pings during a run.** An engine answers every ping frame at once, evaluation included, and never leaves one waiting
     for a run to end. Libraries answer by themselves as long as the engine does not block the thread or event loop that
     serves the connection. An engine that computes in Python therefore runs its work in another thread, or in another
@@ -2650,6 +2651,10 @@ Needs 7 and 20. This slice reads `STUDIO_ENGINES`. The File menu does not use it
       which answers `busy` while its cleanup runs. An `open` after the cleanup succeeds. This part of
       [host rule 9](#host-rules) is tested here and not in slice 4 or 21, because only a separate engine has a connection that
       the host closes then.
+- [ ] A write on a separate engine with one slot passes its limit, and the engine is still cleaning up when the host closes the
+      connection. For the next project the host makes a new connection. The engine answers its `hello` at once and its `open`
+      with `busy`, and an `open` after the cleanup succeeds. An engine that leaves that `hello` waiting until its cleanup is
+      over fails the test.
 - [ ] The ID in `X-Studio-Host` ([host rule 10](#host-rules)) is the same on every connection of one host, and a new one after
       the host has restarted.
 - [ ] An engine without the right token in the handshake is refused before any message, and the suite proves it for an engine.
