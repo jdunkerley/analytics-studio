@@ -1742,6 +1742,10 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
       of its 30 seconds, or be cleaning it up.
 
     What else holds for a close:
+    - **Before an `open` has been sent there is nothing to close.** While the channel connects, while `hello` is unanswered
+      and while the user is asked for consent, no session exists and no slot is claimed. The same holds after an `open` that was
+      answered with an error. The client closes the channel with `ended` and does not reconnect, and the next `open` does not
+      wait for it. Neither a late reply to `hello` nor a late answer from the user sends the `open` of a project that was left.
     - An edit that the close interrupts resolves with `unknown`, because the engine may still save it (session rule 10). An
       upload resolves with `rejected`.
     - The next `open` of **any** entry on the same engine waits until one of the three has happened. Slots belong to the
@@ -2595,6 +2599,9 @@ contract already allows, and the third conformance layer.
       with a channel that ends while the `open` still waits, and with a session that another page has taken over, which stays
       open.
 - [ ] Closing a project that is already `lost` sends nothing, and the next `open` does not wait.
+- [ ] A project is left before its `open` was sent: while the channel connects, while `hello` is unanswered, and while the user
+      is asked for consent. The client closes the channel, sends nothing more and does not reconnect, and the next `open`
+      does not wait. A `hello` reply or a consent that comes afterwards sends no `open`.
 - [ ] If the client cannot connect, or gets no reply, the next `open` goes ahead 15 seconds after the close, and a `busy` is
       shown with **Retry**. An `open` on another engine does not wait at all.
 - [ ] On an engine with several slots, after an ending of a close that confirms nothing, which are the second and the third:
@@ -2739,6 +2746,9 @@ Needs 13. Every File entry has opened a session since session slice 10, so the s
       any project. The user can choose another one meanwhile, and one on another engine opens without waiting.
 - [ ] Project B waits for project A to close, and the user selects C. When A's close ends, B's `open` is not sent, and C stays
       on screen. This is tested with C on the same engine, where C waits for A as well, and with C on another.
+- [ ] The user selects C while B still connects or waits for its `hello`, with no earlier project to wait for. C opens without
+      waiting, and B sends no `open`. If the question about running code leaves the File menu usable, the same holds while it
+      shows, and an answer to it afterwards opens nothing.
 - [ ] The ordinary build has no remote entry and no reference engine.
 - [ ] Screenshots show Enso and the reference engine on the shared canvas, in both themes and at a narrow width.
 
