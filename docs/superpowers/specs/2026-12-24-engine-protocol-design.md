@@ -584,6 +584,12 @@ document goes away, the browser itself closes its WebSocket with code 1001, whic
 host then ends the session at once, as if it had received `close`. Without this, every reload would hold an engine's
 only slot for 30 seconds.
 
+**The host cannot rely on that code.** It may get no Close frame at all, as when the browser crashes, or when the connection
+had already gone silent or been abandoned. It then sees `dropped` and keeps the session for 30 seconds. The reloaded page
+chooses a new token, so it can neither resume that session nor end it. On an engine with one slot its `open` gets `busy`,
+with **Retry**, until the 30 seconds are over. In both cases the slot is free only once the engine's
+[cleanup](#host-rules) has finished, which can take longer than the reload. An `open` before that gets `busy` as well.
+
 **Between the host and an engine**, nothing survives. If that connection drops, the session is over: the host sends
 `gone`, and a write that was running is `unknown`. The engine for its part ends the session and frees its slot, whether
 the host left on purpose or crashed. An engine that restarted has nothing to resume, and on one machine a connection
@@ -596,14 +602,14 @@ are the copies that no edit refers to.
 No rule depends on a close code except the last column of this table, because a channel need not have one. They help when
 reading a log.
 
-| Code               | Sent by                 | When                                                                            | The channel reports                                                   |
-| ------------------ | ----------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| 1000               | Either                  | After `close` or `gone`, or when nothing more is needed.                        | `ended`                                                               |
-| 1001               | Browser, host or engine | The page has gone, or the process is stopping.                                  | `ended` to a host or engine. `dropped` to a page, which may try again |
-| 1009               | Either                  | A message beyond the socket's limit.                                            | `dropped`                                                             |
-| 4000               | Host or engine          | The first message was not a valid `hello`, or did not come within five seconds. | `ended`                                                               |
-| 4001               | Page                    | It gives up on this connection and makes another.                               | `dropped`                                                             |
-| Any other, or none | –                       | Anything else. A browser reports 1006 when no code was received.                | `dropped`                                                             |
+| Code               | Sent by                 | When                                                                              | The channel reports                                                   |
+| ------------------ | ----------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| 1000               | Either                  | After `close` or `gone`, or when nothing more is needed.                          | `ended`                                                               |
+| 1001               | Browser, host or engine | The page has gone, if the browser could still say so, or the process is stopping. | `ended` to a host or engine. `dropped` to a page, which may try again |
+| 1009               | Either                  | A message beyond the socket's limit.                                              | `dropped`                                                             |
+| 4000               | Host or engine          | The first message was not a valid `hello`, or did not come within five seconds.   | `ended`                                                               |
+| 4001               | Page                    | It gives up on this connection and makes another.                                 | `dropped`                                                             |
+| Any other, or none | –                       | Anything else. A browser reports 1006 when no code was received.                  | `dropped`                                                             |
 
 A browser reports 1006 for every connection that could not be made, and deliberately hides why. An address that was
 refused, an engine host that has stopped and a wrong path look the same to the page. Studio therefore gives reasons in
@@ -1641,8 +1647,8 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
 10. **Close** drops the replies to reads, sends `close`, and closes the channel with `ended`. A write that it
     interrupts resolves with `unknown`, because the engine may still save it (session rule 10). The next `open` of
     **any** entry on the same engine waits for it. Slots belong to the engine, so waiting for each entry alone would
-    let two entries of a single-session engine race and get `busy`. When the page itself goes, nothing has to be sent,
-    because the browser closes the connection with a code that says so.
+    let two entries of a single-session engine race and get `busy`. When the page itself goes, it sends nothing. The
+    browser normally closes the connection with a code that says so.
 
 **What this repairs.** Today a conflict that only Enso's server can see ends the session, because the page cannot
 fetch the newer version (#108). With v1 the reply carries it. The client publishes it, answers `conflict` and stays
@@ -2145,31 +2151,32 @@ Less of Enso can be tested in CI than its size suggests. `projectGraph`, `editSo
 
 ## Failure handling
 
-| Failure                                       | Behaviour                                                                                                                                                                                |
-| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Engine not running                            | "Could not reach _label_" with **Retry**. Other projects are unaffected.                                                                                                                 |
-| Studio opened at the wrong address            | Studio says which address to open, before it connects.                                                                                                                                   |
-| No common version, or a different draft       | The project does not open. The message says which side is older. There is no **Retry**.                                                                                                  |
-| All sessions in use                           | Message and **Retry**, as now.                                                                                                                                                           |
-| Saved code would run                          | The user is asked. If they decline, nothing starts, and the last saved source is shown if the engine can supply it.                                                                      |
-| Edit refused by planning                      | `rejected` from preview or commit. Nothing ran.                                                                                                                                          |
-| Evaluation fails                              | `rejected` with the document restored, or `committed` with a diagnostic. The engine chooses.                                                                                             |
-| Rollback uncertain                            | `engine_failed`, and the connection is `lost`.                                                                                                                                           |
-| Stale edit                                    | `conflict` with the newer state, which the canvas shows. The user's text is kept.                                                                                                        |
-| Page's connection drops                       | The client reconnects within 15 seconds. A write that was running ends with its real outcome, and then the client takes the newest state. New edits are refused meanwhile with a reason. |
-| Page's connection stays open and goes silent  | The client abandons it after about 15 seconds and resumes on a new one, as above. The host lets go of the old one, even if it still looks alive.                                         |
-| It cannot reconnect, or the session has ended | The connection is `lost`. A waiting write is `unknown`. The card keeps its value, with "Your change may have been saved." Reopening shows what was saved.                                |
-| Engine stops, or its connection drops         | The host says `gone` at once. The connection is `lost`, and a waiting write is `unknown`. Results become stale and drafts stay readable.                                                 |
-| Engine or host hangs                          | Found by pings within about 15 seconds, and then as above.                                                                                                                               |
-| Another Studio takes the engine               | The connection is `lost`, with the message "Another Studio has started using this engine."                                                                                               |
-| Session unused for 15 minutes                 | The connection is `lost`, with a message that says why. Reopening continues from the saved work.                                                                                         |
-| A read fails once                             | The menu or form explains and can try again. The session stays open.                                                                                                                     |
-| An upload is not confirmed in time            | The upload is `rejected`, the previous value stays, and the user can choose the file again. The session stays open. If the session itself is lost meanwhile, the row for that applies.   |
-| Invalid reply                                 | As in [Compatibility rules](#compatibility-rules). The console names the method and field, never the value.                                                                              |
-| A badly spelled value in a state              | The connection is `lost`. The message names the node, the argument and the reason.                                                                                                       |
-| A session ends with unsaved text              | The text [stays on screen](#unsaved-text-when-a-session-is-lost), also beside the reopened project.                                                                                      |
-| A write never ends                            | After the write limit, `engine_timeout` and `lost`. The slot is freed when the engine confirms the close.                                                                                |
-| Host restarts                                 | The page cannot resume, because the new host does not know the session, and shows `lost`. The engine has ended the session, because the old host's connection closed.                    |
+| Failure                                       | Behaviour                                                                                                                                                                                                                                                          |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Engine not running                            | "Could not reach _label_" with **Retry**. Other projects are unaffected.                                                                                                                                                                                           |
+| Studio opened at the wrong address            | Studio says which address to open, before it connects.                                                                                                                                                                                                             |
+| No common version, or a different draft       | The project does not open. The message says which side is older. There is no **Retry**.                                                                                                                                                                            |
+| All sessions in use                           | Message and **Retry**, as now.                                                                                                                                                                                                                                     |
+| Saved code would run                          | The user is asked. If they decline, nothing starts, and the last saved source is shown if the engine can supply it.                                                                                                                                                |
+| Edit refused by planning                      | `rejected` from preview or commit. Nothing ran.                                                                                                                                                                                                                    |
+| Evaluation fails                              | `rejected` with the document restored, or `committed` with a diagnostic. The engine chooses.                                                                                                                                                                       |
+| Rollback uncertain                            | `engine_failed`, and the connection is `lost`.                                                                                                                                                                                                                     |
+| Stale edit                                    | `conflict` with the newer state, which the canvas shows. The user's text is kept.                                                                                                                                                                                  |
+| Page's connection drops                       | The client reconnects within 15 seconds. A write that was running ends with its real outcome, and then the client takes the newest state. New edits are refused meanwhile with a reason.                                                                           |
+| Page is reloaded or closed                    | If the browser's Close frame arrives, the session ends at once, and the project opens again as soon as the engine has cleaned up. If none arrives, the slot is held for 30 seconds more. Until it is free, an engine with one slot answers `busy`, with **Retry**. |
+| Page's connection stays open and goes silent  | The client abandons it after about 15 seconds and resumes on a new one, as above. The host lets go of the old one, even if it still looks alive.                                                                                                                   |
+| It cannot reconnect, or the session has ended | The connection is `lost`. A waiting write is `unknown`. The card keeps its value, with "Your change may have been saved." Reopening shows what was saved.                                                                                                          |
+| Engine stops, or its connection drops         | The host says `gone` at once. The connection is `lost`, and a waiting write is `unknown`. Results become stale and drafts stay readable.                                                                                                                           |
+| Engine or host hangs                          | Found by pings within about 15 seconds, and then as above.                                                                                                                                                                                                         |
+| Another Studio takes the engine               | The connection is `lost`, with the message "Another Studio has started using this engine."                                                                                                                                                                         |
+| Session unused for 15 minutes                 | The connection is `lost`, with a message that says why. Reopening continues from the saved work.                                                                                                                                                                   |
+| A read fails once                             | The menu or form explains and can try again. The session stays open.                                                                                                                                                                                               |
+| An upload is not confirmed in time            | The upload is `rejected`, the previous value stays, and the user can choose the file again. The session stays open. If the session itself is lost meanwhile, the row for that applies.                                                                             |
+| Invalid reply                                 | As in [Compatibility rules](#compatibility-rules). The console names the method and field, never the value.                                                                                                                                                        |
+| A badly spelled value in a state              | The connection is `lost`. The message names the node, the argument and the reason.                                                                                                                                                                                 |
+| A session ends with unsaved text              | The text [stays on screen](#unsaved-text-when-a-session-is-lost), also beside the reopened project.                                                                                                                                                                |
+| A write never ends                            | After the write limit, `engine_timeout` and `lost`. The slot is freed when the engine confirms the close.                                                                                                                                                          |
+| Host restarts                                 | The page cannot resume, because the new host does not know the session, and shows `lost`. The engine has ended the session, because the old host's connection closed.                                                                                              |
 
 ## Migration
 
@@ -2379,7 +2386,8 @@ channel is `dropped`, as it does for `ended`.
 - [ ] The PR gives the owner these figures, and the owner sets the [limit for Bike](#raised-by-the-rework) (question 42). If
       text alone would break it, a message port carries objects instead, and this slice changes the channel before
       anything is built on it.
-- [ ] A page that ends its connection frees the slot at once.
+- [ ] A page that ends its connection ends its session at once. The slot is free when the engine has confirmed its cleanup,
+      and an `open` before that gets `busy`.
 - [ ] v0 and v1 share session slots.
 - [ ] Plain Node can load the host and the schemas, and the core loads with no Node module available.
 
@@ -2463,6 +2471,8 @@ Needs 7 and 20. This slice reads `STUDIO_ENGINES`. The File menu does not use it
 - [ ] In a real browser, over the endpoint of slice 20: a tab that was in the background for ten minutes, and a laptop that
       slept for longer than 30 seconds, idle and during an edit. Each ends with a session that works or with a reason. The
       laptop is tested by hand, and the PR records both.
+- [ ] In a real browser, a page that is reloaded after its connection was cut without a Close frame sees `busy` with
+      **Retry**, and the project opens once the 30 seconds are over.
 - [ ] After a host crash, a new `open` succeeds without waiting for a time limit. When a second host takes the
       engine, the first page shows the message that says so.
 - [ ] `pnpm conformance` runs from a JSON file alone, names each unproven rule, and fails when a rule fails.
@@ -2663,8 +2673,10 @@ and the preview server. Enso's registration does not use it until slice 12.
       last state after it reads again, and fewer states than were pushed. What the server holds for that page does not grow with
       the number of pushes.
 - [ ] Vite's own reload connection still works beside it, and stopping Vite leaves no session open.
-- [ ] A reload of the page during a session can open the project again at once.
-
+- [ ] After a reload whose Close frame the host has received, and once the engine's cleanup has finished, the page opens the
+      project again without waiting for anything else. An `open` before the cleanup has finished gets `busy`.
+- [ ] A connection that ends without a Close frame, with a frame without a code, or with 4001 reaches the core as `dropped`,
+      and one that ends with 1000 or 1001 as `ended`.
 ### 21. Reconnection
 
 Needs 4. What the host does for a page that comes back: host rule 11, `resume` and `outcome`, in the host's core, over
@@ -2674,6 +2686,8 @@ on their own. What the client does is in slice 7.
 - [ ] A page that drops during a write and resumes gets the outcome of that write, for a write that has finished, that
       still runs and that never arrived. After 30 seconds the session is closed.
 - [ ] A channel closed with `abandoned` keeps the session, and one closed with `ended` ends it.
+- [ ] When a page has gone and its channel says `dropped`, an `open` with a new token on an engine with one slot gets `busy`
+      until the 30 seconds are over and the cleanup has finished. The next one succeeds.
 - [ ] Each row of the table under [One channel owns a session](#one-channel-owns-a-session) has a test: a `resume` while the
       old channel is open, two pages with one token, a `resume` that is held up behind a later one, and an old channel that
       ends as `ended` or as `dropped` after the new one has taken over.
@@ -2818,6 +2832,9 @@ below it. Where an answer differs from the recommendation or adds to it, the res
 >   The guide says so at the start, and the suite tests it.
 > - **A lost connection to an engine still loses the session** (30), and an edit that was running is then unknown. Only the
 >   page's own connection can recover. Text that was not submitted stays on screen in both cases.
+> - **A reload normally opens the project again at once, but not always.** If the browser crashed or its connection had already
+>   failed, an engine that allows one session, such as Enso, says that it is busy for about 30 seconds. This follows from the
+>   answers to 28 and 29.
 > - **Two Studios should not share an engine.** The second can end the first one's session. The first now says so.
 > - **A refused edit is noticed later than today.** The page now plans Enso's edits itself, and refuses what its planner can
 >   refuse before it sends anything. Over v1 only the engine plans. The card of a refused edit shows as running for a round
