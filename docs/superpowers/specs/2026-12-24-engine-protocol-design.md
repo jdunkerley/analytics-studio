@@ -11,8 +11,8 @@ here. That left seven questions, 46 to 52, which the owner has answered on the s
 differ from the recommendation (47 and 52), and the document follows them. **Council has not approved the document as a
 whole since the rework.** Its reviews kept finding open points in one area, the rules for opening a project, leaving it and
 reconnecting to it. On 30 December 2026 the owner decided that this area is **provisional**: what it guarantees is fixed, and
-slices 21 and 22 settle how, each beginning with a spike in a real browser. See
-[What is provisional](#what-is-provisional).
+the slices that build it settle how. Every slice that changes or settles a provisional rule brings that to the owner as an
+amendment. Slices 21 and 22 begin with a spike in a real browser. See [What is provisional](#what-is-provisional).
 
 **What the owner is asked to decide:** the document as a whole, once Council has approved it, with the provisional area
 marked as such. All 52 points are answered.
@@ -571,12 +571,22 @@ slice, it is provisional there too.
 figures that an answer names, such as the 15 and 30 seconds of question 29. The work starts with them, and none of them
 changes without the owner.
 
-**How it is settled.** [Slice 21](#21-reconnection) settles the rules for a connection that drops and for leaving, and
-[slice 22](#22-the-project-key-across-a-reload) those for a reload. Each begins with a spike in a real browser, which the
-answer to question 49 already asks of slice 21. What the spike and the build show goes into an amendment to this spec, and
-the design of the slice is final only once the owner has approved that. Slices 4, 5, 7, 8 and 14 build parts of this area
-too. They follow what is written here by then. A rule that they have to change, or an open point that they settle, comes back
-to the owner in the same way. The [freeze of v1](#freezing-v1) waits for slices 21 and 22.
+**How it is settled.** **Every slice that changes or settles a provisional rule brings that to the owner, as an amendment to
+this spec.** An open point below is such a rule. What a slice settles is final only once the owner has approved its amendment,
+and the rest stays provisional. The slices known today are 4, 5, 7, 8, 14, 20, 21 and 22. They are examples, and not the full
+list:
+
+- [Slice 21](#21-reconnection) has most of the rules for a connection that drops and for leaving, and
+  [slice 22](#22-the-project-key-across-a-reload) those for a reload. Each begins with a spike in a real browser, which the
+  answer to question 49 already asks of slice 21. What the spike and the build show goes into the amendment.
+- [Slice 5](#5-reference-engine-and-protocol-conformance) settles two `open`s that overlap,
+  [slice 14](#14-switch-studio-to-v1) builds all of [the wait for an earlier session](#waiting-for-an-earlier-session), and
+  [slice 20](#20-the-websocket-endpoint) builds the close codes.
+- Slices [4](#4-the-v1-host), [7](#7-the-v1-client-and-session-conformance) and
+  [8](#8-separate-process-registration-proxy-and-conformance-command) build other parts of the area.
+
+A slice follows what is written here when it starts. The [freeze of v1](#freezing-v1) waits until nothing is provisional any
+more.
 
 **Three points are open.** The reviews found them. They are not designed here, and each is a criterion of the slices that
 settle it:
@@ -1530,8 +1540,9 @@ v1 is frozen in the last slice, and only when all of these hold:
    design must show that it fits v1 as a feature, or v1 changes first. Its first part was approved before slice 1.
 3. The Python engine and real Enso both pass conformance.
 4. The slices that could still change v1 are done: reconnection (21), the asynchronous commit (17), Enso's failed
-   evaluations (18), Bike and Structured over v1 (19), and the project key across a reload (22). The owner has approved the
-   amendments of slices 21 and 22, which settle [what is provisional](#what-is-provisional).
+   evaluations (18), Bike and Structured over v1 (19), and the project key across a reload (22). **Nothing is
+   [provisional](#what-is-provisional) any more**: the owner has approved the amendment of every slice that changed or settled
+   a provisional rule, and no point in that area is open.
 5. The owner has approved a **short design for `nested-connections`**, checked against the
    [form that is reserved for it](2026-12-24-typed-values-design.md#connections). If that form does not hold, v1 changes
    first. See [Follow-up work](2026-12-24-typed-values-design.md#follow-up-work).
@@ -2699,6 +2710,9 @@ are new. **The numbers are not the order.** The order is in the
 None starts before this document and the first part of the [execution model design](#the-execution-model-design) are
 approved. No slice before 14 changes what a user sees.
 
+**Every slice that changes or settles a [provisional](#what-is-provisional) rule brings that to the owner as an amendment to
+this spec**, whether or not its criteria say so again.
+
 ### 1. Session contract additions
 
 Needs typed values slices 1 and 5. Contract changes 1, 2, 3 and 5, for the backends that exist, with the change to
@@ -3147,7 +3161,8 @@ message of v1. It comes first so that anything it shows to be missing can still 
 - [ ] A step with an `opaque` argument shows its label on the card, and the value can be kept, replaced and removed there.
 - [ ] The four design approvals are linked: typed values, both parts of the execution model, and the short design for
       `nested-connections`.
-- [ ] The approved amendments of slices 21 and 22 are linked as well.
+- [ ] The approved amendment of every slice that changed or settled a provisional rule is linked as well, and nothing is left
+      under [What is provisional](#what-is-provisional).
 - [ ] The draft number is gone, and a test rejects any schema change that the rules do not allow.
 
 ### 17. An asynchronous commit on the reference engine
@@ -3203,12 +3218,16 @@ page, joined by message ports. The app opens a channel to them as it would open 
       table, and is within the [limit](#raised-by-the-rework) that the owner has set after slice 4 (question 42). Until one
       is set, the placeholder is: under 100 ms in all on the sample in 95 of 100 edits, and the added delay on the largest
       table reported and not capped.
+- [ ] If [slice 22](#22-the-project-key-across-a-reload) has landed before this one, it is decided and recorded here whether the
+      entries of Bike and Structured keep their project keys across a reload. The rules for that key are
+      [provisional](#what-is-provisional), so the decision goes to the owner with an amendment.
 - [ ] If the limit cannot be met, Bike stays in process and the owner decides again before the freeze.
 
 ### 20. The WebSocket endpoint
 
 Needs 4. The server's part for pages: the handshake and its checks, pings, sizes and close codes, on the development server
-and the preview server. Enso's registration does not use it until slice 12.
+and the preview server. Enso's registration does not use it until slice 12. What a channel reports for each close code is
+[provisional](#what-is-provisional), so whatever this slice changes or settles there goes to the owner as an amendment.
 
 - [ ] A handshake with a wrong or missing `Origin`, a wrong `Host` or a wrong peer gets 403 and never becomes a WebSocket.
       A browser test does this from a page of another origin.
@@ -3237,7 +3256,8 @@ channels in memory. It is apart from slice 4 because it has the most subtle rule
 on their own. What the client does is in slice 7.
 
 **It begins with a spike in a real browser.** Until then the rules for opening, leaving and reconnecting are
-[provisional](#what-is-provisional). They are final once the owner has approved the amendment that this slice brings.
+[provisional](#what-is-provisional). What this slice settles is final once the owner has approved the amendment that it
+brings. The rest of the area stays provisional until the slices that settle it, such as 8 and 14, have brought theirs.
 
 - [ ] **The spike comes first.** A page in a real browser is joined to a small WebSocket server that is thrown away
       afterwards, so it does not wait for slice 20. It tries a dropped socket, including what a reload and a closed tab send, a
@@ -3299,8 +3319,8 @@ It is small, and changes only the page: [the project key across a reload](#the-p
 a reload behaves as on `main`.
 
 **It begins with a spike in a real browser**, like slice 21. The spike has to show how a duplicated tab can be told from the
-first one, which is [open](#the-project-key-across-a-reload). Its rules are [provisional](#what-is-provisional) until the owner
-has approved the amendment that this slice brings.
+first one, which is [open](#the-project-key-across-a-reload). The rules for a reload are [provisional](#what-is-provisional)
+until the owner has approved the amendment that this slice brings.
 
 - [ ] An edit is made, the page is reloaded and the project is chosen in **File** again. It opens with that edit, in CI on the
       reference engine and locally on real Enso, for **Enso tables** and the blank project, each with its own key.
@@ -3333,7 +3353,8 @@ has approved the amendment that this slice brings.
 - [ ] An engine that no longer holds the work, after a restart or because newer projects took its place, opens the project as
       it first was. No text in Studio says that a project was saved or restored.
 - [ ] It is decided and recorded whether the entries of Bike and Structured keep their keys as well. That can be decided only
-      once slice 19 has landed. If this slice lands first, the decision is made with slice 19.
+      once slice 19 has landed. If this slice lands first, the decision is made with
+      [slice 19](#19-bike-and-structured-over-v1), which has a criterion for it.
 - [ ] The user guide and [Enso's guide](../../enso-local.md) say what a reload keeps, for how long, what it needs from the
       browser, and how to start afresh.
 
@@ -3434,7 +3455,8 @@ Each is a feature under rule 3, agreed by both sides, unless stated.
   from it.
 - **More moving parts than requests over HTTP.** Reconnection, pings and waiting messages are new, and v0 has proven none of
   them. They are in the host and the client, once each, and slices 4, 7, 20 and 21 test them with failures on cue. The rules
-  for opening, leaving and reconnecting are [provisional](#what-is-provisional) until a real browser has been tried.
+  for opening, leaving and reconnecting are [provisional](#what-is-provisional) until the owner has approved what the slices
+  that build them bring back.
 - **Two protocols for a while.** v0 and v1 coexist from slice 12 to 15. Sharing sessions and planning limits the
   duplicate to routing and projection.
 - **A host that is no longer simple.** Owning sessions puts more in the host. Part of it is existing code, and the alternative
@@ -3459,8 +3481,8 @@ Each is a feature under rule 3, agreed by both sides, unless stated.
 All 52 points are answered. Each stands as it was put to the owner, with its recommendation, and with the answer
 below it. Where an answer differs from the recommendation or adds to it, the rest of this document follows the answer.
 **No question is open.** What is left is the approval of the document as a whole. One area of it is
-[provisional](#what-is-provisional), with three open points that are left to slices. The owner is asked again when slices 21
-and 22 settle it.
+[provisional](#what-is-provisional), with three open points that are left to slices. The owner is asked again by every slice
+that changes or settles a provisional rule.
 
 > **Before you approve**
 >
@@ -3474,7 +3496,8 @@ and 22 settle it.
 >   document, with the problem marked on it. Today it stays as a draft.
 > - **The rules for opening, leaving and reconnecting are provisional**, as you decided on 30 December. You approve what they
 >   guarantee to a user, and not yet how they do it. Nothing in them has been tried in a real browser. Slices 21 and 22 each
->   begin with a spike there (49), and each brings you an amendment to approve. See
+>   begin with a spike there (49). Every slice that changes or settles one of these rules brings you an amendment to approve.
+>   Today those are slices 4, 5, 7, 8, 14, 20, 21 and 22, and there can be more. See
 >   [What is provisional](#what-is-provisional).
 > - **An engine must answer pings while it computes** (31). A simple single-threaded engine would look dead during a long run.
 >   The guide says so at the start, and the suite tests it.
@@ -3498,8 +3521,8 @@ and 22 settle it.
 >   moment, and new Code waits for the run before it. See [slice 19](#19-bike-and-structured-over-v1).
 > - **How much slower Bike may become is not settled** (42). You set the limit after the measurement in slice 4.
 > - **The freeze waits for more than before**: a short design for `nested-connections`, an engine that uses `opaque`, a
->   longer second part of the execution model design (48), and slices 21 and 22, which settle the provisional rules. See
->   [Freezing v1](#freezing-v1).
+>   longer second part of the execution model design (48), and your approval of every amendment that changes or settles a
+>   provisional rule. See [Freezing v1](#freezing-v1).
 > - **The limit on waiting states holds in Studio's server, and not in the browser** (36, 50). This is weaker than what
 >   question 36 said when you approved it. The server never holds more than the newest state and one on its way. A browser
 >   may queue any number of states while the page's code is stalled, and the page works through them afterwards. The first
