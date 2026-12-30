@@ -1876,6 +1876,8 @@ this feature is not finished.
 - [ ] A key among 2,000 columns can be found by searching inside a condition field, including in a condition that was just
       added and not applied. The search changes no other argument.
 - [ ] A saved column beyond the first 500 shows as the current choice.
+- [ ] While a condition is open on one card, **Load choices** on a second card sends no query, and the text of the second card
+      can still be read. After **Apply**, and in another test after **Cancel**, the second card can load its choices again.
 - [ ] A late reply does not overwrite a value that changed on a waiting card, in an argument outside `dependsOn`.
 - [ ] With a draft open on `..Greater 10`, a metadata refresh does not block Apply. Changing the document to `..Greater 20`
       does, and 20 is kept.
@@ -1915,6 +1917,8 @@ Depends on 4 and 9. The array widget and `multi-select`.
 - [ ] A list of 201 items is shown, kept and not editable. The message is right with and without Code.
 - [ ] While a list is open, everything under [What stays possible](#editing-composite-values) works, by pointer and by
       keyboard, in a project with Code and in a fixture without it. There the card's menu button stays usable.
+- [ ] While a list is open on one card, **Load choices** on a second card sends no query, and the text of the second card can
+      still be read. After **Apply**, and in another test after **Cancel**, the second card can load its choices again.
 - [ ] Typing in Code while a list or condition is open is refused with the reason. The reason names a list as a list.
 
 ### 12. Files
