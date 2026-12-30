@@ -1,15 +1,18 @@
 # Typed argument values and a widget registry
 
-Status: **draft, awaiting the owner's approval.** Nothing here is approved, and no plan or code exists yet. Merging
-this document does not approve it. It went through two rounds of design review on 24 December 2026. On 25 December it
-was brought up to date with `main` at e9a9ea9, where the session interface (epic
+Status: **draft, awaiting the owner's approval.** Nothing here is approved as a whole, and no plan or code exists yet.
+Merging this document does not approve it. It went through two rounds of design review on 24 December 2026. On 25
+December it was brought up to date with `main` at e9a9ea9, where the session interface (epic
 [#82](https://github.com/jdunkerley/analytics-studio/issues/82)) and the Enso component picker stack
 ([#70](https://github.com/jdunkerley/analytics-studio/issues/70)) are complete. Council reviewed that update on 25
-December 2026. The decisions themselves are unchanged since the design reviews of 24 December, and none is approved.
+December. On 30 December 2026 the owner answered all 29 decisions. Every recommendation was accepted, some with an
+addition or a condition, and the document was made to agree with the answers. **What the answers changed has had no
+design review yet.**
 
-**What the owner is asked to decide:** the 29 points under [Decisions needed](#decisions-needed). Points 1 to 23
-need active thought, and 24 to 29 are defaults. Point 11 also concerns the
-[engine protocol spec](2026-12-24-engine-protocol-design.md), and has to be settled before that one is approved. See
+**What the owner is asked to decide:** points 30 and 31, under [Raised by the answers](#raised-by-the-answers), and
+then the document as a whole. Points 1 to 29 are answered. Each answer stands under its decision in
+[Decisions needed](#decisions-needed). Point 11 also concerns the
+[engine protocol spec](2026-12-24-engine-protocol-design.md). See
 [Typing the SDK before the client](#typing-the-sdk-before-the-client).
 
 ## Goal
@@ -39,7 +42,7 @@ When this is done:
   argument is omitted. All three were called "default" before.
 - **Widget**: the control that edits one value type.
 - **Engine**: whatever plans edits for a project. Bike and Structured are engines in the
-  page. Enso is one behind HTTP.
+  page. Enso is one in the server, which the page reaches over HTTP on v0 and over a WebSocket on v1.
 - **v0**: today's `/api/studio` protocol, in [protocol.md](../../protocol.md).
 - **v1**: the versioned engine protocol, in its own [draft spec](2026-12-24-engine-protocol-design.md). "v1 slice 7"
   means a slice of that design.
@@ -121,9 +124,10 @@ session method". What it built bears on this design:
 
 ### What the protocol design assumes
 
-The v1 draft has a string encoding for `ArgumentValue`. It makes an approved value
-model a condition of its slice 9 and of freezing v1. This document is that model.
-[Protocol requirements](#what-this-requires-of-v1) lists exactly what it asks for.
+The v1 draft defines no values of its own. It
+[refers to this document](2026-12-24-engine-protocol-design.md#what-comes-from-the-typed-values-spec), so it has typed
+values from its first version, and it makes the approval of this document a condition of freezing v1.
+[Protocol requirements](#what-this-requires-of-v1) lists exactly what v1 takes from here.
 
 ## Scope
 
@@ -143,9 +147,11 @@ model a condition of its slice 9 and of freezing v1. This document is that model
   The registry is where that editor will plug in.
 - **Visualisations.** They will need their own registry and contract.
 - **Widgets that connect an output to part of a value.** The form is
-  [reserved](#connections).
-- **Choosing where to save, or choosing a folder.** Both belong with control of outputs.
-  They are [reserved](#files) too.
+  [reserved](#connections), and the work is the first [follow-up epic](#follow-up-work).
+- **Browsing the engine's files.** The form is [reserved](#files), and this is a follow-up epic too.
+- **Choosing where to save, or choosing a folder.** Both belong with control of outputs, in the
+  [execution model design](2026-12-24-engine-protocol-design.md#the-execution-model-design).
+  Their names are [reserved](#files) too.
 - Storing credentials. A secret never carries a value.
 - Widgets supplied by an engine or loaded at run time.
 - Dictionaries, durations, binary data and colours. The model can
@@ -154,7 +160,7 @@ model a condition of its slice 9 and of freezing v1. This document is that model
 
 ## Approaches
 
-### A. Tagged values, and arguments that list what they accept (recommended)
+### A. Tagged values, and arguments that list what they accept (chosen by the owner)
 
 Every value is an object with a `kind`. An argument lists the value types it accepts.
 Engines convert between values and their own syntax.
@@ -383,10 +389,16 @@ There are two escapes, and an engine must use one of them instead of guessing:
 - `opaque`, if it has none. The card shows `label`. The user can keep it, replace it or remove
   it, but not edit it. `token` goes back exactly as it came. An engine checks a token it
   receives, because a client could invent one, and refuses one that this document does not hold.
+  No present backend needs it. The small Python engine of the protocol work therefore has to use it in at least one
+  argument [before v1 is frozen](2026-12-24-engine-protocol-design.md#freezing-v1).
 
 Either can appear inside a list or a variant, so one odd element does not hide the others.
 There is one exception: a composite that names another step is reported whole, as
 [one expression](#steps-named-inside-an-expression).
+
+**An argument's expression shows in every project.** Its widget shows and edits it, whether the project has Code or
+not. It is separate from the expression of a whole step, which a card shows only in a project with Code. An engine
+without Code can therefore still use `expression` for a value.
 
 ### Connections
 
@@ -409,8 +421,9 @@ What that gives up:
 A connected threshold works in Bike and Structured today only because it is a whole argument
 there.
 
-**Relaxing this later does not change saved documents, but it does change the contract.** To
-keep that possible, these forms are reserved now, under the feature `nested-connections`:
+**Relaxing this later does not change saved documents, but it does change the contract.** The owner has committed to
+it as the first [follow-up epic](#follow-up-work), and a short design for it has to be approved before v1 is frozen.
+These forms are reserved for it now, under the feature `nested-connections`:
 
 - `connection` may then appear wherever a `Value` may appear inside an `array` or a `variant`.
 - The item and field types that allow it gain `feeds`, with the same form as on an argument.
@@ -532,6 +545,11 @@ export function describeValue(
   because Studio can no longer be sure what the project holds. The author guide must say so prominently, and
   advise an engine to send an `expression` or `opaque` whenever it is unsure. This is
   [decision 23](#protocol-strictness).
+- **The error says where and why.** What `parseValue` and `parseComponent` throw names the part and the rule that it
+  breaks. The host adds the node and the argument. A user then reads, for example: "The engine sent a value that
+  Studio cannot read, in **count** of **b**: an integer cannot start with a zero." The value itself is never repeated.
+- **An author should meet this in a test run, and not in Studio.** The conformance suite has a test for every
+  [spelling](#spelling) rule, the four that need code included, and its report names each one.
 
 ### Equality
 
@@ -761,6 +779,10 @@ be translated or tidied. Today's `label` serves as both. The bridge copies it to
 **A field has no `resolve` of its own.** An argument is resolved whole, and the reply contains its
 fields. A search can still point [inside a field](#types-that-depend-on-data).
 
+**Possible later, and not part of this work:** an optional field in which an engine says that it keeps no scale for a
+decimal. Studio could then skip a change that only alters the scale. Until then it sends the change, and the engine
+finds that it already holds that number.
+
 ### What replaces today's fields
 
 | Today                                                                   | Becomes                                                                                                             |
@@ -920,6 +942,12 @@ real data.
   a field cannot depend on another unapplied field. A search in a new row still works, because its place is a
   `TypeAddress` and does not refer to the row.
 - It never changes the document, and never runs the proposed call.
+
+**This is where the rule starts, and not where it ends.** The target is that every card shows its real types after an
+evaluation, without being asked, as in the Enso IDE. It becomes possible once an engine can push and a query can be
+cancelled. The rules above on consent and on restricted Enso stay. How the types reach the cards without one queued
+query for each card after every edit is a requirement on the
+[execution model design](2026-12-24-engine-protocol-design.md#the-execution-model-design).
 
 **Long lists.** An engine lists at most 500 options and sets `more` if there are others. With
 `searchable`, Studio sends what the user types. Without it, Studio says that only the first are shown.
@@ -1087,10 +1115,38 @@ the field. `ValueField` keeps that arrangement:
 ### Editing composite values
 
 A list, or a variant with fields, is **one edit**. Each change to it updates a draft. **Apply** or
-Ctrl+Enter commits the draft, and **Cancel** or Escape drops it. While it is open, arguments on every
-card, history and adding a source are locked, and so is every **+**, with the text "Apply or cancel the open condition
-first." `main` does this for conditions already. Lists will be far more common
-than conditions are today, so users will meet the lock much more often.
+Ctrl+Enter commits the draft, and **Cancel** or Escape drops it. Only one can be open at a time. `main` does this for
+conditions already. Lists will be far more common than conditions are today, so users will meet the lock much more
+often.
+
+**The lock stops every other edit.** That is the arguments, the name and the expression of every card, wires, adding,
+inserting, moving, bypassing and deleting steps, undo and redo, and typing in Code. **Load choices** on another card
+waits too, which is [question 30](#raised-by-the-answers). Every **+** says "Apply or cancel the open condition first."
+
+**The lock never stops looking.** While a list or condition is open, the user can:
+
+- select another card, by pointer or keyboard, and return to the draft, which is as they left it
+- open and close the expression and the result of any card, scroll a table and see its column profile
+- open the Inspector, and read whichever card is selected in it
+- open Code and Logs, read them, and go from a card to its place in Code
+- open the menu of a card, which lists its actions and says why they wait
+
+**On `main`** the lock exists for conditions, and only Enso with editing on has those. Checked at 63885ed: all of the
+above is possible there. Two things are missing around it:
+
+- **A card without Code cannot be reached by keyboard** while the lock is on. Every control on such a card is disabled.
+  Only a pointer can then select it. No project on `main` has both conditions and no Code, so nobody meets this yet.
+  [Slice 11](#11-lists) closes it, because its lists are for every backend: the menu button of a card stays usable
+  while the lock is on, as it does in a project with Code.
+- **Code refuses typing without a word.** For an open name or expression it says what to do first, and for an open
+  condition it says nothing. Slice 11 closes this too.
+
+No test on `main` covers looking during the lock, so [slice 3](#3-conditions-and-files-in-the-registry) adds one before
+the code moves.
+
+**Apply is provisional.** The owner accepted it for now ([decision 18](#what-the-user-sees)). It is looked at again once
+v1 has an asynchronous commit and a cancel. The target then is the Enso IDE, where each change commits at once. The
+[execution model design](2026-12-24-engine-protocol-design.md#the-execution-model-design) has to say what that needs.
 
 Committing each inner change would run the workflow on half-finished conditions and fill the undo
 history. An option without fields still commits as soon as it is picked.
@@ -1227,6 +1283,9 @@ plain JSON. The cost is a copy that may never be used:
 - Once used, a file is kept while the document or its undo history refers to it. This is #70's existing
   pruning rule.
 
+How the bytes travel is not part of the value. On v0 an upload is a request of its own, with the framing that #70 has
+now. On v1 it is [one binary message](#what-this-requires-of-v1).
+
 **While a file uploads**, `state.pending` has `kind: "file"`, so `canEdit` is false and no edit can
 overtake it.
 
@@ -1250,7 +1309,8 @@ where the argument also accepts text or an expression. The limit is a server set
 of many gigabytes to the same machine is the wrong tool.
 
 **Browsing files on the engine's side** is the real answer. It is a different request with a different
-risk, because it reveals names on a disk. It is reserved as the feature `browse-files`, with this form:
+risk, because it reveals names on a disk. The owner has committed to it as a [follow-up epic](#follow-up-work) directly
+after this feature. It is reserved as the feature `browse-files`, with this form:
 
 ```ts
 list(folder?: { ref: string }): Promise<{
@@ -1268,8 +1328,9 @@ this design changes.
 **Saving and folders.** The `file` type means an existing file to read, and always will. A place to save,
 or a folder, will be a new type `kind`, reserved as `save-target` and `folder`. They must not be a setting
 on `file`: an older Studio would ignore it and offer an upload for a save. It drops an unknown `kind`
-safely. Until then Enso's Save and Directory actions stay unsupported, as in #70, and the user can write
-an expression where the argument accepts one.
+safely. Both are designed with control of outputs, in the
+[execution model design](2026-12-24-engine-protocol-design.md#the-execution-model-design). Until then Enso's Save and
+Directory actions stay unsupported, as in #70, and the user can write an expression where the argument accepts one.
 
 ## How each backend adapts
 
@@ -1374,22 +1435,22 @@ A connection drawn on the canvas sets the same `connection` value.
 
 ## Failure handling
 
-| Failure                                                    | Result                                                                                                            |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Unfinished or malformed input                              | Stays in the field with a message. Nothing is sent.                                                               |
-| Constraint not met                                         | As above, naming the limit.                                                                                       |
-| Engine refuses the value                                   | The value stays, with the engine's message.                                                                       |
-| Malformed value or type in a `discover` or `resolve` reply | `unavailable`. The session stays open.                                                                            |
-| Malformed value or type in an engine's state               | On v1 the connection is lost, as under [Validation](#validation). On v0 the reply is treated as a failed request. |
-| Unknown type `kind` in `accepts`                           | That type is dropped.                                                                                             |
-| Producer deleted while a draft refers to it                | The value becomes `omitted`, with today's "Connection lost" message.                                              |
-| Types cannot be resolved                                   | Only that argument shows a message and a retry. Its value is kept.                                                |
-| Saved variant or column has gone                           | "No longer available", and the value is kept.                                                                     |
-| Reported value changed while a composite draft was open    | Apply is blocked with the reason. Cancel remains.                                                                 |
-| Late reply to `resolve`                                    | Used only as [set out above](#types-that-depend-on-data). Otherwise ignored.                                      |
-| Upload refused, cancelled or interrupted                   | The previous value stays. The message is beside the button.                                                       |
-| Staged file dropped                                        | The edit is rejected with "Choose the file again."                                                                |
-| Widget throws                                              | An error boundary around one `ValueField` shows the value as text. The rest of the card works.                    |
+| Failure                                                    | Result                                                                                                                                                                         |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Unfinished or malformed input                              | Stays in the field with a message. Nothing is sent.                                                                                                                            |
+| Constraint not met                                         | As above, naming the limit.                                                                                                                                                    |
+| Engine refuses the value                                   | The value stays, with the engine's message.                                                                                                                                    |
+| Malformed value or type in a `discover` or `resolve` reply | `unavailable`. The session stays open.                                                                                                                                         |
+| Malformed value or type in an engine's state               | On v1 the connection is lost, and the message names the node, the argument and the reason, as under [Validation](#validation). On v0 the reply is treated as a failed request. |
+| Unknown type `kind` in `accepts`                           | That type is dropped.                                                                                                                                                          |
+| Producer deleted while a draft refers to it                | The value becomes `omitted`, with today's "Connection lost" message.                                                                                                           |
+| Types cannot be resolved                                   | Only that argument shows a message and a retry. Its value is kept.                                                                                                             |
+| Saved variant or column has gone                           | "No longer available", and the value is kept.                                                                                                                                  |
+| Reported value changed while a composite draft was open    | Apply is blocked with the reason. Cancel remains.                                                                                                                              |
+| Late reply to `resolve`                                    | Used only as [set out above](#types-that-depend-on-data). Otherwise ignored.                                                                                                   |
+| Upload refused, cancelled or interrupted                   | The previous value stays. The message is beside the button.                                                                                                                    |
+| Staged file dropped                                        | The edit is rejected with "Choose the file again."                                                                                                                             |
+| Widget throws                                              | An error boundary around one `ValueField` shows the value as text. The rest of the card works.                                                                                 |
 
 Messages that Studio writes, and logs, never contain a value.
 
@@ -1430,59 +1491,66 @@ as text, which is right in both cases. A column of mixed types leaves `valueKind
 
 ## What this requires of v1
 
-v1 is still a draft, so its base form can be typed. **No feature flag introduces typed values**, and the
-string encoding is never published.
+v1 is still a draft, so its base form is typed. **No feature flag introduces typed values**, and the
+string encoding of its first draft is never published. The protocol spec has
+[taken over](2026-12-24-engine-protocol-design.md#what-comes-from-the-typed-values-spec) what this section lists.
 
-| Place in v1                                  | Needs                                                                                                                                                                     |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ArgumentValue`                              | The union above. The string encoding, its reading order and its rules for clashing names are deleted.                                                                     |
-| `values` in `create` and `insert`            | `ArgumentValue[]`. Missing entries at the end are omitted, as now.                                                                                                        |
-| `configure`                                  | `changes` by argument name, in place of `values`, with the results stated for an empty list and for another `operationId`.                                                |
-| `defaults` in a component                    | Renamed `values`: `ArgumentValue[]`, one for each argument.                                                                                                               |
-| Argument descriptor                          | `name`, `label`, `type`, `portId`, `accepts`, `feeds`, `optional`, `default` and `resolve`. Replaces `choices`, `editor`, `literal`, `widget` and `defaultExpression`.    |
-| `GraphInput.binding`                         | `ArgumentValue`, or `missing`. `literal`, `default` and `unbound` go.                                                                                                     |
-| `GraphInput.within`                          | New and optional, for a step named inside an expression, with `readOnly`.                                                                                                 |
-| `rename` row                                 | "Every binding is the same" becomes "every connection is the same". An `expression` that names the node is rewritten, so that binding changes.                            |
-| `delete`, `bypass`, `move` and `insert` rows | Refused where a `within` input is involved, as in the table [above](#steps-named-inside-an-expression).                                                                   |
-| `targets` and `sources`                      | "An existing connection is `unchanged`" gains an exception: a `within` input is always `rejected`.                                                                        |
-| Host rule on invalid replies                 | The exception for an invalid `discover` reply covers `resolve` too: it gives `unavailable` and leaves the session open.                                                   |
-| `setInput.binding`                           | `ArgumentValue`. `omitted` replaces `unbound`. `missing` is not allowed.                                                                                                  |
-| `setValue.value`                             | `Value`.                                                                                                                                                                  |
-| Command table                                | The [capability rules](#commands-and-capabilities) above, including the changed `delete` row.                                                                             |
-| "Equal values"                               | The [three rules](#three-separate-rules) here. Times compare exactly and not to the millisecond.                                                                          |
-| Table and scalar previews                    | `boolean` cells, optional `valueKind`, and the text spellings.                                                                                                            |
-| `sourceSteps`                                | Text for value bindings comes from `describeValue`.                                                                                                                       |
-| Host validation                              | `parseValue` and `parseComponent` after the schema, for requests and replies.                                                                                             |
-| Author guide                                 | The spelling table, zones, kinds and one example for each, the warning under [Validation](#validation), and the three rules. Examples include an integer beyond 2^53 − 1. |
-| Conformance samples                          | Typed `values` and `changes`. A sample refers to a step's output by name with `{ "output": "a" }`.                                                                        |
-| Reference engine                             | One component that accepts every kind, one with resolved types, and one with a file.                                                                                      |
+| Place in v1                                  | Needs                                                                                                                                                                                                                                        |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ArgumentValue`                              | The union above. The string encoding, its reading order and its rules for clashing names are deleted.                                                                                                                                        |
+| `values` in `create` and `insert`            | `ArgumentValue[]`. Missing entries at the end are omitted, as now.                                                                                                                                                                           |
+| `configure`                                  | `changes` by argument name, in place of `values`, with the results stated for an empty list and for another `operationId`.                                                                                                                   |
+| `defaults` in a component                    | Renamed `values`: `ArgumentValue[]`, one for each argument.                                                                                                                                                                                  |
+| Argument descriptor                          | `name`, `label`, `type`, `portId`, `accepts`, `feeds`, `optional`, `default` and `resolve`. Replaces `choices`, `editor`, `literal`, `widget` and `defaultExpression`.                                                                       |
+| `GraphInput.binding`                         | `ArgumentValue`, or `missing`. `literal`, `default` and `unbound` go.                                                                                                                                                                        |
+| `GraphInput.within`                          | New and optional, for a step named inside an expression, with `readOnly`.                                                                                                                                                                    |
+| `rename` row                                 | "Every binding is the same" becomes "every connection is the same". An `expression` that names the node is rewritten, so that binding changes.                                                                                               |
+| `delete`, `bypass`, `move` and `insert` rows | Refused where a `within` input is involved, as in the table [above](#steps-named-inside-an-expression).                                                                                                                                      |
+| `targets` and `sources`                      | "An existing connection is `unchanged`" gains an exception: a `within` input is always `rejected`.                                                                                                                                           |
+| Host rule on invalid replies                 | The exception for an invalid `discover` reply covers `resolve` too: it gives `unavailable` and leaves the session open.                                                                                                                      |
+| `setInput.binding`                           | `ArgumentValue`. `omitted` replaces `unbound`. `missing` is not allowed.                                                                                                                                                                     |
+| `setValue.value`                             | `Value`.                                                                                                                                                                                                                                     |
+| Command table                                | The [capability rules](#commands-and-capabilities) above, including the changed `delete` row.                                                                                                                                                |
+| "Equal values"                               | The [three rules](#three-separate-rules) here. Times compare exactly and not to the millisecond.                                                                                                                                             |
+| Table and scalar previews                    | `boolean` cells, optional `valueKind`, and the text spellings.                                                                                                                                                                               |
+| `sourceSteps`                                | Text for value bindings comes from `describeValue`.                                                                                                                                                                                          |
+| Host validation                              | `parseValue` and `parseComponent` after the schema, for requests, replies and notifications. An error about a value names the node, the argument and the reason.                                                                             |
+| Author guide                                 | The spelling table, zones, kinds and one example for each, the warning under [Validation](#validation), and the three rules. Examples include an integer beyond 2^53 − 1. It says that an argument's `expression` is shown in every project. |
+| Conformance suite                            | A test for every spelling rule, named in the report.                                                                                                                                                                                         |
+| Conformance samples                          | Typed `values` and `changes`. A sample refers to a step's output by name with `{ "output": "a" }`.                                                                                                                                           |
+| Reference engine                             | One component that accepts every kind, one with resolved types, and one with a file.                                                                                                                                                         |
+| Python engine                                | At least one argument that holds an `opaque` value, before v1 is frozen.                                                                                                                                                                     |
+| Freeze conditions                            | The use of `opaque` above, and an approved short design for [`nested-connections`](#follow-up-work).                                                                                                                                         |
 
 **Features.** These are agreed in `hello` and `open`:
 
-| Feature                              | Adds                                                                                                                                                                         |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `resolve-arguments`                  | The operation `resolve`. Without it, an engine must not send `resolve` on an argument.                                                                                       |
-| `argument-files`                     | The operation `files/add`, and `limits.fileBytes`. Without it, an engine sends neither a `file` type nor a `file` value, and uses `expression` or `opaque` for one it holds. |
-| `nested-connections`, `browse-files` | Reserved, as described above.                                                                                                                                                |
+| Feature                              | Adds                                                                                                                                                                      |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `resolve-arguments`                  | The method `resolve`. Without it, an engine must not send `resolve` on an argument.                                                                                       |
+| `argument-files`                     | The method `files/add`, and `limits.fileBytes`. Without it, an engine sends neither a `file` type nor a `file` value, and uses `expression` or `opaque` for one it holds. |
+| `nested-connections`, `browse-files` | Reserved, as described above, for the two [follow-up epics](#follow-up-work).                                                                                             |
 
-**The new operations in v1's terms:**
+**The new methods in v1's terms:**
 
-|                                  | `resolve`                                                                                                                                | `files/add`                                                                                                                                                 |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Class                            | A read of the project that may run code, so it is outside the rule that reading never runs user code. The client asks for consent first. | A write, because it changes what the engine stores. It does not change the revision, history or state version.                                              |
-| Time limit                       | 10 seconds                                                                                                                               | 2 minutes                                                                                                                                                   |
-| During a run                     | A single-session engine is not asked. The host answers a retryable `unavailable`.                                                        | Not forwarded. The host answers `rejected`, "Wait for the run to finish."                                                                                   |
-| Stale revision                   | `conflict`                                                                                                                               | `conflict`                                                                                                                                                  |
-| Invalid reply                    | `unavailable`. The session stays open.                                                                                                   | `rejected`. The session stays open.                                                                                                                         |
-| Time limit passed, or reply lost | The session stays open. The user can retry.                                                                                              | **The session stays open.** This differs from other writes, because the document cannot have changed. Any copy that was made is staged and will be dropped. |
-| Extends idle time                | Yes                                                                                                                                      | Yes                                                                                                                                                         |
+|                                | `resolve`                                                                                                                                | `files/add`                                                                                                                                                 |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Class                          | A read of the project that may run code, so it is outside the rule that reading never runs user code. The client asks for consent first. | A write, because it changes what the engine stores. It does not change the revision, history or state version.                                              |
+| Deadline, kept by the host     | 10 seconds                                                                                                                               | 2 minutes                                                                                                                                                   |
+| During a run                   | A single-session engine is not asked. The host answers a retryable `unavailable`.                                                        | Not forwarded. The host answers `rejected`, "Wait for the run to finish."                                                                                   |
+| Stale revision                 | `conflict`                                                                                                                               | `conflict`                                                                                                                                                  |
+| Invalid reply                  | `unavailable`. The session stays open.                                                                                                   | `rejected`. The session stays open.                                                                                                                         |
+| Deadline passed, or reply lost | The session stays open. The user can retry.                                                                                              | **The session stays open.** This differs from other writes, because the document cannot have changed. Any copy that was made is staged and will be dropped. |
+| Extends idle time              | Yes                                                                                                                                      | Yes                                                                                                                                                         |
 
 As with a commit, the host cannot verify that the client asked for consent. Consent prevents accidents and
 is not a security control.
 
-`files/add` is the one request that is not a JSON body. It keeps #70's framing: a JSON line, then the bytes,
-as `application/octet-stream`. Base64 in JSON would be simpler to specify, but a third larger, and it makes
-the engine hold the file twice.
+`files/add` is the one message of v1 that is not text. It is a single binary WebSocket message: a line of JSON that
+holds the request, a line feed, and then the bytes. It has an `id` and is answered like any other request. It is allowed
+only under the feature `argument-files`, whose `limits.fileBytes` gives the largest file, and the
+[size limits](2026-12-24-engine-protocol-design.md#sizes) are raised for it. #70 frames the body of its request in the
+same way today. Base64 in JSON would be simpler to specify, but a third larger, and it makes the engine hold the file
+twice. A much larger limit would one day mean sending a file in parts, as a new feature, and not a larger message.
 
 **Growth.** `accepts[].kind` and `widget` join the reply unions that may grow without a feature, because each
 has a harmless fallback. `Value.kind` is closed.
@@ -1495,32 +1563,32 @@ know.
 
 ### Effect on the v1 slices
 
+The whole of this feature comes before v1's first slice. No slice here therefore waits for v1 or takes turns with it.
 v1's client returns a `SessionCore`. While that carries strings, there is no lossless way down for a list, a
-file or a variant. A lossy conversion would have to be designed, tested and thrown away. This design avoids one
-by typing the SDK before v1's client:
+file or a variant. A lossy conversion would have to be designed, tested and thrown away. Typing the SDK first avoids one:
 
-| v1 slice                 | Needs from here                                                          | Why                                                                                                                                                                                                                                                                                                                      |
-| ------------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1, 3, 6                  | Nothing                                                                  | They do not touch values, but they take turns. Slice 1 does with slice 1 here, because both change `sdk/src/results.ts` and how a card shows a result. Slice 3 does with slices 7, 9, 10, 12 and 13 here, because all of them change `server/enso`. Slice 6 wraps the present client, and takes turns with slice 5 here. |
-| 2. Schema and conversion | Slice 1                                                                  | Schemas are typed from the start, including boolean cells and `valueKind`. `convert.ts` maps the wire to the typed SDK types that slice 1 exports, so its round trip is lossless.                                                                                                                                        |
-| 4. Host                  | Slice 1                                                                  | Runs `parseValue`.                                                                                                                                                                                                                                                                                                       |
-| 5. Reference engine      | Slice 1                                                                  | Wraps today's Bike and Structured, which speak strings. The bridge runs in the right direction here: from their descriptors up to typed ones, and from typed values down to strings they offered. Slice 6 here then removes the bridge from it. The component with every kind comes with v1 slice 7.                     |
-| 7. Client                | **Slices 5 and 6**                                                       | `SessionCore` must carry typed commands, bindings and components.                                                                                                                                                                                                                                                        |
-| 8, 10                    | Through 7                                                                | The Python engine starts typed.                                                                                                                                                                                                                                                                                          |
-| 9. The value model       | Removed                                                                  | Nothing is left to change.                                                                                                                                                                                                                                                                                               |
-| 11. Prepare Enso         | Must not overlap slices 7, 9, 10, 12 or 13 here                          | All of them change `server/enso`.                                                                                                                                                                                                                                                                                        |
-| 12. Enso over v1         | Slice 7. A new dependency. Must not overlap 9, 10, 12 or 13 here either. | Reuses `values.mjs`, and changes `server/enso`.                                                                                                                                                                                                                                                                          |
-| 13. Features from #70    | Slices 9, 11 and 12                                                      | Carries over `resolve`, variants, lists and `files/add`.                                                                                                                                                                                                                                                                 |
+| v1 slice                      | Takes from here     | Why                                                                                                                                                          |
+| ----------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1. Session contract additions | Slices 1 and 5      | Slice 5 brings the `setValue` capability. Slice 1 has already changed `sdk/src/results.ts` and how a card shows a result.                                    |
+| 2. Schema and conversion      | Slice 1             | Schemas are typed from the start, including boolean cells and `valueKind`. `convert.ts` maps the wire to the typed SDK types, so its round trip is lossless. |
+| 4. Host                       | Slice 1             | Runs `parseValue`.                                                                                                                                           |
+| 5. Reference engine           | Through 4           | Bike and Structured are typed by then, so it serves them as they are. The component with every kind comes with v1 slice 7.                                   |
+| 6. State machine              | Slice 5             | Both change Enso's client.                                                                                                                                   |
+| 7. Client                     | **Slices 5 and 6**  | `SessionCore` must carry typed commands, bindings and components.                                                                                            |
+| 8, 10                         | Through 7           | The Python engine starts typed, and proves `opaque`.                                                                                                         |
+| 12. Enso over v1              | Slice 7             | Reuses `values.mjs`.                                                                                                                                         |
+| 13. Features from #70         | Slices 9, 11 and 12 | Carries over `resolve`, variants, lists and `files/add`.                                                                                                     |
+| 19. Bike and Structured       | Slice 6             | Their calls are typed by then.                                                                                                                               |
+| 3, 11, 14 to 18, 20           | Nothing more        | There is no slice 9. It was to convert v1 from strings.                                                                                                      |
 
-**The cost** is that v1 slices 7, 8 and 10 wait for slices 1, 2, 3, 5 and 6 here and, through slice 2, for the fix of
-#99. When this was first written they also had to wait for most of #70 and for session slices 1 to 5. Those are done.
-The alternative is to build v1 on strings as drafted and convert in its slice 9. That lets its client start sooner,
-and does the schema, guide, conversion, suite and reference engine twice.
+**The cost** is that v1 waits. By need alone its client would wait only for slices 1, 2, 3, 5 and 6 here. The
+alternative was to build v1 on strings and to convert it later. Its client could then have started sooner, and the
+schema, guide, conversion, suite and reference engine would have been built twice.
 
 ## What this requires of the session contract
 
-That contract is approved and delivered. These changes add to it, and take some of it away again. They are part of what the
-owner decides here, under decisions 1, 6 and 24.
+That contract is approved and delivered. These changes add to it, and take some of it away again. The owner accepted them
+on 30 December 2026 with decisions 1, 6 and 24.
 
 - `CallActions.change` takes an `ArgumentValue`, and `cancelArgument` returns one. Arguments are named and not
   numbered. Today `change` takes a position, a string or a file, and `{ live: true }` for a value from a live list. The
@@ -1540,8 +1608,8 @@ owner decides here, under decisions 1, 6 and 24.
   field can leave. Until then the UI follows both.
 - The contract suite gains `valueContract`, described under [Testing](#testing), and tests for `resolve` and files that
   run when a fixture supplies them.
-- The `setValue` capability proposed in the v1 design is used as it stands. `main` does not have it yet. It comes with v1
-  slice 1, or with slice 5 here if that lands first.
+- `SessionCapabilities` gains `setValue`, which the v1 design proposed and the owner has accepted. `main` does not have it
+  yet. Slice 5 brings it, because it comes before v1's first slice.
 - Session rule 11, on the nodes that `affected` names, is unchanged. An upload changes no node and is not an edit.
 
 ## Migration
@@ -1579,9 +1647,6 @@ string backend left is Enso, so the file moves to `src/enso-legacy-values.ts`, b
 `booleanArgument` and `outputChoicePrefix` move with it and leave the SDK. Slice 7 cuts it down to conditions and
 files, slices 9 and 12 each remove one of those, and whichever lands second deletes the file.
 
-If v1 slice 5 has landed first, its reference engine also uses the bridge. Slice 6 then moves it to the native Bike and
-Structured adapters in the same PR.
-
 The bridge moves outwards as slices land, and is then deleted:
 
 | After slice | UI    | SDK bindings | SDK calls | Bike, Structured | Enso                                       |
@@ -1598,14 +1663,14 @@ saves numbers and node IDs, and incomplete cards are never saved.
 
 ### Order against other work
 
-| Work                                                            | Relationship                                                                                                                                                                                                                                                                                                                  |
-| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| #70                                                             | Done. Slices 2, 3 and 7 waited for it and no longer do.                                                                                                                                                                                                                                                                       |
-| Session slices 1 to 12                                          | Done. Slices 5 and 6 were meant to go before session slices 6 to 8, so that those would be written once, against the final types. They were written against strings instead. Slices 5 and 6 therefore also change `incomplete-calls.ts`, `cards.ts`, the input and card menus, the contract suite and the example backend.    |
-| #99                                                             | A fix in `arguments.tsx`. Merged on 25 December in #115, so where this spec says that work waits for the fix of #99, that wait is over. Slice 2 moves that code, and has to keep the hook `useNextFocus` and interaction 19 working.                                                                                          |
-| [#81](https://github.com/jdunkerley/analytics-studio/issues/81) | What the Enso backend needs. This feature delivers the lists of its group 5, and typed cells from group 4. Wires into part of an argument, browsing files and secrets stay there. If `insert`, `delete` or `setValue` are built for Enso meanwhile, they change `server/enso` and take turns with slices 7, 9, 10, 12 and 13. |
-| [#77](https://github.com/jdunkerley/analytics-studio/issues/77) | Newer engine builds do not open in Studio. The recorded runs need an older one until then, so the newer widget interface is only tested on captured replies.                                                                                                                                                                  |
-| v1                                                              | As [above](#effect-on-the-v1-slices), and below.                                                                                                                                                                                                                                                                              |
+| Work                                                            | Relationship                                                                                                                                                                                                                                                                                                                                                             |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| #70                                                             | Done. Slices 2, 3 and 7 waited for it and no longer do.                                                                                                                                                                                                                                                                                                                  |
+| Session slices 1 to 12                                          | Done. Slices 5 and 6 were meant to go before session slices 6 to 8, so that those would be written once, against the final types. They were written against strings instead. Slices 5 and 6 therefore also change `incomplete-calls.ts`, `cards.ts`, the input and card menus, the contract suite and the example backend.                                               |
+| #99                                                             | A fix in `arguments.tsx`. Merged on 25 December in #115, so where this spec says that work waits for the fix of #99, that wait is over. Slice 2 moves that code, and has to keep the hook `useNextFocus` and interaction 19 working.                                                                                                                                     |
+| [#81](https://github.com/jdunkerley/analytics-studio/issues/81) | What the Enso backend needs. This feature delivers the lists of its group 5, and typed cells from group 4. Wires into part of an argument and browsing files are the [follow-up epics](#follow-up-work). Secrets stay there. If `insert`, `delete` or `setValue` are built for Enso meanwhile, they change `server/enso` and take turns with slices 7, 9, 10, 12 and 13. |
+| [#77](https://github.com/jdunkerley/analytics-studio/issues/77) | Newer engine builds do not open in Studio. The recorded runs need an older one until then, so the newer widget interface is only tested on captured replies.                                                                                                                                                                                                             |
+| v1                                                              | Comes after this feature, as [above](#effect-on-the-v1-slices) and below.                                                                                                                                                                                                                                                                                                |
 
 ### Typing the SDK before the client
 
@@ -1653,14 +1718,14 @@ and at a narrow width. Slices 7 to 13 also need a recorded run on a real Enso en
 
 ### 1. The value model in the SDK
 
-Depends on nothing, and takes turns with v1 slice 1. `values.ts`, the descriptor types, the bridge for plain
-arguments, and their tests. Also the table types: `boolean` in `Cell` and in a scalar preview, and `valueKind` on
-`Column`. No visible change, because no backend sends them yet.
+Depends on nothing. `values.ts`, the descriptor types, the bridge for plain arguments, and their tests. Also the table
+types: `boolean` in `Cell` and in a scalar preview, and `valueKind` on `Column`. No visible change, because no backend
+sends them yet.
 
 The new `GraphBinding`, component and command types are exported only from a separate entry point,
-`@analytics-studio/sdk/typed`. That gives v1 something to compile against without two types of one name in shared
-code. The guard on shared features allows only listed imports, so slice 2 adds this one to its list. Slices 5 and 6 move
-the types into place and remove the entry point and that line.
+`@analytics-studio/sdk/typed`. That gives slices 2 to 4 something to compile against without two types of one name in
+shared code. The guard on shared features allows only listed imports, so slice 2 adds this one to its list. Slices 5
+and 6 move the types into place and remove the entry point and that line.
 
 - [ ] A table of valid and invalid spellings for every kind passes, including `-0`, `.5`, `5.`, `1e-05`, `1E+16`,
       `1e999`, `NaN`, `+00:00`, year 0001, 29 February, nine decimals and a 40-digit integer.
@@ -1671,6 +1736,8 @@ the types into place and remove the entry point and that line.
 - [ ] `matchType` gives typed text that equals an option to the option. With `more`, an unlisted value of the options' kind
       belongs to the options.
 - [ ] `parseComponent` refuses a repeated argument name, field name, variant `id` or type `kind`.
+- [ ] Each spelling rule has an error of its own. What `parseValue` and `parseComponent` throw names the place and the
+      rule, also deep inside a list or variant, and never repeats the value.
 - [ ] A `TypeAddress` finds the right field through a list and an option.
 - [ ] [results.ts](../../../sdk/src/results.ts) accepts boolean cells and keeps `valueKind` when it copies a table.
       `DataTable` and the card show `true` and `false`. React shows nothing for a bare boolean, so this needs its own test.
@@ -1701,6 +1768,9 @@ learns their forms. Same controls and behaviour.
 - [ ] #70's condition, file and live choice tests pass with their assertions unchanged.
 - [ ] Picking a second file while a card has an unsent one replaces it.
 - [ ] A half-typed operand survives a refresh of its options. The draft is a nested `Entry`.
+- [ ] While a condition is open, the user can select another card by pointer and by keyboard, read it in the Inspector,
+      open and close its result, and open Code and Logs. The draft is unchanged afterwards. `main` allows this, and no
+      test there covers it.
 - [ ] `CardArguments` contains no condition or file code apart from holding the open draft.
 
 ### 4. Shared controls for simple values
@@ -1728,6 +1798,8 @@ that is a step of its own, and builds a typed value from then on.
 - [ ] An input with `within` is drawn, orders the graph, and is refused as a target. This uses a test graph until
       slice 10.
 - [ ] Saved Bike and Structured projects from before this change open and save unchanged.
+- [ ] Bike and Structured declare the capability `setValue`. A backend that leaves it out refuses `setValue`, and
+      `setInput` with a value.
 
 ### 6. Typed calls
 
@@ -1743,7 +1815,6 @@ convert natively. `sdk/src/lenient-backend.ts` has no arguments to convert. The 
 - [ ] On a fixture whose argument accepts integer and float, changing `10` to `10.0` is a commit and not `unchanged`, and
       reads back as a float.
 - [ ] Two `configure` commands in one edit that set a value and set it back leave the document `unchanged`.
-- [ ] If v1's reference engine exists, it no longer uses the bridge.
 - [ ] `outputChoicePrefix`, `booleanArgument`, `refreshFeed` and the `From` prefix are gone from shared code.
       What Enso's client still needs is in `src/enso-legacy-values.ts`.
 
@@ -1830,6 +1901,9 @@ Depends on 4 and 9. The array widget and `multi-select`.
 - [ ] A list of lists edits and round-trips.
 - [ ] `multi-select` chooses three columns out of 50 on real Enso.
 - [ ] A list of 201 items is shown, kept and not editable. The message is right with and without Code.
+- [ ] While a list is open, everything under [What stays possible](#editing-composite-values) works, by pointer and by
+      keyboard, in a project with Code and in a fixture without it. There the card's menu button stays usable.
+- [ ] Typing in Code while a list or condition is open is refused with the reason. The reason names a list as a list.
 
 ### 12. Files
 
@@ -1866,27 +1940,49 @@ Depends on all the others.
       gone, with session slices 7 and 8.
 - [ ] The architecture page, protocol page, user guide and SDK README describe the result, and what was
       [not proven](#proof-through-studio).
+- [ ] Each of the two [follow-up epics](#follow-up-work) has an issue.
 
 ```text
 Slice  Needs here   Needs elsewhere
- 1     –            takes turns with v1 slice 1
- 2     1            the fix for #99
+ 1     –            –
+ 2     1            the fix for #99, which is done
  3     2            –
  4     3            –
- 5     1            takes turns with v1 slice 6
+ 5     1            –
  6     3, 5         –
- 7     6            takes turns with v1 slices 3 and 11
+ 7     6            –
  8     4, 7         –
- 9     7            takes turns with v1 slices 3, 11 and 12
-10     7            takes turns with v1 slices 3, 11 and 12
+ 9     7            –
+10     7            –
 11     4, 9         –
-12     7            takes turns with v1 slices 3, 11 and 12
-13     1            takes turns with v1 slices 3, 11 and 12
+12     7            –
+13     1            –
 14     all          –
 ```
 
-Slices 7, 9, 10, 12 and 13 all change `server/enso`, so they also take turns with each other. v1 slice 12 needs slice 7, so
-those two cannot meet.
+Slices 7, 9, 10, 12 and 13 all change `server/enso`, so they take turns with each other. No slice waits for v1, and v1
+starts after the last of them.
+
+## Follow-up work
+
+The owner committed to two epics on 30 December 2026. They are the next work on arguments, and no longer an option.
+This is the only list of them, and the [engine protocol spec](2026-12-24-engine-protocol-design.md) refers to it.
+
+| Order | Epic                 | Brings                                                                                                                    | Reserved form               |
+| ----- | -------------------- | ------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| 1     | `nested-connections` | Wires into part of an argument: any number of inputs, connected list items and connected condition fields                 | [Connections](#connections) |
+| 2     | `browse-files`       | Choosing a file where the engine is, in place and of any size, from folders that whoever starts the engine has configured | [Files](#files)             |
+
+- Each gets a spec of its own, which the owner approves before planning.
+- **A short design for `nested-connections` comes before its epic.** It is a condition of
+  [freezing v1](2026-12-24-engine-protocol-design.md#freezing-v1), because the feature changes what every engine sends.
+  It checks the reserved form against real cases: the ports of list items and condition fields, what happens to them when
+  an item moves or goes, which commands may target them, and what the canvas draws. If the form does not hold, v1 changes
+  before it is frozen.
+- **Both start directly after this feature**, once slice 14 is done, and run beside the protocol epic, which does not wait
+  for them. They take turns with it where both change the same files, above all `server/enso` and the canvas. If one is on
+  `main` when [v1 slice 13](2026-12-24-engine-protocol-design.md#13-features-from-70) starts, that slice carries it to
+  v1. One that comes later is built on v1. This is [question 31](#raised-by-the-answers).
 
 ## Testing
 
@@ -1943,22 +2039,22 @@ in steps 5 and 6:
 
 **Where each kind is proven:**
 
-| Kind                                      | Real backend through Studio                                                                                        | Slice      |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------- |
-| Integer                                   | Bike, Enso                                                                                                         | 6, 7       |
-| Float                                     | Structured, Enso                                                                                                   | 6, 7       |
-| Boolean, string, options, expression      | Enso                                                                                                               | 7          |
-| Date, time, datetime without a zone       | Enso                                                                                                               | 8          |
-| Variant                                   | Enso                                                                                                               | 9          |
-| Array                                     | Enso                                                                                                               | 11         |
-| File                                      | Enso                                                                                                               | 12         |
-| Datetime with a zone, and the zone picker | **Not promised.** Only if slice 7 proves the round trip. Otherwise component tests.                                | 7, 8       |
-| `null`                                    | **Not promised.** Only if a listed Enso component accepts it.                                                      | 7          |
-| `decimal`                                 | **None.** Model and component tests, then v1's reference engine                                                    | v1 slice 7 |
-| `opaque`                                  | **None.** Every present backend has syntax or simple values. Model and component tests, then v1's reference engine | v1 slice 7 |
+| Kind                                      | Real backend through Studio                                                                                                                                                                                   | Slice              |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| Integer                                   | Bike, Enso                                                                                                                                                                                                    | 6, 7               |
+| Float                                     | Structured, Enso                                                                                                                                                                                              | 6, 7               |
+| Boolean, string, options, expression      | Enso                                                                                                                                                                                                          | 7                  |
+| Date, time, datetime without a zone       | Enso                                                                                                                                                                                                          | 8                  |
+| Variant                                   | Enso                                                                                                                                                                                                          | 9                  |
+| Array                                     | Enso                                                                                                                                                                                                          | 11                 |
+| File                                      | Enso                                                                                                                                                                                                          | 12                 |
+| Datetime with a zone, and the zone picker | **Not promised.** Only if slice 7 proves the round trip. Otherwise component tests.                                                                                                                           | 7, 8               |
+| `null`                                    | **Not promised.** Only if a listed Enso component accepts it.                                                                                                                                                 | 7                  |
+| `decimal`                                 | **None.** Model and component tests, then v1's reference engine                                                                                                                                               | v1 slice 7         |
+| `opaque`                                  | **None in this feature.** Every present backend has syntax or simple values. Model and component tests, then v1's reference engine, and then the small Python engine, which has to use it before v1 is frozen | v1 slices 7 and 10 |
 
-`decimal` and `opaque` stay in the model because adding a kind after the freeze costs a feature. The finished work must
-say plainly that no real engine has used them.
+`decimal` and `opaque` stay in the model because adding a kind after the freeze costs a feature. When this feature is
+finished, it must say plainly that no real engine has used them yet. The Python engine changes that for `opaque`.
 
 ## Reused components and shared gaps
 
@@ -1972,8 +2068,8 @@ From #70: metadata decoding, live request handling, condition drafts and file st
 **Shared gaps closed once:** typed values, references to outputs, steps named in expressions, live types in every context,
 files as values, lists, boolean cells, and missing controls in `src/ui`.
 
-**Gaps left open:** wires into part of a value, several outputs on the canvas, editing text with line breaks on a card,
-browsing and saving files, and secure credentials.
+**Gaps left open:** several outputs on the canvas, editing text with line breaks on a card, saving files, and secure
+credentials. Wires into part of a value and browsing files are [follow-up epics](#follow-up-work).
 
 The forms in `graph.tsx` and `stream-action.tsx`, which also asked for values with native fields, went with session
 slices 7 and 8. What is left outside the argument fields is the text field for an expression in `step-edit.tsx`, which
@@ -1998,9 +2094,9 @@ sends `setValue` with text for a number that is a step of its own.
 
 ## Risks
 
-- **Efforts share files.** The session work and #70 are done, but v1, the Enso work in #81 and this still meet in
-  `sdk/src`, Enso's client and `server/enso`. The order above keeps them apart, but any slip moves this feature, and now
-  v1's client too. Slice 1 is safe at any time.
+- **Efforts share files.** The session work and #70 are done, but the Enso work in #81 and this still meet in
+  `sdk/src`, Enso's client and `server/enso`. v1 meets neither, because it starts afterwards. The price is that any slip
+  here moves all of v1. Slice 1 is safe at any time.
 - **Fourteen slices.** The first visible gain is slice 4. The owner can stop after 9 with typed values, dates, conditions
   and no browser-built syntax, but without lists or the new upload.
 - **The descriptor may be too rich for a small engine.** The minimal Python engine is the test. Everything except `name`
@@ -2010,26 +2106,32 @@ sends `setValue` with text for a number that is a step of its own.
 - **A new dependency** for the calendar. It stays behind `src/ui`, so it can be replaced.
 - **Enso coverage in CI.** CI has no engine. The double is known to drift, so slices 7 to 13 need a recorded local run.
 - **Read-only wires** may look like a fault. They need a distinct style and a reason on focus.
+- **The lock may annoy people** once lists are common. The list above says what stays possible, and the decision is
+  provisional.
 - **Card size.** Lists and conditions make cards taller. Layout measures cards, but the PRs must show a long one.
 - **Two forms for a while.** The bridge exists from slice 1 to 14. Its round-trip test is what makes that safe.
 
 ## Decisions needed
 
-> **Before you decide**
+All 29 decisions are answered. Each stands as it was put to the owner, with its recommendation and the notes of 25
+December, and with the answer below it. Where an answer adds something, the rest of this document follows the answer.
+**What is open is [Raised by the answers](#raised-by-the-answers), from 30 on.**
+
+> **Before you approve**
 >
-> - **Wires into part of an argument are given up for now** (decision 7). In the Enso IDE you can drop an output into a
->   list, as for a union of three tables, or into a filter's threshold. Here you can only type it, and see a wire that you
->   cannot drag. Bike and Structured keep the connected thresholds they have. Adding this later changes the contract for
->   every engine, though not saved work.
+> - **Wires into part of an argument do not come with this feature** (decision 7). In the Enso IDE you can drop an output into
+>   a list, as for a union of three tables, or into a filter's threshold. Here you can only type it, and see a wire that you
+>   cannot drag. Bike and Structured keep the connected thresholds they have. The first follow-up epic brings the rest. It
+>   changes the contract for every engine, though not saved work.
 > - **`total = a + b` in Code stays refused** for Enso. Only the arguments of a call may name other steps this way.
 > - **Files are copied, up to 5 MiB** (decisions 6 and 17). The Enso IDE opens any local file in place. A larger file here
->   means typing its path. There is no browsing and no choosing where to save.
+>   means typing its path, until the follow-up epic for browsing. Choosing where to save waits for the execution model design.
 > - **After reopening a project, every saved Filter or Join condition shows raw Enso text** until you press **Load choices** on
->   that card (decision 14).
-> - **An open list or condition locks the canvas** (decision 18). Until you apply or cancel it, you cannot edit arguments on any
->   card, undo or redo, or add a source.
-> - **v1's client and the first Python engine wait for this feature** (decision 11), and the v1 design must be amended before you
->   approve it. The wait is shorter than when this was written, because #70 and the session work are done.
+>   that card (decision 14). That is the start and not the target.
+> - **An open list or condition stops every other edit** (decision 18), Code included, until you apply or cancel it. You can go
+>   on looking at everything.
+> - **All of v1 waits for this feature** (decision 11), and not only its client and the first Python engine.
+> - **One badly spelled value in an engine's state loses the connection** (decision 23). The message says where and why.
 > - **The session contract that you approved, and that is delivered, changes again.** Slice 9 removes `controls`,
 >   `argumentForm` and `state.controlVersion` from it, and `resolve` replaces them. `CallActions.change` takes a typed value
 >   for a named argument, and no longer a position with a string or a file. `state.pending.kind` gains `"file"`, so nothing
@@ -2044,20 +2146,28 @@ Those marked **costly** become hard to change once v1 is frozen or another engin
    Recommended: yes.
    _Note, 25 December:_ this changes the delivered session contract. `CallActions.change` takes an argument's name and a
    typed value, in place of its position and a string or a file.
+   _Owner, 30 December 2026:_ approved.
 2. **Costly. Send every number in an argument as text**, including floats?
    Recommended: yes. The alternative is JSON numbers for floats only. It is a little more natural, but loses negative zero
    and needs special cases for `NaN` and infinity.
+   _Owner, 30 December 2026:_ approved.
 3. **Costly. Close the set of value kinds**, so that a new kind needs an agreed feature?
    Recommended: yes. If it were open, an old Studio could receive a value it cannot show or keep.
+   _Owner, 30 December 2026:_ approved. A new kind is an agreed feature.
 4. **Costly. Include `opaque`** for engines that have no source text, although no present engine uses it?
    Recommended: yes. Without it, such an engine must misreport a value that Studio does not know. The alternative is to
    leave it out and add it as a feature when one needs it.
+   _Owner, 30 December 2026:_ included, **on a condition**: the small Python engine of the protocol work uses it in at
+   least one argument before v1 is frozen. See [Values Studio does not understand](#values-studio-does-not-understand).
 5. **Costly. Datetimes keep wall time, offset and zone separately**, and engines reject what they cannot hold?
    Recommended: yes. Storing one instant would lose the zone that the user chose.
+   _Owner, 30 December 2026:_ approved.
 6. **Costly. Files are references issued by the engine**, uploaded before the edit, with no paths in them?
    Recommended: yes. It replaces the upload inside a commit from #70, which lands first as it is.
    _Note, 25 December:_ #70 has landed as it is. Uploading first also changes the delivered session contract:
    `SessionCore` gains `argumentFiles`, and `state.pending.kind` gains `"file"`.
+   _Owner, 30 December 2026:_ approved. Browsing the engine's files follows soon after, as decision 17 says. On v1 an
+   upload is one binary message and not an HTTP body. See [What this requires of v1](#what-this-requires-of-v1).
 
 ### Connections
 
@@ -2065,18 +2175,24 @@ Those marked **costly** become hard to change once v1 is frozen or another engin
    connected condition fields?
    Recommended: yes, with the form reserved under `nested-connections`, and as the first follow-up. Building it now means a
    port for each list item on the canvas, which is a feature of its own.
+   _Owner, 30 December 2026:_ approved, **with two additions**. `nested-connections` is committed as the first follow-up
+   epic after this one, and is not left as an option. A short design for it, checked against the reserved form, is a
+   further condition of freezing v1. See [Follow-up work](#follow-up-work).
 8. **Costly. Report a step named inside an expression as a read-only input beside the expression**?
    Recommended: yes. v1 requires the connection to be shown, and it gives a typed way to use several inputs meanwhile. The
    alternative is to go on refusing such text, as today.
+   _Owner, 30 December 2026:_ approved.
 
 ### Commands and descriptors
 
 9. **Costly. `configure` sends only the arguments that changed**, by name?
    Recommended: yes. An argument that nobody edited then cannot be damaged. The alternative, sending all of them as today,
    needs every engine to recognise its own values perfectly.
+   _Owner, 30 December 2026:_ approved.
 10. **Costly. One list, `accepts`, one `omitted` state, and a stable `name` beside `label`** for each argument?
     Recommended: yes to all three. The first is the only way to describe "a file or text" without special rules. Without the
     third, tidying a label would break commands.
+    _Owner, 30 December 2026:_ all three approved.
 11. **Type the SDK before v1's client**, so that v1 is typed from its first draft and its slice 9 disappears?
     Recommended: yes. Two consequences:
     - **It delays the minimal Python engine.** The v1 design puts that engine early, as the cheapest independent test of the
@@ -2090,16 +2206,18 @@ Those marked **costly** become hard to change once v1 is frozen or another engin
     for slices 1, 2, 3, 5 and 6 here and, through slice 2, for the fix of #99. Both specs describe this decision [in
 the same words](#typing-the-sdk-before-the-client).
     _Owner, 30 December 2026:_ **yes.** The protocol spec is amended with the changes under
-    [What this requires of v1](#what-this-requires-of-v1), and its slice 9 is gone. The answer covers this decision only, and
-    approves none of the other 28 here. The whole of this feature now comes before the protocol's first slice, and not only
-    the slices named above. In the same answers the owner chose JSON-RPC over a WebSocket for v1. What this spec says about
-    requests over HTTP, such as the body of `files/add`, is read as the protocol spec
-    [explains](2026-12-24-engine-protocol-design.md#what-comes-from-the-typed-values-spec).
+    [What this requires of v1](#what-this-requires-of-v1), and its slice 9 is gone. The whole of this feature now comes
+    before the protocol's first slice, and not only the slices named above. In the same answers the owner chose JSON-RPC
+    over a WebSocket for v1, and this spec describes it that way. This answer covered this decision only. The other 28 were
+    answered later the same day.
 12. **Costly. Is the scale of a decimal part of its value**, so that `1.5` and `1.50` differ?
     Recommended: yes. It lets a user change the scale. An engine that does not keep scale may return the shorter form.
+    _Owner, 30 December 2026:_ approved. An optional field for an engine that keeps no scale is
+    [noted](#the-argument-descriptor) as possible later, and is not part of this work.
 13. **Costly. Tables share names and spellings, but cells are not tagged**, so a float is a JSON number in a cell and text in
     an argument?
     Recommended: yes. Tagging every cell would multiply the size of a preview.
+    _Owner, 30 December 2026:_ approved: untagged cells, an optional `valueKind` on the column, and boolean cells.
 
 ### Live types and files
 
@@ -2112,13 +2230,22 @@ the same words](#typing-the-sdk-before-the-client).
 
     Recommended: as in #70 to begin with. Then try resolving on focus once slice 9 can measure how long a query takes on a real
     engine. It is a change to one hook and not to the contract.
+    _Owner, 30 December 2026:_ as in #70 to begin with, **plus a recorded target**: once push and cancel exist, every card
+    shows its real types after an evaluation without being asked, as the Enso IDE does. It is a requirement on the
+    [execution model design](2026-12-24-engine-protocol-design.md#the-execution-model-design). See
+    [Types that depend on data](#types-that-depend-on-data).
 15. **List at most 500 options, with search and no paging**?
     Recommended: yes.
+    _Owner, 30 December 2026:_ approved.
 16. **Leave choosing a save location and folders out**, with their names reserved?
     Recommended: yes, and design them with control of outputs.
+    _Owner, 30 December 2026:_ approved. They are designed in the
+    [execution model design](2026-12-24-engine-protocol-design.md#the-execution-model-design).
 17. **Ship uploads only, with #70's 5 MiB limit**, and build browsing of the engine's files later?
     Recommended: yes, but plan browsing soon after. Uploads cover the example workflow. They do not replace the Enso IDE for
     large local files.
+    _Owner, 30 December 2026:_ approved, **with `browse-files` committed** as a follow-up directly after this feature,
+    alongside `nested-connections`. See [Follow-up work](#follow-up-work).
 
 ### What the user sees
 
@@ -2127,15 +2254,23 @@ the same words](#typing-the-sdk-before-the-client).
     arguments on every card, undo and redo, and adding a source are all unavailable. #70 has this for conditions, which are
     rare. Lists, including choosing columns, will be far more common.
     _Note, 25 December:_ on `main` the lock now also disables every **+**, and says why.
+    _Owner, 30 December 2026:_ approved, **with two additions**. Looking is not editing: selecting another card, opening its
+    results and reading the Inspector stay possible while a list or condition is open. And the decision is provisional: it is
+    looked at again once the protocol's asynchronous commit and cancel exist, with the immediate commits of the Enso IDE as
+    the target. See [Editing composite values](#editing-composite-values).
 19. **Show dates in ISO form for everyone**?
     Recommended: yes. It is unambiguous and matches Code. The cost is that it ignores the user's locale.
+    _Owner, 30 December 2026:_ approved.
 20. **Add `react-day-picker`** for the calendar?
     Recommended: yes. Building our own avoids a dependency, but means owning its keyboard and screen reader behaviour.
+    _Owner, 30 December 2026:_ approved.
 21. **Approve the ten [visible changes](#visible-changes)**?
     Recommended: yes.
+    _Owner, 30 December 2026:_ approved.
 22. **Type Enso on v0** after #70, and not wait for v1?
     Recommended: yes. The widgets arrive sooner, and v1 reuses the conversion.
     _Note, 25 December:_ the "after #70" part is met.
+    _Owner, 30 December 2026:_ approved.
 
 ### Protocol strictness
 
@@ -2143,18 +2278,55 @@ the same words](#typing-the-sdk-before-the-client).
     Recommended: yes. Studio can no longer be sure what the project holds, and guessing could write a wrong value back. A bad reply
     about choices only makes those choices unavailable. The alternative is to show a bad value as unreadable and carry on, which
     is kinder to a new engine but hides its faults.
+    _Owner, 30 December 2026:_ approved, **with two additions**. The error names the node, the argument and the reason. The
+    conformance suite has a test for every spelling rule, so that an author meets the failure in a test run before trying
+    Studio. See [Validation](#validation).
 
 ### Defaults, unless the owner objects
+
+The owner accepted all six on 30 December 2026.
 
 24. #70 lands unchanged. Slice 9 is committed to removing the conditions it builds in the browser.
     _Note, 25 December: the first half is done._ #70 landed unchanged. The commitment stands. Slice 9 also takes
     `controls`, `argumentForm` and `state.controlVersion` out of the session contract, which has since been approved and
     delivered with them. `resolve` replaces them.
+    _Owner, 30 December 2026:_ accepted.
 25. Slice 6 waits for session slice 5, and slices 5 and 6 go before session slices 6 to 8.
     _Note, 25 December: moot._ All session slices are done, so nothing waits. The second half did not happen, and slices 5
     and 6 have somewhat more code to change. See [Order against other work](#order-against-other-work).
+    _Owner, 30 December 2026:_ accepted, and recorded as moot.
 26. Lists over 200 items are not edited on a card.
+    _Owner, 30 December 2026:_ accepted.
 27. String rules are described in words and checked by the engine. No regular expressions are sent to the page.
+    _Owner, 30 December 2026:_ accepted.
 28. Widgets are part of Studio. An engine can ask for one by name, but cannot supply one.
+    _Owner, 30 December 2026:_ accepted.
 29. This is a new epic with one sub-issue for each slice, linked to #70.
     _Note, 25 December:_ #70 is closed. #81 is the open issue that this work serves.
+    _Owner, 30 December 2026:_ accepted.
+
+### Raised by the answers
+
+The answers of 30 December leave two choices that the owner has not seen. This document is written to the recommended
+answer of each. Neither changes a contract.
+
+30. **May another card load its choices while a list or condition is open?** The owner said that looking stays possible.
+    **Load choices** is on the border: it changes no document, but it asks the engine to run a query.
+    - **No, as on `main`.** A saved condition on another card shows its text meanwhile, which can still be read. The engine
+      answers one query at a time, so nothing holds up the choices of the open draft.
+    - **Yes.** The other card can then be read in its best form. It may have to ask for consent in the middle of an edit,
+      and it leads to fields that are still locked.
+
+    Recommended: no. The question disappears when every card shows its real types without being asked. See
+    [Editing composite values](#editing-composite-values).
+
+31. **When do the two follow-up epics run, next to the protocol epic?** The owner put both directly after this feature. The
+    protocol epic starts then as well.
+    - **Beside it.** Both start after slice 14, and v1 does not wait for them. They take turns where they change the same
+      files. An epic that lands early is carried to v1 in v1 slice 13, which makes that slice larger.
+    - **Before it.** No two epics then change the same files. All of v1 waits for two more epics, and both are built on v0
+      first and carried over later.
+    - **After v0 is removed.** Each is built once, on v1. Users wait longest for what the Enso IDE has today.
+
+    Recommended: beside it. In every case the short design for `nested-connections` comes before the freeze. See
+    [Follow-up work](#follow-up-work).
