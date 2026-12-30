@@ -554,7 +554,8 @@ hangs, and a connection that is gone without a word.
 5. If the session has ended, `resume` is answered with `session_closed` and the reason, unless `hello` has already been
    answered with an error. If the client has not resumed within its 15 seconds, it stops trying. Either way the connection
    is `lost`, and a waiting edit is `unknown`. What the user typed and did not submit
-   [stays on screen](#unsaved-text-when-a-session-is-lost).
+   [stays on screen](#unsaved-text-when-a-session-is-lost). If the project is closed while the client still tries, the
+   15 seconds of the [close](#client-behaviour) take the place of these.
 
 **Why the outcome comes before the state.** If the edit finished while the page was away, the newest state already holds it.
 Asked first, it would put the new graph on the canvas while the edit still shows as `pending`. If the outcome then could not
@@ -1706,8 +1707,9 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
    for any more is ignored.
 7. **Reconnecting.** A dropped channel does not end the session by itself, and neither does one that the client
    abandons because it is silent or answers with a null `id`. The client keeps `connection: "open"`, tries for 15
-   seconds, and then says `lost`. Meanwhile `discover` gives a retryable `unavailable`, and `preview` and every new
-   write are `rejected` with "Studio is reconnecting. Try again in a moment.", because nothing is sent. `gone`, a
+   seconds, and then says `lost`. If the project is closed before that, the limit in rule 10 applies instead. Meanwhile
+   `discover` gives a retryable `unavailable`, and `preview` and every new write are `rejected` with "Studio is
+   reconnecting. Try again in a moment.", because nothing is sent. `gone`, a
    `session_closed`, any error whose session is `closed`, any error to the `hello` or `resume` of a reconnection, and a
    channel that reports `ended` all mean `lost` at once, with the message if there is one. That includes a separate engine
    that has stopped. v0 needed up to five seconds to notice, and one failed poll ended the session. A channel that ends before its
@@ -1733,7 +1735,9 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
       the session has ended and its cleanup may still run, or another page has
       [taken it over](#one-channel-owns-a-session) and it lives on with that owner. The client cannot tell which, and ends nothing that is not its own. The next `open` goes ahead at once. It
       can get `busy`, with **Retry**, for as long as that session holds the slot.
-    - **The time runs out**, 15 seconds after the call. The client gives up, and closes any channel that it has with `ended`.
+    - **The time runs out**, 15 seconds after the call. That is the only limit once a project is closed. What was left of a
+      reconnection's own 15 seconds no longer counts, so the attempts go on until then, and the time does not start again if
+      the channel drops again. The client gives up, and closes any channel that it has with `ended`.
       The next `open` goes ahead. It can get `busy`, with **Retry**, because the host may still keep the session for the rest
       of its 30 seconds, or be cleaning it up.
 
@@ -2267,7 +2271,7 @@ Less of Enso can be tested in CI than its size suggests. `projectGraph`, `editSo
 | Page's connection drops                           | The client reconnects within 15 seconds. A write that was running ends with its real outcome, and then the client takes the newest state. New edits are refused meanwhile with a reason.                                                                                                        |
 | Page is reloaded or closed                        | If the browser's Close frame arrives, the session ends at once, and its slot is free as soon as the engine has cleaned up. If none arrives, the slot is held for 30 seconds more. Until it is free, a reloaded page gets `busy`, with **Retry**, but only if the engine has no other free slot. |
 | Page's connection stays open and goes silent      | The client abandons it after about 15 seconds and resumes on a new one, as above. The host lets go of the old one, even if it still looks alive.                                                                                                                                                |
-| A project is left while Studio reconnects         | Studio resumes in order to close it, for up to 15 seconds, and the next project on that engine waits. If the close is not confirmed, an engine with one slot can answer `busy`, with **Retry**, until that session has given up the slot.                                                       |
+| A project is left while Studio reconnects         | Studio resumes in order to close it, for up to 15 seconds after it was left, and the next project on that engine waits. If the close is not confirmed, an engine with one slot can answer `busy`, with **Retry**, until that session has given up the slot.                                     |
 | A project is left and the engine cleans up slowly | The next project on that engine waits, for up to 10 seconds. After that its `open` goes ahead, and an engine with one slot answers `busy`, with **Retry**, until the cleanup has finished.                                                                                                      |
 | It cannot reconnect, or the session has ended     | The connection is `lost`. A waiting edit is `unknown`. The card keeps its value, with "Your change may have been saved." Reopening shows what was saved, and can get `busy`, with **Retry**, until the old session has finished. A waiting upload is `rejected`.                                |
 | Engine stops, or its connection drops             | The host says `gone` at once. The connection is `lost`. A waiting edit is `unknown`, and a waiting upload is `rejected`. Results become stale and drafts stay readable.                                                                                                                         |
@@ -2580,6 +2584,10 @@ contract already allows, and the third conformance layer.
 - [ ] A project that is closed while the client reconnects, with and without a write that waits, resumes, sends `close` and
       asks for nothing else. Once that is answered with `{}`, the next entry opens without `busy`. The same holds if the
       channel drops before the host has taken the `close`.
+- [ ] A project is closed 14 seconds into a reconnection. The attempts go on past the 15 seconds of the reconnection. If a
+      `resume` succeeds after those and within 15 seconds of the close, the client sends `close`, and the next `open` waits for
+      its answer. If none succeeds, the next `open` goes ahead 15 seconds after the close, and not when the reconnection's
+      time is over.
 - [ ] If the `hello` or `resume` for such a close is refused, a `gone` comes, the `close` gets an error, or a channel that has
       the session reports `ended`, the client sends nothing more for that session. The next `open` goes ahead at once, and
       not after 15 seconds, and a `busy` is shown with **Retry**. This is tested with a session that has ended, with a host
@@ -3033,11 +3041,12 @@ below it. Where an answer differs from the recommendation or adds to it, the res
 > - **The 15 and 30 seconds that you approved are counted in ticks of a timer** (47), and so are the 15 seconds that closing a
 >   project may take. They last longer by the clock while a machine sleeps or a browser slows a tab in the background.
 > - **Leaving a project can hold up the next one on the same engine** (51). With a healthy connection, Studio waits until the
->   engine has cleaned up, for up to about 10 seconds if the engine is slow. While Studio reconnects, it can be up to 15,
->   because Studio first tries to reach the old session, in order to close it. Meanwhile it shows that the next project is
->   opening. If the engine has not finished by then, the next project can get "busy", with **Retry**. The wait holds on every
->   engine, including one with free slots, where another project need not wait. Projects on other engines are not held up.
->   Pressing **Reopen** after a lost connection can also get "busy" for a while, even on an engine with free slots.
+>   engine has cleaned up, for up to about 10 seconds if the engine is slow. While Studio reconnects, it can be up to 15
+>   after you leave, however long Studio had been reconnecting before, because it first tries to reach the old session, in
+>   order to close it. Meanwhile it shows that the next project is opening. If the engine has not finished by then, the next
+>   project can get "busy", with **Retry**. The wait holds on every engine, including one with free slots, where another
+>   project need not wait. Projects on other engines are not held up. Pressing **Reopen** after a lost connection can also get
+>   "busy" for a while, even on an engine with free slots.
 
 ### For active thought
 
@@ -3503,8 +3512,8 @@ first build" in question 50 adds a message from the page.
     Recommended: not in the first build. See [Notifications](#notifications).
 
 51. **Which projects wait while Studio closes the one that was left?** On a healthy connection that takes as long as the
-    engine's cleanup, and up to about 10 seconds. If the connection has dropped, it can take up to 15, because Studio first
-    reconnects in order to close the old session.
+    engine's cleanup, and up to about 10 seconds. If the connection has dropped, it can take up to 15 after the project was
+    left, however long Studio had been reconnecting before, because Studio first reconnects in order to close the old session.
     - **Every project on the same engine.** One rule for every engine. The cost is a wait that is not needed when another
       project is opened on an engine that still has a free slot.
     - **Only a project that finds no free slot.** The page cannot see the slots. It would send the `open` at once and, after a
