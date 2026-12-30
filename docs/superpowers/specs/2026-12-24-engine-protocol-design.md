@@ -1832,7 +1832,10 @@ discard the text and does so. From [slice 14](#14-switch-studio-to-v1) on, for e
   it holds the step, the component, the argument and the value as text.
 - **Nothing is put back or submitted by itself.** The reopened project can differ from the one that the text was written
   for, because an edit whose outcome was unknown may have been saved. A waiting card refers to its producer by an ID that
-  no rule keeps from one opening to the next. The user decides. This is [question 46](#raised-by-the-answers).
+  no rule keeps from one opening to the next. The user decides.
+- **It stays until the user dismisses it.** A reopen that fails does not lose it, and neither does reopening twice or
+  choosing another project meanwhile. It is on screen whenever this project is, open or not. If a later session of the
+  project is lost with other unsaved text, that is added and replaces nothing.
 - It extends the section **Last saved Code**, which already offers text to copy when a project cannot open. It lives in
   the memory of the page, and leaving the page asks first, as today.
 
@@ -2346,7 +2349,7 @@ Less of Enso can be tested in CI than its size suggests. `projectGraph`, `editSo
 | An upload is not confirmed in time                                          | The upload is `rejected`, the previous value stays, and the user can choose the file again. The session stays open. If the session is lost meanwhile, the upload is `rejected` as well, and the connection is `lost`.                                                                                                                                                                 |
 | Invalid reply                                                               | As in [Compatibility rules](#compatibility-rules). The console names the method and field, never the value.                                                                                                                                                                                                                                                                           |
 | A badly spelled value in a state                                            | The connection is `lost`. The message names the node, the argument and the reason.                                                                                                                                                                                                                                                                                                    |
-| A session ends with unsaved text                                            | The text [stays on screen](#unsaved-text-when-a-session-is-lost), also beside the reopened project.                                                                                                                                                                                                                                                                                   |
+| A session ends with unsaved text                                            | The text [stays on screen](#unsaved-text-when-a-session-is-lost), also beside the reopened project, until the user dismisses it.                                                                                                                                                                                                                                                      |
 | An `open` or a write never ends                                             | After the write limit, `engine_timeout`. A session is then `lost`, and a project that was opening offers **Retry**. Until the engine has finished its cleanup, an `open` gets `busy`.                                                                                                                                                                                                 |
 | Host restarts                                                               | The page cannot resume, because the new host does not know the session, and shows `lost`. The engine has ended the session, because the old host's connection closed.                                                                                                                                                                                                                 |
 
@@ -2839,6 +2842,8 @@ Needs 13. Every File entry has opened a session since session slice 10, so the s
       has gone, and is still there beside the project once **Reopen** has opened it. This covers Code, a waiting card, and a
       changed value, on Enso and the reference engine. The text can be copied and submitted again. Nothing is submitted by
       itself.
+- [ ] That text is still there after a **Reopen** that failed, after a second one that succeeded, after a second loss, which
+      adds its own, and after a visit to another project. **Dismiss** removes it, and nothing else does while the page lives.
 - [ ] While a project waits for the [close](#client-behaviour) of the one before it, Studio shows that it is opening, as for
       any project. The user can choose another one meanwhile, and one on another engine opens without waiting.
 - [ ] Project B waits for project A to close, and the user selects C. When A's close ends, B's `open` is not sent, and C stays
@@ -3570,6 +3575,10 @@ recommended answer. It changes the shared UI and not v1, so it can change later.
 
     Recommended: the first. Putting Code back with one press can be added later, once it can show what differs. See
     [Unsaved text when a session is lost](#unsaved-text-when-a-session-is-lost).
+
+    _Owner, 30 December 2026:_ approved: the first, with **Reopen** on the banner. **With an addition**: the text survives the
+    reopen itself. A reopen that fails, or reopening twice, does not lose it, and it stays until the user dismisses it. See
+    [slice 14](#14-switch-studio-to-v1).
 
 ### Raised by the reviews
 
