@@ -3410,7 +3410,8 @@ Each is a feature under rule 3, agreed by both sides, unless stated.
 All 52 points are answered. Each stands as it was put to the owner, with its recommendation, and with the answer
 below it. Where an answer differs from the recommendation or adds to it, the rest of this document follows the answer.
 **No question is open.** What is left is the approval of the document as a whole. One area of it is
-[provisional](#what-is-provisional), and the owner is asked again when slices 21 and 22 settle it.
+[provisional](#what-is-provisional), with three open points that are left to slices. The owner is asked again when slices 21
+and 22 settle it.
 
 > **Before you approve**
 >
