@@ -1918,9 +1918,9 @@ The owner decided that such text stays on screen, so that it can be submitted ag
 sight only until then. Its banner asks the user to switch projects in **File** and come back, and that asks whether to
 discard the text and does so. From [slice 14](#14-switch-studio-to-v1) on, for every backend:
 
-- **Reopen** is in the banner of a lost project, and opens the same project in the same place. It asks nothing, because it
-  throws nothing away. If the old session is still in the way, Studio
-  [says so and tries again by itself](#waiting-for-an-earlier-session).
+- **Reopen** is in the banner of a lost project, and opens the same project in the same place. It skips the question about
+  discarding, because it throws nothing away. The question about [saved code](#open) still comes if the engine asks it. If
+  the old session is still in the way, Studio [says so and tries again by itself](#waiting-for-an-earlier-session).
 - **The unsaved text is shown with the reopened project**, with **Copy** and **Dismiss**. It holds the whole draft of
   Code. For each card that waits, and each name, expression, value, list or condition that was changed and not submitted,
   it holds the step, the component, the argument and the value as text.
@@ -1945,8 +1945,15 @@ done, the project that **Reopen** asks for gets [`busy`](#errors), even on an en
 - Studio shows the message that came with the `busy`. It adds that an earlier session of this project usually ends within
   about 30 seconds, and that Studio tries again by itself. The page cannot tell whether its own old session is in the way
   or a project in another tab, so it does not promise a time.
+- **The message changes once that time has clearly passed.** It then says that the engine may be in use elsewhere, such as in
+  another tab. Studio goes on trying.
 - It sends the `open` again every two seconds, until the project opens, an attempt gets another error, or the user leaves the
-  project. A user who has agreed to run saved code is not asked again by a later attempt.
+  project.
+- **A `consent` reply suspends the attempts**, and Studio asks the user about running saved code. If they agree, it sends the
+  `open` with their answer and goes on as before, and a later attempt does not ask again. If they decline, the attempts end,
+  as at any opening that is declined. An answer that comes after the user has left the project sends nothing.
+- **An attempt whose channel drops or ends before the project has opened** ends the attempts and offers **Retry**, as at
+  [any opening](#when-a-connection-drops).
 - **Only `busy` is repeated.** It says that nothing has started. Other errors that can be retried, such as `engine_timeout`, can
   come after saved code has run. They offer **Retry**, as at any opening.
 - From [slice 22](#22-the-project-key-across-a-reload) on, the first `open` of a project after a reload does the same, if the
@@ -2994,7 +3001,15 @@ Needs 13. Every File entry has opened a session since session slice 10, so the s
 - [ ] **Reopen** while the host still keeps the old session says why it waits and for roughly how long, and opens the project
       once the old session has ended, with nothing pressed in between. This is tested on an engine with one slot and on one
       with a free slot. An attempt that gets another error, such as `engine_timeout`, is not repeated and offers **Retry**.
-      Leaving the project ends the attempts. A question about saved code is asked once.
+      Leaving the project ends the attempts.
+- [ ] An attempt of **Reopen** gets `busy`, and a later one `consent`. No `open` is sent while the user is asked. If they agree,
+      the attempts go on, also after another `busy`, and they are not asked again. If they decline, no further `open` is sent
+      and nothing starts. An answer that comes after the user has left the project sends no `open`.
+- [ ] An attempt of **Reopen** whose channel drops or ends before the project has opened offers **Retry**, and Studio makes no
+      further attempt by itself.
+- [ ] An engine with one slot has a project open in another tab, and **Reopen** gets `busy` for longer than an earlier session
+      can explain. The message changes, says that the engine may be in use elsewhere, and no longer speaks of about 30
+      seconds. The attempts go on, and the project opens once the other tab has closed its own.
 - [ ] While a project waits for the [close](#client-behaviour) of the one before it, Studio shows that it is opening, as for
       any project. The user can choose another one meanwhile, and one on another engine opens without waiting.
 - [ ] Project B waits for project A to close, and the user selects C. When A's close ends, B's `open` is not sent, and C stays
@@ -3194,6 +3209,8 @@ has approved the amendment that this slice brings.
       free slot.
 - [ ] The user is asked before saved code runs, also if they agreed before the reload. If they decline, nothing starts and the
       last saved Code is shown. Restricted Enso does not ask.
+- [ ] The first `open` after a reload gets `busy`, and a later attempt `consent`. The attempts wait for the user. They go on if
+      the user agrees and end if they decline, and an answer that comes after the user has left the project sends no `open`.
 - [ ] **File → Start afresh** asks first, and then opens the project as it first was. A reload afterwards does not bring the
       old edits back. It works too when the saved code no longer runs and when the user declined to run it. If the user
       cancels, nothing changes.
@@ -3379,7 +3396,9 @@ below it. Where an answer differs from the recommendation or adds to it, the res
 >   order to close it. Meanwhile it shows that the next project is opening. If the engine has not finished by then, the next
 >   project can get "busy", with **Retry**. The wait holds on every engine, including one with free slots, where another
 >   project need not wait. Projects on other engines are not held up. **Reopen** after a lost connection can also have to wait,
->   even on an engine with free slots. Studio then says why and for roughly how long, and tries again by itself.
+>   even on an engine with free slots. Studio then says why and for roughly how long, and tries again by itself. It cannot
+>   tell its own old session from a project that is open in another tab. Once the time has clearly passed, it says that the
+>   engine may be in use elsewhere, and goes on trying until you leave the project.
 
 ### For active thought
 
