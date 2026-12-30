@@ -6,8 +6,8 @@ December it was brought up to date with `main` at e9a9ea9, where the session int
 [#82](https://github.com/jdunkerley/analytics-studio/issues/82)) and the Enso component picker stack
 ([#70](https://github.com/jdunkerley/analytics-studio/issues/70)) are complete. Council reviewed that update on 25
 December. On 30 December 2026 the owner answered all 29 decisions. Every recommendation was accepted, some with an
-addition or a condition, and the document was made to agree with the answers. **What the answers changed has had no
-design review yet.**
+addition or a condition, and the document was made to agree with the answers. Council has reviewed what they changed, and
+the points that it raised are corrected here. **No review has approved the document since then.**
 
 **What the owner is asked to decide:** points 30 and 31, under [Raised by the answers](#raised-by-the-answers), and
 then the document as a whole. Points 1 to 29 are answered. Each answer stands under its decision in

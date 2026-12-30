@@ -518,7 +518,7 @@ hangs, and a connection that is gone without a word.
 **Between the page and the host**, the session survives for a while:
 
 1. The host keeps the session, its slot and its connection to the engine for 30 seconds. A write goes on. The host keeps
-   its reply, and the newest state.
+   its reply, which it sends only when asked, and the newest state.
 2. The client tries to connect again at once, and then every second for 15 seconds. It says `hello` with the same
    `session` and `projectKey`, and then `resume`. It has one attempt at a time, and abandons it before it starts the next.
 3. If a write was waiting for its reply, the client asks for the `outcome` **first**:
@@ -557,11 +557,13 @@ session that has the other two notices nothing.
 **One channel owns it at any time.** The `open` that starts a session makes its channel the owner. Only a `resume` changes
 that. A `hello` does not, and an `open` that names an existing session from another connection is a `bad_request`.
 
-**The host takes a message** when its core receives it from the channel that owns the session. In the same step it notes the
-message's `id`, and for a write that this is the session's last write. It does so before it checks or forwards it.
+**The host takes a message** when its core receives it from the channel that owns the session. If the `id`
+[can be used](#messages-in-json-rpc), the host notes it in the same step, and for a write also that this is the session's
+last write. It does so before it checks anything else or forwards the message.
 
 **A `resume` counts if the session is open and its `id` is higher than every one that the host has taken in that session.**
-Whether the old channel seems alive does not matter. In one step, with no other message taken in between, the host:
+Whether the old channel seems alive does not matter. On the channel that is the owner already, a `resume` changes nothing and
+is answered. Otherwise, in one step, with no other message taken in between, the host:
 
 1. detaches the old channel. Whatever it has received there and not taken is thrown away, and so is everything that arrives
    there later. Replies that are waiting are no longer sent there.
@@ -2382,7 +2384,7 @@ channel is `dropped`, as it does for `ended`.
 - [ ] Every host rule except the ping frames and reconnection (11) has a test over in-memory channels, using a small stub
       engine. Limits and timers are passed in.
 - [ ] Every cell of the error table that the host can produce for a mounted engine has a test. `engine_refused`,
-      `engine_unreachable` and `not_allowed` follow in slice 8.
+      `engine_unreachable` and `not_allowed` follow in slice 8, and `not_received` and `outcome_unknown` in slice 21.
 - [ ] A feature the host cannot carry is missing from both `hello` and `accepts`. A request using a feature that is not
       active gets `bad_request`.
 - [ ] A batch, a message that is not JSON, and an `id` that is null, a string, a fraction, 0 or 2147483648 each get one error
@@ -2711,7 +2713,8 @@ on their own. What the client does is in slice 7.
 - [ ] A write that the old channel delivers after a `resume` never reaches the engine, and its `outcome` is `not_received`. The
       same holds when the client had to connect twice before it could ask.
 - [ ] A write that the host took just before the `resume` is never `not_received`, whether it is still being checked, was
-      refused by the host or is running. An `outcome` for a write older than the last one is `outcome_unknown`.
+      refused by the host or is running. An `outcome` for a write older than the last one is `outcome_unknown`, and ends the
+      session.
 - [ ] A `resume` with the right token and another project key, or on another engine, gets `session_closed`, and the session
       goes on.
 - [ ] A clock that jumps by an hour between two ticks, as after a laptop has slept, ends no session that has 30 seconds
@@ -2773,8 +2776,8 @@ Enso's wire and append planners. The checks of address and origin move from each
 the receiver port, and [results and diagnostics on cards without a `document`](#a-gap-in-the-shared-card).
 
 **Gaps left open:** connections from nodes with several outputs, Code colouring for each language, completions that an
-engine supplies, the expression of a node and the `value` of a literal node in a project without Code, and, on every engine but the reference one, no
-per-node progress and no cancel of a run.
+engine supplies, the expression of a node and the `value` of a literal node in a project without Code, and, on every
+engine but the reference one, no per-node progress and no cancel of a run.
 
 ## Room for later work
 
