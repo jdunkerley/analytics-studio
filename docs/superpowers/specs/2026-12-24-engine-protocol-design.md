@@ -554,8 +554,8 @@ changes without the owner.
 [slice 22](#22-the-project-key-across-a-reload) those for a reload. Each begins with a spike in a real browser, which the
 answer to question 49 already asks of slice 21. What the spike and the build show goes into an amendment to this spec, and
 the design of the slice is final only once the owner has approved that. Slices 4, 5, 7, 8 and 14 build parts of this area
-too. They follow what is written here by then, and a rule that they have to change comes back to the owner in the same way.
-The [freeze of v1](#freezing-v1) waits for slices 21 and 22.
+too. They follow what is written here by then. A rule that they have to change, or an open point that they settle, comes back
+to the owner in the same way. The [freeze of v1](#freezing-v1) waits for slices 21 and 22.
 
 **Three points are open.** The reviews found them. They are not designed here, and each is a criterion of the slices that
 settle it:
@@ -2401,9 +2401,9 @@ hides an unproven rule in a total. From outside an engine:
 - **One session at a time on the same project** ([rule 11](#engine-rules)) shows only on an engine that allows several
   sessions. For an engine that allows one, the report lists it as not applicable: the host answers `busy` before the engine is
   asked. For an engine that allows several, it is tested while a session has the project open. That it also holds until the
-  cleanup has finished is listed separately, and is unproven without `slow`. So is that only one of two overlapping `open`s
-  proceeds. An engine that allows one session, such as Enso, cannot show it, and there it is not applicable as well. That saved work is kept apart by key is tested on
-  every engine.
+  cleanup has finished is listed separately, and is unproven without `slow`. That only one of two overlapping `open`s
+  proceeds has a line of its own too. An engine that allows one session, such as Enso, cannot show it, and its report lists
+  that line as not applicable. That saved work is kept apart by key is tested on every engine.
 - What an engine does with a `close` during an `open` ([rule 8](#engine-rules)) shows only if its `open` is slow. Where the
   suite has no slow `open`, that part of the rule is unproven.
 - Without `failing`, the outcome of a failed evaluation is unproven.
@@ -2414,8 +2414,8 @@ hides an unproven rule in a total. From outside an engine:
 - `engine_failed` when the state is uncertain, and an engine's own time limits, are always
   unproven. The guide tells authors to test them.
 
-Slots, the host's part in a `close` during an `open`, one write at a time, the write limit, idle expiry, reconnection and relaying are not on this
-list. They belong to the host, which is tested here.
+Slots, the host's part in a `close` during an `open`, one write at a time, the write limit, idle expiry, reconnection and
+relaying are not on this list. They belong to the host, which is tested here.
 
 ### Skips in the session contract
 
@@ -2855,9 +2855,10 @@ contract already allows, and the third conformance layer.
       With one tick a minute, as in a tab in the background, it keeps one too. If it cannot resume, it says why.
 - [ ] The clock jumps past that limit, which is an hour unless it is set. On a connection that had not dropped, the client
       keeps it if a message arrives before its next check, and otherwise resumes on another. In neither case does the client
-      end the session. If the host does, because it was unused or a write still ran, the client says why. During a reconnection, the connection is `lost` with the next tick, a waiting edit is `unknown`, and the text
-      that was not submitted can still be read. During a close, the next `open` goes ahead with the next tick. A limit that
-      is set to another value is kept to.
+      end the session. If the host does, because it was unused or a write still ran, the client says why. During a
+      reconnection, the connection is `lost` with the next tick, a waiting edit is `unknown`, and the text that was not
+      submitted can still be read. During a close, the next `open` goes ahead with the next tick. A limit that is set to
+      another value is kept to.
 - [ ] In a `lost` state the draft of Code, waiting cards and values that were not submitted can all still be read,
       whether the session expired or the engine went.
 - [ ] Switching between two entries of a single-session engine never gives `busy` once the host has answered the `close` with
