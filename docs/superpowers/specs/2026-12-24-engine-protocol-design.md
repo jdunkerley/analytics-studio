@@ -217,10 +217,10 @@ interface Channel {
 - **`busy` tells the sender that the line is slow.** `send` always accepts a message, so without this the host could not know
   that a state is still waiting in a queue, and could not [replace it](#notifications). It is yes or no and not a number of
   bytes, because only a socket can count. The table below says what each adapter means by "left".
-- **After `close`, this side hears nothing more**: no message, no `ready` and no `closed`. It does not wait for the other side, which may
-  no longer answer. What it sent before can still arrive there. A browser says so of its WebSocket: `close()` does not
-  discard messages that were sent earlier. The host therefore needs a rule for a message that
-  [comes too late](#one-channel-owns-a-session).
+- **After `close`, this side hears nothing more**: no message, no `ready` and no `closed`. It does not wait for the
+  other side, which may no longer answer. What it sent before can still arrive there. A browser says so of its
+  WebSocket: `close()` does not discard messages that were sent earlier. The host therefore needs a rule for a message
+  that [comes too late](#one-channel-owns-a-session).
 - A message port does not report every way in which its other end can die. `alive`, one of the
   [notifications](#notifications), covers that. A port also has no reason for closing. Its adapter sends one first, as a small
   object. Messages of the protocol are text or bytes, so the two cannot be confused.
@@ -234,8 +234,8 @@ interface Channel {
 | Message port                       | The adapter at the other end has taken it, and has answered with a small object that says so. A port itself has nothing like `bufferedAmount`.                 | A small object with the reason, and then the port closes. |
 | Pair in memory                     | The other end has taken it. A test can make that end stop taking, and then take one message at a time.                                                         | Direct.                                                   |
 
-What the operating system holds for a socket has left, as far as this goes. Its buffers have a fixed size, and nothing in them
-can be taken back.
+What the operating system holds for a socket has left, as far as this goes. Its buffers are limited, and nothing in them can
+be taken back.
 
 ### Data flow
 
@@ -621,22 +621,22 @@ therefore has typed values from its first draft. The string encoding of an earli
 **This document does not define values.** It refers to the [typed values spec](2026-12-24-typed-values-design.md), whose
 [requirements on v1](2026-12-24-typed-values-design.md#what-this-requires-of-v1) are taken over here as they stand:
 
-| Place in v1                                 | What it uses from there                                                                                                                                                              |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Values in commands, bindings and components | `Value` and `ArgumentValue`, from [the value model](2026-12-24-typed-values-design.md#the-value-model)                                                                               |
-| `configure`                                 | `changes` by argument name, from [Sending only what changed](2026-12-24-typed-values-design.md#sending-only-what-changed)                                                            |
-| A component's arguments                     | `ArgumentDescriptor`, from [the argument descriptor](2026-12-24-typed-values-design.md#the-argument-descriptor), and `values` in place of `defaults`                                 |
-| Inputs of a node                            | `ArgumentValue` or `missing` as the binding, and `within` for a step [named inside an expression](2026-12-24-typed-values-design.md#steps-named-inside-an-expression)                |
-| What a command may carry                    | Its [capability rules](2026-12-24-typed-values-design.md#commands-and-capabilities)                                                                                                  |
-| Equal values                                | Its [three rules](2026-12-24-typed-values-design.md#three-separate-rules)                                                                                                            |
-| Tables and scalar results                   | `boolean` cells, an optional `valueKind` on a column, and its text spellings, from [table cells](2026-12-24-typed-values-design.md#table-cells)                                      |
-| Text for value bindings in `sourceSteps`    | `describeValue`                                                                                                                                                                      |
-| The host's checks                           | `parseValue` and `parseComponent` after the schema, on requests, replies and notifications. An error names the node, the argument and the reason, and never the value                |
-| Conformance                                 | A test for every spelling rule, named in the report                                                                                                                                  |
-| Author guide, samples, reference engine     | The spelling table with an example of each kind, typed `values` and `changes`, and components that accept every kind, resolve types and take a file                                  |
-| Features                                    | `resolve-arguments` and `argument-files`. `nested-connections` and `browse-files` are reserved for two committed [follow-up epics](2026-12-24-typed-values-design.md#follow-up-work) |
-| Freezing v1                                 | [Two conditions](#freezing-v1): an engine that uses `opaque`, and an approved short design for `nested-connections`                                                                  |
-| The execution model design                  | [Three subjects](#the-execution-model-design) of its second part: real types on every card, save locations and folders, and lists that commit at once                                |
+| Place in v1                                 | What it uses from there                                                                                                                                                                                                 |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Values in commands, bindings and components | `Value` and `ArgumentValue`, from [the value model](2026-12-24-typed-values-design.md#the-value-model)                                                                                                                  |
+| `configure`                                 | `changes` by argument name, from [Sending only what changed](2026-12-24-typed-values-design.md#sending-only-what-changed)                                                                                               |
+| A component's arguments                     | `ArgumentDescriptor`, from [the argument descriptor](2026-12-24-typed-values-design.md#the-argument-descriptor), and `values` in place of `defaults`                                                                    |
+| Inputs of a node                            | `ArgumentValue` or `missing` as the binding, and `within` for a step [named inside an expression](2026-12-24-typed-values-design.md#steps-named-inside-an-expression)                                                   |
+| What a command may carry                    | Its [capability rules](2026-12-24-typed-values-design.md#commands-and-capabilities)                                                                                                                                     |
+| Equal values                                | Its [three rules](2026-12-24-typed-values-design.md#three-separate-rules)                                                                                                                                               |
+| Tables and scalar results                   | `boolean` cells, an optional `valueKind` on a column, and its text spellings, from [table cells](2026-12-24-typed-values-design.md#table-cells)                                                                         |
+| Text for value bindings in `sourceSteps`    | `describeValue`                                                                                                                                                                                                         |
+| The host's checks                           | `parseValue` and `parseComponent` after the schema, on requests, replies and notifications. An error names the node, the argument and the reason, and never the value                                                   |
+| Conformance                                 | A test for every spelling rule, named in the report                                                                                                                                                                     |
+| Author guide, samples, reference engine     | The spelling table with an example of each kind, typed `values` and `changes`, and components that accept every kind that needs no feature and, from [slice 13](#13-features-from-70) on, resolve types and take a file |
+| Features                                    | `resolve-arguments` and `argument-files`. `nested-connections` and `browse-files` are reserved for two committed [follow-up epics](2026-12-24-typed-values-design.md#follow-up-work)                                    |
+| Freezing v1                                 | [Two conditions](#freezing-v1): an engine that uses `opaque`, and an approved short design for `nested-connections`                                                                                                     |
+| The execution model design                  | [Three subjects](#the-execution-model-design) of its second part: real types on every card, save locations and folders, and lists that commit at once                                                                   |
 
 **The owner has accepted all 29 decisions of that spec**, on 30 December 2026. It still awaits a design review and the
 owner's approval as a whole. If that changes something, the change belongs in that spec, in the row above, and in the
@@ -1419,8 +1419,9 @@ otherwise.
    and a `cancel` are forwarded and the engine decides what becomes of the run. `cancel` is never a write. The
    [execution model design](#the-execution-model-design) confirms or changes this.
 4. **Progress is relayed.** Notifications pass to the page at once, or as soon as its channel is
-   [ready](#notifications), also during a write, and the host never answers in their place. A `state` during an `open` or a write is answered from the newest state that the engine has sent,
-   pushed ones included, because an engine that does one thing at a time may not answer. At any other time it is forwarded.
+   [ready](#notifications), also during a write, and the host never answers in their place. A `state` during an `open`
+   or a write is answered from the newest state that the engine has sent, pushed ones included, because an engine that
+   does one thing at a time may not answer. At any other time it is forwarded.
 5. **Other reads during an `open` or a write** do not reach an engine that allows only one session,
    because it may be unable to answer until the run ends. The host checks slots first, so another
    page gets `busy` at once and not a timeout. `hello` is answered from the last copy. `discover`
@@ -2308,7 +2309,8 @@ Needs 1 and typed values slice 1. Schemas for requests, replies and notification
 
 - [ ] Every message here has a named definition and an example, in the right file.
 - [ ] The author guide covers every method, notification, command, capability, discovery context and descriptor field, with
-      no reference to SDK source. It has the spelling of every kind of value, with an example.
+      no reference to SDK source. It has the spelling of every kind of value, with an example. It says that a `file` may be
+      sent only under `argument-files`.
 - [ ] It says at the start, and prominently, that an engine must stay responsive while it evaluates, and shows the pattern
       for Python. It warns as prominently that one badly spelled value in a state loses the connection.
 - [ ] It says that an argument's `expression` value is shown by its widget in every project, and that this is separate
@@ -2403,8 +2405,9 @@ contract already allows, and the third conformance layer.
 
 - [ ] The session contract passes on all four reference projects, with skips only for the
       [permitted reasons](#skips-in-the-session-contract).
-- [ ] The reference engine has a component that accepts every kind of value, `decimal` and `opaque` included. Each value
-      reaches the session and goes back unchanged.
+- [ ] The reference engine has a component that accepts every kind of value that needs no feature, which is all of them but
+      `file`, with `decimal` and `opaque` included. Each value reaches the session and goes back unchanged. A `file` follows
+      in slice 13, with the feature that allows it.
 - [ ] A late, repeated or overtaking state never replaces a newer one or appears during a write.
 - [ ] A state that was pushed during a write is applied after it, also when the write was `rejected`.
 - [ ] A conflict brings the newer state without reopening.
@@ -2519,6 +2522,9 @@ has given the first three their new form on v0 by the time this slice starts. If
 
 - [ ] Every request that v0 accepts on `main` has a v1 equivalent, listed in the PR.
 - [ ] The conformance suite covers each feature, and the reference engine implements it.
+- [ ] The reference engine has a component that takes a file. Once `argument-files` is agreed, a `file` value reaches the
+      session and goes back unchanged, which completes the test of every kind from slice 7. If it is not agreed, a `file` type
+      or value from an engine is an invalid reply, and one from a client a `bad_request`.
 - [ ] Leaving a list of live choices cancels its query in Enso, with the `cancel` that slice 17 built.
 - [ ] No Enso syntax remains in the browser path that v1 uses.
 
