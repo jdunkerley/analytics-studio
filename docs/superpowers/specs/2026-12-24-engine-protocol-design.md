@@ -539,7 +539,7 @@ guarantee to the user is fixed. How they do it is written here as a starting poi
 Where another part repeats one of these rules, such as [The proxy](#the-proxy), [Failure handling](#failure-handling) or a
 slice, it is provisional there too. So is how every other deadline is counted across a sleep or a changed clock: the 10
 seconds for a read, for a `close` and for connecting to an engine, the 5 seconds for `hello`, and the 2 minutes for an
-upload. Their figures are fixed.
+upload. Their figures, like every figure in this area, change only with the owner.
 
 **What is fixed** is every answer of the owner, and these guarantees, which restate them. The numbers are those of the
 [questions](#decisions-needed):
@@ -581,7 +581,7 @@ changes without the owner.
 
 **How it is settled.** **Every slice that changes or settles a provisional rule brings that to the owner, as an amendment to
 this spec.** An open point below is such a rule. What a slice settles is final only once the owner has approved its amendment,
-and the rest stays provisional. The slices known today are 4, 5, 7, 8, 13, 14, 20, 21 and 22. They are examples, and not
+and the rest stays provisional. The slices known today are 4, 5, 7, 8, 13, 14, 19, 20, 21 and 22. They are examples, and not
 the full list:
 
 - [Slice 21](#21-reconnection) has most of the rules for a connection that drops and for leaving, and
@@ -2829,8 +2829,9 @@ channel is `dropped`, as it does for `ended`.
       limit has been used in full, and only then get `engine_timeout`. A clock that jumps by more than an hour does not end
       them either, as long as less than that limit has passed since they started.
 - [ ] The 10 seconds for a read and for a `close` are measured [across a sleep](#a-limit-by-the-clock) as written there.
-      As long as less than an hour has passed by the clock since it began to wait, the jump included, each still has the
-      ticks that it had left. Once more has passed, the next tick answers with `engine_timeout`.
+      As long as less than the limit by the clock, an hour unless it is set, has passed since it began to wait, the jump
+      included, each still has the ticks that it had left. Once more has passed, the next tick answers with
+      `engine_timeout`.
 - [ ] The clock is changed without a sleep, while a session is unused, an `open` or a write runs, and a read or a `close` waits.
       Set backwards, it ends nothing early, and each wait still ends by its ticks. Set forwards past a limit, it ends the wait
       with the next tick, and the PR records what the user would see.
@@ -2963,8 +2964,9 @@ contract already allows, and the third conformance layer.
       answer, within the 15 seconds of the close.
 - [ ] An error to the `hello` of a reconnection, such as `engine_unreachable` from a host that has restarted, makes the
       connection `lost` at once. The client makes no further attempt.
-- [ ] With injected timers and an injected clock: after a clock that jumped by less than the
-      [limit by the clock](#a-limit-by-the-clock), as when a laptop sleeps, the client keeps a connection that still lives.
+- [ ] With injected timers and an injected clock: as long as less than the [limit by the clock](#a-limit-by-the-clock)
+      has passed since the last message, the jump included, as when a laptop sleeps, the client keeps a connection that
+      still lives.
       With one tick a minute, as in a tab in the background, it keeps one too. If it cannot resume, it says why.
 - [ ] The clock jumps past that limit, which is an hour unless it is set. On a connection that had not dropped, the client
       keeps it if a message arrives before its next check, and otherwise resumes on another. In neither case does the client
@@ -3018,8 +3020,9 @@ contract already allows, and the third conformance layer.
       open side by side. The same holds for an `open` after a lost connection, which is what **Reopen** sends from slice 14 on.
 - [ ] The session has no timer that asks for the state.
 - [ ] During a reconnection, and during a close, as long as less than the limit has passed by the clock since it began,
-      the jump included, the client still has the ticks that it had left. A `resume` then succeeds, if nothing else has
-      ended or taken the session. A client that counted its 15 seconds by the clock fails this.
+      the jump included, the client still has the ticks that it had left. A `resume` that it sends then is not refused for
+      the time that has passed. It is checked as at any other time, and succeeds if it is valid and the session has not
+      ended for another reason. A client that counted its 15 seconds by the clock fails this.
 
 ### 8. Separate process, registration, proxy and conformance command
 
@@ -3159,17 +3162,18 @@ over for it.
       outcome. If the engine's connection drops during one, the page cannot resume or the host cannot say what became of it,
       the connection is `lost` and the upload is `rejected`. It is `rejected` too if the project is closed meanwhile. It is
       never `unknown`.
-- [ ] The 2 minutes are measured [across a sleep](#a-limit-by-the-clock) as written there. As long as less than an hour
-      has passed by the clock since the host took the upload, the jump included, the upload still has the ticks that it had
-      left. Once more has passed, the next tick answers with `engine_timeout`, the upload is `rejected` and the session
-      stays open, unless a limit of the session itself has passed.
+- [ ] The 2 minutes are measured [across a sleep](#a-limit-by-the-clock) as written there. As long as less than the limit
+      by the clock, an hour unless it is set, has passed since the host took the upload, the jump included, the upload
+      still has the ticks that it had left. Once more has passed, the next tick answers with `engine_timeout`, the upload
+      is `rejected` and the session stays open, unless a limit of the session itself has passed.
 - [ ] Leaving a list of live choices cancels its query in Enso, with the `cancel` that slice 17 built.
 - [ ] No Enso syntax remains in the browser path that v1 uses.
-- [ ] The hour is measured from the moment the host took the upload. An upload that had already waited for most of that
-      hour by the clock, as after an earlier sleep, is ended by a jump that is shorter than an hour but longer than what was
-      left of the hour. One that had only just begun is not.
-- [ ] In the real-browser run, an upload that times out after a sleep is `rejected`, and the run shows that the session
-      itself survived.
+- [ ] That limit is measured from the moment the host took the upload. An upload that had already waited for most of it
+      by the clock, as after an earlier sleep, is ended by a jump that is shorter than the limit but longer than what was
+      left of it. One that had only just begun is not.
+- [ ] The real-browser run of [slice 8](#8-separate-process-registration-proxy-and-conformance-command) is repeated here
+      with an upload that the engine answers slowly, and with the limit by the clock set low, as there. An upload that
+      times out after a sleep is `rejected`, and the run shows that the session itself survived.
 
 ### 14. Switch Studio to v1
 
@@ -3400,9 +3404,13 @@ brings. The rest of the area stays provisional until the slices that settle it, 
 - [ ] A clock that jumps past that limit, which is an hour unless it is set, ends the session of a page that has dropped with
       the next tick, during a write as well. The slot is free once the engine has cleaned up. A later `resume` gets
       `session_closed`, and an `open` with a new token succeeds. The hour counts from the drop: a `resume` stops it, and
-      another drop starts it again. A `resume` that arrives after the hour and before that tick is treated as at any other
-      time: it succeeds unless something else has ended or taken the session, and the session
-      goes on.
+      another drop starts it again. A `resume` that arrives after the hour and before that tick is not refused for the
+      hour. It is checked as at any other time, by every rule of
+      [One channel owns a session](#one-channel-owns-a-session): its token, project key, engine and request ID. If it is
+      valid and the session has not ended for another reason, it succeeds and the session goes on.
+- [ ] Each wait has its own limit. While a page has dropped and its 30 seconds still have time left, a write that has
+      passed its own limit still gets `engine_timeout` with the next tick, and the wait for the page does not end the
+      session for that.
 - [ ] The clock is changed without a sleep while a page has dropped. Set backwards, it ends nothing early, and the session still
       ends after its 30 ticks. Set forwards past the limit, it ends the session with the next tick, and the PR records that.
 
@@ -3595,7 +3603,7 @@ that changes or settles a provisional rule.
 > - **The rules for opening, leaving and reconnecting are provisional**, as you decided on 30 December. You approve what they
 >   guarantee to a user, and not yet how they do it. Nothing in them has been tried in a real browser. Slices 21 and 22 each
 >   begin with a spike there (49). Every slice that changes or settles one of these rules brings you an amendment to approve.
->   Today those are slices 4, 5, 7, 8, 13, 14, 20, 21 and 22, and there can be more. See
+>   Today those are slices 4, 5, 7, 8, 13, 14, 19, 20, 21 and 22, and there can be more. See
 >   [What is provisional](#what-is-provisional).
 > - **An engine must answer pings while it computes** (31). A simple single-threaded engine would look dead during a long run.
 >   The guide says so at the start, and the suite tests it.
