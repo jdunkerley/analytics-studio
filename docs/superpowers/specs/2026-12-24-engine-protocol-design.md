@@ -1580,8 +1580,8 @@ otherwise.
    [engine rule 16](#engine-rules) gives the `busy`.
 10. **Identity.** The host sends an ID in `X-Studio-Host` when it connects to a separate engine, new each time it starts.
 11. **Reconnection.** The host keeps a session whose owner has dropped for 30 seconds, counted in ticks and with a
-    [limit by the clock](#a-limit-by-the-clock). It keeps the reply to the last write until the next one, whether or not it was sent, because it cannot know that
-    a reply arrived. One channel owns a session, and a valid `resume` replaces it at any time.
+    [limit by the clock](#a-limit-by-the-clock). It keeps the reply to the last write until the next one, whether or not it
+    was sent, because it cannot know that a reply arrived. One channel owns a session, and a valid `resume` replaces it at any time.
     See [When a connection drops](#when-a-connection-drops) and [One channel owns a session](#one-channel-owns-a-session).
 12. **Pings.** The server's part pings every WebSocket, and the core sends `alive` to the page. See
     [Keeping a connection alive](#keeping-a-connection-alive).
@@ -1751,8 +1751,8 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
    for any more is ignored.
 7. **Reconnecting.** A dropped channel does not end the session by itself, and neither does one that the client
    abandons because it is silent or answers with a null `id`. The client keeps `connection: "open"`, tries for 15
-   seconds, with a [limit by the clock](#a-limit-by-the-clock), and then says `lost`. If the project is closed before that, the limit in rule 10 applies instead. A project that
-   has not opened yet has no session to come back to, and [offers **Retry**](#when-a-connection-drops). Meanwhile
+   seconds, with a [limit by the clock](#a-limit-by-the-clock), and then says `lost`. If the project is closed before
+   that, the limit in rule 10 applies instead. A project that has not opened yet has no session to come back to, and [offers **Retry**](#when-a-connection-drops). Meanwhile
    `discover` gives a retryable `unavailable`, and `preview` and every new write are `rejected` with "Studio is
    reconnecting. Try again in a moment.", because nothing is sent. `gone`, a
    `session_closed`, any error whose session is `closed`, any error to the `hello` or `resume` of a reconnection, and a
@@ -1886,8 +1886,8 @@ storage, which belongs to one tab and outlasts a reload.
 - **A duplicated tab gets a new key.** It begins with a copy of the storage, and so of the key. A page therefore holds a lock
   named after its key for as long as it lives, with the browser's Web Locks, which Studio already uses when it saves
   projects. A page that finds a key in its storage asks for that lock when it starts. If it does not have it when the user
-  opens the project, another tab is using the key. The page then makes a new one, and opens the project as it first was. The
-  page that was reloaded has gone and holds nothing. Asking at the start gives the browser time to let go of its lock.
+  opens the project, another tab is using the key. The page then makes a new one, and opens the project as it first was.
+  After a reload the old page has gone, and the browser lets go of its lock. Asking at the start leaves time for that.
 - **This is not saving.** The key only finds what the engine still holds. Enso keeps the last confirmed code of up to eight
   recently edited projects in memory, and none of it once its server stops. After that the same key opens the project as it
   first was, and the page cannot tell. Studio therefore goes on calling it a temporary project, and never says that work is
@@ -2490,15 +2490,16 @@ the same, word for word, in both specs.
   [What this requires of v1](2026-12-24-typed-values-design.md#what-this-requires-of-v1). Its string encoding is
   gone, and so is its slice 9. The other slices keep their numbers.
 - **The owner has since answered the other 28 decisions of the typed values spec too**, and the two questions that the
-  answers raised, on the same day, and accepted every recommendation. The spec as a whole still awaits the approval of Council and of the owner. If that changes
-  something, the protocol spec follows in
+  answers raised, on the same day, and accepted every recommendation. The spec as a whole still awaits the approval of
+  Council and of the owner. If that changes something, the protocol spec follows in
   [one place](2026-12-24-engine-protocol-design.md#what-comes-from-the-typed-values-spec).
 - **There are three pieces of work, and not one epic.** The typed values epic comes first. The design of the
   [execution model](2026-12-24-engine-protocol-design.md#the-execution-model-design), a document that does not exist
   yet, is written in parallel with it. The protocol epic follows.
 - **Two follow-up epics are committed as well.** They run beside the protocol epic, which does not wait for them:
-  `nested-connections` first, after the typed values epic, and then `browse-files`. They have [a list of their own](2026-12-24-typed-values-design.md#follow-up-work). Only one part of them
-  is in the order below, a short design that is needed before v1 is frozen.
+  `nested-connections` first, after the typed values epic, and then `browse-files`. They have
+  [a list of their own](2026-12-24-typed-values-design.md#follow-up-work). Only one part of them is in the order below, a
+  short design that is needed before v1 is frozen.
 
 **The combined order.** "V" is a slice of the typed values spec and "P" a slice of
 the protocol spec. "E1" is the approval of the first part of the execution model design, and "E2" of the rest. "N" is the

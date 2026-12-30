@@ -1689,15 +1689,16 @@ the same, word for word, in both specs.
   [What this requires of v1](2026-12-24-typed-values-design.md#what-this-requires-of-v1). Its string encoding is
   gone, and so is its slice 9. The other slices keep their numbers.
 - **The owner has since answered the other 28 decisions of the typed values spec too**, and the two questions that the
-  answers raised, on the same day, and accepted every recommendation. The spec as a whole still awaits the approval of Council and of the owner. If that changes
-  something, the protocol spec follows in
+  answers raised, on the same day, and accepted every recommendation. The spec as a whole still awaits the approval of
+  Council and of the owner. If that changes something, the protocol spec follows in
   [one place](2026-12-24-engine-protocol-design.md#what-comes-from-the-typed-values-spec).
 - **There are three pieces of work, and not one epic.** The typed values epic comes first. The design of the
   [execution model](2026-12-24-engine-protocol-design.md#the-execution-model-design), a document that does not exist
   yet, is written in parallel with it. The protocol epic follows.
 - **Two follow-up epics are committed as well.** They run beside the protocol epic, which does not wait for them:
-  `nested-connections` first, after the typed values epic, and then `browse-files`. They have [a list of their own](2026-12-24-typed-values-design.md#follow-up-work). Only one part of them
-  is in the order below, a short design that is needed before v1 is frozen.
+  `nested-connections` first, after the typed values epic, and then `browse-files`. They have
+  [a list of their own](2026-12-24-typed-values-design.md#follow-up-work). Only one part of them is in the order below, a
+  short design that is needed before v1 is frozen.
 
 **The combined order.** "V" is a slice of the typed values spec and "P" a slice of
 the protocol spec. "E1" is the approval of the first part of the execution model design, and "E2" of the rest. "N" is the
