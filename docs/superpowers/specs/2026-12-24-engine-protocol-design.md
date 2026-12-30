@@ -566,9 +566,13 @@ because nothing is fetched that cannot be used yet.
 
 A write is never sent again by itself. An upload with `files/add` is a write too, so the client asks for its `outcome` in
 the same way. If it cannot learn it, for whatever reason, the upload is [`rejected`](#errors) and never `unknown`. A read
-that was waiting fails and can be asked again. A connection that drops during `open` cancels it, because no session exists
-in the page yet, and the user can press **Retry**. One that drops while an `outcome` is waiting starts again at step 1, and
-the client asks once more.
+that was waiting fails and can be asked again. A connection that drops while an `outcome` is waiting starts again at step 1,
+and the client asks once more.
+
+**A connection that drops during `open`** leaves the page without a session, and the user can press **Retry**. If the host
+still waits for the engine, it [cancels](#host-rules) that `open`. If it has already answered and only the reply was lost, it
+has a session that the page never heard of, and keeps it for 30 seconds like any other. An `open` that needs that slot, or
+that is for the [same project](#engine-rules), then gets `busy` until those are over and the cleanup has finished.
 
 #### One channel owns a session
 
@@ -1728,13 +1732,18 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
     ways:
     - **The cleanup is confirmed.** The host answers the `close` with `{}`. The slot is free, and the next `open` cannot get
       `busy` because of this session.
-    - **The client no longer has the session.** The `hello` or `resume` of a reconnection is answered with an error, a `gone`
-      comes, the `close` is answered with an error, or the channel reports `ended` after its `open` or `resume` has been
-      answered. A channel that ends in any way while its `open` still waits counts too, because the host then
-      [cancels that `open`](#host-rules). The client stops trying, and closes any channel that it has with `ended`. Either
-      the session has ended and its cleanup may still run, or another page has
-      [taken it over](#one-channel-owns-a-session) and it lives on with that owner. The client cannot tell which, and ends nothing that is not its own. The next `open` goes ahead at once. It
-      can get `busy`, with **Retry**, for as long as that session holds the slot.
+    - **The client no longer has the session, or never had it.** The `hello` or `resume` of a reconnection is answered with an
+      error, a `gone` comes, the `close` is answered with an error, or the channel reports `ended` after its `open` or `resume`
+      has been answered. A channel that ends in any way while its `open` still waits counts too, because no reply ever gave
+      this client the session. The client stops trying, and closes any channel that it has with `ended`. It cannot tell which
+      of these is so, and does nothing more about it:
+      - The session has ended, or its `open` was [cancelled](#host-rules). Its cleanup may still run.
+      - The host had already answered the `open`, and the reply was lost with a channel that `dropped`. The host
+        [keeps that session](#when-a-connection-drops) for 30 seconds and then cleans it up.
+      - Another page has [taken the session over](#one-channel-owns-a-session), and it lives on with that owner.
+
+      The next `open` goes ahead at once. It can get `busy`, with **Retry**, for as long as that session holds the slot, or has
+      the [same project](#engine-rules) open.
     - **The time runs out**, 15 seconds after the call. That is the only limit once a project is closed. What was left of a
       reconnection's own 15 seconds no longer counts, so the attempts go on until then, and the time does not start again if
       the channel drops again. The client gives up, and closes any channel that it has with `ended`.
@@ -2598,6 +2607,9 @@ contract already allows, and the third conformance layer.
       that has restarted and cannot reach its engine, with an engine whose cleanup outlasts the 10 seconds of the `close`,
       with a channel that ends while the `open` still waits, and with a session that another page has taken over, which stays
       open.
+- [ ] The host has answered an `open`, and the channel drops before the reply reaches the client. On an engine with one slot,
+      the next `open` gets `busy` for up to 30 seconds and until the cleanup has finished, and then succeeds. This is tested
+      with **Retry** and with a project that is left instead.
 - [ ] Closing a project that is already `lost` sends nothing, and the next `open` does not wait.
 - [ ] A project is left before its `open` was sent: while the channel connects, while `hello` is unanswered, and while the user
       is asked for consent. The client closes the channel, sends nothing more and does not reconnect, and the next `open`
@@ -2869,6 +2881,10 @@ on their own. What the client does is in slice 7.
 - [ ] A channel closed with `abandoned` keeps the session, and one closed with `ended` ends it.
 - [ ] When a page has gone and its channel says `dropped`, an `open` with a new token on an engine with one slot gets `busy`
       until the 30 seconds are over and the cleanup has finished. The next one succeeds.
+- [ ] A channel drops during `open`. If the engine has not answered yet, the `open` is cancelled and no 30 seconds run. If the
+      host has already sent the reply, although the page never got it, the host keeps the session. On an engine with one slot
+      an `open` with a new token then gets `busy` until the 30 seconds are over and the cleanup has finished, and the next one
+      succeeds.
 - [ ] Each row of the table under [One channel owns a session](#one-channel-owns-a-session) has a test: a `resume` while the
       old channel is open, two pages with one token, a `resume` that is held up behind a later one, a new channel that ends
       as `ended` or as `dropped` before its `resume`, and an old channel that ends in either way after the new one has taken
