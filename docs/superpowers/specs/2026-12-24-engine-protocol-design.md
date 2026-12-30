@@ -1978,7 +1978,9 @@ _Provisional. See [What is provisional](#what-is-provisional)._
 
 Until [slice 22](#22-the-project-key-across-a-reload) a reload behaves as on `main`: every page starts with new keys, and a
 remote project opens as it first was. From that slice on, a tab keeps the key of each entry in the browser's session
-storage, which belongs to one tab and outlasts a reload.
+storage, which belongs to one tab and outlasts a reload. The reason for it concerns remote projects. Whether Bike and Structured
+keep their keys too, once [slice 19](#19-bike-and-structured-over-v1) has moved them to v1, is
+[still to be decided](#22-the-project-key-across-a-reload).
 
 - **After a reload the project is the [same project](#engine-rules) to the engine.** The user chooses it in **File**, as
   today, and it opens with the edits that the engine still holds. While the old session has not ended and cleaned up, the
@@ -3236,6 +3238,8 @@ has approved the amendment that this slice brings.
 - [ ] A new tab has its own key. Without the session storage or the lock, the project opens as before this slice.
 - [ ] An engine that no longer holds the work, after a restart or because newer projects took its place, opens the project as
       it first was. No text in Studio says that a project was saved or restored.
+- [ ] It is decided and recorded whether the entries of Bike and Structured keep their keys as well. That can be decided only
+      once slice 19 has landed. If this slice lands first, the decision is made with slice 19.
 - [ ] The user guide and [Enso's guide](../../enso-local.md) say what a reload keeps, for how long, and how to start afresh.
 
 ### Order
