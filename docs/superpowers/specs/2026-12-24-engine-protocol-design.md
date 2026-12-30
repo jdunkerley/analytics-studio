@@ -1518,8 +1518,8 @@ otherwise.
 9. **Cleanup.** The host holds the slot of a session that it closes until the engine confirms the `close`. `session_closed`
    in reply counts as confirmed, because an engine gives it only [once its cleanup has finished](#engine-rules). No other
    error does. The page's own `close` is answered with `{}` once the engine has confirmed, or after 10 seconds with
-   `engine_timeout`. An `open` gets `busy` from then on until the cleanup has finished, whichever kind of engine it is. Who
-   says so differs:
+   `engine_timeout`. From then on, an `open` that needs this slot gets `busy` until the cleanup has finished, whichever kind
+   of engine it is. Who says so differs:
    - **A mounted engine.** The host keeps the slot and goes on waiting, and answers the `busy` itself. If the engine's
      `close` fails, before or after the 10 seconds, the host tries it again as `transport.mjs` does now: once by itself, 10
      seconds after the failure, and then whenever an `open` asks for the slot.
@@ -2461,8 +2461,8 @@ channel is `dropped`, as it does for `ended`.
 - [ ] Every host rule has a test over in-memory channels, using a small stub engine, except the ping frames (slice 20),
       reconnection (11, in slice 21), and what only a separate engine has, which is in slice 8: the connection that the host
       closes after 10 seconds (in 9) and the `X-Studio-Host` header (10). Limits and timers are passed in.
-- [ ] A mounted engine that takes longer than 10 seconds to confirm a `close`, and one whose `close` fails at first: the
-      page's `close` gets `engine_timeout` after 10 seconds, and the host keeps the slot. Every `open` gets `busy` until the
+- [ ] A mounted engine with one slot that takes longer than 10 seconds to confirm a `close`, and one whose `close` fails at
+      first: the page's `close` gets `engine_timeout` after 10 seconds, and the host keeps the slot. Every `open` gets `busy` until the
       cleanup has succeeded, and the next one opens. A failed `close` is tried again as [host rule 9](#host-rules) says.
 - [ ] An engine that answers a `close` with `session_closed` has confirmed it: the page gets `{}`, and the next `open` does not
       get `busy`. One that ends its connection instead gives the page `engine_failed`.
