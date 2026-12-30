@@ -187,11 +187,16 @@ For each session the host holds one connection to the page and one to the engine
 
 ```ts
 interface Channel {
-	/** One whole message: JSON-RPC text, or bytes where a feature declares them. */
+	/** One whole message: JSON-RPC text, or bytes where a feature declares them. Always
+	 * accepted, and sent in order. */
 	send(message: string | Uint8Array): void;
+	/** True from a `send` until everything sent has left this side. */
+	readonly busy: boolean;
 	/** There is one receiver. Messages arrive whole and in order. */
 	receive(receiver: {
 		message(message: string | Uint8Array): void;
+		/** `busy` was true and is false now. */
+		ready(): void;
 		/** Called once. `ended`: the other side left on purpose. `dropped`: anything else. */
 		closed(how: "ended" | "dropped"): void;
 	}): void;
@@ -209,7 +214,10 @@ interface Channel {
 - **Giving up on a channel is not leaving.** A client whose connection has gone silent, or carries something unreadable,
   closes it with `abandoned`. The host hears `dropped` and keeps the session. If it could only close, the host would take it
   for a page that had left, and end the session.
-- **After `close`, this side hears nothing more**: no message and no `closed`. It does not wait for the other side, which may
+- **`busy` tells the sender that the line is slow.** `send` always accepts a message, so without this the host could not know
+  that a state is still waiting in a queue, and could not [replace it](#notifications). It is yes or no and not a number of
+  bytes, because only a socket can count. The table below says what each adapter means by "left".
+- **After `close`, this side hears nothing more**: no message, no `ready` and no `closed`. It does not wait for the other side, which may
   no longer answer. What it sent before can still arrive there. A browser says so of its WebSocket: `close()` does not
   discard messages that were sent earlier. The host therefore needs a rule for a message that
   [comes too late](#one-channel-owns-a-session).
@@ -218,6 +226,16 @@ interface Channel {
   object. Messages of the protocol are text or bytes, so the two cannot be confused.
 - The host's core has no server dependency, because its session rules must also run in the page. A test imports it with
   no Node module available.
+
+| Adapter                            | A message has left when                                                                                                                                        | `close`                                                   |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| WebSocket in the server, with `ws` | The package has handed all of it to the operating system, and `bufferedAmount` is 0. Its callback for each `send` says when to look.                           | `ended` is code 1000. The host never abandons.            |
+| WebSocket in a page                | `bufferedAmount` is 0. No event says so, so the adapter looks again on a timer while it is not. A page sends only requests, and none of them is ever replaced. | `ended` is code 1000, and `abandoned` is 4001.            |
+| Message port                       | The adapter at the other end has taken it, and has answered with a small object that says so. A port itself has nothing like `bufferedAmount`.                 | A small object with the reason, and then the port closes. |
+| Pair in memory                     | The other end has taken it. A test can make that end stop taking, and then take one message at a time.                                                         | Direct.                                                   |
+
+What the operating system holds for a socket has left, as far as this goes. Its buffers have a fixed size, and nothing in them
+can be taken back.
 
 ### Data flow
 
@@ -428,8 +446,13 @@ The first build pushes two things. Both come from the engine, and the host relay
   answered.
 - **States are numbered**, and each is whole. A client applies one only if its `version` is higher than the one it
   holds. A gap in the numbers therefore means nothing, and a late or repeated state does no harm.
-- **Only the newest state waits.** If a page is slow, the host replaces a state that it has not sent yet with a newer one.
-  Memory stays bounded, and nothing is lost, because each state is whole.
+- **Only the newest state waits.** The host sends a pushed state at once if the page's [channel](#the-channel) is not `busy`.
+  Otherwise it keeps the state, a newer one replaces it, and the one that is left goes when the channel is `ready`. So at most
+  one pushed state is on its way and one waits, however slow the page is. Memory stays bounded, and nothing is lost, because
+  each state is whole.
+- **Replies and `gone` do not wait.** There is one for each request, or one at the end. When the host sends a reply that
+  carries a state, it throws away a waiting one that is not newer, and `gone` throws away any. An `alive` is left out while
+  the channel is `busy`, so that these do not pile up either.
 - An invalid `state` puts the project in doubt, exactly as in a reply. The host ends the session and sends `gone`.
 - A client ignores a notification that it does not know. An engine still sends a new one only under an
   [agreed feature](#compatibility-rules).
@@ -1395,8 +1418,8 @@ otherwise.
    that goes on after that. So with an agreed asynchronous commit, whose answer comes before its run ends, the next write
    and a `cancel` are forwarded and the engine decides what becomes of the run. `cancel` is never a write. The
    [execution model design](#the-execution-model-design) confirms or changes this.
-4. **Progress is relayed.** Notifications pass to the page at once, also during a write, and the host never answers in
-   their place. A `state` during an `open` or a write is answered from the newest state that the engine has sent,
+4. **Progress is relayed.** Notifications pass to the page at once, or as soon as its channel is
+   [ready](#notifications), also during a write, and the host never answers in their place. A `state` during an `open` or a write is answered from the newest state that the engine has sent,
    pushed ones included, because an engine that does one thing at a time may not answer. At any other time it is forwarded.
 5. **Other reads during an `open` or a write** do not reach an engine that allows only one session,
    because it may be unable to answer until the run ends. The host checks slots first, so another
@@ -1804,7 +1827,7 @@ it from the dropped connection and not from a message.
 | IDs                    | The host gives each request an ID of its own towards the engine, and answers the page with the page's.                                                                                                                                                                                                                                              |
 | Requests               | Read whole and validated, then sent on. The limit is the smaller of the engine's `requestBytes` and the host's 1 MiB. A feature that needs bytes or a larger size declares both, and the host then allows them for that method only.                                                                                                                |
 | Replies                | Up to 64 MiB, read whole and validated. A reply whose ID the host does not know, or knew and gave up on, is ignored.                                                                                                                                                                                                                                |
-| Notifications          | Validated and relayed at once. The host keeps the newest state. If the page is slow, a newer state replaces one that is still waiting.                                                                                                                                                                                                              |
+| Notifications          | Validated and relayed at once. The host keeps the newest state. While the page's channel is `busy`, one state waits, and a newer one replaces it.                                                                                                                                                                                                   |
 | Other messages         | A request from an engine, an array or a message that is not JSON-RPC is `engine_failed`.                                                                                                                                                                                                                                                            |
 | Deadlines              | Reads and `close`: 10 seconds, then the host answers `engine_timeout`. `open` and writes: the engine's write limit, 15 minutes unless configured. Making the connection: 10 seconds.                                                                                                                                                                |
 | Page's connection ends | Only the one that owns the session counts. `ended`: the host closes the session. `dropped`: it keeps the session for 30 seconds, during `open` excepted. A write continues. A read is left to finish and its reply is dropped. From [slice 17](#17-an-asynchronous-commit-on-the-reference-engine) on it is cancelled, where the feature is agreed. |
@@ -2327,8 +2350,12 @@ channel is `dropped`, as it does for `ended`.
       active gets `bad_request`.
 - [ ] A batch, a message that is not JSON, a null `id` and a repeated `id` are answered as [stated](#messages-in-json-rpc),
       and a notification never is.
-- [ ] A state pushed during a write reaches the page before the write's reply. A slow page gets the newest state and not
-      each one.
+- [ ] A state pushed during a write reaches the page before the write's reply, unless the page is slow.
+- [ ] **A slow page gets the newest state and not each one.** The test holds the page's end of the in-memory pair, so that it
+      takes nothing, and has the engine push five states. The page's end is then released. It gets the first, which was already
+      on its way, and the fifth, and never the three between. While it is held, the host has handed over one state and keeps
+      one. A reply sent meanwhile with a newer state leaves none waiting, and no `alive` is added.
+- [ ] The adapter for a message port passes the same test, with the confirmations of the other end held back.
 - [ ] A badly spelled value in a state gives an error that names the node, the argument and the reason, and not the value.
 - [ ] **Bike's speed over the text channel is measured.** Real states of Bike, from its sample and from the largest table
       that it accepts, are turned into messages, sent as text through the in-memory pair and through a message port,
@@ -2610,6 +2637,9 @@ and the preview server. Enso's registration does not use it until slice 12.
 - [ ] A connection that says nothing, or says something else than `hello`, is closed after five seconds or at once.
 - [ ] Two missed pings drop a page. A browser tab in the background is not dropped for being quiet.
 - [ ] A message over `requestBytes` gets `too_large` and the connection stays. One over the socket's limit closes it.
+- [ ] A client that stops reading its socket, while an engine pushes more than the operating system's buffers hold, gets the
+      last state after it reads again, and fewer states than were pushed. What the server holds for that page does not grow with
+      the number of pushes.
 - [ ] Vite's own reload connection still works beside it, and stopping Vite leaves no session open.
 - [ ] A reload of the page during a session can open the project again at once.
 
