@@ -13,12 +13,12 @@ whole since the rework.** Its reviews kept finding open points in one area, the 
 reconnecting to it. On 30 December 2026 the owner decided that this area is **provisional**: what it guarantees is fixed, and
 the slices that build it settle how. Every slice that changes or settles a provisional rule brings that to the owner as an
 amendment. Slices 21 and 22 begin with a spike in a real browser. See [What is provisional](#what-is-provisional). A later
-review raised question 53, about a write limit that is set above an hour. **It is not answered yet**, and the document is
-written to its recommendation.
+review raised question 53, about a write limit that is set above an hour. The owner answered it on the same day too, and
+took the recommendation.
 
-**What the owner is asked to decide:** [question 53](#raised-by-the-reviews), and the document as a whole, once Council has
-approved it, with the provisional area marked as such. The other 52 points are answered.
-Each answer stands under its decision in [Decisions needed](#decisions-needed).
+**What the owner is asked to decide:** the document as a whole, once Council has approved it, with the provisional area
+marked as such. All 53 points are answered. Each answer stands under its decision in
+[Decisions needed](#decisions-needed).
 
 The answer to decision 6 types v1's values from the start, as the [typed values spec](2026-12-24-typed-values-design.md)
 proposes. The owner has accepted the other 28 decisions of that spec as well, but has not approved it as a whole. What
@@ -669,9 +669,9 @@ hangs, and a connection that is gone without a word.
 _Provisional. See [What is provisional](#what-is-provisional)._
 
 Six waits are counted in ticks. Each also ends when its limit has passed by the clock, whichever comes first, and it ends in
-the same way as after its last tick. The limit is **one hour**. For an `open` or a write it is the larger of that hour and
-the engine's configured [write limit](#registering-engines). That exception is [question 53](#raised-by-the-reviews), which
-the owner has not answered yet.
+the same way as after its last tick. The limit is **one hour**. For an `open` or a write it is the larger of one hour and
+the engine's configured [write limit](#registering-engines), as the owner decided in
+[question 53](#raised-by-the-reviews).
 
 **The limit bounds the wait, and not the time for which a slot is taken.** It takes effect with the next tick, and a machine
 that sleeps has none. After that the engine may still have to clean up, and the slot is free only when it has finished.
@@ -1733,8 +1733,8 @@ otherwise.
    time does not run during an `open` or a write. It is counted in ticks, with a [limit by the clock](#a-limit-by-the-clock).
    A host in the page has no idle limit, because it saves no engine for anyone else.
 8. **Write limit.** An `open` or a write may take 15 minutes, or the time set for that engine in
-   its registration, counted in ticks and with a [limit by the clock](#a-limit-by-the-clock), which is never shorter than the
-   time set.
+   its registration, counted in ticks and with a [limit by the clock](#a-limit-by-the-clock), which is the larger of one
+   hour and that time.
    After that the host answers `engine_timeout` and sends `close`. v0's idle
    timer has the same effect today, because it runs during a write. Without a limit, a stuck
    engine would leave the card pending for ever, and Studio does not let the user switch
@@ -2229,11 +2229,11 @@ STUDIO_ENGINE_TOKEN_PYTHON=…
 - The token variable is the ID in capitals, with hyphens changed to underscores.
 - IDs must be unique. `enso` is reserved for the built-in registration, which `ENSO_BIN` and
   `ENSO_IDE_ROOT` still switch on with no change for existing users.
-- `allowUserCode` and `writeLimitSeconds` are optional, with the defaults shown. **Proposed, and not yet a rule that an
-  author can rely on:** a `writeLimitSeconds` above an hour is honoured in full on a machine that stays awake and whose
-  clock runs normally, because the [limit by the clock](#a-limit-by-the-clock) for an `open` or a write is then the larger
-  of the two. After a sleep or a clock set forwards, that limit can still end the edit. This is the recommendation of
-  [question 53](#raised-by-the-reviews), which the owner has not answered.
+- `allowUserCode` and `writeLimitSeconds` are optional, with the defaults shown. A `writeLimitSeconds` above an hour is
+  honoured in full on a machine that stays awake and whose clock runs normally, because the
+  [limit by the clock](#a-limit-by-the-clock) for an `open` or a write is the larger of one hour and that figure. After a
+  sleep or a clock set forwards, that limit can still end the edit. The owner decided this in
+  [question 53](#raised-by-the-reviews).
 - With nothing configured, the build has no remote entries, as now.
 - Bad configuration stops Studio at start and names the entry.
 
@@ -2824,10 +2824,11 @@ channel is `dropped`, as it does for `ended`.
       session with the reason `idle`, and an `open` or a write that still runs gets `engine_timeout`. A session that was
       used after the jump and before that tick goes on. No slot is freed while its engine still cleans up. What the limit
       ends for a page that has dropped comes with slice 21.
-- [ ] An engine has a configured write limit above an hour ([question 53](#raised-by-the-reviews)). On a machine that stays
-      awake, so that ticks and clock advance together, an `open` and a write that take longer than an hour go on until that
-      limit has been used in full, and only then get `engine_timeout`. A clock that jumps by more than an hour does not end
-      them either, as long as less than that limit has passed since they started.
+- [ ] An engine has a configured write limit above an hour, which the hour does not shorten, as the owner decided in
+      [question 53](#raised-by-the-reviews). On a machine that stays awake, so that ticks and clock advance together, an
+      `open` and a write that take longer than an hour go on until that limit has been used in full, and only then get
+      `engine_timeout`. A clock that jumps by more than an hour does not end them either, as long as less than that limit
+      has passed since they started.
 - [ ] The 10 seconds for a read and for a `close` are measured [across a sleep](#a-limit-by-the-clock) as written there.
       As long as less than the limit by the clock, an hour unless it is set, has passed since it began to wait, the jump
       included, each still has the ticks that it had left. Once more has passed, the next tick answers with
@@ -3033,8 +3034,8 @@ Needs 7 and 20. This slice reads `STUDIO_ENGINES`. The File menu does not use it
 - [ ] An engine that can run user code gets `not_allowed` without `allowUserCode`, and always on the preview server.
 - [ ] `engine_refused`, `engine_unreachable` and a configured write limit are tested.
 - [ ] A `writeLimitSeconds` above an hour in the registration of a separate engine is honoured in full on a machine that stays
-      awake, for an `open` and for a write ([question 53](#raised-by-the-reviews)). Timers and clock are passed in, so the
-      test does not take that long.
+      awake, for an `open` and for a write, as the owner decided in [question 53](#raised-by-the-reviews). Timers and clock
+      are passed in, so the test does not take that long.
 - [ ] The reference engine passes the same suite mounted, and as its own process behind the proxy.
 - [ ] Every row of the [proxy table](#the-proxy) has a test.
 - [ ] A separate engine takes longer than 10 seconds to confirm a `close`, also one that was sent during a write. The page's
@@ -3580,18 +3581,17 @@ Each is a feature under rule 3, agreed by both sides, unless stated.
 
 ## Decisions needed
 
-Of the 53 points, 52 are answered. Each stands as it was put to the owner, with its recommendation, and with the answer
+All 53 points are answered. Each stands as it was put to the owner, with its recommendation, and with the answer
 below it. Where an answer differs from the recommendation or adds to it, the rest of this document follows the answer.
-**One question is open: [53](#raised-by-the-reviews).** The document is written to its recommendation until the owner
-answers. What is left besides that is the approval of the document as a whole. One area of it is
+**No question is open.** What is left is the approval of the document as a whole. One area of it is
 [provisional](#what-is-provisional), with three open points that are left to slices. The owner is asked again by every slice
 that changes or settles a provisional rule.
 
 > **Before you approve**
 >
-> - **One question waits for your answer** (53): whether the limit of an hour by the clock may cut short an edit on an engine
->   whose write limit was set above an hour. The document says that it may not. See
->   [Raised by the reviews](#raised-by-the-reviews).
+> - **The hour by the clock does not cut short a write limit that was set above it** (53), as you answered on 30 December.
+>   The limit by the clock for an `open` or a write is the larger of one hour and the engine's write limit. After a sleep
+>   it can still end an edit. See [Raised by the reviews](#raised-by-the-reviews).
 > - **Approving this document approves no code yet.** Slice 1 also waits for the typed values epic and for the first part of
 >   the execution model design, which nobody has written.
 > - **Restricted mode rests on the engine.** With editing off, the engine's own refusals are what stop arbitrary Enso code.
@@ -3641,10 +3641,9 @@ that changes or settles a provisional rule.
 >   night's sleep therefore normally finds its session ended, and an edit that was running is unknown. With a healthy
 >   connection, the session goes on after a sleep unless a limit has passed by the clock. A session in which nothing runs
 >   ends once more than an hour has passed since you last used it, and that time does not count while an edit runs. An
->   edit that still runs is given up once its limit by the clock has passed since it started. That limit is an hour. This
->   document proposes that it be the engine's own write limit where that was set above an hour, which is question 53 and
->   not answered yet. After either, reopening continues from the saved work. The hour is a starting value and a setting.
->   See [A limit by the clock](#a-limit-by-the-clock).
+>   edit that still runs is given up once its limit by the clock has passed since it started. That limit is an hour, or
+>   the engine's own write limit where that was set above an hour (53). After either, reopening continues from the saved
+>   work. The hour is a starting value and a setting. See [A limit by the clock](#a-limit-by-the-clock).
 > - **Leaving a project can hold up the next one on the same engine** (51). With a healthy connection, Studio waits until the
 >   engine has cleaned up, for up to about 10 seconds if the engine is slow. While Studio reconnects, it can be up to 15
 >   after you leave, however long Studio had been reconnecting before, because it first tries to reach the old session, in
@@ -3759,8 +3758,8 @@ engines](#registering-engines).
 19. An open or a write may take 15 minutes, unless configured otherwise.
     _Owner, 30 December 2026:_ accepted, **plus a regular ping** on each connection, so that a dead engine or a
     dropped connection is noticed in seconds. See [Keeping a connection alive](#keeping-a-connection-alive).
-    _Note, 30 December:_ [question 53](#raised-by-the-reviews) asks whether the later limit of an hour by the clock may
-    shorten a time that was configured above it.
+    _Note, 30 December:_ [question 53](#raised-by-the-reviews) asked whether the later limit of an hour by the clock may
+    shorten a time that was configured above it. The owner has answered that it may not.
 20. Engines may send their own error text to the page, never to logs. Enso keeps its fixed messages for now.
     _Owner, 30 December 2026:_ accepted. See [Errors](#errors).
 21. A small Python engine is built in slice 10, before Enso moves to v1 if possible, and is proven in the menu before the
@@ -4063,7 +4062,8 @@ as well. It changes the shared UI and not v1, so it can change later.
 
 Council's reviews of the answers found six choices that the owner had not made, 47 to 52. The owner answered them on 30
 December 2026 as well, and took the recommendation of four. In questions 47 and 52 the owner chose another option. None of
-the answers changes a message of v1. A later review found one more, 53, which is **not answered yet**.
+the answers changes a message of v1. A later review found one more, 53. The owner answered it on the same day
+too, and took the recommendation.
 
 47. **Are the 15 and 30 seconds of question 29 counted by a running timer or by the clock?** While a machine is awake and the
     tab is in front, both are the same. The same choice holds for the 15 seconds of silence after which a page gives up on a
@@ -4096,8 +4096,9 @@ the answers changes a message of v1. A later review found one more, 53, which is
     a sleep, and the slot is free only once the engine has cleaned up. The limits on an unused session and on a write are now
     measured in the same way. All of this is [provisional](#what-is-provisional).
 
-    _Note, 30 December:_ [question 53](#raised-by-the-reviews) asks whether the hour may shorten a write limit that was set
-    above it.
+    _Note, 30 December:_ [question 53](#raised-by-the-reviews) asked whether the hour may shorten a write limit that was set
+    above it. The owner has answered that it may not: for an `open` or a write, the limit by the clock is the larger of one
+    hour and the engine's configured write limit.
 
 48. **Must all five subjects of the second part of the execution model design be approved before the freeze?** The owner named
     the first two for that time, in decision 5. The other three come from the answers to decisions 14, 16 and 18 of the typed
@@ -4236,4 +4237,5 @@ the answers changes a message of v1. A later review found one more, 53, which is
     Recommended: the first. The hour is there so that nothing is held long after a sleep, and not to overrule a setting. For an
     engine with the usual 15 minutes nothing changes. None of the options changes a message of v1.
 
-    _Not answered yet._ The document is written to the recommendation.
+    _Owner, 30 December 2026:_ approved: the first. The limit by the clock for an `open` or a write is the larger of one
+    hour and the engine's configured write limit. See [A limit by the clock](#a-limit-by-the-clock).
