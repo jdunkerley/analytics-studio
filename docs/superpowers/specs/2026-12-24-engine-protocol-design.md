@@ -542,7 +542,7 @@ hangs, and a connection that is gone without a word.
 4. Once no write is waiting, it asks for `state` once, with the version it holds. The answer is the newest state if that is
    newer. **It is told nothing about the states in between**, because the newest one is whole.
 5. If the session has ended, `resume` is answered with `session_closed` and the reason. If the client cannot connect
-   within its 15 seconds, it stops trying. Either way the connection is `lost`, and a waiting write is `unknown`. What
+   within its 15 seconds, it stops trying. Either way the connection is `lost`, and a waiting edit is `unknown`. What
    the user typed and did not submit [stays on screen](#unsaved-text-when-a-session-is-lost).
 
 **Why the outcome comes before the state.** If the edit finished while the page was away, the newest state already holds it.
@@ -553,7 +553,7 @@ result, and `unknown` keeps the last confirmed document. A state that is pushed 
 because nothing is fetched that cannot be used yet.
 
 A write is never sent again by itself. An upload with `files/add` is a write too, so the client asks for its `outcome` in the
-same way. A read that was waiting fails and can be asked again. A connection that drops during `open`
+same way. If it cannot learn it, for whatever reason, the upload is [`rejected`](#errors) and never `unknown`. A read that was waiting fails and can be asked again. A connection that drops during `open`
 cancels it, because no session exists in the page yet, and the user can press **Retry**. One that drops while an `outcome`
 is waiting starts again at step 1, and the client asks once more.
 
@@ -602,7 +602,7 @@ is answered. Otherwise, in one step, with no other message taken in between, the
 The host then answers `not_received`. That makes the edit `rejected`, which says for certain that nothing was saved. Without
 the detaching, a write that was still on its way could be saved after that answer. If `request` and `channel` are both those
 of the last write, the answer is its reply, even if the host refused it. In any other case the host has no proof, and that
-includes a last write with the same `id` from another channel. It answers `outcome_unknown` and ends the session, so the edit
+includes a last write with the same `id` from another channel. It answers `outcome_unknown` and ends the session, so an edit
 is `unknown`. A client that keeps to the rules has one write at a time, and gets there only if another page has used its
 token.
 
@@ -619,11 +619,11 @@ with **Retry**, until the 30 seconds are over. In both cases the slot is free on
 [cleanup](#host-rules) has finished, which can take longer than the reload. An `open` before that gets `busy` as well.
 
 **Between the host and an engine**, nothing survives. If that connection drops, the session is over: the host sends
-`gone`, and a write that was running is `unknown`. The engine for its part ends the session and frees its slot, whether
+`gone`, and an edit that was running is `unknown`. The engine for its part ends the session and frees its slot, whether
 the host left on purpose or crashed. An engine that restarted has nothing to resume, and on one machine a connection
 does not drop for other reasons that are worth a second recovery scheme. Here too the page keeps the
-[unsaved text](#unsaved-text-when-a-session-is-lost) on screen. An upload that was running is lost with the session, and so
-are the copies that no edit refers to.
+[unsaved text](#unsaved-text-when-a-session-is-lost) on screen. An upload that was running is `rejected`, and
+the copies that no edit refers to go with the session.
 
 ### Close codes
 
@@ -945,7 +945,7 @@ interface SourceReply {
   error only if the engine cannot say what state it is in.
 - **`unknown` is never on the wire.** The session contract has it for a write whose reply was lost. An
   engine that can answer knows the outcome, and one that does not know it answers `engine_failed`. A reply that
-  holds `unknown` is invalid. The client turns `engine_failed`, or no answer at all, into `unknown`, as
+  holds `unknown` is invalid. For an edit, the client turns `engine_failed`, or no answer at all, into `unknown`, as
   [client rule 4](#client-behaviour) says.
 - `rejected` gains optional `diagnostics`, for problems with an edit that was not
   applied. A `range` there refers to the submitted text for `source`, and to the
@@ -1050,19 +1050,19 @@ receives one abandons the connection, resumes on another and asks for the `outco
 does not resume with an engine, so there it ends the session.
 
 An error to a write also decides its result. `open` proves that the document has not changed, so the result is
-`rejected` with the message. Any other error, or none, gives `unknown`. That can call an edit unknown that was in
-fact refused, but never the reverse. Session slice 5 chose the same direction for Enso.
+`rejected` with the message. Any other error, or no answer, gives `unknown` for an edit and `rejected` for an upload. That can
+call an edit unknown that was in fact refused, but never the reverse. Session slice 5 chose the same direction for Enso.
 
-**An upload is the write that cannot harm the document.** `files/add` stores a copy that nothing refers to yet. If it is not
-confirmed in time, the host answers `engine_timeout` with the session `open`, the upload is `rejected`, and the user can
-choose the file again. That is about an upload on a session that goes on. If the engine's connection drops, or the engine
-answers `engine_failed`, the session is over as at any other time, and the upload is `rejected` because its copy has gone
-with it. An upload is never `unknown`. See [the typed values spec](2026-12-24-typed-values-design.md#what-this-requires-of-v1).
+**An upload is never `unknown`.** `files/add` stores a copy that nothing refers to yet, so the document cannot have changed.
+Whatever keeps the client from learning the outcome, the upload is `rejected`, and the user can choose the file again. Only
+the session differs. If the upload is not confirmed in time, the host answers `engine_timeout` with the session `open`, and
+the session goes on. If the session ends or the page cannot reconnect, the connection is `lost` as at any other time, and
+the copy goes with the session. See [the typed values spec](2026-12-24-typed-values-design.md#what-this-requires-of-v1).
 
-**A known cost.** `session_closed` says that the session had already ended when the write arrived. Nothing can have been
+**A known cost.** `session_closed` says that the session had already ended when an edit arrived. Nothing can have been
 saved, but the result is still `unknown`, because the
 client acts on `session` and never on the code. The user reads that the change may have been saved, and reopening shows
-that it was not. A connection that drops and cannot be made again has the same effect if the write never arrived.
+that it was not. A connection that drops and cannot be made again has the same effect if the edit never arrived.
 
 **Engine text.** v0 replaces engine messages with fixed text, because they can
 contain values. v1 allows an engine to send its own, since the reader is the owner
@@ -1656,7 +1656,7 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
 4. **Writes** are sent once and never retried. If a reply is lost, the client reconnects and asks for the
    [outcome](#when-a-connection-drops) before anything else, and `pending` stays set meanwhile. If it learns the
    outcome, the user notices nothing. If it cannot, the outcome is `unknown` and the connection becomes `lost`. This
-   holds for `commit`, `undo`, `redo` and `source` alike. The state keeps the last confirmed document, `pending`
+   holds for `commit`, `undo`, `redo` and `source` alike. An upload is `rejected` instead. The state keeps the last confirmed document, `pending`
    clears, and submitted Code stays as a draft. Reopening shows what the engine saved. A write that is refused because
    the connection was already lost is `rejected`, since nothing was sent.
 5. **One write at a time, shown at once.** `pending` is published before `commit`, `undo` or `redo` returns its
@@ -1686,7 +1686,8 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
     sends `close` then, without asking for `outcome` or `state`. A `resume` that is refused, a `gone` and a channel that
     reports `ended` say that the session is over, and count as the reply. All of this has 15 seconds from the call. After
     that the client gives up, and closes any channel that it has with `ended`.
-    - A write that the close interrupts resolves with `unknown`, because the engine may still save it (session rule 10).
+    - An edit that the close interrupts resolves with `unknown`, because the engine may still save it (session rule 10). An
+      upload resolves with `rejected`.
     - The next `open` of **any** entry on the same engine waits until all this is over. Slots belong to the engine, so
       waiting for each entry alone would let two entries of a single-session engine race and get `busy`. Once the host has
       answered the `close` with `{}`, that `open` cannot get `busy` because of it. Without that answer it can, with
@@ -2212,13 +2213,13 @@ Less of Enso can be tested in CI than its size suggests. `projectGraph`, `editSo
 | Page is reloaded or closed                    | If the browser's Close frame arrives, the session ends at once, and the project opens again as soon as the engine has cleaned up. If none arrives, the slot is held for 30 seconds more. Until it is free, an engine with one slot answers `busy`, with **Retry**. |
 | Page's connection stays open and goes silent  | The client abandons it after about 15 seconds and resumes on a new one, as above. The host lets go of the old one, even if it still looks alive.                                                                                                                   |
 | A project is left while Studio reconnects     | Studio resumes in order to close it, for up to 15 seconds, and the next project on that engine waits. If it cannot, an engine with one slot answers `busy`, with **Retry**, until the host has let go of the session.                                              |
-| It cannot reconnect, or the session has ended | The connection is `lost`. A waiting write is `unknown`. The card keeps its value, with "Your change may have been saved." Reopening shows what was saved.                                                                                                          |
-| Engine stops, or its connection drops         | The host says `gone` at once. The connection is `lost`, and a waiting write is `unknown`. Results become stale and drafts stay readable.                                                                                                                           |
+| It cannot reconnect, or the session has ended | The connection is `lost`. A waiting edit is `unknown`. The card keeps its value, with "Your change may have been saved." Reopening shows what was saved. A waiting upload is `rejected`.                                                                           |
+| Engine stops, or its connection drops         | The host says `gone` at once. The connection is `lost`. A waiting edit is `unknown`, and a waiting upload is `rejected`. Results become stale and drafts stay readable.                                                                                            |
 | Engine or host hangs                          | Found by pings within about 15 seconds, and then as above.                                                                                                                                                                                                         |
 | Another Studio takes the engine               | The connection is `lost`, with the message "Another Studio has started using this engine."                                                                                                                                                                         |
 | Session unused for 15 minutes                 | The connection is `lost`, with a message that says why. Reopening continues from the saved work.                                                                                                                                                                   |
 | A read fails once                             | The menu or form explains and can try again. The session stays open.                                                                                                                                                                                               |
-| An upload is not confirmed in time            | The upload is `rejected`, the previous value stays, and the user can choose the file again. The session stays open. If the session itself is lost meanwhile, the row for that applies.                                                                             |
+| An upload is not confirmed in time            | The upload is `rejected`, the previous value stays, and the user can choose the file again. The session stays open. If the session is lost meanwhile, the upload is `rejected` as well, and the connection is `lost`.                                              |
 | Invalid reply                                 | As in [Compatibility rules](#compatibility-rules). The console names the method and field, never the value.                                                                                                                                                        |
 | A badly spelled value in a state              | The connection is `lost`. The message names the node, the argument and the reason.                                                                                                                                                                                 |
 | A session ends with unsaved text              | The text [stays on screen](#unsaved-text-when-a-session-is-lost), also beside the reopened project.                                                                                                                                                                |
@@ -2483,7 +2484,7 @@ contract already allows, and the third conformance layer.
 - [ ] A state that was pushed during a write is applied after it, also when the write was `rejected`.
 - [ ] A conflict brings the newer state without reopening.
 - [ ] A write whose reply was lost ends with its real outcome once the client has reconnected. If it cannot reconnect, a
-      commit, an undo, a redo and submitted Code are `unknown`, and so is every error to a write
+      commit, an undo, a redo and submitted Code are `unknown`, and so are they after every error
       that does not say `open`. One that says `open` is `rejected`, and the session stays usable.
 - [ ] When an edit has finished while the page was away, the client asks for the outcome before the state. The new graph, the
       result and the end of `pending` are published together, also if the state was pushed again in between. If the outcome
@@ -2607,7 +2608,9 @@ has given the first three their new form on v0 by the time this slice starts. If
       or value from an engine is an invalid reply, and one from a client a `bad_request`.
 - [ ] An upload that the engine does not answer within its 2 minutes is `rejected`, and the next edit on the same session
       works, also while the engine still stores the file. If the page drops during an upload and resumes, it learns the
-      outcome. If the engine's connection drops during one, the session is `lost`.
+      outcome. If the engine's connection drops during one, the page cannot resume or the host cannot say what became of it, the
+      connection is `lost` and the upload is `rejected`. It is `rejected` too if the project is closed meanwhile. It is never
+      `unknown`.
 - [ ] Leaving a list of live choices cancels its query in Enso, with the `cancel` that slice 17 built.
 - [ ] No Enso syntax remains in the browser path that v1 uses.
 
