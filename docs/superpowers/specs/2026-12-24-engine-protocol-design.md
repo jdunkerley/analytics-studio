@@ -2167,6 +2167,11 @@ hides an unproven rule in a total. From outside an engine:
 - Without `slow`, "close during a write", "a repeated `close` during the cleanup", "several sessions",
   "a lost connection ends its session" during a write, and "pings during a run" are unproven. Holding back a
   reply does not help, because by then the engine has finished.
+- **One session at a time on the same project** ([rule 11](#engine-rules)) shows only on an engine that allows several
+  sessions. For an engine that allows one, the report lists it as not applicable: the host answers `busy` before the engine is
+  asked. For an engine that allows several, it is tested while a session has the project open. That it also holds until the
+  cleanup has finished is listed separately, and is unproven without `slow`. That saved work is kept apart by key is tested on
+  every engine.
 - Without `failing`, the outcome of a failed evaluation is unproven.
 - **That an engine pushes a change** is unproven for most, because nothing outside can make its metadata change. If it does
   push, the suite checks each state. A change that it can read with `state` and was not pushed is a failure.
@@ -2531,6 +2536,9 @@ Needs 4. Delivers `engine-conformance.ts` with its first two layers, and `serve-
 - [ ] With a slot free, an `open` of the [same project](#engine-rules) as another session's, with the same project key, gets
       `busy`, and succeeds once that session's `close` has been answered. An engine that opens it twice fails. An `open` of
       that project ID with another key succeeds at once, and shows the project as it first was.
+- [ ] The report lists that rule as [stated](#what-cannot-be-proven) for three engines: one with a single slot, where it is not
+      applicable, one with several slots and no `slow`, where the part about the cleanup is unproven, and one with several
+      slots and `slow`, where both parts are passed.
 - [ ] Every spelling rule has a test of its own, and a broken engine that fails it. The report names the rule, the node and
       the argument.
 - [ ] With `slow`, a second `close` is sent while the engine still cleans up after the first. Once either has been answered, with
