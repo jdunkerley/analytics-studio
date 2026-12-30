@@ -1722,9 +1722,10 @@ machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given 
       `busy` because of this session.
     - **The client no longer has the session.** The `hello` or `resume` of a reconnection is answered with an error, a `gone`
       comes, the `close` is answered with an error, or the channel reports `ended` after its `open` or `resume` has been
-      answered. The client then stops trying, and closes any channel that it has with `ended`. Either the session has ended
-      and its cleanup may still run, or another page has [taken it over](#one-channel-owns-a-session) and it lives on with
-      that owner. The client cannot tell which, and ends nothing that is not its own. The next `open` goes ahead at once. It
+      answered. A channel that ends in any way while its `open` still waits counts too, because the host then
+      [cancels that `open`](#host-rules). The client stops trying, and closes any channel that it has with `ended`. Either
+      the session has ended and its cleanup may still run, or another page has
+      [taken it over](#one-channel-owns-a-session) and it lives on with that owner. The client cannot tell which, and ends nothing that is not its own. The next `open` goes ahead at once. It
       can get `busy`, with **Retry**, for as long as that session holds the slot.
     - **The time runs out**, 15 seconds after the call. The client gives up, and closes any channel that it has with `ended`.
       The next `open` goes ahead. It can get `busy`, with **Retry**, because the host may still keep the session for the rest
@@ -2575,8 +2576,9 @@ contract already allows, and the third conformance layer.
 - [ ] If the `hello` or `resume` for such a close is refused, a `gone` comes, the `close` gets an error, or a channel that has
       the session reports `ended`, the client sends nothing more for that session. The next `open` goes ahead at once, and
       not after 15 seconds, and a `busy` is shown with **Retry**. This is tested with a session that has ended, with a host
-      that has restarted and cannot reach its engine, with an engine whose cleanup outlasts the 10 seconds of the `close`, and
-      with a session that another page has taken over, which stays open.
+      that has restarted and cannot reach its engine, with an engine whose cleanup outlasts the 10 seconds of the `close`,
+      with a channel that ends while the `open` still waits, and with a session that another page has taken over, which stays
+      open.
 - [ ] Closing a project that is already `lost` sends nothing, and the next `open` does not wait.
 - [ ] If the client cannot connect, or gets no reply, the next `open` goes ahead 15 seconds after the close, and a `busy` is
       shown with **Retry**. An `open` on another engine does not wait at all.
