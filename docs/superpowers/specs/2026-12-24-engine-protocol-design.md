@@ -470,7 +470,8 @@ The first build pushes two things. Both come from the engine, and the host relay
 - **A browser can still queue states for a page whose code is stalled**, because a [WebSocket](#the-channel) does not tell
   the host. When the code runs again, the page takes them in order and ends with the newest. In the first build few can
   gather, because a state is pushed only when something changes without an edit. To limit them as well, the page would have
-  to confirm each one. That is [question 50](#raised-by-the-reviews).
+  to confirm each one. The first build does not. Whether pushed results need it is a subject of the first part of the
+  [execution model design](#the-execution-model-design).
 - **Replies and `gone` do not wait.** There is one for each request, or one at the end. When the host sends a reply that
   carries a state, it throws away a waiting one that is not newer, and `gone` throws away any. An `alive` is left out while
   the channel is `busy`, so that these do not pile up either.
@@ -1412,17 +1413,19 @@ This is a separate document. **It does not exist yet, and this one does not writ
 each with its own approval: the typed values epic comes first, the execution model design is written in parallel with
 it, and then comes the protocol epic. It has two parts, because they are needed at different times.
 
-**The first part has to be approved before slice 1.** It has six subjects. Four are the owner's from decision 5, and the
-smallest commit and the cancel of a read came with question 37. This document needs it to settle:
+**The first part has to be approved before slice 1.** It has seven subjects. Four are the owner's from decision 5, the
+smallest commit and the cancel of a read came with question 37, and flow control came with question 50. This document needs
+it to settle:
 
-| Subject            | What it has to say                                                                                                                                                                                                                               |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Push               | What is pushed beyond the two notifications here, and how node results travel without repeating every table. Whether each message has the state's number or one of its own.                                                                      |
-| State of each node | Its names, such as waiting, running, done and failed, what each means for the card, and where it sits in `ProjectState`.                                                                                                                         |
-| Cancel of a run    | What the document and results are afterwards, and what the user sees. How [host rule 3](#host-rules) treats a second write then. Whether Code that runs can be abandoned.                                                                        |
-| Cancel of a read   | How a page says that it no longer wants an answer, such as a list of live choices, and what the host and the engine do with the query. It has to exist before [slice 13](#13-features-from-70) brings live choices to v1.                        |
-| Reconnection       | Whether the newest whole state and the [outcome](#when-a-connection-drops) are still enough once results arrive one by one, or what a client is told in addition.                                                                                |
-| A smallest commit  | The asynchronous commit that [slice 17](#17-an-asynchronous-commit-on-the-reference-engine) builds: what `commit` answers at once, what is pushed, how the end is told, and what `pending` and `canEdit` mean meanwhile in the session contract. |
+| Subject                         | What it has to say                                                                                                                                                                                                                                                                                            |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Push                            | What is pushed beyond the two notifications here, and how node results travel without repeating every table. Whether each message has the state's number or one of its own.                                                                                                                                   |
+| State of each node              | Its names, such as waiting, running, done and failed, what each means for the card, and where it sits in `ProjectState`.                                                                                                                                                                                      |
+| Cancel of a run                 | What the document and results are afterwards, and what the user sees. How [host rule 3](#host-rules) treats a second write then. Whether Code that runs can be abandoned.                                                                                                                                     |
+| Cancel of a read                | How a page says that it no longer wants an answer, such as a list of live choices, and what the host and the engine do with the query. It has to exist before [slice 13](#13-features-from-70) brings live choices to v1.                                                                                     |
+| Reconnection                    | Whether the newest whole state and the [outcome](#when-a-connection-drops) are still enough once results arrive one by one, or what a client is told in addition.                                                                                                                                             |
+| A smallest commit               | The asynchronous commit that [slice 17](#17-an-asynchronous-commit-on-the-reference-engine) builds: what `commit` answers at once, what is pushed, how the end is told, and what `pending` and `canEdit` mean meanwhile in the session contract.                                                              |
+| Flow control for pushed results | What happens when results arrive one by one, faster than a page takes them. Whether a page has to confirm what it has taken, and what becomes of a confirmation that is lost with its connection. The host's memory stays bounded, and a browser that queues for a stalled page [tells nobody](#the-channel). |
 
 **The second part has to be approved before the freeze.** The first two subjects are the owner's from decision 5. The
 others come from the answers to the [typed values spec](2026-12-24-typed-values-design.md#decisions-needed):
@@ -1442,9 +1445,7 @@ Whatever it decides has to hold to the following, or this document changes with 
 
 - Every addition is a feature under rule 3. An engine that knows nothing of it still works, and still answers a commit once.
 - It works over any [channel](#the-channel), with no assumption of a socket.
-- It keeps to the [sizes](#sizes), and the host's memory stays bounded when a page is slow. It says whether a page has to
-  confirm what it has taken, because results that arrive one by one are many more messages
-  ([question 50](#raised-by-the-reviews)).
+- It keeps to the [sizes](#sizes), and the host's memory stays bounded when a page is slow.
 - `rejected`, `conflict` and `committed` keep their meaning.
 
 If the first part asks for something else than the pushes and the reconnection described here, this document is amended
@@ -2922,6 +2923,7 @@ builds the smallest one that the design describes, as a feature, on the referenc
 - [ ] `cancel` stops a read as well as a run. A page that no longer wants an answer cancels its query, the reference engine
       stops working on it, and the session goes on.
 - [ ] A page that drops and resumes during the run ends with the same state as one that did not.
+- [ ] Results that are pushed faster than a stalled page takes them are held to what the design says about flow control.
 - [ ] The host, the client and an engine without the feature behave as before. The reference engine passes the whole suite
       with and without it.
 - [ ] What it teaches is written into the draft, or listed for the owner, before slice 12 starts.
@@ -2999,8 +3001,8 @@ on their own. What the client does is in slice 7.
 [leaving](#one-channel-owns-a-session) and reconnecting rest on the standards and on reasoning, and are not final.
 
 - [ ] **The spike comes first.** A page in a real browser is joined to a small WebSocket server that is thrown away
-      afterwards, so it does not wait for slice 20. It tries a dropped socket, a throttled timer in a tab in the background, a
-      page whose code is stalled, and a laptop that sleeps. The PR records for each what the page and the server saw: close
+      afterwards, so it does not wait for slice 20. It tries a dropped socket, including what a reload and a closed tab send, a
+      throttled timer in a tab in the background, a page whose code is stalled, and a laptop that sleeps. The PR records for each what the page and the server saw: close
       codes, ticks, the clock and messages that waited. Where that contradicts a rule here, this document is amended, with
       the owner's approval, before the rest of the slice is built.
 - [ ] A page that drops during a write and resumes gets the outcome of that write, for a write that has finished, that
@@ -3198,7 +3200,8 @@ below it. Where an answer differs from the recommendation or adds to it, the res
 >   longer second part of the execution model design (48). See [Freezing v1](#freezing-v1).
 > - **The limit on waiting states holds in Studio's server, and not in the browser** (36, 50). This is weaker than what
 >   question 36 said when you approved it. The server never holds more than the newest state and one on its way. A browser
->   may queue any number of states while the page's code is stalled, and the page works through them afterwards.
+>   may queue any number of states while the page's code is stalled, and the page works through them afterwards. The first
+>   part of the execution model design has to say whether that is good enough once results arrive one by one.
 > - **The 15 and 30 seconds that you approved are counted in ticks of a timer, for an hour at most by the clock** (47). So are
 >   the 15 seconds that closing a project may take. They last longer by the clock while a machine sleeps or a browser slows a
 >   tab in the background. After an hour they end all the same. A page that lost its connection just before a night's sleep
@@ -3515,6 +3518,8 @@ defaults, and the others need active thought.
     commit, which slice 17 builds. `cancel` covers reads as well as runs, and exists before slice 13. The first part
     therefore has six subjects. See [The execution model design](#the-execution-model-design).
 
+    _Note, 30 December:_ [question 50](#raised-by-the-reviews) adds a seventh, flow control for pushed results.
+
 38. **When does Enso start to commit failed evaluations?**
     - **After v0 is removed, and before the freeze**, as slice 18. One path changes, and a real engine with Code proves the
       outcome while v1 can still change. The freeze waits for it.
@@ -3688,6 +3693,10 @@ first build" in question 50 adds a message from the page.
       that is lost with its connection.
 
     Recommended: not in the first build. See [Notifications](#notifications).
+
+    _Owner, 30 December 2026:_ approved: not in the first build. **With an addition**: flow control for pushed results is a
+    subject of its own in the **first** part of the execution model design, which is approved before any protocol code. That
+    part now has seven subjects. See [The execution model design](#the-execution-model-design).
 
 51. **Which projects wait while Studio closes the one that was left?** On a healthy connection that takes as long as the
     engine's cleanup, and up to about 10 seconds. If the connection has dropped, it can take up to 15 after the project was
