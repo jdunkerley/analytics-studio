@@ -9,9 +9,13 @@ owner answered those on the same day, and accepted every recommendation, some wi
 has reviewed the result and asked for changes, mostly in how a page returns to its session and closes it. They are made
 here. That left seven questions, 46 to 52, which the owner has answered on the same day as well. Two of those answers
 differ from the recommendation (47 and 52), and the document follows them. **Council has not approved the document as a
-whole since the rework.**
+whole since the rework.** Its reviews kept finding open points in one area, the rules for opening a project, leaving it and
+reconnecting to it. On 30 December 2026 the owner decided that this area is **provisional**: what it guarantees is fixed, and
+slices 21 and 22 settle how, each beginning with a spike in a real browser. See
+[What is provisional](#what-is-provisional).
 
-**What the owner is asked to decide:** the document as a whole, once Council has approved it. All 52 points are answered.
+**What the owner is asked to decide:** the document as a whole, once Council has approved it, with the provisional area
+marked as such. All 52 points are answered.
 Each answer stands under its decision in [Decisions needed](#decisions-needed).
 
 The answer to decision 6 types v1's values from the start, as the [typed values spec](2026-12-24-typed-values-design.md)
@@ -501,7 +505,72 @@ asynchronous commit pushes is therefore for the [execution model design](#the-ex
 - **A binary message stays whole and small.** If much larger files are wanted one day, they need a new feature that sends
   a file in parts, and not a larger single message.
 
+### What is provisional
+
+The rules for **opening a project, leaving it and reconnecting to it** are provisional. The owner decided this on 30 December
+2026. These rules rest on the standards and on reasoning, and nothing in them has been tried in a real browser. What they
+guarantee to the user is fixed. How they do it is written here as a starting point.
+
+**Which parts:**
+
+| Where                                                                                                             | What is provisional                                                                                                                                               |
+| ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Keeping a connection alive](#keeping-a-connection-alive)                                                         | What concerns the page: `alive`, how silence is noticed, and counting in ticks. The pings to an engine are not (31).                                              |
+| [A limit by the clock](#a-limit-by-the-clock)                                                                     | All of it.                                                                                                                                                        |
+| [When a connection drops](#when-a-connection-drops) and [One channel owns a session](#one-channel-owns-a-session) | All of both, with what they say about leaving and closing.                                                                                                        |
+| [Close codes](#close-codes)                                                                                       | What a channel reports for each code.                                                                                                                             |
+| [Host rules](#host-rules)                                                                                         | Rules 2, 9 and 11. Of rule 1, that a session whose page has dropped keeps its slot. Of rules 7 and 8, how the time is measured. Of rule 12, `alive`.              |
+| [Engine rules](#engine-rules)                                                                                     | Rule 8. Of rule 11, one session at a time for each project. Of rule 13, what the answer to a `close` means. Of rule 16, what happens after the session has ended. |
+| [Client behaviour](#client-behaviour)                                                                             | Rules 7 and 10. Of rule 4, how the client learns the outcome of a write.                                                                                          |
+| [Waiting for an earlier session](#waiting-for-an-earlier-session)                                                 | All of it.                                                                                                                                                        |
+| [The project key across a reload](#the-project-key-across-a-reload)                                               | All of it.                                                                                                                                                        |
+
+Where another part repeats one of these rules, such as [The proxy](#the-proxy), [Failure handling](#failure-handling) or a
+slice, it is provisional there too.
+
+**What is fixed** is every answer of the owner, and these guarantees, which restate them. The numbers are those of the
+[questions](#decisions-needed):
+
+- An edit that was running when the page's connection dropped goes on. The page learns how it ended, or is told truthfully
+  that it cannot know, which is `unknown`. It is never told that nothing was saved when something was (28, and the
+  [session contract](2026-12-23-studio-session-design.md#contract-rules)).
+- A dropped connection between the host and the engine ends the session (30).
+- Unsaved text stays on screen when a session is lost, and through every reopen, until the user dismisses it (29, 30, 46).
+- A laptop that sleeps and a tab in the background do not by themselves lose a session, within a limit by the clock that
+  starts at an hour. A page that is away does not hold a slot without limit (29, 47).
+- Leaving a project lets the next one on the same engine open, after a wait that is bounded. If the engine has not finished
+  by then, the next one can say `busy` (51).
+- An engine has one session at a time for each project (51).
+- After a lost connection, **Reopen** says why it waits, and tries again by itself (51).
+- A reload keeps this tab's edits for as long as the engine keeps them, and the user is asked before saved code runs again. A
+  duplicated tab does not take them. Studio does not promise more than the engine keeps (52).
+- Only the newest whole state waits in the host (36, 50).
+
+**What is not fixed** is the mechanisms, the exact figures and the order of the messages that deliver this. That includes the
+figures that an answer names, such as the 15 and 30 seconds of question 29. The work starts with them, and none of them
+changes without the owner.
+
+**How it is settled.** [Slice 21](#21-reconnection) settles the rules for a connection that drops and for leaving, and
+[slice 22](#22-the-project-key-across-a-reload) those for a reload. Each begins with a spike in a real browser, which the
+answer to question 49 already asks of slice 21. What the spike and the build show goes into an amendment to this spec, and
+the design of the slice is final only once the owner has approved that. Slices 4, 5, 7, 8 and 14 build parts of this area
+too. They follow what is written here by then, and a rule that they have to change comes back to the owner in the same way.
+The [freeze of v1](#freezing-v1) waits for slices 21 and 22.
+
+**What is not provisional** is everything else in this document, and all of the
+[typed values spec](2026-12-24-typed-values-design.md). That includes [unsaved text](#unsaved-text-when-a-session-is-lost)
+and the messages of v1. Only these belong to the provisional area:
+
+- the methods `resume` and `outcome`
+- the notifications `alive` and `gone`. That an engine's end is reported with `gone` is not open (30).
+- the errors `not_received` and `outcome_unknown`
+
+`hello`, `open`, `close`, `busy`, `session_closed` and `engine_timeout` are used there too, but belong to the base. Their form
+is not in question, only when they are sent in the cases above. The rest of the schema is not affected.
+
 ### Keeping a connection alive
+
+_Provisional in what concerns the page. See [What is provisional](#what-is-provisional)._
 
 A process that dies closes its connections, and the other side learns at once. Pings find what is left: a process that
 hangs, and a connection that is gone without a word.
@@ -529,6 +598,8 @@ hangs, and a connection that is gone without a word.
 
 #### A limit by the clock
 
+_Provisional. See [What is provisional](#what-is-provisional)._
+
 Four waits are counted in ticks. Each also ends when **one hour** has passed by the clock, whichever comes first, and it
 ends in the same way as after its last tick. Nothing is therefore held overnight.
 
@@ -546,6 +617,8 @@ ends in the same way as after its last tick. Nothing is therefore held overnight
   counted and have no limit by the clock, and neither has an engine's cleanup.
 
 ### When a connection drops
+
+_Provisional. See [What is provisional](#what-is-provisional)._
 
 **Between the page and the host**, the session survives for a while:
 
@@ -605,6 +678,8 @@ For as long as the slot is held, an `open` that needs it gets `busy`, and so doe
 project](#engine-rules).
 
 #### One channel owns a session
+
+_Provisional. See [What is provisional](#what-is-provisional)._
 
 **What names a session** is three things together: the engine, the project key and the token. The host looks up all three.
 This is a new rule of v1. v0 recognises an open session by its token alone, and compares the key as well only for an upload.
@@ -685,6 +760,8 @@ does not drop for other reasons that are worth a second recovery scheme. Here to
 the copies that no edit refers to go with the session.
 
 ### Close codes
+
+_The last column of the table is provisional. See [What is provisional](#what-is-provisional)._
 
 No rule depends on a close code except the last column of this table, because a channel need not have one. They help when
 reading a log.
@@ -1520,6 +1597,8 @@ do.
 
 ### Host rules
 
+_Rules 2, 9 and 11 are provisional, and so are parts of 1, 7, 8 and 12. See [What is provisional](#what-is-provisional)._
+
 Tested once, in this repository. They are in the host's core, and so hold in the page as well, unless a rule says
 otherwise.
 
@@ -1587,6 +1666,8 @@ otherwise.
     [Keeping a connection alive](#keeping-a-connection-alive).
 
 ### Engine rules
+
+_Rule 8 is provisional, and so are parts of 11, 13 and 16. See [What is provisional](#what-is-provisional)._
 
 Checked by the conformance suite, with the limits stated under
 [What cannot be proven](#what-cannot-be-proven).
@@ -1722,6 +1803,8 @@ menu opens. `targets` already returns previews in bulk, so a drag makes one requ
 
 ## Client behaviour
 
+_Rules 7 and 10 are provisional, and so is a part of 4. See [What is provisional](#what-is-provisional)._
+
 `remoteSession` returns a `SessionCore`, which `createStudioSession` wraps like any other. It generalises the state
 machine in `src/enso-session.ts` and keeps `DraftSession` for Code. It is given a function that opens a
 [channel](#the-channel), and knows nothing of sockets.
@@ -1853,6 +1936,8 @@ discard the text and does so. From [slice 14](#14-switch-studio-to-v1) on, for e
 
 ### Waiting for an earlier session
 
+_Provisional. See [What is provisional](#what-is-provisional)._
+
 After a lost connection the host can keep the old session for about 30 seconds, and then the engine cleans up. Until that is
 done, the project that **Reopen** asks for gets [`busy`](#errors), even on an engine with free slots. From
 [slice 14](#14-switch-studio-to-v1) on, the user does not have to press anything again:
@@ -1869,6 +1954,8 @@ done, the project that **Reopen** asks for gets [`busy`](#errors), even on an en
 - Any other `open` that gets `busy` offers **Retry**, as before.
 
 ### The project key across a reload
+
+_Provisional. See [What is provisional](#what-is-provisional)._
 
 Until [slice 22](#22-the-project-key-across-a-reload) a reload behaves as on `main`: every page starts with new keys, and a
 remote project opens as it first was. From that slice on, a tab keeps the key of each entry in the browser's session
@@ -3039,8 +3126,8 @@ Needs 4. What the host does for a page that comes back: host rule 11, `resume` a
 channels in memory. It is apart from slice 4 because it has the most subtle rules of the host, and they are reviewed better
 on their own. What the client does is in slice 7.
 
-**It begins with a spike in a real browser.** Until that is done, the rules for [opening](#when-a-connection-drops),
-[leaving](#one-channel-owns-a-session) and reconnecting rest on the standards and on reasoning, and are not final.
+**It begins with a spike in a real browser.** Until then the rules for opening, leaving and reconnecting are
+[provisional](#what-is-provisional). They are final once the owner has approved the amendment that this slice brings.
 
 - [ ] **The spike comes first.** A page in a real browser is joined to a small WebSocket server that is thrown away
       afterwards, so it does not wait for slice 20. It tries a dropped socket, including what a reload and a closed tab send, a
@@ -3096,6 +3183,9 @@ on their own. What the client does is in slice 7.
 Needs 14, which moves Studio to v1 and builds the message that Studio tries again by itself. It can run beside 15, 18 and 19.
 It is small, and changes only the page: [the project key across a reload](#the-project-key-across-a-reload). Until it lands,
 a reload behaves as on `main`.
+
+**It begins with a spike in a real browser**, like slice 21. Its rules are [provisional](#what-is-provisional) until the owner
+has approved the amendment that this slice brings.
 
 - [ ] An edit is made, the page is reloaded and the project is chosen in **File** again. It opens with that edit, in CI on the
       reference engine and locally on real Enso, for **Enso tables** and the blank project, each with its own key.
@@ -3210,7 +3300,8 @@ Each is a feature under rule 3, agreed by both sides, unless stated.
   second engine and no user-visible change. Slice 4 is the largest, even without the reconnection that slice 21 takes
   from it.
 - **More moving parts than requests over HTTP.** Reconnection, pings and waiting messages are new, and v0 has proven none of
-  them. They are in the host and the client, once each, and slices 4, 7, 20 and 21 test them with failures on cue.
+  them. They are in the host and the client, once each, and slices 4, 7, 20 and 21 test them with failures on cue. The rules
+  for opening, leaving and reconnecting are [provisional](#what-is-provisional) until a real browser has been tried.
 - **Two protocols for a while.** v0 and v1 coexist from slice 12 to 15. Sharing sessions and planning limits the
   duplicate to routing and projection.
 - **A host that is no longer simple.** Owning sessions puts more in the host. Part of it is existing code, and the alternative
@@ -3234,7 +3325,8 @@ Each is a feature under rule 3, agreed by both sides, unless stated.
 
 All 52 points are answered. Each stands as it was put to the owner, with its recommendation, and with the answer
 below it. Where an answer differs from the recommendation or adds to it, the rest of this document follows the answer.
-**No question is open.** What is left is the approval of the document as a whole.
+**No question is open.** What is left is the approval of the document as a whole. One area of it is
+[provisional](#what-is-provisional), and the owner is asked again when slices 21 and 22 settle it.
 
 > **Before you approve**
 >
@@ -3246,8 +3338,10 @@ below it. Where an answer differs from the recommendation or adds to it, the res
 >   stops it. See [Security and trust](#security-and-trust).
 > - **Committing a failed evaluation changes Code too**, and not only cards. From slice 18 on, Enso Code that fails becomes the
 >   document, with the problem marked on it. Today it stays as a draft.
-> - **The rules for opening, leaving and reconnecting are not proven yet** (49). They rest on the standards and on reasoning,
->   until slice 21 begins with a spike in a real browser. If that changes a rule, you are asked to approve the change then.
+> - **The rules for opening, leaving and reconnecting are provisional**, as you decided on 30 December. You approve what they
+>   guarantee to a user, and not yet how they do it. Nothing in them has been tried in a real browser. Slices 21 and 22 each
+>   begin with a spike there (49), and each brings you an amendment to approve. See
+>   [What is provisional](#what-is-provisional).
 > - **An engine must answer pings while it computes** (31). A simple single-threaded engine would look dead during a long run.
 >   The guide says so at the start, and the suite tests it.
 > - **A lost connection to an engine still loses the session** (30), and an edit that was running is then unknown. Only the
@@ -3752,6 +3846,9 @@ changes a message of v1.
     _Owner, 30 December 2026:_ approved: slice 21. **With an addition**: it begins with a short spike in a real browser, with a
     dropped socket, a throttled timer in a background tab, a stalled page and a laptop that sleeps, before its design is
     treated as final. If the spike changes a rule, this document is amended then, with the owner's approval.
+
+    _Note, 30 December:_ the owner has since marked the whole area [provisional](#what-is-provisional). Slice 22 begins with a
+    spike as well.
 
 50. **Does a page confirm each state that it has taken?** Question 36 said that memory is bounded when states come faster
     than a page takes them. Over a WebSocket that is true of the host only. A browser may go on reading and queue messages
