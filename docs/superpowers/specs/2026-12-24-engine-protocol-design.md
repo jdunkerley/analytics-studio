@@ -1538,8 +1538,9 @@ otherwise.
      confirmation can come any more, so the host lets go of the slot, and passes the next `open` on. The engine answers
      that with `busy`.
 
-   If an engine of either kind ends its connection before it has confirmed, the page's `close` gets `engine_failed`. The host
-   lets go of the slot then too, and [engine rule 16](#engine-rules) gives the `busy`.
+   If an engine of either kind ends its connection before it has confirmed, the page's `close` gets `engine_failed`, unless it
+   has already been answered with `engine_timeout`. It is answered once. Either way the host lets go of the slot, and
+   [engine rule 16](#engine-rules) gives the `busy`.
 10. **Identity.** The host sends an ID in `X-Studio-Host` when it connects to a separate engine, new each time it starts.
 11. **Reconnection.** The host keeps a session whose owner has dropped for 30 seconds, counted in ticks and not by the
     clock. It keeps the reply to the last write until the next one, whether or not it was sent, because it cannot know that
@@ -2499,7 +2500,11 @@ channel is `dropped`, as it does for `ended`.
       until the cleanup has succeeded, and the next one opens. A failed `close` is tried again as [host rule 9](#host-rules)
       says.
 - [ ] An engine that answers a `close` with `session_closed` has confirmed it: the page gets `{}`, and the next `open` does not
-      get `busy`. One that ends its connection instead gives the page `engine_failed`.
+      get `busy`.
+- [ ] A mounted engine ends its connection before it has confirmed a `close`. If that is within the 10 seconds, the page gets
+      `engine_failed` and no `engine_timeout` later. If it is after them, the page has had `engine_timeout` and gets nothing
+      more. In both cases there is exactly one reply. Checked separately: the host lets go of the slot when the connection
+      ends, and the next `open` reaches the engine.
 - [ ] Every cell of the error table that the host can produce for a mounted engine has a test. `engine_refused`,
       `engine_unreachable` and `not_allowed` follow in slice 8, and `not_received` and `outcome_unknown` in slice 21.
 - [ ] A feature the host cannot carry is missing from both `hello` and `accepts`. A request using a feature that is not
