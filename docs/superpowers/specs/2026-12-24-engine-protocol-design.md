@@ -3328,9 +3328,10 @@ recommended answer of each. None of those answers changes a message of v1.
       background may get one tick a minute, and then needs three minutes to notice a silent connection and up to 15 to give
       up on a host that has gone. A session whose page dropped just before the lid was closed holds the engine's slot until
       up to 30 seconds after it is opened again.
-    - **By the clock.** 30 seconds are always 30 seconds. A page that dropped just before the machine slept finds its session
-      ended afterwards, and an edit that was running is unknown. After every sleep the page also takes a healthy connection
-      for a silent one, and has to resume.
+    - **By the clock.** 30 seconds are always 30 seconds. A page that dropped just before the machine slept for longer than
+      that finds its session ended afterwards, and an edit that was running is unknown. If a sleep takes the silence past 15
+      seconds, the page can also take a healthy connection for a silent one, and has to resume. A shorter sleep need not
+      cause that.
     - **By ticks, with an upper limit by the clock**, such as an hour. Nothing is held overnight. It is one more rule and one
       more number to choose and test.
 
@@ -3347,6 +3348,9 @@ recommended answer of each. None of those answers changes a message of v1.
       type that it does not know. Lists that commit at once build on the first subject. Both could be designed after
       the freeze, and would come as features. The risk is a need that shows up too late, and then costs a feature or a new
       major version.
+    - **Only the first two**, which are the ones that the owner named for this. The freeze waits for the least. But the owner has
+      since made real types on every card a requirement, and they have to arrive without a query for each card. That can
+      change the central messages, and v1 would be frozen before anyone had looked.
 
     Recommended: all five. See [The execution model design](#the-execution-model-design).
 
