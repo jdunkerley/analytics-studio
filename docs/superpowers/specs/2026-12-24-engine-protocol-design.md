@@ -374,7 +374,9 @@ WebSocket ([RFC 6455](https://www.rfc-editor.org/rfc/rfc6455)), and within the p
 - The host opens the address in the engine's [registration](#registering-engines).
 - **A connection carries at most one session.** A message is matched to its session by the connection it arrives on, and
   no message after the first repeats the token. A page with two remote projects open has two connections.
-- No subprotocol is requested and no compression is offered. Both ends are on one machine.
+- No subprotocol is requested. **No compression is accepted**, because both ends are on one machine. A browser offers
+  `permessage-deflate` in every handshake, and a page cannot turn that off. The host leaves it out of its answer, and the
+  connection then goes on without it. Towards an engine the host does not offer it.
 
 ### Messages in JSON-RPC
 
@@ -891,6 +893,11 @@ SDK function, `sourceSteps(graph, source, results)`, builds them in the client:
 | `bindings` for values      | inputs with any other value, as text from `describeValue` _(typed values)_                                                                    |
 | `editableValue`            | true if the node has a `value`                                                                                                                |
 
+**`graph` is the one from the wire**, before it is converted. That matters for `value`: the SDK's `GraphNode` has no such field,
+and `immutableGraph` copies only the fields it names. The client therefore reads `value` in this function and the SDK does not
+change. It follows that only a project with `source` shows it, which is all that Bike needs. An engine without Code can
+send `value`, and its card gives no sign of it. Showing it there would need the field on `GraphNode` and in that copy, once
+for every backend. It is one of the [gaps left open](#reused-components-and-shared-gaps).
 `editableExpression`, `insert` and `replacements` have left `Step`. Capabilities, `insertable` and the
 `actions` query replaced them.
 
@@ -1261,7 +1268,7 @@ names another node, the graph must show the resulting connection.
    - new forms of an existing value in either direction, such as a new `Value.kind`
 
    The host is part of this. It removes any feature it cannot carry from `hello` and from
-   `accepts`, so neither side can agree on something that would be lost between them. An
+   `accepts`, so neither side can agree on something that would be lost between them. A
    method that needs no session, such as `saved-source`, depends on `hello` alone.
 4. **Requests are closed.** The host rejects unknown fields and union members, and also known
    ones whose feature is not active in that session, with `bad_request`. In the base that is `search` on
@@ -2766,7 +2773,7 @@ Enso's wire and append planners. The checks of address and origin move from each
 the receiver port, and [results and diagnostics on cards without a `document`](#a-gap-in-the-shared-card).
 
 **Gaps left open:** connections from nodes with several outputs, Code colouring for each language, completions that an
-engine supplies, the expression of a node in a project without Code, and, on every engine but the reference one, no
+engine supplies, the expression of a node and the `value` of a literal node in a project without Code, and, on every engine but the reference one, no
 per-node progress and no cancel of a run.
 
 ## Room for later work
