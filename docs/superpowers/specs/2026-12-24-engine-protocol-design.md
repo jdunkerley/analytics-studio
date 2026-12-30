@@ -2652,8 +2652,8 @@ Needs 7 and 20. This slice reads `STUDIO_ENGINES`. The File menu does not use it
       [host rule 9](#host-rules) is tested here and not in slice 4 or 21, because only a separate engine has a connection that
       the host closes then.
 - [ ] A write on a separate engine with one slot passes its limit, and the engine is still cleaning up when the host closes the
-      connection. For the next project the host makes a new connection. The engine answers its `hello` at once and its `open`
-      with `busy`, and an `open` after the cleanup succeeds. An engine that leaves that `hello` waiting until its cleanup is
+      connection. For the next project the host makes a new connection. During the cleanup the engine answers
+      its `hello`, and its `open` with `busy`. An `open` after the cleanup succeeds. An engine that leaves that `hello` waiting until its cleanup is
       over fails the test.
 - [ ] The ID in `X-Studio-Host` ([host rule 10](#host-rules)) is the same on every connection of one host, and a new one after
       the host has restarted.
@@ -3587,8 +3587,9 @@ first build" in question 50 adds a message from the page.
 52. **Does a page keep its project key across a reload?** An engine finds saved work by this key. On `main` the page keeps it
     only in memory, so after a reload an Enso project opens as it first was. The edits made before the reload cannot be
     reached any more, although the engine may still hold them.
-    - **No, as today.** Nothing to build, and a reload stays the way to start afresh, as [Enso's guide](../../enso-local.md) says. The
-      cost is that an accidental reload, or a browser that crashes, loses the edits to a project on a remote engine.
+    - **No, as today.** Nothing to build, and a reload stays the way to start afresh, as
+      [Enso's guide](../../enso-local.md) says. The cost is that an accidental reload, or a browser that crashes, loses the
+      edits to a project on a remote engine.
     - **Yes, for each tab**, in the browser's storage for that tab. This protects the edits for as long as the engine keeps
       them. The project after a reload is then the [same project](#engine-rules), so if the old session has not ended, it says
       `busy` for up to 30 seconds and the cleanup, even on an engine with free slots. The user is asked before saved code runs
