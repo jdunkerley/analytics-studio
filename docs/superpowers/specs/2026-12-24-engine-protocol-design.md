@@ -3228,8 +3228,7 @@ defaults, and the others need active thought.
     new feature, and not a larger single message.
 
 36. **What does the first build do when states come faster than a page takes them, and what is a returning page told?**
-    - **Only the newest whole state waits, and a returning page asks for the newest once.** The host's memory is bounded.
-      What a browser queues for a page whose code is stalled is not ([question 50](#raised-by-the-reviews)). A page is never
+    - **Only the newest whole state waits, and a returning page asks for the newest once.** Memory is bounded. A page is never
       told that it missed something in between.
     - **Keep and replay every state.** Needed only if each message carries a part. The execution model design may need it for
       node results, and then brings it as a feature.
@@ -3237,6 +3236,9 @@ defaults, and the others need active thought.
     Recommended: the first. See [Notifications](#notifications).
 
     _Owner, 30 December 2026:_ approved: only the newest whole state waits, and a returning page asks once.
+
+    _Note, 30 December:_ "Memory is bounded" holds for the host only. Over a WebSocket, v1 promises no bound for what a browser
+    queues while the page's code is stalled. See [question 50](#raised-by-the-reviews).
 
 37. **What must the first part of the execution model design cover besides the owner's four subjects?** Two gaps:
     - Slice 17 builds an asynchronous commit before Enso moves, but "asynchronous commits in full" are only due before the
