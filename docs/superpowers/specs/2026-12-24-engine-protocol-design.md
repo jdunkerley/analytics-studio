@@ -534,7 +534,8 @@ result, and `unknown` keeps the last confirmed document. A state that is pushed 
 2](#client-behaviour), as in any write. That rule could have held back the answer to `state` as well. Asking later is simpler,
 because nothing is fetched that cannot be used yet.
 
-A write is never sent again. A read that was waiting fails and can be asked again. A connection that drops during `open`
+A write is never sent again by itself. An upload with `files/add` is a write too, so the client asks for its `outcome` in the
+same way. A read that was waiting fails and can be asked again. A connection that drops during `open`
 cancels it, because no session exists in the page yet, and the user can press **Retry**. One that drops while an `outcome`
 is waiting starts again at step 1, and the client asks once more.
 
@@ -587,7 +588,8 @@ only slot for 30 seconds.
 `gone`, and a write that was running is `unknown`. The engine for its part ends the session and frees its slot, whether
 the host left on purpose or crashed. An engine that restarted has nothing to resume, and on one machine a connection
 does not drop for other reasons that are worth a second recovery scheme. Here too the page keeps the
-[unsaved text](#unsaved-text-when-a-session-is-lost) on screen.
+[unsaved text](#unsaved-text-when-a-session-is-lost) on screen. An upload that was running is lost with the session, and so
+are the copies that no edit refers to.
 
 ### Close codes
 
@@ -976,21 +978,21 @@ request had no session, which is so for `hello`, `saved-source` and a failed `op
 reserves those from -32768 to -32000. v1 uses the reserved ones with their given meaning, and small positive numbers
 for its own.
 
-| `data.code`           | `code`                                                               | From   | On `hello`, `open`, `saved-source`                               | On a session                                   | Meaning, and what the client does                                                                                       |
-| --------------------- | -------------------------------------------------------------------- | ------ | ---------------------------------------------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `bad_request`         | -32700 not JSON, -32600 not a request or an array, -32602 bad params | host   | `none`, no retry. `open` if the connection already has a session | `open`, no retry                               | The message does not match the schema, or uses a feature that is not active. A defect: the action fails.                |
-| `not_found`           | -32601 for a method, 1 otherwise                                     | either | `none`, no retry                                                 | `open`, no retry                               | Unknown method, engine or project.                                                                                      |
-| `not_allowed`         | 2                                                                    | host   | `none`, no retry                                                 | does not occur                                 | The engine can run user code and this host does not permit it. Names the setting.                                       |
-| `unsupported_version` | 3                                                                    | host   | `none`, no retry                                                 | `closed`, no retry                             | Says which side to update.                                                                                              |
-| `busy`                | 4                                                                    | either | `none`, retry                                                    | does not occur                                 | Every session slot is taken, one is still closing, or saved source cannot be read during a run. Offers **Retry**.       |
-| `session_closed`      | 5                                                                    | either | `none`, no retry                                                 | `closed`, no retry                             | This connection has no open session, or the session has ended. After a `resume` the message says why it ended.          |
-| `not_received`        | 6                                                                    | host   | does not occur                                                   | `open`, no retry                               | Only for `outcome`. The host never took that write and [never will](#one-channel-owns-a-session), so nothing was saved. |
-| `too_large`           | 7                                                                    | host   | `none`, no retry                                                 | `open`, no retry                               | The edit is rejected and the text is kept.                                                                              |
-| `engine_failed`       | 8                                                                    | either | `none`, retry                                                    | `closed`, no retry                             | The engine stopped, its state is uncertain, or its reply was invalid. [Host rule 6](#host-rules) has two exceptions.    |
-| `engine_refused`      | 9                                                                    | host   | `none`, no retry                                                 | does not occur                                 | The engine rejected the host's token. Says to check the engine's configuration.                                         |
-| `engine_unreachable`  | 10                                                                   | host   | `none`, retry                                                    | does not occur                                 | Nothing answers at the engine's address.                                                                                |
-| `engine_timeout`      | 11                                                                   | either | `none`, retry                                                    | read: `open`, retry. Write: `closed`, no retry | A read passed its deadline, or a write passed its limit and its outcome is unknown.                                     |
-| `outcome_unknown`     | 12                                                                   | host   | does not occur                                                   | `closed`, no retry                             | Only for `outcome`. The host cannot say what became of that write.                                                      |
+| `data.code`           | `code`                                                               | From   | On `hello`, `open`, `saved-source`                               | On a session                                                             | Meaning, and what the client does                                                                                       |
+| --------------------- | -------------------------------------------------------------------- | ------ | ---------------------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `bad_request`         | -32700 not JSON, -32600 not a request or an array, -32602 bad params | host   | `none`, no retry. `open` if the connection already has a session | `open`, no retry                                                         | The message does not match the schema, or uses a feature that is not active. A defect: the action fails.                |
+| `not_found`           | -32601 for a method, 1 otherwise                                     | either | `none`, no retry                                                 | `open`, no retry                                                         | Unknown method, engine or project.                                                                                      |
+| `not_allowed`         | 2                                                                    | host   | `none`, no retry                                                 | does not occur                                                           | The engine can run user code and this host does not permit it. Names the setting.                                       |
+| `unsupported_version` | 3                                                                    | host   | `none`, no retry                                                 | `closed`, no retry                                                       | Says which side to update.                                                                                              |
+| `busy`                | 4                                                                    | either | `none`, retry                                                    | does not occur                                                           | Every session slot is taken, one is still closing, or saved source cannot be read during a run. Offers **Retry**.       |
+| `session_closed`      | 5                                                                    | either | `none`, no retry                                                 | `closed`, no retry                                                       | This connection has no open session, or the session has ended. After a `resume` the message says why it ended.          |
+| `not_received`        | 6                                                                    | host   | does not occur                                                   | `open`, no retry                                                         | Only for `outcome`. The host never took that write and [never will](#one-channel-owns-a-session), so nothing was saved. |
+| `too_large`           | 7                                                                    | host   | `none`, no retry                                                 | `open`, no retry                                                         | The edit is rejected and the text is kept.                                                                              |
+| `engine_failed`       | 8                                                                    | either | `none`, retry                                                    | `closed`, no retry                                                       | The engine stopped, its state is uncertain, or its reply was invalid. [Host rule 6](#host-rules) has the exceptions.    |
+| `engine_refused`      | 9                                                                    | host   | `none`, no retry                                                 | does not occur                                                           | The engine rejected the host's token. Says to check the engine's configuration.                                         |
+| `engine_unreachable`  | 10                                                                   | host   | `none`, retry                                                    | does not occur                                                           | Nothing answers at the engine's address.                                                                                |
+| `engine_timeout`      | 11                                                                   | either | `none`, retry                                                    | read, or `files/add`: `open`, retry. Any other write: `closed`, no retry | A read or an upload passed its deadline, or another write passed its limit and its outcome is unknown.                  |
+| `outcome_unknown`     | 12                                                                   | host   | does not occur                                                   | `closed`, no retry                                                       | Only for `outcome`. The host cannot say what became of that write.                                                      |
 
 In reply to a `resume`, `session_closed` has the session `none`, because the new connection has no session. A client whose
 `resume` is refused treats the project as `lost`, whatever the error.
@@ -1008,9 +1010,15 @@ If a message cannot be read at all, JSON-RPC answers with a null `id`, so the re
 receives one abandons the connection, resumes on another and asks for the `outcome` of its write. The host
 does not resume with an engine, so there it ends the session.
 
-An error to a write also decides its result. `open` proves that nothing was saved, so the result is
+An error to a write also decides its result. `open` proves that the document has not changed, so the result is
 `rejected` with the message. Any other error, or none, gives `unknown`. That can call an edit unknown that was in
 fact refused, but never the reverse. Session slice 5 chose the same direction for Enso.
+
+**An upload is the write that cannot harm the document.** `files/add` stores a copy that nothing refers to yet. If it is not
+confirmed in time, the host answers `engine_timeout` with the session `open`, the upload is `rejected`, and the user can
+choose the file again. That is about an upload on a session that goes on. If the engine's connection drops, or the engine
+answers `engine_failed`, the session is over as at any other time, and the upload is `rejected` because its copy has gone
+with it. An upload is never `unknown`. See [the typed values spec](2026-12-24-typed-values-design.md#what-this-requires-of-v1).
 
 **A known cost.** `session_closed` says that the session had already ended when the write arrived. Nothing can have been
 saved, but the result is still `unknown`, because the
@@ -1267,8 +1275,9 @@ names another node, the graph must show the resulting connection.
 
 An invalid reply is never partly applied. For `discover` the result is `unavailable`,
 and for `preview` it is `rejected`. For an open, a state or a write the client can no
-longer be sure of the project, so the connection becomes `lost`. A pushed state is no different.
-[Host rule 6](#host-rules) follows this.
+longer be sure of the project, so the connection becomes `lost`. A pushed state is no different. Two methods that come with
+features leave the project in no doubt either: an invalid reply to `resolve` is `unavailable`, and one to `files/add` is
+`rejected` _(typed values)_. [Host rule 6](#host-rules) follows this.
 
 ### Drafts
 
@@ -1356,7 +1365,8 @@ idle expiry, and retry of failed cleanup. v1 has to put that somewhere.
 The owner chose the host. For each session it holds one connection to the page and one to the engine. Messages are the
 same on both sides of it, apart from `resume`, `outcome` and `alive`, which exist only towards the page. An engine sees a
 well-behaved caller: valid requests, one `open` on a connection, one write at a time in it,
-and a `close` at the end, or the end of the connection.
+and a `close` at the end, or the end of the connection. The one write that can still run when the next arrives is an
+[upload](#errors) that the host has given up on.
 
 v0 allows one owner because Enso runs one project at a time. That becomes
 `limits.sessions`, so an engine that can serve several sessions may.
@@ -1433,7 +1443,8 @@ otherwise.
    argument and the reason, and never the value. An invalid reply becomes
    `engine_failed`, which ends the session. There are two exceptions, as the
    [compatibility rules](#compatibility-rules) say: an invalid reply to `discover` becomes `unavailable`, and one to
-   `preview` becomes `rejected`. Neither puts the project in doubt, so the session stays open. An invalid pushed state
+   `preview` becomes `rejected`. Neither puts the project in doubt, so the session stays open. With the features of
+   [slice 13](#13-features-from-70), `resolve` follows `discover`, and `files/add` follows `preview`. An invalid pushed state
    ends the session with `gone`.
 7. **Idle.** A session unused for 15 minutes is closed, with `gone` and the reason `idle`. Only the page's requests count
    as use. `state`, `resume`, pushes and pings do not. The
@@ -1443,7 +1454,8 @@ otherwise.
    its registration. After that the host answers `engine_timeout` and sends `close`. v0's idle
    timer has the same effect today, because it runs during a write. Without a limit, a stuck
    engine would leave the card pending for ever, and Studio does not let the user switch
-   projects while a card is pending. Pings do not replace it.
+   projects while a card is pending. Pings do not replace it. An upload with `files/add` has 2 minutes. After that the host
+   answers `engine_timeout` too, but the session [stays open](#errors) and no `close` is sent.
 9. **Cleanup.** If a mounted engine's `close` fails, the host retries it before giving the slot
    away, as `transport.mjs` does now. `session_closed` in reply counts as confirmed, because the
    session is gone. If a separate engine does not confirm within 10 seconds, the host closes the connection, which ends
@@ -1830,7 +1842,7 @@ it from the dropped connection and not from a message.
 | Replies                | Up to 64 MiB, read whole and validated. A reply whose ID the host does not know, or knew and gave up on, is ignored.                                                                                                                                                                                                                                |
 | Notifications          | Validated and relayed at once. The host keeps the newest state. While the page's channel is `busy`, one state waits, and a newer one replaces it.                                                                                                                                                                                                   |
 | Other messages         | A request from an engine, an array or a message that is not JSON-RPC is `engine_failed`.                                                                                                                                                                                                                                                            |
-| Deadlines              | Reads and `close`: 10 seconds, then the host answers `engine_timeout`. `open` and writes: the engine's write limit, 15 minutes unless configured. Making the connection: 10 seconds.                                                                                                                                                                |
+| Deadlines              | Reads and `close`: 10 seconds, then the host answers `engine_timeout`. `open` and writes: the engine's write limit, 15 minutes unless configured. `files/add`: 2 minutes, and the session stays open. `outcome`: as long as the write it asks about. Making the connection: 10 seconds.                                                             |
 | Page's connection ends | Only the one that owns the session counts. `ended`: the host closes the session. `dropped`: it keeps the session for 30 seconds, during `open` excepted. A write continues. A read is left to finish and its reply is dropped. From [slice 17](#17-an-asynchronous-commit-on-the-reference-engine) on it is cancelled, where the feature is agreed. |
 | Leaving during a write | The page sends `close`, or its connection ends. The host stops waiting for the write, sends `close`, and holds the slot until the engine confirms.                                                                                                                                                                                                  |
 | Engine's end           | The host sends the page `gone`, with the engine's own message if it sent one. Requests that are waiting get `engine_failed` first.                                                                                                                                                                                                                  |
@@ -2152,6 +2164,7 @@ Less of Enso can be tested in CI than its size suggests. `projectGraph`, `editSo
 | Another Studio takes the engine               | The connection is `lost`, with the message "Another Studio has started using this engine."                                                                                               |
 | Session unused for 15 minutes                 | The connection is `lost`, with a message that says why. Reopening continues from the saved work.                                                                                         |
 | A read fails once                             | The menu or form explains and can try again. The session stays open.                                                                                                                     |
+| An upload is not confirmed in time            | The upload is `rejected`, the previous value stays, and the user can choose the file again. The session stays open. If the session itself is lost meanwhile, the row for that applies.   |
 | Invalid reply                                 | As in [Compatibility rules](#compatibility-rules). The console names the method and field, never the value.                                                                              |
 | A badly spelled value in a state              | The connection is `lost`. The message names the node, the argument and the reason.                                                                                                       |
 | A session ends with unsaved text              | The text [stays on screen](#unsaved-text-when-a-session-is-lost), also beside the reopened project.                                                                                      |
@@ -2525,6 +2538,9 @@ has given the first three their new form on v0 by the time this slice starts. If
 - [ ] The reference engine has a component that takes a file. Once `argument-files` is agreed, a `file` value reaches the
       session and goes back unchanged, which completes the test of every kind from slice 7. If it is not agreed, a `file` type
       or value from an engine is an invalid reply, and one from a client a `bad_request`.
+- [ ] An upload that the engine does not answer within its 2 minutes is `rejected`, and the next edit on the same session
+      works, also while the engine still stores the file. If the page drops during an upload and resumes, it learns the
+      outcome. If the engine's connection drops during one, the session is `lost`.
 - [ ] Leaving a list of live choices cancels its query in Enso, with the `cancel` that slice 17 built.
 - [ ] No Enso syntax remains in the browser path that v1 uses.
 
