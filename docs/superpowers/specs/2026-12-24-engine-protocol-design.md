@@ -9,7 +9,7 @@ owner answered those on the same day, and accepted every recommendation, some wi
 has reviewed the result and asked for changes, mostly in how a page returns to its session and closes it. They are made
 here. **Council has not approved the document as a whole since the rework.**
 
-**What the owner is asked to decide:** point 46, under [Raised by the answers](#raised-by-the-answers), points 47 to 51,
+**What the owner is asked to decide:** point 46, under [Raised by the answers](#raised-by-the-answers), points 47 to 52,
 under [Raised by the reviews](#raised-by-the-reviews), and then the document as a whole. Points 1 to 45 are answered. Each
 answer stands under its decision in [Decisions needed](#decisions-needed).
 
@@ -390,7 +390,7 @@ WebSocket ([RFC 6455](https://www.rfc-editor.org/rfc/rfc6455)), and within the p
 ```json
 { "jsonrpc": "2.0", "id": 7, "method": "v1/undo", "params": { "graphId": "g1", "baseRevision": 4 } }
 { "jsonrpc": "2.0", "id": 7, "result": { "result": { "status": "unchanged" } } }
-{ "jsonrpc": "2.0", "id": 8, "error": { "code": 4, "message": "The project is open in another tab.", "data": { "code": "busy", "retryable": true, "session": "none" } } }
+{ "jsonrpc": "2.0", "id": 8, "error": { "code": 4, "message": "Another project is open on this engine.", "data": { "code": "busy", "retryable": true, "session": "none" } } }
 { "jsonrpc": "2.0", "method": "v1/state", "params": { "state": { "version": 12 } } }
 ```
 
@@ -632,10 +632,10 @@ seconds.
 
 **The host cannot rely on that code.** It may get no Close frame at all, as when the browser crashes, or when the connection
 had already gone silent or been abandoned. It then sees `dropped` and keeps the session for 30 seconds. The reloaded page
-chooses a new token, so it can neither resume that session nor end it. On an engine with one slot its `open` gets `busy`,
-with **Retry**, until the 30 seconds are over, and so does an `open` of the [same project](#engine-rules) on any engine. In
-both cases the slot is free only once the engine's
-[cleanup](#host-rules) has finished, which can take longer than the reload. An `open` before that gets `busy` as well.
+chooses a new token, so it can neither resume that session nor end it. With or without the frame, the slot is free only once
+the engine's [cleanup](#host-rules) has finished, which can take longer than the reload. If no other slot is free, as on an
+engine with one, an `open` before that gets `busy`, with **Retry**. If one is free, the project opens at once. The page also
+has a [new project key](#open), so what it opens is not the [same project](#engine-rules) as before.
 
 **Between the host and an engine**, nothing survives. If that connection drops, the session is over: the host sends
 `gone`, and an edit that was running is `unknown`. The engine for its part ends the session and frees its slot, whether
@@ -791,6 +791,10 @@ type Opened =
   shows another key's work. The contract suite relies on this to start clean.
 - Saved work is kept per project key and project ID. The key comes from `hello`, and `saved-source` takes the
   same optional `project`.
+- The page makes a key for each entry when it first opens it, and keeps it only in memory, as on v0. Opening the entry again
+  from the same page uses the same key. A reloaded page has a new one, and so has another tab. An engine with saved work
+  therefore opens the project as it first was after a reload. Whether that should change is
+  [question 52](#raised-by-the-reviews).
 
 As in v0, consent prevents accidents. It is not a security control.
 
@@ -1568,8 +1572,10 @@ Checked by the conformance suite, with the limits stated under
     while another is writing. One that cannot must declare one session. Otherwise a long run in
     one tab would make another look disconnected.
 11. **Saved work** is kept by project key and project ID. A new key opens the project as it
-    first was. **One session at a time** works on it. While a session has it open, or its cleanup has not finished, an
-    `open` of the same key and project gets `busy`, also when a slot is free. See [question 51](#raised-by-the-reviews).
+    first was. **The same project** means the same key and the same project ID. In Studio that is a project opened again from
+    the same page, because a reloaded page and another tab have [other keys](#open). **One session at a time** works on the
+    same project. While a session has it open, or its cleanup has not finished, another `open` of it gets `busy`, also when a
+    slot is free. See [question 51](#raised-by-the-reviews).
 12. **Refusals.** The engine itself refuses what it does not support or recognise, however the
     request reached it. The suite sends each command whose capability is absent, `source` when
     `code` is not `draft`, unknown node, port and component IDs, a value that cannot be read, and
@@ -2247,34 +2253,34 @@ Less of Enso can be tested in CI than its size suggests. `projectGraph`, `editSo
 
 ## Failure handling
 
-| Failure                                           | Behaviour                                                                                                                                                                                                                                                                                                       |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Engine not running                                | "Could not reach _label_" with **Retry**. Other projects are unaffected.                                                                                                                                                                                                                                        |
-| Studio opened at the wrong address                | Studio says which address to open, before it connects.                                                                                                                                                                                                                                                          |
-| No common version, or a different draft           | The project does not open. The message says which side is older. There is no **Retry**.                                                                                                                                                                                                                         |
-| All sessions in use, or this project in another   | Message and **Retry**, as now.                                                                                                                                                                                                                                                                                  |
-| Saved code would run                              | The user is asked. If they decline, nothing starts, and the last saved source is shown if the engine can supply it.                                                                                                                                                                                             |
-| Edit refused by planning                          | `rejected` from preview or commit. Nothing ran.                                                                                                                                                                                                                                                                 |
-| Evaluation fails                                  | `rejected` with the document restored, or `committed` with a diagnostic. The engine chooses.                                                                                                                                                                                                                    |
-| Rollback uncertain                                | `engine_failed`, and the connection is `lost`.                                                                                                                                                                                                                                                                  |
-| Stale edit                                        | `conflict` with the newer state, which the canvas shows. The user's text is kept.                                                                                                                                                                                                                               |
-| Page's connection drops                           | The client reconnects within 15 seconds. A write that was running ends with its real outcome, and then the client takes the newest state. New edits are refused meanwhile with a reason.                                                                                                                        |
-| Page is reloaded or closed                        | If the browser's Close frame arrives, the session ends at once, and the project opens again as soon as the engine has cleaned up. If none arrives, the slot is held for 30 seconds more. Until it is free, an engine with one slot answers `busy`, with **Retry**, and so does any engine for the same project. |
-| Page's connection stays open and goes silent      | The client abandons it after about 15 seconds and resumes on a new one, as above. The host lets go of the old one, even if it still looks alive.                                                                                                                                                                |
-| A project is left while Studio reconnects         | Studio resumes in order to close it, for up to 15 seconds, and the next project on that engine waits. If the close is not confirmed, an engine with one slot can answer `busy`, with **Retry**, until that session has given up the slot.                                                                       |
-| A project is left and the engine cleans up slowly | The next project on that engine waits, for up to 10 seconds. After that its `open` goes ahead, and an engine with one slot answers `busy`, with **Retry**, until the cleanup has finished.                                                                                                                      |
-| It cannot reconnect, or the session has ended     | The connection is `lost`. A waiting edit is `unknown`. The card keeps its value, with "Your change may have been saved." Reopening shows what was saved. A waiting upload is `rejected`.                                                                                                                        |
-| Engine stops, or its connection drops             | The host says `gone` at once. The connection is `lost`. A waiting edit is `unknown`, and a waiting upload is `rejected`. Results become stale and drafts stay readable.                                                                                                                                         |
-| Engine or host hangs                              | Found by pings within about 15 seconds, and then as above.                                                                                                                                                                                                                                                      |
-| Another Studio takes the engine                   | The connection is `lost`, with the message "Another Studio has started using this engine."                                                                                                                                                                                                                      |
-| Session unused for 15 minutes                     | The connection is `lost`, with a message that says why. Reopening continues from the saved work.                                                                                                                                                                                                                |
-| A read fails once                                 | The menu or form explains and can try again. The session stays open.                                                                                                                                                                                                                                            |
-| An upload is not confirmed in time                | The upload is `rejected`, the previous value stays, and the user can choose the file again. The session stays open. If the session is lost meanwhile, the upload is `rejected` as well, and the connection is `lost`.                                                                                           |
-| Invalid reply                                     | As in [Compatibility rules](#compatibility-rules). The console names the method and field, never the value.                                                                                                                                                                                                     |
-| A badly spelled value in a state                  | The connection is `lost`. The message names the node, the argument and the reason.                                                                                                                                                                                                                              |
-| A session ends with unsaved text                  | The text [stays on screen](#unsaved-text-when-a-session-is-lost), also beside the reopened project.                                                                                                                                                                                                             |
-| A write never ends                                | After the write limit, `engine_timeout` and `lost`. Until the engine has finished its cleanup, an `open` gets `busy`.                                                                                                                                                                                           |
-| Host restarts                                     | The page cannot resume, because the new host does not know the session, and shows `lost`. The engine has ended the session, because the old host's connection closed.                                                                                                                                           |
+| Failure                                           | Behaviour                                                                                                                                                                                                                                                                                       |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Engine not running                                | "Could not reach _label_" with **Retry**. Other projects are unaffected.                                                                                                                                                                                                                        |
+| Studio opened at the wrong address                | Studio says which address to open, before it connects.                                                                                                                                                                                                                                          |
+| No common version, or a different draft           | The project does not open. The message says which side is older. There is no **Retry**.                                                                                                                                                                                                         |
+| All sessions in use, or this project in another   | Message and **Retry**, as now.                                                                                                                                                                                                                                                                  |
+| Saved code would run                              | The user is asked. If they decline, nothing starts, and the last saved source is shown if the engine can supply it.                                                                                                                                                                             |
+| Edit refused by planning                          | `rejected` from preview or commit. Nothing ran.                                                                                                                                                                                                                                                 |
+| Evaluation fails                                  | `rejected` with the document restored, or `committed` with a diagnostic. The engine chooses.                                                                                                                                                                                                    |
+| Rollback uncertain                                | `engine_failed`, and the connection is `lost`.                                                                                                                                                                                                                                                  |
+| Stale edit                                        | `conflict` with the newer state, which the canvas shows. The user's text is kept.                                                                                                                                                                                                               |
+| Page's connection drops                           | The client reconnects within 15 seconds. A write that was running ends with its real outcome, and then the client takes the newest state. New edits are refused meanwhile with a reason.                                                                                                        |
+| Page is reloaded or closed                        | If the browser's Close frame arrives, the session ends at once, and its slot is free as soon as the engine has cleaned up. If none arrives, the slot is held for 30 seconds more. Until it is free, a reloaded page gets `busy`, with **Retry**, but only if the engine has no other free slot. |
+| Page's connection stays open and goes silent      | The client abandons it after about 15 seconds and resumes on a new one, as above. The host lets go of the old one, even if it still looks alive.                                                                                                                                                |
+| A project is left while Studio reconnects         | Studio resumes in order to close it, for up to 15 seconds, and the next project on that engine waits. If the close is not confirmed, an engine with one slot can answer `busy`, with **Retry**, until that session has given up the slot.                                                       |
+| A project is left and the engine cleans up slowly | The next project on that engine waits, for up to 10 seconds. After that its `open` goes ahead, and an engine with one slot answers `busy`, with **Retry**, until the cleanup has finished.                                                                                                      |
+| It cannot reconnect, or the session has ended     | The connection is `lost`. A waiting edit is `unknown`. The card keeps its value, with "Your change may have been saved." Reopening shows what was saved, and can get `busy`, with **Retry**, until the old session has finished. A waiting upload is `rejected`.                                |
+| Engine stops, or its connection drops             | The host says `gone` at once. The connection is `lost`. A waiting edit is `unknown`, and a waiting upload is `rejected`. Results become stale and drafts stay readable.                                                                                                                         |
+| Engine or host hangs                              | Found by pings within about 15 seconds, and then as above.                                                                                                                                                                                                                                      |
+| Another Studio takes the engine                   | The connection is `lost`, with the message "Another Studio has started using this engine."                                                                                                                                                                                                      |
+| Session unused for 15 minutes                     | The connection is `lost`, with a message that says why. Reopening continues from the saved work.                                                                                                                                                                                                |
+| A read fails once                                 | The menu or form explains and can try again. The session stays open.                                                                                                                                                                                                                            |
+| An upload is not confirmed in time                | The upload is `rejected`, the previous value stays, and the user can choose the file again. The session stays open. If the session is lost meanwhile, the upload is `rejected` as well, and the connection is `lost`.                                                                           |
+| Invalid reply                                     | As in [Compatibility rules](#compatibility-rules). The console names the method and field, never the value.                                                                                                                                                                                     |
+| A badly spelled value in a state                  | The connection is `lost`. The message names the node, the argument and the reason.                                                                                                                                                                                                              |
+| A session ends with unsaved text                  | The text [stays on screen](#unsaved-text-when-a-session-is-lost), also beside the reopened project.                                                                                                                                                                                             |
+| A write never ends                                | After the write limit, `engine_timeout` and `lost`. Until the engine has finished its cleanup, an `open` gets `busy`.                                                                                                                                                                           |
+| Host restarts                                     | The page cannot resume, because the new host does not know the session, and shows `lost`. The engine has ended the session, because the old host's connection closed.                                                                                                                           |
 
 ## Migration
 
@@ -2505,8 +2511,9 @@ Needs 4. Delivers `engine-conformance.ts` with its first two layers, and `serve-
 
 - [ ] All four reference projects pass every engine rule that applies to them.
 - [ ] Each rule has been shown to fail against a deliberately broken engine.
-- [ ] With a slot free, an `open` of a project that another session has open gets `busy`, and succeeds once that session's
-      `close` has been answered. An engine that opens it twice fails.
+- [ ] With a slot free, an `open` of the [same project](#engine-rules) as another session's, with the same project key, gets
+      `busy`, and succeeds once that session's `close` has been answered. An engine that opens it twice fails. An `open` of
+      that project ID with another key succeeds at once, and shows the project as it first was.
 - [ ] Every spelling rule has a test of its own, and a broken engine that fails it. The report names the rule, the node and
       the argument.
 - [ ] With `slow`, a second `close` is sent while the engine still cleans up after the first. Once either has been answered, with
@@ -2583,8 +2590,9 @@ contract already allows, and the third conformance layer.
 - [ ] If the client cannot connect, or gets no reply, the next `open` goes ahead 15 seconds after the close, and a `busy` is
       shown with **Retry**. An `open` on another engine does not wait at all.
 - [ ] On an engine with several slots, after an ending of a close that confirms nothing, which are the second and the third:
-      another project opens in a free slot at once. The same project gets `busy`, with **Retry**, until the old session has
-      finished, and then shows what that session saved. The two are never open side by side.
+      another project opens in a free slot at once. The [same project](#engine-rules), opened again from the same page, gets
+      `busy`, with **Retry**, until the old session has finished, and then shows what that session saved. The two are never
+      open side by side. The same holds for **Reopen** after a lost connection.
 - [ ] The session has no timer that asks for the state.
 
 ### 8. Separate process, registration, proxy and conformance command
@@ -2613,8 +2621,9 @@ Needs 7 and 20. This slice reads `STUDIO_ENGINES`. The File menu does not use it
 - [ ] In a real browser, over the endpoint of slice 20: a tab that was in the background for ten minutes, and a laptop that
       slept for longer than 30 seconds, idle and during an edit. Each ends with a session that works or with a reason. The
       laptop is tested by hand, and the PR records both.
-- [ ] In a real browser, a page that is reloaded after its connection was cut without a Close frame sees `busy` with
-      **Retry**, and the project opens once the 30 seconds are over.
+- [ ] In a real browser, a page is reloaded after its connection was cut without a Close frame. On an engine with one slot it
+      sees `busy` with **Retry**, and the project opens once the 30 seconds are over and the cleanup has finished. On an
+      engine with a free slot it opens at once.
 - [ ] After a host crash, a new `open` succeeds without waiting for a time limit. When a second host takes the
       engine, the first page shows the message that says so.
 - [ ] `pnpm conformance` runs from a JSON file alone, names each unproven rule, and fails when a rule fails.
@@ -2826,7 +2835,8 @@ and the preview server. Enso's registration does not use it until slice 12.
       that arrive are in order and end with the newest. Fewer than twenty is allowed, because the host may have replaced some.
 - [ ] Vite's own reload connection still works beside it, and stopping Vite leaves no session open.
 - [ ] After a reload whose Close frame the host has received, and once the engine's cleanup has finished, the page opens the
-      project again without waiting for anything else. An `open` before the cleanup has finished gets `busy`.
+      project again without waiting for anything else. An `open` before the cleanup has finished gets `busy` if no other slot
+      is free.
 - [ ] A connection that ends without a Close frame, with a frame without a code, or with 4001 reaches the core as `dropped`,
       and one that ends with 1000 or 1001 as `ended`.
 
@@ -2986,7 +2996,7 @@ Each is a feature under rule 3, agreed by both sides, unless stated.
 
 Points 1 to 45 are answered. Each stands as it was put to the owner, with its recommendation, and with the answer
 below it. Where an answer differs from the recommendation or adds to it, the rest of this document follows the answer.
-**What is open is 46, under [Raised by the answers](#raised-by-the-answers), and 47 to 51, under
+**What is open is 46, under [Raised by the answers](#raised-by-the-answers), and 47 to 52, under
 [Raised by the reviews](#raised-by-the-reviews).**
 
 > **Before you approve**
@@ -3005,7 +3015,8 @@ below it. Where an answer differs from the recommendation or adds to it, the res
 >   page's own connection can recover. Text that was not submitted stays on screen in both cases.
 > - **A reload normally opens the project again at once, but not always.** If the browser crashed or its connection had already
 >   failed, an engine that allows one session, such as Enso, says that it is busy for about 30 seconds. This follows from the
->   answers to 28 and 29.
+>   answers to 28 and 29. Enso then opens the project as it first was, without the edits made before the reload, as it does
+>   today (52).
 > - **Two Studios should not share an engine.** The second can end the first one's session. The first now says so.
 > - **A refused edit is noticed later than today.** The page now plans Enso's edits itself, and refuses what its planner can
 >   refuse before it sends anything. Over v1 only the engine plans. The card of a refused edit shows as running for a round
@@ -3026,6 +3037,7 @@ below it. Where an answer differs from the recommendation or adds to it, the res
 >   because Studio first tries to reach the old session, in order to close it. Meanwhile it shows that the next project is
 >   opening. If the engine has not finished by then, the next project can get "busy", with **Retry**. The wait holds on every
 >   engine, including one with free slots, where another project need not wait. Projects on other engines are not held up.
+>   Pressing **Reopen** after a lost connection can also get "busy" for a while, even on an engine with free slots.
 
 ### For active thought
 
@@ -3425,7 +3437,7 @@ recommended answer. It changes the shared UI and not v1, so it can change later.
 
 ### Raised by the reviews
 
-Council's reviews of the answers found five choices that the owner has not made. This document is written to the
+Council's reviews of the answers found six choices that the owner has not made. This document is written to the
 recommended answer of each. None of the recommended answers changes a message of v1. One of the others does: "yes, from the
 first build" in question 50 adds a message from the page.
 
@@ -3502,15 +3514,36 @@ first build" in question 50 adds a message from the page.
       There is no second attempt. If other tabs hold the remaining slots, the user sees `busy`, with **Retry**, although a slot
       is about to be free.
 
-    **The same project is a choice of its own**, whichever is taken. The wait can end without a confirmation, when Studio loses
-    the old session or the time runs out. On an engine with a free slot, the same project could then open while the old
-    session is still saving. It would show an older state, and the late save could overwrite what the user does next. The page
-    cannot prevent that, because it does not know when the old session has finished.
+    **The same project is a choice of its own**, whichever is taken. It means a project opened again from the same page. The
+    wait can end without a confirmation, when Studio loses the old session or the time runs out. On an engine with a free slot,
+    the same project could then open while the old session is still saving. It would show an older state, and the late save
+    could overwrite what the user does next. The page cannot prevent that, because it does not know when the old session has
+    finished.
     - **The engine allows one session at a time for each project**, and answers `busy` until then. This is
       [engine rule 11](#engine-rules). An engine with one slot does so anyway. The others have one more rule to follow, and
-      the user may have to press **Retry**.
+      the user may have to press **Retry**. That includes **Reopen** after a lost connection: even on an engine with free
+      slots, the project can say `busy` until the host has given up the old session, after up to 30 seconds, and the engine
+      has cleaned up. The rule does not forbid two tabs. Another tab or a reloaded page has a project key of its own, so its
+      project is another one to the engine and is not affected.
     - **No rule.** The project opens at once, and an engine with several slots may lose work in this case.
 
     Recommended: the first of the three, with the rule for the same project. Enso allows one session, so it would gain nothing
     from the other two. None of these choices changes a message of v1, so the wait can be narrowed once an engine with several
     slots is in use. See [Client behaviour](#client-behaviour).
+
+52. **Does a page keep its project key across a reload?** An engine finds saved work by this key. On `main` the page keeps it
+    only in memory, so after a reload an Enso project opens as it first was. The edits made before the reload cannot be
+    reached any more, although the engine may still hold them.
+    - **No, as today.** Nothing to build, and a reload stays the way to start afresh, as [Enso's guide](../../enso-local.md) says. The
+      cost is that an accidental reload, or a browser that crashes, loses the edits to a project on a remote engine.
+    - **Yes, for each tab**, in the browser's storage for that tab. This protects the edits for as long as the engine keeps
+      them. The project after a reload is then the [same project](#engine-rules), so if the old session has not ended, it says
+      `busy` for up to 30 seconds and the cleanup, even on an engine with free slots. The user is asked before saved code runs
+      again, and needs another way to start afresh. A duplicated tab can begin with a copy of the storage, and so of the key.
+      Only one of the two could then have the project open, unless a rule is added for that.
+    - **Yes, for the whole browser.** This also protects the edits when a tab is closed. The costs are those of the second, and
+      every tab has the same key, so two tabs can no longer have the same project open.
+
+    Recommended: no, for this feature. It is what users have now. The page chooses the key, so keeping it later changes no
+    message of v1. How a user gets back to earlier work belongs with listing, opening and saving projects, which is a
+    [non-goal](#non-goals) here. See [Open](#open).
